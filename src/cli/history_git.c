@@ -184,7 +184,7 @@ static naula_status fetch_into(cli_history *history, fetched_home *home, naula_r
     snprintf(refspec, sizeof refspec, "+refs/heads/*:refs/naula/%s/*", home->space);
     const char *arguments[] = {"-c", "gc.auto=0", "-c", "maintenance.auto=false", "-c", "fetch.unpackLimit=1", "-c",
                                "http.lowSpeedLimit=1", "-c", "http.lowSpeedTime=60", "fetch", "--quiet", "--no-tags",
-                               "--prune", "--filter=tree:0", home->url, refspec, NULL};
+                               "--prune", "--filter=tree:0", "--end-of-options", home->url, refspec, NULL};
     fetch_budget budget = {cli_join(history->scratch[home->format], "objects/pack"), 0, history->byte_limit, 0};
     if (budget.packs == NULL) {
         return NAULA_OUT_OF_MEMORY;

@@ -1,8 +1,10 @@
-# The test build of the naula program: the same sources with a forge a test describes, and file urls allowed.
-add_executable(naula_cli_test EXCLUDE_FROM_ALL ${NAULA_CLI_SOURCES} ${PROJECT_SOURCE_DIR}/src/cli/test_forge.c)
-target_include_directories(naula_cli_test PRIVATE ${PROJECT_SOURCE_DIR}/src)
-target_compile_definitions(naula_cli_test PRIVATE NAULA_TEST_HOOKS)
-target_link_libraries(naula_cli_test PRIVATE naula_git naula naula_allocator $<$<PLATFORM_ID:Windows>:shell32>)
+# The commands with a forge a test describes and file urls allowed, as the naula program and as git-remote-naula.
+add_library(naula_cli_testing STATIC EXCLUDE_FROM_ALL ${NAULA_CLI_SOURCES} ${PROJECT_SOURCE_DIR}/src/cli/test_forge.c)
+target_compile_definitions(naula_cli_testing PUBLIC NAULA_TEST_HOOKS)
+naula_command_library(naula_cli_testing)
+
+add_executable(naula_cli_test EXCLUDE_FROM_ALL ${PROJECT_SOURCE_DIR}/src/cli/main.c)
+target_link_libraries(naula_cli_test PRIVATE naula_cli_testing naula_allocator $<$<PLATFORM_ID:Windows>:shell32>)
 set_target_properties(naula_cli_test PROPERTIES OUTPUT_NAME naula RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/program)
 naula_strict_warnings(naula_cli_test)
 
@@ -13,7 +15,7 @@ target_compile_definitions(stopped_move PRIVATE NAULA_TEST_HOOKS)
 target_link_libraries(stopped_move PRIVATE naula_test_hooks naula_allocator)
 naula_strict_warnings(stopped_move)
 
-add_executable(cli_test cli_test.c)
+add_executable(cli_test cli_test.c cli_fixture.c)
 add_dependencies(cli_test naula_cli_test stopped_move)
 target_include_directories(cli_test PRIVATE ${PROJECT_SOURCE_DIR}/src ${PROJECT_SOURCE_DIR}/test)
 target_link_libraries(cli_test PRIVATE naula_git naula naula_allocator)
@@ -66,7 +68,8 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         sync_never_serves_from_a_hint_the_checkout_never_listed
         sync_pushes_into_a_home_outside_the_root_only_once_accepted
         sync_pushes_into_a_held_accounts_home_without_acceptance transfer_refuses_a_source_never_accepted
-        sync_never_serves_from_a_dropped_home_never_accepted sync_never_accepts_a_home_it_only_found)
+        sync_never_serves_from_a_dropped_home_never_accepted sync_never_accepts_a_home_it_only_found
+        sync_writes_metadata_only_into_a_home_the_run_may_write)
     add_test(NAME cli/${name} COMMAND cli_test ${name})
     set_tests_properties(cli/${name} PROPERTIES TIMEOUT 300 ENVIRONMENT "${NAULA_CLI_ENVIRONMENT}")
 endforeach()
@@ -94,3 +97,6 @@ naula_expect_exit(no_command_is_a_usage_error 2)
 naula_expect_exit(an_unknown_command_is_a_usage_error 2 ARGUMENTS rename HAS "is not a naula command")
 naula_expect_exit(an_unknown_option_is_a_usage_error 2 ARGUMENTS check --no-such-option)
 naula_expect_exit(resolve_needs_an_id 2 ARGUMENTS resolve forge:1)
+
+# The remote helper's tests drive real git through the helper, with the same home and forge as the commands' tests.
+add_subdirectory(${PROJECT_SOURCE_DIR}/test/helper ${CMAKE_CURRENT_BINARY_DIR}/../helper)

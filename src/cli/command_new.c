@@ -247,7 +247,7 @@ static naula_status push_first_commit(creation *run, const char *url, naula_refu
     char development[100];
     snprintf(main_branch, sizeof main_branch, "%s:refs/heads/main", run->commit);
     snprintf(development, sizeof development, "%s:refs/heads/development", run->commit);
-    const char *push[] = {"push", "--quiet", url, main_branch, development, NULL};
+    const char *push[] = {"push", "--quiet", "--end-of-options", url, main_branch, development, NULL};
     naula_run_result result;
     naula_status status = cli_git(run->scratch, push, &result, refusal);
     if (status == NAULA_OK) {

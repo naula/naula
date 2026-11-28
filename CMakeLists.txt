@@ -59,20 +59,38 @@ target_link_libraries(naula_git PUBLIC naula)
 set_target_properties(naula_git PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
 naula_strict_warnings(naula_git)
 
-set(NAULA_CLI_SOURCES src/cli/main.c src/cli/cli_common.c src/cli/cli_platform.c src/cli/cli_context.c
+set(NAULA_CLI_SOURCES src/cli/cli_common.c src/cli/cli_platform.c src/cli/cli_context.c
     src/cli/credentials.c src/cli/history_git.c src/cli/reference.c src/cli/command_resolve.c src/cli/command_check.c
     src/cli/check_files.c src/cli/command_siblings.c src/cli/command_init.c src/cli/command_hold.c
     src/cli/command_sync.c src/cli/command_clone.c src/cli/sync_gather.c src/cli/sync_run.c src/cli/sync_push.c
     src/cli/cli_repo.c src/cli/command_new.c src/cli/command_adopt.c src/cli/command_add.c src/cli/command_retire.c)
 list(TRANSFORM NAULA_CLI_SOURCES PREPEND ${CMAKE_CURRENT_SOURCE_DIR}/)
+set(NAULA_HELPER_SOURCES src/helper/git_remote_naula.c src/helper/helper_protocol.c src/helper/helper_resolve.c
+    src/helper/helper_transfer.c src/helper/helper_push.c src/helper/helper_after.c src/helper/helper_refs.c)
+list(TRANSFORM NAULA_HELPER_SOURCES PREPEND ${CMAKE_CURRENT_SOURCE_DIR}/)
 
-# The command line. Its own output folder keeps naula.exe and its pdb apart from the library of the same name.
+# The commands, shared by the naula program and git-remote-naula; each program links exactly one allocator itself.
+function(naula_command_library name)
+    target_include_directories(${name} PUBLIC ${PROJECT_SOURCE_DIR}/src ${PROJECT_SOURCE_DIR}/src/cli)
+    target_link_libraries(${name} PUBLIC naula_git naula)
+    set_target_properties(${name} PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
+    naula_strict_warnings(${name})
+endfunction()
+
+# The command line and the remote helper. Their own output folder keeps naula.exe and its pdb apart from the library
+# of the same name.
 if(NAULA_COMMAND_LINE)
-    add_executable(naula_command ${NAULA_CLI_SOURCES})
-    target_include_directories(naula_command PRIVATE src)
-    target_link_libraries(naula_command PRIVATE naula_git naula naula_allocator $<$<PLATFORM_ID:Windows>:shell32>)
+    add_library(naula_cli STATIC ${NAULA_CLI_SOURCES})
+    naula_command_library(naula_cli)
+    add_executable(naula_command ${CMAKE_CURRENT_SOURCE_DIR}/src/cli/main.c)
+    target_link_libraries(naula_command PRIVATE naula_cli naula_allocator $<$<PLATFORM_ID:Windows>:shell32>)
     set_target_properties(naula_command PROPERTIES OUTPUT_NAME naula RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
     naula_strict_warnings(naula_command)
+    add_executable(git_remote_naula ${NAULA_HELPER_SOURCES})
+    target_link_libraries(git_remote_naula PRIVATE naula_cli naula_allocator)
+    set_target_properties(git_remote_naula PROPERTIES OUTPUT_NAME git-remote-naula
+        RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+    naula_strict_warnings(git_remote_naula)
 endif()
 
 add_library(naula_test_hooks STATIC EXCLUDE_FROM_ALL ${naula_sources})
@@ -100,7 +118,7 @@ naula_refuse_plain_allocation(${CMAKE_CURRENT_SOURCE_DIR}/src)
 include(GNUInstallDirs)
 install(FILES schema/repo.schema.json DESTINATION ${CMAKE_INSTALL_DATADIR}/naula)
 if(NAULA_COMMAND_LINE)
-    install(TARGETS naula_command RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    install(TARGETS naula_command git_remote_naula RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 endif()
 
 if(NAULA_TESTS)
