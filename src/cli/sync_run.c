@@ -57,32 +57,66 @@ static naula_status collect_rules_files(sync_request *request, const naula_layou
     return NAULA_OK;
 }
 
-naula_status sync_find_root(const cli_arguments *arguments, char **root, naula_refusal *refusal) {
-    *root = cli_absolute_path(arguments->root == NULL ? "." : arguments->root);
+static naula_status holds_root_file(const char *folder, int *found) {
+    char *file = cli_join(folder, ".naula.json");
+    if (file == NULL) {
+        return NAULA_OUT_OF_MEMORY;
+    }
+    *found = cli_exists(file);
+    naula_memory_release(file);
+    return NAULA_OK;
+}
+
+/** Cuts the last segment off `path` in place; 0 when it is a root already. */
+static int climb(char *path) {
+    char *slash = strrchr(path, '/');
+    if (slash == NULL || slash[1] == '\0') {
+        return 0;
+    }
+    *(slash == strchr(path, '/') ? slash + 1 : slash) = '\0';
+    return 1;
+}
+
+naula_status sync_find_root_above(const char *start, char **root) {
+    *root = naula_memory_duplicate_text(start);
     if (*root == NULL) {
         return NAULA_OUT_OF_MEMORY;
     }
-    for (;;) {
-        char *file = cli_join(*root, ".naula.json");
-        int found = file != NULL && cli_exists(file);
-        naula_memory_release(file);
-        if (file == NULL) {
-            return NAULA_OUT_OF_MEMORY;
-        }
-        if (found) {
-            return NAULA_OK;
-        }
-        char *slash = strrchr(*root, '/');
-        if (arguments->root != NULL || slash == NULL || slash[1] == '\0') {
-            break;
-        }
-        *(slash == strchr(*root, '/') ? slash + 1 : slash) = '\0';
+    int found = 0;
+    naula_status status = NAULA_OK;
+    do {
+        status = holds_root_file(*root, &found);
+    } while (status == NAULA_OK && !found && climb(*root));
+    if (status != NAULA_OK || !found) {
+        naula_memory_release(*root);
+        *root = NULL;
     }
-    naula_refuse(refusal, "not-a-root", "run naula init <folder> <top org home> first, or pass --root",
-                 "no .naula.json was found at %s or above it", *root);
-    naula_memory_release(*root);
-    *root = NULL;
-    return NAULA_REFUSED;
+    return status != NAULA_OK ? status : (found ? NAULA_OK : NAULA_NOT_FOUND);
+}
+
+naula_status sync_find_root(const cli_arguments *arguments, char **root, naula_refusal *refusal) {
+    char *start = cli_absolute_path(arguments->root == NULL ? "." : arguments->root);
+    if (start == NULL) {
+        return NAULA_OUT_OF_MEMORY;
+    }
+    naula_status status = NAULA_OK;
+    if (arguments->root != NULL) {
+        int found = 0;
+        status = holds_root_file(start, &found);
+        *root = status == NAULA_OK && found ? start : NULL;
+        status = status != NAULA_OK ? status : (found ? NAULA_OK : NAULA_NOT_FOUND);
+    } else {
+        status = sync_find_root_above(start, root);
+    }
+    if (status == NAULA_NOT_FOUND) {
+        naula_refuse(refusal, "not-a-root", "run naula init <folder> <top org home> first, or pass --root",
+                     "no .naula.json was found at %s or above it", start);
+        status = NAULA_REFUSED;
+    }
+    if (*root != start) {
+        naula_memory_release(start);
+    }
+    return status;
 }
 
 static naula_status grow(void **list, size_t count, size_t element) {
@@ -205,25 +239,30 @@ static int same_name(const char *left, const char *right) {
     return *left == *right;
 }
 
-/** Whether the checkout lies in the folder of the org `sync <org>` names: its org folder ends with that name. */
-static int is_in_filtered_org(const sync_request *request, const naula_org_declaration *top, const char *checkout) {
-    if (request->org_filter == NULL) {
-        return 1;
-    }
+/** Whether the checkout lies in the folder of the org named `name`: its org folder ends with that name. */
+static int is_in_org(const sync_request *request, const naula_org_declaration *top, const char *checkout,
+                     const char *name) {
     const char *repos = strstr(checkout + strlen(request->root), "/repos/");
     if (repos == NULL) {
         return 0;
     }
     size_t folder_length = (size_t)(repos - checkout);
     if (folder_length == strlen(request->root)) {
-        return top->name != NULL && same_name(top->name, request->org_filter);
+        return top->name != NULL && same_name(top->name, name);
     }
-    const char *name = repos;
-    while (name > checkout && *(name - 1) != '/') {
-        name--;
+    const char *start = repos;
+    while (start > checkout && *(start - 1) != '/') {
+        start--;
     }
-    return (size_t)(repos - name) == strlen(request->org_filter) &&
-           strncmp(name, request->org_filter, (size_t)(repos - name)) == 0;
+    return (size_t)(repos - start) == strlen(name) && strncmp(start, name, (size_t)(repos - start)) == 0;
+}
+
+/** Whether a run may clone into, or remove a clone at, `checkout`: `sync <org>` and a relink are kept to their org. */
+static int may_clone_at(const sync_request *request, const naula_org_declaration *top, const char *checkout) {
+    if (request->relink_only) {
+        return request->relink_org != NULL && is_in_org(request, top, checkout, request->relink_org);
+    }
+    return request->org_filter == NULL || is_in_org(request, top, checkout, request->org_filter);
 }
 
 static char *parent_of(const char *path) {
@@ -286,7 +325,7 @@ static naula_status clone_missing(const sync_request *request, sync_model *model
         }
         char *checkout = planned_checkout(plan, &repo->layout.id);
         naula_status status = NAULA_OK;
-        if (checkout != NULL && is_in_filtered_org(request, model->orgs[0].declaration, checkout)) {
+        if (checkout != NULL && may_clone_at(request, model->orgs[0].declaration, checkout)) {
             status = clone_one(request->root, repo, checkout, refusal);
             if (status == NAULA_OK) {
                 repo->layout.current_path = checkout;
@@ -374,6 +413,39 @@ static naula_status resume_unfinished(const sync_request *request, naula_refusal
     }
     naula_memory_release(journal);
     return status;
+}
+
+static void drop_step(naula_layout_plan *plan, size_t index) {
+    naula_layout_step *step = &plan->steps[index];
+    naula_memory_release(step->path);
+    naula_memory_release(step->target);
+    naula_memory_release(step->content);
+    memmove(step, step + 1, (plan->step_count - index - 1) * sizeof *step);
+    plan->step_count--;
+}
+
+/**
+ * A relink runs inside git, whose process works in the checkout, so it moves none: a plan that moves one is refused
+ * whole, left for naula sync. It removes only the clones its org may remove; a link it removes for one it keeps is
+ * made again by the next sync, which removes that clone.
+ */
+static naula_status keep_to_relinking(const sync_request *request, const naula_org_declaration *top,
+                                      naula_layout_plan *plan, naula_refusal *refusal) {
+    for (size_t index = 0; index < plan->step_count; index++) {
+        const naula_layout_step *step = &plan->steps[index];
+        if (step->kind == NAULA_MOVE_CHECKOUT) {
+            naula_refuse(refusal, "relink-needs-move", "run naula sync, which moves it while no git works inside it",
+                         "the layout moves %s to %s, which a relink inside git never does", step->path, step->target);
+            return NAULA_REFUSED;
+        }
+    }
+    for (size_t index = plan->step_count; index > 0; index--) {
+        const naula_layout_step *step = &plan->steps[index - 1];
+        if (step->kind == NAULA_REMOVE_CLONE && !may_clone_at(request, top, step->path)) {
+            drop_step(plan, index - 1);
+        }
+    }
+    return NAULA_OK;
 }
 
 static naula_status make_plan(const sync_request *request, sync_model *model, naula_layout_plan *plan,
@@ -470,6 +542,9 @@ static naula_status lay_out(cli_context *context, sync_request *request, sync_mo
         naula_layout_plan_release(&plan);
         status = make_plan(request, model, &plan, refusal);
     }
+    if (status == NAULA_OK && request->relink_only) {
+        status = keep_to_relinking(request, model->orgs[0].declaration, &plan, refusal);
+    }
     if (status == NAULA_OK) {
         print_reports(&plan);
         status = apply(request, &plan, refusal);
@@ -488,7 +563,7 @@ naula_status sync_run(cli_context *context, sync_request *request, naula_refusal
         status = naula_root_hold(request->root, refusal);
         held = status == NAULA_OK;
     }
-    if (status == NAULA_OK && !request->plan_only) {
+    if (status == NAULA_OK && !request->plan_only && !request->relink_only) {
         status = resume_unfinished(request, refusal);
     }
     int incomplete = 0;

@@ -9,7 +9,9 @@
 
 /**
  * What one layout command asks of a root: the root, what `.naula.json` holds once the command is done, whether the
- * command changed that, and the org whose missing repos are cloned (NULL for all).
+ * command changed that, and the org whose missing repos are cloned (NULL for all). With `relink_only` the run moves no
+ * checkout, resumes no journal, clones nothing and removes no clone, except that it clones the missing repos and
+ * removes the clean archived clones of the org `relink_org` names, when it names one.
  */
 typedef struct sync_request {
     char *root;
@@ -20,6 +22,8 @@ typedef struct sync_request {
     int plan_only;
     int root_held;
     int reconcile;
+    int relink_only;
+    const char *relink_org;
     char **rules_files;
     char **rules_contents;
     size_t rules_file_count;
@@ -118,6 +122,16 @@ naula_status sync_scan_checkouts(sync_model *model, const char *root);
  */
 naula_status sync_push_half(cli_context *context, const sync_request *request, int *incomplete);
 
+typedef struct sync_held sync_held;
+
+/**
+ * The accounts the orgs of the root hold, read from their declaring repos; one that does not resolve holds nothing.
+ * NULL only when memory ran out. Release with sync_held_release.
+ */
+sync_held *sync_held_gather(cli_context *context, const sync_request *request);
+const naula_home *sync_held_homes(const sync_held *held, size_t *count);
+void sync_held_release(sync_held *held);
+
 /** Whether the model holds a repo with this id. */
 int sync_model_holds(const sync_model *model, const naula_id *id);
 
@@ -146,6 +160,9 @@ void sync_rules_files_release(sync_request *request);
 
 /** The root a command acts on: `--root`, or the nearest folder above the working one holding `.naula.json`. */
 naula_status sync_find_root(const cli_arguments *arguments, char **root, naula_refusal *refusal);
+
+/** The nearest folder at or above the absolute `start` holding `.naula.json`; NAULA_NOT_FOUND when there is none. */
+naula_status sync_find_root_above(const char *start, char **root);
 
 void sync_request_release(sync_request *request);
 

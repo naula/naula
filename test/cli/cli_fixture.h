@@ -1,0 +1,88 @@
+#ifndef NAULA_CLI_FIXTURE_H
+#define NAULA_CLI_FIXTURE_H
+
+#include <stddef.h>
+
+#include "naula/run.h"
+
+#ifndef NAULA_TEST_SCRATCH
+#error "NAULA_TEST_SCRATCH names the folder a test may write into"
+#endif
+
+/**
+ * Every fixture git stops looking for a repository at the scratch folder: a case folder whose own repo is missing or
+ * half removed would otherwise reach the repository the build folder sits in and commit the fixture there.
+ */
+#define FIXTURE_GIT_CEILING "GIT_CEILING_DIRECTORIES=" NAULA_TEST_SCRATCH
+
+#define TEXT_SIZE 4096
+#define FORGE_LIMIT 32
+
+typedef struct forge_repo {
+    unsigned number;
+    char account[32];
+    char name[64];
+    char path[1024];
+    char topics[128];
+    int archived;
+    int timed_out;
+    int refuse_rename;
+    unsigned topics_shown_for_reads;
+} forge_repo;
+
+/** Everything one case builds under its own folder, and the fake forge it serves to the naula program. */
+typedef struct test_case {
+    char folder[1024];
+    forge_repo repos[FORGE_LIMIT];
+    size_t repo_count;
+    unsigned clock;
+    naula_run_result last;
+    const char *environment[4];
+    char log[TEXT_SIZE * 2];
+} test_case;
+
+extern test_case here;
+
+/** Which case of the driver runs, numbering its folder `<scratch>/c<n>`. */
+extern size_t case_number;
+
+void path_in(char *out, const char *relative);
+int run_in(const char *directory, const char *const *arguments, const char *const *environment,
+           naula_run_result *result);
+void git(const char *directory, const char *first, ...);
+void revision(const char *repository, const char *name, char hex[65]);
+void root_commit(const char *repository, char hex[65]);
+void write_text(const char *path, const char *text);
+int exists(const char *path);
+int is_link(const char *path);
+void start_case(void);
+void make_repo(const char *folder, const char *const *files);
+void commit_file(const char *folder, const char *name, const char *text);
+void serve(unsigned number, const char *account, const char *name, const char *folder, const char *topics);
+void write_forge(void);
+forge_repo *find_served(unsigned number);
+forge_repo *served(unsigned number);
+void read_forge(void);
+size_t log_holds(const char *entry);
+int naula(const char *first, ...);
+void expect_exit(int code, int expected, const char *label);
+void expect_output(const char *text, int wanted, const char *label);
+void app_file(char *out, const char *name, const char *account, const char *extra);
+void make_orgs(char alpha_root[65], char beta_app_root[65], char gamma_root[65]);
+void init_root(char *root);
+void expect_path(const char *root, const char *relative, int wanted_link, const char *label);
+void expect_absent(const char *root, const char *relative, const char *label);
+void checkout_of(const char *hex, char *relative, const char *org);
+void make_folder(const char *path);
+void bare_clone(const char *from, const char *to);
+void forge_url(const char *folder, char *url);
+void read_text(const char *path, char *out, size_t capacity);
+void expect_text(const char *text, const char *wanted, int present, const char *label);
+void homes_file(char *out, const char *name, const char *first, const char *second, const char *extra);
+void make_alpha_docs(const char *mirror_account);
+void expect_same_branch(const char *left, const char *right, int same, const char *label);
+
+/** The checks that failed inside the fixture, which counts them apart from the driver; add them before the summary. */
+int fixture_check_failures(void);
+
+#endif

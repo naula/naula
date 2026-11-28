@@ -110,3 +110,18 @@ A C library and command line that lays out, identifies and renames git repos fro
   no previous tip, and fails as `too-many-findings` rather than stop counting past 255 findings. A home that holds the
   name is this repo when the id confirms there, or, for a host repo with no format 2 `repo.json` yet, when its own
   history gives our id; one that cannot be heard is `name-unverifiable`, a warning.
+- **The remote helper** (`git-remote-naula`, `src/helper`): git runs it for a remote written `naula::git:<hex>`, the
+  form `clone` and `sync` give every checkout. It resolves the id from the `at` the cache last confirmed a primary for,
+  ahead of the homes of the checkout's own `repo.json`, and refuses `no-homes-known`, naming `naula clone`, when
+  neither names one; since the helper never accepts a primary change, a `repo.json` naming other homes cannot move
+  where it fetches from or pushes to. It answers git's `fetch` and `push` by running git's own `ls-remote`, `fetch`
+  and `push` against the primary's clone url, so https goes through git's transport and its credential helpers.
+  Before a push of the working branch (`development` where the primary has one or is given one, else its default
+  branch) it refuses a rebase or replacement across the root (`id-changed`, the fork exception allowed) and a new
+  `name` another repo holds under a home's account (`name-taken`, or `name-unverifiable` for a host that cannot be
+  heard), sending nothing; git is told each ref's result once the primary has it. Then it reconciles as `naula sync`
+  does, with the root's held accounts and the accounts kept as accepted, accepting none itself: a home that needs
+  acceptance is a warning naming `naula sync --accept-home`, and a home that fails is a warning the next push or sync
+  retries. After any fetch or push of a checkout under a root it lays the root out again, moving no checkout, since
+  git works inside one (`relink-needs-move` waits for `naula sync`) and resuming no journal; a fetch of an org's
+  declaring repo also clones that org's missing repos and removes its clean archived clones. It never writes a commit.

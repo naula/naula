@@ -9,12 +9,12 @@
 #define HELD_ACCOUNT_LIMIT 128
 
 /** The accounts the orgs of the root hold, pointing into the resolutions of their declaring repos. */
-typedef struct held_accounts {
+struct sync_held {
     naula_resolution resolutions[HELD_ORG_LIMIT];
     size_t resolution_count;
     naula_home homes[HELD_ACCOUNT_LIMIT];
     size_t count;
-} held_accounts;
+};
 
 static void print_line(void *context, const char *line) {
     (void)context;
@@ -88,7 +88,7 @@ static int is_dropped(const sync_request *request, const char *name) {
  * An org holds an account only where its declaring repo's primary lives (spisor rev 270); an account it merely lists
  * is left out, so a home there is written to only once a run accepts it.
  */
-static void add_owned_accounts(held_accounts *held, const naula_resolution *resolution) {
+static void add_owned_accounts(sync_held *held, const naula_resolution *resolution) {
     const naula_org_declaration *org = resolution->file.org;
     if (org == NULL || resolution->home_count == 0 || resolution->primary_repository.account == NULL) {
         return;
@@ -110,7 +110,7 @@ static void add_owned_accounts(held_accounts *held, const naula_resolution *reso
 }
 
 /** Resolves one held org's declaring repo; one that does not resolve holds nothing here and refuses nothing. */
-static naula_resolution *hold(cli_context *context, held_accounts *held, const naula_reference *reference) {
+static naula_resolution *hold(cli_context *context, sync_held *held, const naula_reference *reference) {
     if (held->resolution_count == HELD_ORG_LIMIT) {
         return NULL;
     }
@@ -124,7 +124,7 @@ static naula_resolution *hold(cli_context *context, held_accounts *held, const n
     return resolution;
 }
 
-static void gather_held(cli_context *context, const sync_request *request, held_accounts *held) {
+static void gather_held(cli_context *context, const sync_request *request, sync_held *held) {
     naula_resolution *top = hold(context, held, &request->root_file.top);
     if (top != NULL) {
         add_owned_accounts(held, top);
@@ -144,10 +144,25 @@ static void gather_held(cli_context *context, const sync_request *request, held_
     }
 }
 
-static void release_held(held_accounts *held) {
-    for (size_t index = 0; index < held->resolution_count; index++) {
+sync_held *sync_held_gather(cli_context *context, const sync_request *request) {
+    sync_held *held = naula_memory_allocate(sizeof *held);
+    if (held != NULL) {
+        memset(held, 0, sizeof *held);
+        gather_held(context, request, held);
+    }
+    return held;
+}
+
+const naula_home *sync_held_homes(const sync_held *held, size_t *count) {
+    *count = held->count;
+    return held->homes;
+}
+
+void sync_held_release(sync_held *held) {
+    for (size_t index = 0; held != NULL && index < held->resolution_count; index++) {
         naula_resolution_release(&held->resolutions[index]);
     }
+    naula_memory_release(held);
 }
 
 static int is_separator(char character) {
@@ -184,12 +199,10 @@ static int is_checkout_of_org(const char *root, const char *path, const char *to
 
 naula_status sync_push_half(cli_context *context, const sync_request *request, int *incomplete) {
     *incomplete = 0;
-    held_accounts *held = naula_memory_allocate(sizeof *held);
+    sync_held *held = sync_held_gather(context, request);
     if (held == NULL) {
         return NAULA_OUT_OF_MEMORY;
     }
-    memset(held, 0, sizeof *held);
-    gather_held(context, request, held);
     const char *top_name = held->resolution_count > 0 && held->resolutions[0].file.org != NULL
                                ? held->resolutions[0].file.org->name
                                : NULL;
@@ -215,7 +228,6 @@ naula_status sync_push_half(cli_context *context, const sync_request *request, i
         }
     }
     sync_model_release(&model);
-    release_held(held);
-    naula_memory_release(held);
+    sync_held_release(held);
     return status;
 }
