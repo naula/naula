@@ -1418,6 +1418,26 @@ static naula_status check_targets(reconciler *subject, naula_refusal *refusal) {
     return NAULA_OK;
 }
 
+/**
+ * check_targets planned from what the host showed then; a host that shows other metadata by now would otherwise take
+ * a write check_targets never weighed, so the gate is asked again before it is sent.
+ */
+static naula_status refuse_unplanned_write(const reconciler *subject, const planned_home *home,
+                                           naula_refusal *refusal) {
+    const naula_home *target = home->wanted;
+    if (account_is_allowed(subject, target->provider, target->host, target->account)) {
+        return NAULA_OK;
+    }
+    char text[300];
+    account_text(text, target->provider, target->host, target->account);
+    naula_refuse(refusal, "home-unaccepted",
+                 "if that account is meant to hold the repo, run again with --accept-home <the home named>",
+                 "the home in %s, an account no org of this root holds and no run accepted, shows other metadata "
+                 "than the file now; nothing was sent",
+                 text);
+    return NAULA_REFUSED;
+}
+
 static void write_metadata(reconciler *subject, planned_home *home) {
     const naula_metadata *wanted = &subject->file.metadata;
     if (home->found.number == 0 || wanted->present == 0) {
@@ -1426,6 +1446,13 @@ static void write_metadata(reconciler *subject, planned_home *home) {
     naula_refusal refusal = fresh_refusal();
     uint32_t differing = 0;
     naula_status status = metadata_differing(subject, home, &differing, &refusal);
+    if (status == NAULA_OK && differing != 0) {
+        status = refuse_unplanned_write(subject, home, &refusal);
+        if (status != NAULA_OK) {
+            record_failure(subject, &refusal);
+            return;
+        }
+    }
     char *text = place_text(home->wanted->provider, home->wanted->host, home->found.number);
     uint32_t applied = 0;
     if (status == NAULA_OK && differing != 0) {

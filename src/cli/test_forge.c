@@ -12,7 +12,7 @@
 /**
  * A provider named `forge` whose repositories a test describes in the JSON file `NAULA_TEST_FORGE`: `{ "repos": [
  * { "number", "account", "name", "path", "default_branch"?, "archived"?, "fork_parent"?, "gone"?, "topics"?,
- * "timed_out"?, "refuse_rename"? } ], "log"?: [] }`, each served from the local git repository at `path`. Every write
+ * "timed_out"?, "refuse_rename"?, "topics_shown_for_reads"? } ], "log"?: [] }`, each served from the local git repository at `path`. Every write
  * it takes is applied to the file and appended to `log`, and a repo it creates is a bare repository beside the file.
  * It lets a test drive the naula program end to end with no host, and exists only in a test build.
  */
@@ -393,13 +393,21 @@ static naula_status forge_archive(void *context, const char *host, uint64_t numb
     return status == NAULA_OK ? keep("archive %llu", (unsigned long long)number) : status;
 }
 
+/** Counts one read of the repo's metadata: past `topics_shown_for_reads` of them, when it is set, no topic shows. */
+static int topics_hidden_now(cJSON *repo) {
+    uint64_t shown_for = number_of(repo, "topics_shown_for_reads");
+    uint64_t reads = number_of(repo, "metadata_reads") + 1;
+    set_member(repo, "metadata_reads", cJSON_CreateNumber((double)reads));
+    return shown_for > 0 && reads > shown_for;
+}
+
 static naula_status forge_read_metadata(void *context, const char *host, uint64_t number, const char *token,
                                         naula_metadata *out, naula_refusal *refusal) {
     (void)context;
     (void)host;
     (void)token;
     naula_status status = NAULA_OK;
-    const cJSON *repo = by_number(number, refusal, &status);
+    cJSON *repo = writable(number, refusal, &status);
     if (repo == NULL) {
         return status;
     }
@@ -407,7 +415,7 @@ static naula_status forge_read_metadata(void *context, const char *host, uint64_
     memset(out, 0, sizeof *out);
     out->size = size;
     out->present = NAULA_METADATA_TOPICS;
-    const cJSON *topics = cJSON_GetObjectItemCaseSensitive(repo, "topics");
+    const cJSON *topics = topics_hidden_now(repo) ? NULL : cJSON_GetObjectItemCaseSensitive(repo, "topics");
     size_t total = (size_t)cJSON_GetArraySize(topics);
     out->topics = total == 0 ? NULL : naula_memory_allocate(total * sizeof *out->topics);
     if (total > 0 && out->topics == NULL) {

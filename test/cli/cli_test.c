@@ -51,6 +51,7 @@ typedef struct forge_repo {
     int archived;
     int timed_out;
     int refuse_rename;
+    unsigned topics_shown_for_reads;
 } forge_repo;
 
 /** Everything one case builds under its own folder, and the fake forge it serves to the naula program. */
@@ -225,10 +226,11 @@ static void write_forge(void) {
         const forge_repo *repo = &here.repos[index];
         length += (size_t)snprintf(text + length, sizeof text - length,
                                    "%s{\"number\":%u,\"account\":\"%s\",\"name\":\"%s\",\"path\":\"%s\",\"archived\":%s,"
-                                   "\"timed_out\":%s,\"refuse_rename\":%s,\"topics\":[%s]}",
+                                   "\"timed_out\":%s,\"refuse_rename\":%s,\"topics_shown_for_reads\":%u,"
+                                   "\"topics\":[%s]}",
                                    index == 0 ? "" : ",", repo->number, repo->account, repo->name, repo->path,
                                    repo->archived ? "true" : "false", repo->timed_out ? "true" : "false",
-                                   repo->refuse_rename ? "true" : "false", repo->topics);
+                                   repo->refuse_rename ? "true" : "false", repo->topics_shown_for_reads, repo->topics);
     }
     snprintf(text + length, sizeof text - length, "],\"log\":%s}", here.log[0] == '\0' ? "[]" : here.log);
     char path[1024];
@@ -2416,6 +2418,29 @@ static void sync_never_serves_from_a_dropped_home_never_accepted(void) {
     CHECK(log_holds("create 900 alpha/app") == 0);
 }
 
+/**
+ * A host showing the file's metadata when the run plans and other metadata by the time it writes, on a home no held
+ * org owns and no run accepted, is never written to: the write is held to the same gate as every other.
+ */
+static void sync_writes_metadata_only_into_a_home_the_run_may_write(void) {
+    start_case();
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    char root[1024];
+    char file[TEXT_SIZE];
+    make_orgs(alpha, beta_app, gamma);
+    init_root(root);
+    expect_exit(naula("clone", "forge:301", "--root", root, NULL), 0, "clone gamma's thing");
+    app_file(file, "thing", "gamma", ",\"topics\":[\"things\"]");
+    commit_file("gamma-thing", "repo.json", file);
+    snprintf(served(301)->topics, sizeof served(301)->topics, "%s", "\"things\"");
+    served(301)->topics_shown_for_reads = 1;
+    naula("sync", "--root", root, NULL);
+    expect_output("home-unaccepted", 1, "the write is refused when the host changes its answer");
+    CHECK(log_holds("topics 301 1") == 0);
+}
+
 typedef struct test_entry {
     const char *name;
     void (*run)(void);
@@ -2492,6 +2517,8 @@ static const test_entry tests[] = {
     {"sync_never_accepts_a_home_it_only_found", sync_never_accepts_a_home_it_only_found},
     {"transfer_refuses_a_source_never_accepted", transfer_refuses_a_source_never_accepted},
     {"sync_never_serves_from_a_dropped_home_never_accepted", sync_never_serves_from_a_dropped_home_never_accepted},
+    {"sync_writes_metadata_only_into_a_home_the_run_may_write",
+     sync_writes_metadata_only_into_a_home_the_run_may_write},
 };
 
 int main(int count, char **values) {
