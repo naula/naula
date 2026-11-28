@@ -26,11 +26,16 @@ static size_t count_lines(const char *text) {
     return count;
 }
 
-/** One line of `git ls-remote --symref`: `<object>\t<name>`, or `ref: <target>\t<name>`; a peeled tag is left out. */
-static naula_status add_ref(helper *session, const char *line, size_t length) {
+/**
+ * One line of `git ls-remote --symref`: `<object>\t<name>`, or `ref: <target>\t<name>`; a peeled tag is left out. A
+ * name, target or object out of shape refuses the whole list.
+ */
+static naula_status add_ref(helper *session, const char *line, size_t length, naula_refusal *refusal) {
     const char *tab = memchr(line, '\t', length);
     if (tab == NULL) {
-        return NAULA_OK;
+        naula_refuse(refusal, "ref-list-unreadable", "ask whoever runs the primary what it answers",
+                     "git ls-remote printed a line naula cannot read: %.*s", (int)(length > 200 ? 200 : length), line);
+        return NAULA_REFUSED;
     }
     size_t name_length = length - (size_t)(tab + 1 - line);
     if (name_length >= 3 && strncmp(tab + 1 + name_length - 3, "^{}", 3) == 0) {
@@ -45,19 +50,27 @@ static naula_status add_ref(helper *session, const char *line, size_t length) {
     } else if (value_length < sizeof ref->object) {
         snprintf(ref->object, sizeof ref->object, "%.*s", (int)value_length, line);
     } else {
-        return NAULA_OK;
+        return helper_refuse_ref_name("(an object id too long)", refusal);
     }
     ref->name = cli_format("%.*s", (int)name_length, tab + 1);
-    if (ref->name == NULL || (is_symref && ref->target == NULL)) {
+    naula_status status = ref->name == NULL || (is_symref && ref->target == NULL) ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+    if (status == NAULA_OK && !helper_ref_name_is_valid(ref->name)) {
+        status = helper_refuse_ref_name(ref->name, refusal);
+    } else if (status == NAULA_OK && is_symref && !helper_ref_name_is_valid(ref->target)) {
+        status = helper_refuse_ref_name(ref->target, refusal);
+    } else if (status == NAULA_OK && !is_symref && !helper_object_is_valid(ref->object)) {
+        status = helper_refuse_ref_name(ref->object, refusal);
+    }
+    if (status != NAULA_OK) {
         naula_memory_release(ref->name);
         naula_memory_release(ref->target);
-        return NAULA_OUT_OF_MEMORY;
+        return status;
     }
     session->ref_count++;
     return NAULA_OK;
 }
 
-static naula_status read_refs(helper *session, const char *output) {
+static naula_status read_refs(helper *session, const char *output, naula_refusal *refusal) {
     release_refs(session);
     session->refs = naula_memory_allocate(count_lines(output) * sizeof *session->refs);
     if (session->refs == NULL) {
@@ -66,7 +79,7 @@ static naula_status read_refs(helper *session, const char *output) {
     naula_status status = NAULA_OK;
     for (const char *line = output; status == NAULA_OK && *line != '\0';) {
         size_t length = strcspn(line, "\r\n");
-        status = add_ref(session, line, length);
+        status = add_ref(session, line, length, refusal);
         line += length;
         line += strspn(line, "\r\n");
     }
@@ -78,11 +91,11 @@ naula_status helper_list(helper *session, naula_refusal *refusal) {
     if (status != NAULA_OK) {
         return status;
     }
-    const char *arguments[] = {"ls-remote", "--symref", session->url, NULL};
+    const char *arguments[] = {"ls-remote", "--symref", "--end-of-options", session->url, NULL};
     naula_run_result result;
     status = cli_git(NULL, arguments, &result, refusal);
     if (status == NAULA_OK) {
-        status = read_refs(session, result.output);
+        status = read_refs(session, result.output, refusal);
         naula_run_result_release(&result);
     }
     return status;
@@ -107,9 +120,14 @@ static naula_status refuse_without_repository(naula_refusal *refusal) {
 naula_status helper_fetch(helper *session, char *const *names, size_t count, naula_refusal *refusal) {
     naula_status status =
         session->git_dir == NULL ? refuse_without_repository(refusal) : helper_resolve(session, refusal);
+    for (size_t index = 0; status == NAULA_OK && index < count; index++) {
+        if (!helper_ref_name_is_valid(names[index])) {
+            status = helper_refuse_ref_name(names[index], refusal);
+        }
+    }
     for (size_t first = 0; status == NAULA_OK && first < count; first += REFS_PER_GIT) {
-        const char *arguments[REFS_PER_GIT + 5] = {"fetch", "--quiet", "--no-tags", session->url};
-        size_t used = 4;
+        const char *arguments[REFS_PER_GIT + 6] = {"fetch", "--quiet", "--no-tags", "--end-of-options", session->url};
+        size_t used = 5;
         for (size_t index = first; index < count && index < first + REFS_PER_GIT; index++) {
             arguments[used++] = names[index];
         }
@@ -179,8 +197,8 @@ static void answer_unreported(helper_push_spec *specs, size_t count, const char 
 
 static void send_chunk(helper *session, helper_push_spec *specs, size_t count) {
     char *texts[REFS_PER_GIT];
-    const char *arguments[REFS_PER_GIT + 4] = {"push", "--porcelain", session->url};
-    size_t used = 3;
+    const char *arguments[REFS_PER_GIT + 5] = {"push", "--porcelain", "--end-of-options", session->url};
+    size_t used = 4;
     for (size_t index = 0; index < count; index++) {
         texts[index] = cli_format("%s%s:%s", specs[index].force ? "+" : "", specs[index].source,
                                   specs[index].destination);

@@ -66,7 +66,7 @@ set(NAULA_CLI_SOURCES src/cli/cli_common.c src/cli/cli_platform.c src/cli/cli_co
     src/cli/cli_repo.c src/cli/command_new.c src/cli/command_adopt.c src/cli/command_add.c src/cli/command_retire.c)
 list(TRANSFORM NAULA_CLI_SOURCES PREPEND ${CMAKE_CURRENT_SOURCE_DIR}/)
 set(NAULA_HELPER_SOURCES src/helper/git_remote_naula.c src/helper/helper_protocol.c src/helper/helper_resolve.c
-    src/helper/helper_transfer.c src/helper/helper_push.c src/helper/helper_after.c)
+    src/helper/helper_transfer.c src/helper/helper_push.c src/helper/helper_after.c src/helper/helper_refs.c)
 list(TRANSFORM NAULA_HELPER_SOURCES PREPEND ${CMAKE_CURRENT_SOURCE_DIR}/)
 
 # The commands, shared by the naula program and git-remote-naula; each program links exactly one allocator itself.

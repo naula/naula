@@ -87,12 +87,22 @@ static naula_status find_repository(helper *session) {
     return NAULA_OK;
 }
 
+/** A configured remote's name, kept only when it can stand in a config key; git passes the url there otherwise. */
+static void keep_remote_name(helper *session, int count, char **values) {
+    const char *name = count == 3 ? values[1] : "";
+    size_t length = strspn(name, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_");
+    if (length > 0 && name[length] == '\0' && length < sizeof session->remote) {
+        snprintf(session->remote, sizeof session->remote, "%s", name);
+    }
+}
+
 static int start(helper *session, int count, char **values) {
     naula_refusal refusal = cli_fresh_refusal();
     if (count < 2 || count > 3) {
         fputs("usage: git-remote-naula <remote> [naula::git:<hex>], as git runs it\n", stderr);
         return CLI_USAGE;
     }
+    keep_remote_name(session, count, values);
     naula_status status = read_remote(values[count - 1], session->id_hex, &refusal);
     if (status == NAULA_OK) {
         status = find_repository(session);

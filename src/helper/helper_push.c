@@ -57,7 +57,7 @@ static naula_status hold_previous(const helper *session, const char *previous, c
                                   naula_refusal *refusal) {
     char *commit = cli_format("%s^{commit}", previous);
     const char *present[] = {"cat-file", "-e", commit, NULL};
-    const char *fetch[] = {"fetch", "--quiet", "--no-tags", session->url, destination, NULL};
+    const char *fetch[] = {"fetch", "--quiet", "--no-tags", "--end-of-options", session->url, destination, NULL};
     naula_run_result result;
     memset(&result, 0, sizeof result);
     naula_status status = commit == NULL ? NAULA_OUT_OF_MEMORY
@@ -195,6 +195,15 @@ void helper_push(helper *session, helper_push_spec *specs, size_t count) {
     if (session->git_dir == NULL) {
         naula_refuse(&refusal, "no-repository", "run git inside the repository the remote belongs to",
                      "git named no repository for the helper to push from");
+    }
+    for (size_t index = 0; status == NAULA_OK && index < count; index++) {
+        const helper_push_spec *spec = &specs[index];
+        if (!helper_ref_name_is_valid(spec->destination)) {
+            status = helper_refuse_ref_name(spec->destination, &refusal);
+        } else if (spec->source[0] != '\0' && !helper_ref_name_is_valid(spec->source) &&
+                   !helper_object_is_valid(spec->source)) {
+            status = helper_refuse_ref_name(spec->source, &refusal);
+        }
     }
     int working = 0;
     for (size_t index = 0; status == NAULA_OK && index < count; index++) {

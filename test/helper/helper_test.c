@@ -10,8 +10,12 @@
 #include "check.h"
 #include "cli_fixture.h"
 #include "naula/json.h"
+#include "naula/sha256.h"
 #include "naula/run.h"
 
+#if !defined(NAULA_FAKE_GIT_FOLDER) || !defined(NAULA_REAL_GIT)
+#error "NAULA_FAKE_GIT_FOLDER and NAULA_REAL_GIT name the stand-in git and the git it hands everything else to"
+#endif
 #ifndef NAULA_HELPER_FOLDER
 #error "NAULA_HELPER_FOLDER names the folder holding the test build of git-remote-naula"
 #endif
@@ -23,10 +27,10 @@
 #endif
 
 /**
- * Runs git with git-remote-naula on a PATH only this run sees, the case's forge, and `cache` as naula's cache (NULL
- * for the case's own); the answer stays in `here.last`, as a naula run's does.
+ * Runs git with git-remote-naula on a PATH only this run sees, the case's forge and cache, and `here.environment`;
+ * the answer stays in `here.last`, as a naula run's does.
  */
-static int git_through_helper_with_cache(const char *directory, const char *cache, const char *first, va_list more) {
+static int git_through_helper_with(const char *directory, const char *first, va_list more) {
     const char *arguments[24] = {"git", first};
     size_t count = 2;
     for (const char *each = va_arg(more, const char *); each != NULL && count < 23; each = va_arg(more, const char *)) {
@@ -41,13 +45,12 @@ static int git_through_helper_with_cache(const char *directory, const char *cach
     char banks[1100];
     snprintf(path, sizeof path, "PATH=%s" PATH_SEPARATOR "%s", NAULA_HELPER_FOLDER, inherited == NULL ? "" : inherited);
     snprintf(forge, sizeof forge, "NAULA_TEST_FORGE=%s/forge.json", here.folder);
-    if (cache == NULL) {
-        snprintf(cache_entry, sizeof cache_entry, "NAULA_CACHE=%s/cache", here.folder);
-    } else {
-        snprintf(cache_entry, sizeof cache_entry, "NAULA_CACHE=%s", cache);
-    }
+    snprintf(cache_entry, sizeof cache_entry, "NAULA_CACHE=%s/cache", here.folder);
     snprintf(banks, sizeof banks, "NAULA_MEMORY_BANKS=%s/banks", here.folder);
-    const char *environment[] = {path, forge, cache_entry, banks, FIXTURE_GIT_CEILING, "GIT_TERMINAL_PROMPT=0", NULL};
+    const char *environment[12] = {path, forge, cache_entry, banks, FIXTURE_GIT_CEILING, "GIT_TERMINAL_PROMPT=0"};
+    for (size_t index = 0; index < 4 && here.environment[index] != NULL; index++) {
+        environment[6 + index] = here.environment[index];
+    }
     naula_run_result_release(&here.last);
     if (!run_in(directory, arguments, environment, &here.last)) {
         return -1;
@@ -59,18 +62,12 @@ static int git_through_helper_with_cache(const char *directory, const char *cach
 static int git_through_helper(const char *directory, const char *first, ...) {
     va_list more;
     va_start(more, first);
-    int code = git_through_helper_with_cache(directory, NULL, first, more);
+    int code = git_through_helper_with(directory, first, more);
     va_end(more);
     return code;
 }
 
-static int git_through_helper_in_cache(const char *directory, const char *cache, const char *first, ...) {
-    va_list more;
-    va_start(more, first);
-    int code = git_through_helper_with_cache(directory, cache, first, more);
-    va_end(more);
-    return code;
-}
+
 
 static void expect_git(int code, int expected_zero, const char *label) {
     if ((code == 0) != expected_zero) {
@@ -143,21 +140,21 @@ static void clone_by_id_reaches_the_primary(void) {
     char hex[65];
     char remote[80];
     char app[1024];
-    char empty[1100];
     char unknown[1100];
     char elsewhere[1100];
     make_app_root(NULL, 1, root, checkout, hex);
     commit_file("app", "later.txt", "only the primary has this\n");
     path_in(app, "app");
     snprintf(remote, sizeof remote, "naula::git:%s", hex);
-    snprintf(empty, sizeof empty, "%s/empty-cache", here.folder);
     snprintf(unknown, sizeof unknown, "%s/unknown", here.folder);
     snprintf(elsewhere, sizeof elsewhere, "%s/elsewhere", here.folder);
-    expect_git(git_through_helper_in_cache(NULL, empty, "clone", "--quiet", remote, unknown, NULL), 0,
-               "a clone by an id nothing records");
+    expect_git(git_through_helper(NULL, "clone", "--quiet", remote, unknown, NULL), 0,
+               "a clone naming no home, though the cache holds records of the id");
     expect_output("no-homes-known", 1, "nothing names a home");
     expect_output("naula clone", 1, "the fix names naula clone");
-    expect_git(git_through_helper(NULL, "clone", "--quiet", remote, elsewhere, NULL), 1, "a clone by id");
+    expect_git(git_through_helper(NULL, "clone", "--quiet", "--config", "remote.origin.naula-at=forge:501", remote,
+                                  elsewhere, NULL),
+               1, "a clone by id naming its at");
     expect_same_revision(elsewhere, "HEAD", app, "refs/heads/main", 1, "the clone holds the primary's tip");
     expect_same_revision(elsewhere, "HEAD", served(502)->path, "refs/heads/main", 0, "not the mirror's");
 }
@@ -284,6 +281,107 @@ static void push_never_follows_a_primary_only_the_checkout_names(void) {
                          "the primary the cache confirmed takes the push");
 }
 
+/** Removes the record the case's cache keeps for `hex` under the `at` that `at_text` writes alone. */
+static void forget_record(const char *hex, const char *at_text) {
+    naula_sha256 hash;
+    char anchor[NAULA_SHA256_HEX_SIZE];
+    naula_sha256_start(&hash);
+    naula_sha256_add(&hash, (const uint8_t *)at_text, strlen(at_text));
+    naula_sha256_hex(&hash, anchor);
+    char record[1300];
+    snprintf(record, sizeof record, "%s/cache/identities/%s-%s.json", here.folder, hex, anchor);
+    CHECK(exists(record));
+    const char *arguments[] = {NAULA_CMAKE, "-E", "remove", record, NULL};
+    naula_run_result result;
+    if (run_in(NULL, arguments, NULL, &result)) {
+        naula_run_result_release(&result);
+    }
+    CHECK(!exists(record));
+}
+
+/**
+ * Another consumer of our id meets a copy first (a dependency naming the copy's number, read by naula check or
+ * siblings), so the cache keeps a record of our id whose primary is the copy, which holds our root and lists only
+ * itself. Our checkout's own record is gone. A fetch and a push of our checkout still reach our primary alone.
+ */
+static void fetch_and_push_never_follow_another_consumers_record(void) {
+    start_case();
+    char root[1024];
+    char checkout[1200];
+    char hex[65];
+    char file[TEXT_SIZE];
+    char work[1024];
+    char bare[1024];
+    char copy_tip[65];
+    char id[80];
+    make_app_root(NULL, 0, root, checkout, hex);
+    bare_clone("app", "copy.git");
+    path_in(work, "copy-work");
+    path_in(bare, "copy.git");
+    git(NULL, "clone", "--quiet", bare, work, NULL);
+    homes_file(file, "app", "mallory", NULL, NULL);
+    commit_file("copy-work", "repo.json", file);
+    git(work, "push", "--quiet", "origin", "main", NULL);
+    revision(bare, "refs/heads/main", copy_tip);
+    serve(702, "mallory", "app", "copy.git", NULL);
+    snprintf(id, sizeof id, "git:%s", hex);
+    expect_exit(naula("resolve", id, "--at", "forge:702", NULL), 0, "another consumer confirms the copy");
+    forget_record(hex, "forge:501");
+    commit_file("app", "later.txt", "only the primary has this\n");
+    expect_git(git_through_helper(checkout, "fetch", "--quiet", "origin", NULL), 1, "a fetch");
+    expect_same_revision(checkout, "refs/remotes/origin/main", served(501)->path, "refs/heads/main", 1,
+                         "the fetch reached our primary");
+    git(checkout, "merge", "--quiet", "--ff-only", "origin/main", NULL);
+    commit_in(checkout, "notes.txt", "ours\n");
+    expect_git(git_through_helper(checkout, "push", "--quiet", "origin", "main", NULL), 1, "a push");
+    expect_same_revision(checkout, "refs/heads/main", served(501)->path, "refs/heads/main", 1,
+                         "the push reached our primary");
+    char after[65];
+    revision(bare, "refs/heads/main", after);
+    check_text(after, copy_tip, "the copy took nothing");
+}
+
+/** Whether the file at `path` holds `text`. */
+static int file_holds(const char *path, const char *text) {
+    char content[TEXT_SIZE * 4];
+    read_text(path, content, sizeof content);
+    return strstr(content, text) != NULL;
+}
+
+/**
+ * A primary that advertises a name that is no ref, one git would read as an option, has its whole list refused: no
+ * git is run with that name, and nothing the option would do happens. git puts its exec path first on the PATH it
+ * hands the helper, so the stand-in git is that exec path; naula's own git calls never pass GIT_EXEC_PATH on.
+ */
+static void a_ref_name_that_reads_as_an_option_is_refused(void) {
+    start_case();
+    char root[1024];
+    char checkout[1200];
+    char hex[65];
+    char log_entry[1100];
+    char log_path[1100];
+    char real[1100];
+    char marker[1100];
+    char exec_path[1100];
+    make_app_root(NULL, 0, root, checkout, hex);
+    snprintf(exec_path, sizeof exec_path, "--exec-path=%s", NAULA_FAKE_GIT_FOLDER);
+    snprintf(log_path, sizeof log_path, "%s/fake-git.log", here.folder);
+    snprintf(log_entry, sizeof log_entry, "NAULA_FAKE_GIT_LOG=%s", log_path);
+    snprintf(real, sizeof real, "NAULA_REAL_GIT=%s", NAULA_REAL_GIT);
+    snprintf(marker, sizeof marker, "%s/pwned", here.folder);
+    write_text(log_path, "");
+    here.environment[0] = log_entry;
+    here.environment[1] = real;
+    here.environment[2] = "NAULA_FAKE_GIT_REF=--upload-pack=touch pwned";
+    expect_git(git_through_helper(checkout, exec_path, "fetch", "origin", NULL), 0,
+               "a fetch from a primary advertising an option");
+    here.environment[0] = NULL;
+    expect_output("ref-name-invalid", 1, "the name is refused");
+    CHECK(file_holds(log_path, "ls-remote"));
+    CHECK(!file_holds(log_path, "upload-pack"));
+    CHECK(!exists(marker));
+}
+
 typedef struct test_entry {
     const char *name;
     void (*run)(void);
@@ -298,6 +396,8 @@ static const test_entry tests[] = {
      push_reports_success_once_the_primary_has_it_and_warns_on_a_failed_mirror},
     {"helper_never_commits", helper_never_commits},
     {"push_never_follows_a_primary_only_the_checkout_names", push_never_follows_a_primary_only_the_checkout_names},
+    {"fetch_and_push_never_follow_another_consumers_record", fetch_and_push_never_follow_another_consumers_record},
+    {"a_ref_name_that_reads_as_an_option_is_refused", a_ref_name_that_reads_as_an_option_is_refused},
 };
 
 int main(int count, char **values) {

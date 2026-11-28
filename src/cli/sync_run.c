@@ -270,6 +270,23 @@ static char *parent_of(const char *path) {
     return slash == NULL ? NULL : cli_format("%.*s", (int)(slash - path), path);
 }
 
+/**
+ * Keeps the `at` the repo was resolved with as the remote's `naula-at`, the one record git-remote-naula reads: a
+ * record another consumer of the id wrote never decides where this checkout fetches from or pushes to.
+ */
+static naula_status record_at(const sync_repo *repo, const char *checkout, naula_refusal *refusal) {
+    naula_status status = NAULA_OK;
+    for (size_t index = 0; status == NAULA_OK && index < repo->at_count; index++) {
+        const char *arguments[] = {"config", "--add", "remote.origin.naula-at", repo->at[index], NULL};
+        naula_run_result result;
+        status = cli_git(checkout, arguments, &result, refusal);
+        if (status == NAULA_OK) {
+            naula_run_result_release(&result);
+        }
+    }
+    return status;
+}
+
 static naula_status clone_one(const char *root, sync_repo *repo, const char *checkout, naula_refusal *refusal) {
     const char *url = repo->resolved && repo->resolution.primary_repository.clone_url != NULL
                           ? repo->resolution.primary_repository.clone_url
@@ -305,6 +322,9 @@ static naula_status clone_one(const char *root, sync_repo *repo, const char *che
     }
     if (status == NAULA_OK) {
         naula_run_result_release(&result);
+        status = record_at(repo, checkout, refusal);
+    }
+    if (status == NAULA_OK) {
         printf("clone %s %s\n", repo->layout.name, checkout);
     }
     naula_memory_release(parent);

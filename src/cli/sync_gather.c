@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "cache_internal.h"
 #include "disk.h"
 #include "naula/git.h"
 #include "naula/home.h"
@@ -97,6 +98,7 @@ static void release_repo(sync_repo *repo) {
     naula_memory_release(repo->clone_url);
     naula_memory_release(repo->working_branch);
     naula_resolution_release(&repo->resolution);
+    naula_cache_release_texts(repo->at, repo->at_count);
     memset(repo, 0, sizeof *repo);
 }
 
@@ -477,7 +479,10 @@ static naula_status confirm_listed(cli_context *context, sync_model *model, sync
     reference.at = &repo->place;
     reference.at_count = 1;
     naula_refusal confirmed = cli_fresh_refusal();
-    naula_status status = cli_resolve(context, &reference, &repo->resolution, &confirmed);
+    naula_status status = naula_cache_normal_at(reference.at, reference.at_count, &repo->at, &repo->at_count);
+    if (status == NAULA_OK) {
+        status = cli_resolve(context, &reference, &repo->resolution, &confirmed);
+    }
     naula_memory_release(id_text);
     repo->resolved = status == NAULA_OK;
     if (status == NAULA_REFUSED || status == NAULA_NOT_FOUND) {
@@ -619,7 +624,10 @@ naula_status sync_gather_extra(cli_context *context, sync_model *model, const na
     }
     repo->layout.id = id;
     naula_refusal resolved = cli_fresh_refusal();
-    naula_status status = cli_resolve(context, reference, &repo->resolution, &resolved);
+    naula_status status = naula_cache_normal_at(reference->at, reference->at_count, &repo->at, &repo->at_count);
+    if (status == NAULA_OK) {
+        status = cli_resolve(context, reference, &repo->resolution, &resolved);
+    }
     repo->resolved = status == NAULA_OK;
     if (status == NAULA_REFUSED || status == NAULA_NOT_FOUND) {
         naula_refuse(refusal, "extra-unconfirmed", resolved.fix == NULL ? "run again once its homes confirm it" : resolved.fix,

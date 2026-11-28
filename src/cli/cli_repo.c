@@ -109,7 +109,7 @@ naula_status cli_remote_tip(const char *url, const char *branch, char tip[65], n
     if (ref == NULL) {
         return NAULA_OUT_OF_MEMORY;
     }
-    const char *arguments[] = {"ls-remote", url, ref, NULL};
+    const char *arguments[] = {"ls-remote", "--end-of-options", url, ref, NULL};
     naula_run_result result;
     naula_status status = cli_git(NULL, arguments, &result, refusal);
     naula_memory_release(ref);

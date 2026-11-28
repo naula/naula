@@ -322,7 +322,8 @@ naula_status naula_git_fetch_commits(const char *repository, const char *url, co
                      url == NULL ? "" : url);
         return NAULA_MALFORMED;
     }
-    const char *arguments[] = {"-c", "http.lowSpeedLimit=1", "-c", "http.lowSpeedTime=60", "fetch", "--quiet", "--no-tags", "--filter=tree:0", url, ref, NULL};
+    const char *arguments[] = {"-c", "http.lowSpeedLimit=1", "-c", "http.lowSpeedTime=60", "fetch", "--quiet", "--no-tags",
+                               "--filter=tree:0", "--end-of-options", url, ref, NULL};
     naula_run_result result;
     naula_status status = run_git_succeeding(repository, arguments, "fetch", &result, refusal);
     if (status == NAULA_OK) {

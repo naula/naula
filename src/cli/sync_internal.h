@@ -29,7 +29,10 @@ typedef struct sync_request {
     size_t rules_file_count;
 } sync_request;
 
-/** One repo of a held account, as its host and its checkout show it, owning every text it points at. */
+/**
+ * One repo of a held account, as its host and its checkout show it, owning every text it points at. `at` is the `at`
+ * it was resolved with, in its normal text form, which a checkout naula clones keeps as its remote's `naula-at`.
+ */
 typedef struct sync_repo {
     naula_layout_repo layout;
     naula_place place;
@@ -37,6 +40,8 @@ typedef struct sync_repo {
     char *working_branch;
     naula_resolution resolution;
     int resolved;
+    char **at;
+    size_t at_count;
 } sync_repo;
 
 /** A checkout found under the root, by the id its history gives. */

@@ -111,11 +111,15 @@ A C library and command line that lays out, identifies and renames git repos fro
   name is this repo when the id confirms there, or, for a host repo with no format 2 `repo.json` yet, when its own
   history gives our id; one that cannot be heard is `name-unverifiable`, a warning.
 - **The remote helper** (`git-remote-naula`, `src/helper`): git runs it for a remote written `naula::git:<hex>`, the
-  form `clone` and `sync` give every checkout. It resolves the id from the `at` the cache last confirmed a primary for,
-  ahead of the homes of the checkout's own `repo.json`, and refuses `no-homes-known`, naming `naula clone`, when
-  neither names one; since the helper never accepts a primary change, a `repo.json` naming other homes cannot move
-  where it fetches from or pushes to. It answers git's `fetch` and `push` by running git's own `ls-remote`, `fetch`
-  and `push` against the primary's clone url, so https goes through git's transport and its credential helpers.
+  form `clone` and `sync` give every checkout, keeping beside it the `at` the repo was resolved with as the remote's
+  `naula-at`. It resolves the id from that `at` alone, so it reads only that consumer's record and never one another
+  consumer of the id wrote; a remote without one (a `git clone` naming none with
+  `--config remote.origin.naula-at=<place>`) resolves from the homes of the checkout's own `repo.json`, and with
+  neither it refuses `no-homes-known`, naming `naula clone`. It never accepts a primary change. It answers git's
+  `fetch` and `push` by running git's own `ls-remote`, `fetch` and `push` against the primary's clone url, so https
+  goes through git's transport and its credential helpers; a ref the primary advertises or git asks for that is not
+  `HEAD` or a name under `refs/` that `git check-ref-format` takes is refused (`ref-name-invalid`) before any git sees
+  it, and every url naula hands git comes after `--end-of-options` or `--`.
   Before a push of the working branch (`development` where the primary has one or is given one, else its default
   branch) it refuses a rebase or replacement across the root (`id-changed`, the fork exception allowed) and a new
   `name` another repo holds under a home's account (`name-taken`, or `name-unverifiable` for a host that cannot be

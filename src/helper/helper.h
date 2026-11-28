@@ -27,13 +27,15 @@ typedef struct helper_push_spec {
 } helper_push_spec;
 
 /**
- * One run of the helper for one remote. git reads its answers from `protocol`; everything else naula prints goes to
+ * One run of the helper for one remote, `remote` its name or empty when git named it by its url alone. git reads its
+ * answers from `protocol`; everything else naula prints goes to
  * standard error. `git_dir` is the repository git named, NULL outside one, and `work_tree` the checkout around it,
  * NULL for a bare one. `refs` is what the primary held when git asked for the list.
  */
 typedef struct helper {
     FILE *protocol;
     char id_hex[65];
+    char remote[128];
     char *git_dir;
     char *work_tree;
     cli_arguments arguments;
@@ -56,10 +58,24 @@ int helper_serve(helper *session, FILE *input);
 naula_status helper_open_context(helper *session, naula_refusal *refusal);
 
 /**
- * Resolves the id once from the `at` the cache last confirmed a primary for, then the homes of the checkout's own
- * repo.json, refusing `no-homes-known` when neither names one; `url` is then the primary's clone url.
+ * Resolves the id once from the remote's `naula-at`, else from the homes of the checkout's own repo.json, refusing
+ * `no-homes-known` when neither names one; `url` is then the primary's clone url. No record the cache keeps for
+ * another `at` is read, so another consumer's first contact with a copy never steers this checkout.
  */
 naula_status helper_resolve(helper *session, naula_refusal *refusal);
+
+/**
+ * Whether git may be handed `name` as a ref: exactly `HEAD`, or a name starting with `refs/` that
+ * `git check-ref-format --allow-onelevel` takes. Every name a remote advertises or git asks for is judged by it
+ * before any git runs with it, so none can reach git as an option.
+ */
+int helper_ref_name_is_valid(const char *name);
+
+/** Whether `text` is an object id: 40 or 64 lowercase hex. */
+int helper_object_is_valid(const char *text);
+
+/** Refuses `ref-name-invalid` for `name`, answering NAULA_REFUSED. */
+naula_status helper_refuse_ref_name(const char *name, naula_refusal *refusal);
 
 /** Prints a refusal as naula does, `naula: <code>: <detail>` and its fix, on standard error. */
 void helper_print_refusal(const char *prefix, const naula_refusal *refusal);

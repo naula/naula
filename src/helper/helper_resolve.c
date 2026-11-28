@@ -1,7 +1,5 @@
-#include <stdlib.h>
 #include <string.h>
 
-#include "cache_internal.h"
 #include "helper.h"
 #include "naula/git.h"
 #include "naula/memory.h"
@@ -109,57 +107,60 @@ static naula_status places_from_homes(helper *session, place_list *list) {
     return status;
 }
 
-static int by_text(const void *left, const void *right) {
-    return strcmp(*(char *const *)left, *(char *const *)right);
-}
-
-static naula_status places_from_record(const identity_cache *record, place_list *list) {
-    for (size_t index = 0; index < record->at_count && list->count < PLACE_LIMIT; index++) {
-        naula_place *place = &list->places[list->count];
-        memset(place, 0, sizeof *place);
-        place->size = sizeof *place;
-        naula_refusal ignored = cli_fresh_refusal();
-        naula_status status = naula_place_parse(record->at[index], place, &ignored);
-        if (status == NAULA_OUT_OF_MEMORY) {
-            return status;
-        }
-        if (status == NAULA_OK && lists_place(list, place)) {
-            naula_place_release(place);
-        } else if (status == NAULA_OK) {
-            list->count++;
-        }
+/** One `naula-at` value of the remote: refused unless it is a place naula reads. */
+static naula_status add_recorded_place(place_list *list, const char *text, naula_refusal *refusal) {
+    if (list->count == PLACE_LIMIT) {
+        return NAULA_OK;
+    }
+    naula_place *place = &list->places[list->count];
+    memset(place, 0, sizeof *place);
+    place->size = sizeof *place;
+    naula_refusal heard = cli_fresh_refusal();
+    naula_status status = naula_place_parse(text, place, &heard);
+    if (status == NAULA_OUT_OF_MEMORY) {
+        return status;
+    }
+    if (status != NAULA_OK) {
+        naula_refuse(refusal, "remote-at-invalid", "write each naula-at of the remote as a place, such as github:123",
+                     "the remote's naula-at \"%.200s\" is no place: %s", text, heard.detail);
+        return NAULA_REFUSED;
+    }
+    if (lists_place(list, place)) {
+        naula_place_release(place);
+    } else {
+        list->count++;
     }
     return NAULA_OK;
 }
 
 /**
- * The `at` of the first record the cache keeps for the id that confirmed a primary, records taken in name order. It
- * comes first in the `at`, ahead of the checkout's homes, so the primary that record confirmed stays the anchor: a
- * repo.json naming other homes cannot move the primary without the acceptance the helper never gives.
+ * The `at` naula kept as the remote's `naula-at` when it cloned the checkout, or a person gave with
+ * `git clone --config`: the only record of the id the helper takes, since one another consumer wrote may name a copy.
  */
-static naula_status places_from_cache(helper *session, place_list *list) {
-    char **anchors = NULL;
-    size_t count = 0;
-    naula_status status = naula_cache_other_anchors(session->context.cache_directory, session->id_hex, "", &anchors,
-                                                    &count);
+static naula_status places_from_remote(helper *session, place_list *list, naula_refusal *refusal) {
+    if (session->git_dir == NULL || session->remote[0] == '\0') {
+        return NAULA_OK;
+    }
+    char *key = cli_format("remote.%s.naula-at", session->remote);
+    const char *arguments[] = {"config", "--get-all", key, NULL};
+    naula_run_result result;
+    memset(&result, 0, sizeof result);
+    naula_status status = key == NULL ? NAULA_OUT_OF_MEMORY
+                                      : naula_git_run(session->git_dir, arguments, NULL, 0, &result, refusal);
+    naula_memory_release(key);
     if (status != NAULA_OK) {
         return status;
     }
-    qsort(anchors, count, sizeof *anchors, by_text);
-    int taken = 0;
-    for (size_t index = 0; status == NAULA_OK && !taken && index < count; index++) {
-        identity_cache record;
-        memset(&record, 0, sizeof record);
-        char problem[NAULA_CACHE_PROBLEM_SIZE] = "";
-        status = naula_cache_read(session->context.cache_directory, session->id_hex, anchors[index], NULL, 0, &record,
-                                  problem);
-        if (status == NAULA_OK && record.present && record.has_primary) {
-            status = places_from_record(&record, list);
-            taken = 1;
-        }
-        naula_cache_release(&record);
+    for (char *line = result.exit_code == 0 ? result.output : ""; status == NAULA_OK && *line != '\0';) {
+        size_t length = strcspn(line, "\r\n");
+        char saved = line[length];
+        line[length] = '\0';
+        status = length == 0 ? NAULA_OK : add_recorded_place(list, line, refusal);
+        line[length] = saved;
+        line += length;
+        line += strspn(line, "\r\n");
     }
-    naula_cache_release_texts(anchors, count);
+    naula_run_result_release(&result);
     return status;
 }
 
@@ -202,14 +203,17 @@ naula_status helper_resolve(helper *session, naula_refusal *refusal) {
     }
     if (status == NAULA_OK) {
         list->count = 0;
-        status = places_from_cache(session, list);
+        status = places_from_remote(session, list, refusal);
     }
-    if (status == NAULA_OK) {
+    if (status == NAULA_OK && list->count == 0) {
         status = places_from_homes(session, list);
     }
     if (status == NAULA_OK && list->count == 0) {
-        naula_refuse(refusal, "no-homes-known", "clone the repo once with naula clone <home>, which records its homes",
-                     "neither the checkout's repo.json nor the cache names a home of git:%s", session->id_hex);
+        naula_refuse(refusal, "no-homes-known",
+                     "clone it with naula clone <home>, which records where it lives, or name a home: git clone "
+                     "--config remote.origin.naula-at=<provider>:<number> naula::git:<hex>",
+                     "neither the remote's naula-at nor the checkout's repo.json names a home of git:%s",
+                     session->id_hex);
         status = NAULA_REFUSED;
     }
     if (status == NAULA_OK) {

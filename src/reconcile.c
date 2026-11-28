@@ -211,7 +211,8 @@ static naula_status read_history(reconciler *subject, const char *ref, naula_ref
     release_history(subject);
     char limit[16];
     snprintf(limit, sizeof limit, "%d", HISTORY_LIMIT);
-    const char *arguments[] = {"log", "--first-parent", "--format=%H", "-n", limit, ref, "--", "repo.json", NULL};
+    const char *arguments[] = {"log", "--first-parent", "--format=%H", "-n", limit, "--end-of-options", ref, "--",
+                               "repo.json", NULL};
     char *output = NULL;
     naula_status status = git_output(subject->repository, arguments, &output, refusal);
     if (status != NAULA_OK) {
@@ -803,7 +804,7 @@ static naula_status read_wanted(reconciler *subject, naula_refusal *refusal) {
     }
     char refspec[300];
     snprintf(refspec, sizeof refspec, "refs/heads/%s", subject->serving.branch);
-    const char *fetch[] = {"fetch", "--quiet", "--no-tags", url, refspec, NULL};
+    const char *fetch[] = {"fetch", "--quiet", "--no-tags", "--end-of-options", url, refspec, NULL};
     const char *head[] = {"rev-parse", "--verify", "FETCH_HEAD^{commit}", NULL};
     char *output = NULL;
     naula_status status = git_output(subject->repository, fetch, &output, refusal);
@@ -1228,7 +1229,7 @@ static naula_status fetch_every_ref(reconciler *subject, naula_refusal *refusal)
         return NAULA_OK;
     }
     drop_temporary_refs(subject);
-    const char *fetch[] = {"fetch", "--quiet", "--no-tags", subject->serving.repository.clone_url,
+    const char *fetch[] = {"fetch", "--quiet", "--no-tags", "--end-of-options", subject->serving.repository.clone_url,
                            "+refs/heads/*:refs/naula-reconcile/heads/*", "+refs/tags/*:refs/naula-reconcile/tags/*",
                            NULL};
     naula_status status = run_quietly(subject, fetch, refusal);
@@ -1258,7 +1259,7 @@ static void push_home(reconciler *subject, planned_home *home) {
     naula_run_result result;
     memset(&result, 0, sizeof result);
     if (status == NAULA_OK) {
-        const char *push[] = {"push", "--porcelain", repository.clone_url,
+        const char *push[] = {"push", "--porcelain", "--end-of-options", repository.clone_url,
                               "refs/naula-reconcile/heads/*:refs/heads/*", "refs/naula-reconcile/tags/*:refs/tags/*",
                               NULL};
         status = naula_git_run(subject->repository, push, NULL, 0, &result, &refusal);

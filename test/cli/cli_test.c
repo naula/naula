@@ -367,6 +367,12 @@ static void clone_names_the_folder_by_twelve_hex(void) {
         check_text(result.output, expected, "the remote names the id");
         naula_run_result_release(&result);
     }
+    const char *recorded[] = {"git", "config", "--get-all", "remote.origin.naula-at", NULL};
+    if (run_in(path, recorded, NULL, &result)) {
+        result.output[strcspn(result.output, "\r\n")] = '\0';
+        check_text(result.output, "forge:301", "the remote keeps the at the repo was resolved with");
+        naula_run_result_release(&result);
+    }
     expect_exit(naula("sync", "--root", root, NULL), 0, "a sync after the clone");
     expect_output("clone ", 0, "the kept repo is not cloned again");
 }
