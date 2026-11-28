@@ -2553,73 +2553,36 @@ static long long clock_milliseconds(void) {
 #endif
 }
 
-#define SUBFOLDER_WRITERS 4
-#define SUBFOLDER_SECONDS 60
-#define SUBFOLDER_ROUNDS 5
+#define SUBFOLDER_REFILL_LIMIT (DISK_REMOVAL_REFILL_PASSES * 8)
 
-typedef struct subfolder_writer {
+/** The folder a removal empties, refilled with one new subfolder each time the removal enters one of them. */
+typedef struct subfolder_refill {
     char folder[PATH_SIZE];
-    int number;
-    volatile int *removal_returned;
-    long made;
-} subfolder_writer;
+    int made;
+} subfolder_refill;
 
-/** Makes a new subfolder under a name never used before, as fast as it can, until the removal returns or time is up. */
-static void keep_making_subfolders(subfolder_writer *writer) {
-    time_t deadline = time(NULL) + SUBFOLDER_SECONDS;
-    for (long index = 0; !*writer->removal_returned && time(NULL) < deadline; index++) {
-        char path[PATH_SIZE + 64];
-        snprintf(path, sizeof path, "%s/s%d-%08ld", writer->folder, writer->number, index);
-#ifdef _WIN32
-        writer->made += CreateDirectoryA(path, NULL) ? 1 : 0;
-#else
-        writer->made += mkdir(path, 0777) == 0 ? 1 : 0;
-#endif
+/**
+ * Makes one new subfolder as the removal enters each, so every listing after the first finds exactly one, whatever
+ * the machine's speed. It stops well past the bound, so a removal that never stops still ends.
+ */
+static void make_one_more_subfolder(disk_test_point point, const char *name, void *context) {
+    subfolder_refill *refill = context;
+    if (point != DISK_TEST_BEFORE_ENTRY_OPEN || strncmp(name, "sub-", 4) != 0 ||
+        refill->made >= SUBFOLDER_REFILL_LIMIT) {
+        return;
     }
+    char path[PATH_SIZE + 32];
+    snprintf(path, sizeof path, "%s/sub-%04d", refill->folder, ++refill->made);
+    make_folder(path);
 }
 
-#ifdef _WIN32
-static DWORD WINAPI subfolder_thread(LPVOID context) {
-    keep_making_subfolders(context);
-    return 0;
-}
-#else
-static void *subfolder_thread(void *context) {
-    keep_making_subfolders(context);
-    return NULL;
-}
-#endif
-
-static naula_status remove_clone_while_making_subfolders(subfolder_writer *writers, volatile int *removal_returned) {
-    plan_start();
-    plan_add(NAULA_REMOVE_CLONE, at("clone"), NULL, NULL);
-#ifdef _WIN32
-    HANDLE threads[SUBFOLDER_WRITERS];
-    for (int index = 0; index < SUBFOLDER_WRITERS; index++) {
-        threads[index] = CreateThread(NULL, 0, subfolder_thread, &writers[index], 0, NULL);
-    }
-    naula_status status = apply_plan();
-    *removal_returned = 1;
-    WaitForMultipleObjects(SUBFOLDER_WRITERS, threads, TRUE, INFINITE);
-    for (int index = 0; index < SUBFOLDER_WRITERS; index++) {
-        CloseHandle(threads[index]);
-    }
-#else
-    pthread_t threads[SUBFOLDER_WRITERS];
-    for (int index = 0; index < SUBFOLDER_WRITERS; index++) {
-        pthread_create(&threads[index], NULL, subfolder_thread, &writers[index]);
-    }
-    naula_status status = apply_plan();
-    *removal_returned = 1;
-    for (int index = 0; index < SUBFOLDER_WRITERS; index++) {
-        pthread_join(threads[index], NULL);
-    }
-#endif
-    return status;
-}
-
-/** 1 when the removal stopped as `folder-refills` and its resume finished; every round must return well in time. */
-static int subfolder_round(int round) {
+/**
+ * Another program makes a new subfolder in a folder of the clone each time the removal enters one. Each is entered
+ * and removed, and the folder's listing is carried on after it rather than read again, so the folder is refilled only
+ * between whole listings: the removal stops as `folder-refills` once DISK_REMOVAL_REFILL_PASSES of them found one,
+ * long before the program would stop, and its resume finishes once it has.
+ */
+static void a_folder_refilled_with_new_subfolders_stops_well_before_its_writers(void) {
     fresh("refill-folders");
     make_checkout(at("clone"), "clone");
     make_folder(at("clone/refill"));
@@ -2628,49 +2591,25 @@ static int subfolder_round(int round) {
         snprintf(name, sizeof name, "clone/refill/f%03d", index);
         write_text(at(name), "x");
     }
-    volatile int removal_returned = 0;
-    subfolder_writer writers[SUBFOLDER_WRITERS];
-    for (int index = 0; index < SUBFOLDER_WRITERS; index++) {
-        memset(&writers[index], 0, sizeof writers[index]);
-        compose(writers[index].folder, at("clone/refill"), NULL);
-        writers[index].number = index;
-        writers[index].removal_returned = &removal_returned;
-    }
-    long long started = clock_milliseconds();
-    naula_status status = remove_clone_while_making_subfolders(writers, &removal_returned);
-    long long took = clock_milliseconds() - started;
-    long made = 0;
-    for (int index = 0; index < SUBFOLDER_WRITERS; index++) {
-        made += writers[index].made;
-    }
-    printf("a_folder_refilled_with_new_subfolders_stops_well_before_its_writers: round %d answered %d %s after "
-           "%lld ms, the writers made %ld folders\n",
-           round, (int)status, status == NAULA_OK ? "" : refusal.code, took, made);
-    int stopped = status == NAULA_REFUSED && strcmp(refusal.code, "folder-refills") == 0;
-    CHECK(stopped || status == NAULA_OK);
-    CHECK(took < SUBFOLDER_SECONDS * 1000 / 2);
+    make_folder(at("clone/refill/sub-0000"));
+    subfolder_refill refill;
+    memset(&refill, 0, sizeof refill);
+    compose(refill.folder, at("clone/refill"), NULL);
+    plan_start();
+    plan_add(NAULA_REMOVE_CLONE, at("clone"), NULL, NULL);
+    naula_disk_test_hook(make_one_more_subfolder, &refill);
+    naula_status status = apply_plan();
+    naula_disk_test_hook(NULL, NULL);
+    printf("a_folder_refilled_with_new_subfolders_stops_well_before_its_writers: answered %d %s after %d subfolders\n",
+           (int)status, status == NAULA_OK ? "" : refusal.code, refill.made);
+    CHECK(refused_with(status, "folder-refills"));
+    CHECK(refill.made <= DISK_REMOVAL_REFILL_PASSES);
+    CHECK(kind_at(at("clone/refill")) == 1);
     char *journal_file = unfinished_journal();
-    CHECK(stopped == (journal_file != NULL));
-    if (journal_file != NULL) {
-        CHECK(resume(journal_file) == NAULA_OK);
-    }
+    CHECK(journal_file != NULL && resume(journal_file) == NAULA_OK);
     CHECK(kind_at(at("clone")) == 0);
     naula_memory_release(journal_file);
     finish("refill-folders");
-    return stopped;
-}
-
-/**
- * Other programs keep making new subfolders in a folder of the clone. Each is entered and removed, and the folder's
- * listing is carried on after it rather than read again, so a writer can only refill it between whole listings: the
- * removal stops as `folder-refills` long before the writers stop, never chasing them.
- */
-static void a_folder_refilled_with_new_subfolders_stops_well_before_its_writers(void) {
-    int stopped = 0;
-    for (int round = 0; round < SUBFOLDER_ROUNDS && !stopped; round++) {
-        stopped = subfolder_round(round);
-    }
-    CHECK(stopped);
 }
 
 #define WIDE_SUBFOLDERS 4000
