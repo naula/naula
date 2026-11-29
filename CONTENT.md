@@ -112,7 +112,8 @@ A C library and command line that lays out, identifies and renames git repos fro
   history gives our id; one that cannot be heard is `name-unverifiable`, a warning.
 - **The remote helper** (`git-remote-naula`, `src/helper`): git runs it for a remote written `naula::git:<hex>`, the
   form `clone` and `sync` give every checkout, keeping beside it the `at` the repo was resolved with as the remote's
-  `naula-at`. It resolves the id from that `at` alone, so it reads only that consumer's record and never one another
+  `naula-at` (for a repo placed from its host alone, the place its host listed it at; naula sets no `naula::` remote
+  without one, `at-unknown`). It resolves the id from that `at` alone, so it reads only that consumer's record and never one another
   consumer of the id wrote; a remote without one (a `git clone` naming none with
   `--config remote.origin.naula-at=<place>`) resolves from the homes of the checkout's own `repo.json`, and with
   neither it refuses `no-homes-known`, naming `naula clone`. It never accepts a primary change. It answers git's

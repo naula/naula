@@ -2044,6 +2044,59 @@ static void sync_writes_metadata_only_into_a_home_the_run_may_write(void) {
     CHECK(log_holds("topics 301 1") == 0);
 }
 
+/** Every checkout under `root` whose remote is naula's carries the `naula-at` git-remote-naula reads. */
+static void expect_naula_at(const char *root, const char *hex, const char *label) {
+    char relative[128];
+    char path[1200];
+    checkout_of(hex, relative, NULL);
+    snprintf(path, sizeof path, "%s/%s", root, relative);
+    const char *remote[] = {"git", "remote", "get-url", "origin", NULL};
+    naula_run_result result;
+    int naula_remote = 0;
+    if (run_in(path, remote, NULL, &result)) {
+        naula_remote = result.exit_code == 0 && strncmp(result.output, "naula::", 7) == 0;
+        naula_run_result_release(&result);
+    }
+    if (!naula_remote) {
+        fprintf(stderr, "%s: %s has no naula remote\n", label, path);
+        check_failures++;
+        return;
+    }
+    const char *recorded[] = {"git", "config", "--get-all", "remote.origin.naula-at", NULL};
+    if (run_in(path, recorded, NULL, &result)) {
+        if (result.exit_code != 0 || strncmp(result.output, "forge:", 6) != 0) {
+            fprintf(stderr, "%s: %s keeps no naula-at\n", label, path);
+            check_failures++;
+        }
+        naula_run_result_release(&result);
+    }
+}
+
+static void every_naula_remote_naula_sets_carries_naula_at(void) {
+    start_case();
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    char root[1024];
+    make_orgs(alpha, beta_app, gamma);
+    const char *plain_files[] = {"README.md", "a repo with no repo.json\n", NULL};
+    make_repo("alpha-plain", plain_files);
+    serve(103, "alpha", "plain", "alpha-plain", "\"tools\"");
+    char path[1024];
+    char tool[65];
+    char plain[65];
+    path_in(path, "alpha-tool");
+    root_commit(path, tool);
+    path_in(path, "alpha-plain");
+    root_commit(path, plain);
+    init_root(root);
+    expect_output("note unadopted", 1, "the plain repo is placed from its host");
+    expect_naula_at(root, alpha, "the org's declaring repo");
+    expect_naula_at(root, tool, "an adopted repo");
+    expect_naula_at(root, plain, "an unadopted repo placed from its host");
+}
+
+
 typedef struct test_entry {
     const char *name;
     void (*run)(void);
@@ -2127,6 +2180,7 @@ static const test_entry tests[] = {
     {"sync_never_serves_from_a_dropped_home_never_accepted", sync_never_serves_from_a_dropped_home_never_accepted},
     {"sync_writes_metadata_only_into_a_home_the_run_may_write",
      sync_writes_metadata_only_into_a_home_the_run_may_write},
+    {"every_naula_remote_naula_sets_carries_naula_at", every_naula_remote_naula_sets_carries_naula_at},
 };
 
 int main(int count, char **values) {

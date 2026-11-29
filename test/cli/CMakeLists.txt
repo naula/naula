@@ -72,7 +72,8 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         sync_pushes_into_a_home_outside_the_root_only_once_accepted
         sync_pushes_into_a_held_accounts_home_without_acceptance transfer_refuses_a_source_never_accepted
         sync_never_serves_from_a_dropped_home_never_accepted sync_never_accepts_a_home_it_only_found
-        sync_writes_metadata_only_into_a_home_the_run_may_write)
+        sync_writes_metadata_only_into_a_home_the_run_may_write
+        every_naula_remote_naula_sets_carries_naula_at)
     add_test(NAME cli/${name} COMMAND cli_test ${name})
     set_tests_properties(cli/${name} PROPERTIES TIMEOUT 300 ENVIRONMENT "${NAULA_CLI_ENVIRONMENT}")
 endforeach()

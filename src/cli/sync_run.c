@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "cache_internal.h"
 #include "naula/git.h"
 #include "naula/memory.h"
 #include "repo_file_internal.h"
@@ -271,6 +272,25 @@ static char *parent_of(const char *path) {
 }
 
 /**
+ * A repo naula placed from its host alone, unadopted or archived, was never resolved and has no `at`: the place its
+ * host listed it at is where it was read from, and without one naula sets no `naula::` remote at all.
+ */
+static naula_status settle_at(sync_repo *repo, naula_refusal *refusal) {
+    if (repo->at_count > 0) {
+        return NAULA_OK;
+    }
+    naula_status status = repo->place.kind == NAULA_HOME_PROVIDER
+                              ? naula_cache_normal_at(&repo->place, 1, &repo->at, &repo->at_count)
+                              : NAULA_OK;
+    if (status == NAULA_OK && repo->at_count == 0) {
+        naula_refuse(refusal, "at-unknown", "clone the repo by its id with --at <provider>:<number>",
+                     "%s was found at no place naula could keep as its remote's naula-at", repo->layout.name);
+        return NAULA_REFUSED;
+    }
+    return status;
+}
+
+/**
  * Keeps the `at` the repo was resolved with as the remote's `naula-at`, the one record git-remote-naula reads: a
  * record another consumer of the id wrote never decides where this checkout fetches from or pushes to.
  */
@@ -303,6 +323,9 @@ static naula_status clone_one(const char *root, sync_repo *repo, const char *che
         naula_refuse(refusal, "path-outside-root", "lay the repo out below the root", "%s is not below the root %s",
                      parent, root);
         status = NAULA_REFUSED;
+    }
+    if (status == NAULA_OK) {
+        status = settle_at(repo, refusal);
     }
     if (status == NAULA_OK) {
         status = cli_make_folders_below(root, parent + root_length + 1, refusal);
