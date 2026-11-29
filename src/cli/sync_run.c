@@ -2,7 +2,6 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "cache_internal.h"
 #include "naula/git.h"
 #include "naula/memory.h"
 #include "repo_file_internal.h"
@@ -272,22 +271,18 @@ static char *parent_of(const char *path) {
 }
 
 /**
- * A repo naula placed from its host alone, unadopted or archived, was never resolved and has no `at`: the place its
- * host listed it at is where it was read from, and without one naula sets no `naula::` remote at all.
+ * Only a repo naula resolved gets a `naula::` remote: git-remote-naula serves a checkout from the confirmed homes of
+ * its file, which a repo placed from its host alone, unadopted or archived, does not have, so its checkout keeps the
+ * host's url. A resolved repo with no `at` to keep as its remote's `naula-at` is refused before it is cloned.
  */
-static naula_status settle_at(sync_repo *repo, naula_refusal *refusal) {
-    if (repo->at_count > 0) {
-        return NAULA_OK;
-    }
-    naula_status status = repo->place.kind == NAULA_HOME_PROVIDER
-                              ? naula_cache_normal_at(&repo->place, 1, &repo->at, &repo->at_count)
-                              : NAULA_OK;
-    if (status == NAULA_OK && repo->at_count == 0) {
+static naula_status choose_remote(const sync_repo *repo, int *naula_remote, naula_refusal *refusal) {
+    *naula_remote = repo->resolved;
+    if (*naula_remote && repo->at_count == 0) {
         naula_refuse(refusal, "at-unknown", "clone the repo by its id with --at <provider>:<number>",
-                     "%s was found at no place naula could keep as its remote's naula-at", repo->layout.name);
+                     "%s was resolved with no place naula could keep as its remote's naula-at", repo->layout.name);
         return NAULA_REFUSED;
     }
-    return status;
+    return NAULA_OK;
 }
 
 /**
@@ -324,8 +319,9 @@ static naula_status clone_one(const char *root, sync_repo *repo, const char *che
                      parent, root);
         status = NAULA_REFUSED;
     }
+    int naula_remote = 0;
     if (status == NAULA_OK) {
-        status = settle_at(repo, refusal);
+        status = choose_remote(repo, &naula_remote, refusal);
     }
     if (status == NAULA_OK) {
         status = cli_make_folders_below(root, parent + root_length + 1, refusal);
@@ -340,10 +336,12 @@ static naula_status clone_one(const char *root, sync_repo *repo, const char *che
     }
     if (status == NAULA_OK) {
         naula_run_result_release(&result);
-        status = cli_git(checkout, rename_remote, &result, refusal);
+        status = naula_remote ? cli_git(checkout, rename_remote, &result, refusal) : NAULA_OK;
+        if (status == NAULA_OK && naula_remote) {
+            naula_run_result_release(&result);
+        }
     }
-    if (status == NAULA_OK) {
-        naula_run_result_release(&result);
+    if (status == NAULA_OK && naula_remote) {
         status = record_at(repo, checkout, refusal);
     }
     if (status == NAULA_OK) {

@@ -2093,7 +2093,21 @@ static void every_naula_remote_naula_sets_carries_naula_at(void) {
     expect_output("note unadopted", 1, "the plain repo is placed from its host");
     expect_naula_at(root, alpha, "the org's declaring repo");
     expect_naula_at(root, tool, "an adopted repo");
-    expect_naula_at(root, plain, "an unadopted repo placed from its host");
+    char relative[128];
+    checkout_of(plain, relative, NULL);
+    snprintf(path, sizeof path, "%s/%s", root, relative);
+    const char *remote[] = {"git", "remote", "get-url", "origin", NULL};
+    naula_run_result result;
+    if (run_in(path, remote, NULL, &result)) {
+        CHECK(result.exit_code == 0 && strncmp(result.output, "naula::", 7) != 0);
+        naula_run_result_release(&result);
+    }
+    commit_file("alpha-plain", "second.txt", "2\n");
+    const char *fetch[] = {"git", "fetch", "--quiet", "origin", NULL};
+    if (run_in(path, fetch, NULL, &result)) {
+        CHECK(result.exit_code == 0);
+        naula_run_result_release(&result);
+    }
 }
 
 
