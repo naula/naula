@@ -134,3 +134,7 @@ target_compile_definitions(layout_apply_test PRIVATE NAULA_TEST_HOOKS NAULA_TEST
 if(NAULA_COMMAND_LINE)
     add_subdirectory(cli)
 endif()
+
+naula_test(custody_attack_test fake_forge.c fake_cache.c)
+target_link_libraries(custody_attack_test PRIVATE naula_test_hooks naula_allocator)
+target_compile_definitions(custody_attack_test PRIVATE NAULA_TEST_SCRATCH="${CMAKE_CURRENT_BINARY_DIR}")
