@@ -22,3 +22,9 @@ jobs:
       cmake_configure: '-S . -B build -DCMAKE_BUILD_TYPE=Release'
       cmake_build: '--build build --config Release'
       cmake_test: 'ctest --test-dir build --output-on-failure -C Release -j $(getconf _NPROCESSORS_ONLN)'
+
+  promote:
+    needs: [debug, release]
+    uses: intisy/workflows/.github/workflows/promote.yml@main
+    permissions:
+      contents: write
