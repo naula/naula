@@ -174,14 +174,14 @@ static naula_status forge_contains(void *context, const char *host, uint64_t num
     return forge_unsupported(refusal);
 }
 
-static naula_status forge_parent_count(void *context, const char *host, uint64_t number, const char *commit,
-                                       const char *token, size_t *count, naula_refusal *refusal) {
+static naula_status forge_commit(void *context, const char *host, uint64_t number, const char *ref, const char *token,
+                                 naula_commit *out, naula_refusal *refusal) {
     (void)context;
     (void)host;
     (void)number;
-    (void)commit;
+    (void)ref;
     (void)token;
-    *count = 0;
+    (void)out;
     return forge_unsupported(refusal);
 }
 
@@ -467,7 +467,7 @@ static naula_status forge_write_metadata(void *context, const char *host, uint64
 
 static const naula_provider forge_provider = {
     sizeof(naula_provider), "forge",          NULL,           forge_describe,      forge_lookup,
-    forge_find,             forge_read_file,  forge_contains, forge_parent_count,  forge_list_repos,
+    forge_find,             forge_read_file,  forge_contains, forge_commit,  forge_list_repos,
     forge_release_index,    forge_create,     forge_rename,   forge_transfer,      forge_archive,
     forge_read_metadata,    forge_write_metadata,
 };

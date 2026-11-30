@@ -235,11 +235,11 @@ static naula_status fill_web_home(const cJSON *item, cache_home *home, int *vali
     return NAULA_OK;
 }
 
-static const char *const state_words[] = {"", "confirmed", "guard"};
+static const char *const state_words[] = {"", "admitted", "guard"};
 
 static int read_state(const cJSON *item, cache_state *state) {
     const char *word = naula_forge_text_member(item, "state");
-    for (int known = CACHE_CONFIRMED; word != NULL && known <= CACHE_GUARD; known++) {
+    for (int known = CACHE_ADMITTED; word != NULL && known <= CACHE_GUARD; known++) {
         if (strcmp(word, state_words[known]) == 0) {
             *state = (cache_state)known;
             return 1;
@@ -249,16 +249,16 @@ static int read_state(const cJSON *item, cache_state *state) {
 }
 
 static naula_status read_home(const cJSON *item, cache_home *home, int *valid) {
-    double confirmed = 0;
+    double seen = 0;
     const char *etag = NULL;
     *valid = 0;
     home->place.size = sizeof home->place;
     const char *provider = cJSON_IsObject(item) ? naula_forge_text_member(item, "provider") : NULL;
-    if (!is_word_text(provider) || !read_whole_number(item, "confirmed", &confirmed) ||
+    if (!is_word_text(provider) || !read_whole_number(item, "seen", &seen) ||
         !optional_text(item, "etag", &etag) || !read_state(item, &home->state)) {
         return NAULA_OK;
     }
-    home->confirmed = (int64_t)confirmed;
+    home->seen = (int64_t)seen;
     naula_status status = strcmp(provider, "web") == 0 ? fill_web_home(item, home, valid)
                                                         : fill_provider_home(item, provider, home, valid);
     if (status == NAULA_OK && *valid && etag != NULL) {
@@ -336,17 +336,22 @@ static int names_the_id(const cJSON *json, const char *hex) {
     return id != NULL && strncmp(id, "git:", 4) == 0 && strcmp(id + 4, hex) == 0;
 }
 
-static int primary_fits(const identity_cache *cache, int has_primary) {
-    int any_confirmed = 0;
-    for (size_t entry = 0; entry < cache->count; entry++) {
-        any_confirmed |= cache->homes[entry].state == CACHE_CONFIRMED;
+static int is_commit_text(const char *text) {
+    size_t length = text == NULL ? 0 : strlen(text);
+    if (length != 40 && length != 64) {
+        return 0;
     }
-    return any_confirmed == has_primary && (!has_primary || cache->homes[cache->primary].state == CACHE_CONFIRMED);
+    for (size_t index = 0; index < length; index++) {
+        char letter = text[index];
+        if (!((letter >= '0' && letter <= '9') || (letter >= 'a' && letter <= 'f'))) {
+            return 0;
+        }
+    }
+    return 1;
 }
 
 static naula_status read_record(const cJSON *json, const char *hex, char *const *at, size_t at_count,
                                 identity_cache *cache, char *problem) {
-    double primary = 0;
     if (!names_the_id(json, hex)) {
         say(problem, "the cache record for git:%s names another id and was ignored", hex);
         return NAULA_OK;
@@ -366,20 +371,24 @@ static naula_status read_record(const cJSON *json, const char *hex, char *const 
         say(problem, "the cache record for git:%s was written for another at; it was ignored and is kept", hex);
         return NAULA_OK;
     }
-    int has_primary = cJSON_GetObjectItemCaseSensitive(json, "primary") != NULL;
+    const char *tip = naula_forge_text_member(json, "tip");
+    const char *stated = naula_forge_text_member(json, "stated");
+    const char *line = naula_forge_text_member(json, "line");
+    const char *first_root = naula_forge_text_member(json, "root");
     status = read_homes(json, "homes", cache, &valid);
-    if (status == NAULA_OK && valid && has_primary) {
-        valid = read_whole_number(json, "primary", &primary) && primary < (double)cache->count;
+    valid = valid && is_commit_text(tip) && is_commit_text(line) && is_commit_text(first_root) && stated != NULL && (stated[0] == '\0' || is_commit_text(stated));
+    if (status == NAULA_OK && !valid) {
+        say(problem, "the cache record for git:%s holds a home or true tip naula cannot read and was ignored", hex);
     }
-    cache->primary = (size_t)primary;
-    cache->has_primary = has_primary;
-    if (status == NAULA_OK && (!valid || !primary_fits(cache, has_primary))) {
-        say(problem, "the cache record for git:%s holds a home or primary naula cannot read and was ignored", hex);
-    }
-    if (status != NAULA_OK || !valid || !primary_fits(cache, has_primary)) {
+    if (status != NAULA_OK || !valid) {
         naula_cache_release(cache);
         return status;
     }
+    snprintf(cache->tip, sizeof cache->tip, "%s", tip);
+    snprintf(cache->stated, sizeof cache->stated, "%s", stated);
+    cache->stated_known = 1;
+    snprintf(cache->line, sizeof cache->line, "%s", line);
+    snprintf(cache->root, sizeof cache->root, "%s", first_root);
     cache->present = 1;
     return NAULA_OK;
 }
@@ -442,14 +451,14 @@ static int add_home(cJSON *list, const cache_home *home) {
     if (place->kind == NAULA_HOME_WEB) {
         return cJSON_AddStringToObject(item, "provider", "web") != NULL &&
                cJSON_AddStringToObject(item, "domain", place->domain) != NULL &&
-               cJSON_AddNumberToObject(item, "confirmed", (double)home->confirmed) != NULL &&
+               cJSON_AddNumberToObject(item, "seen", (double)home->seen) != NULL &&
                (home->etag == NULL || cJSON_AddStringToObject(item, "etag", home->etag) != NULL);
     }
     return cJSON_AddStringToObject(item, "provider", place->provider) != NULL &&
            (place->host == NULL || cJSON_AddStringToObject(item, "host", place->host) != NULL) &&
            cJSON_AddStringToObject(item, "account", home->account) != NULL &&
            cJSON_AddNumberToObject(item, "number", (double)place->number) != NULL &&
-           cJSON_AddNumberToObject(item, "confirmed", (double)home->confirmed) != NULL &&
+           cJSON_AddNumberToObject(item, "seen", (double)home->seen) != NULL &&
            (home->etag == NULL || cJSON_AddStringToObject(item, "etag", home->etag) != NULL);
 }
 
@@ -464,15 +473,14 @@ static int add_homes(cJSON *root, const char *member, const identity_cache *cach
 
 static char *print_record(const char *hex, const identity_cache *cache, const unsigned char *kept) {
     char id[70];
-    size_t primary = 0;
-    for (size_t index = 0; index < cache->primary; index++) {
-        primary += kept[index];
-    }
     snprintf(id, sizeof id, "git:%s", hex);
     cJSON *root = cJSON_CreateObject();
     cJSON *at = root == NULL ? NULL : cJSON_AddArrayToObject(root, "at");
     int built = at != NULL && cJSON_AddStringToObject(root, "id", id) != NULL &&
-                (!cache->has_primary || cJSON_AddNumberToObject(root, "primary", (double)primary) != NULL);
+                cJSON_AddStringToObject(root, "tip", cache->tip) != NULL &&
+                cJSON_AddStringToObject(root, "stated", cache->stated) != NULL &&
+                cJSON_AddStringToObject(root, "line", cache->line) != NULL &&
+                cJSON_AddStringToObject(root, "root", cache->root) != NULL;
     for (size_t index = 0; built && index < cache->at_count; index++) {
         cJSON *text = cJSON_CreateString(cache->at[index]);
         built = text != NULL && cJSON_AddItemToArray(at, text);
@@ -492,7 +500,7 @@ static int choose_kept(const identity_cache *cache, unsigned char *kept) {
     size_t fixed = 0;
     for (size_t index = 0; index < cache->count; index++) {
         kept[index] = 1;
-        fixed += cache->homes[index].state == CACHE_CONFIRMED ? 1u : 0u;
+        fixed += cache->homes[index].state == CACHE_ADMITTED ? 1u : 0u;
     }
     if (fixed > NAULA_CACHE_HOME_LIMIT) {
         return 0;
@@ -501,7 +509,7 @@ static int choose_kept(const identity_cache *cache, unsigned char *kept) {
         size_t oldest = cache->count;
         for (size_t index = 0; index < cache->count; index++) {
             int guard = kept[index] && cache->homes[index].state == CACHE_GUARD;
-            if (guard && (oldest == cache->count || cache->homes[index].confirmed < cache->homes[oldest].confirmed)) {
+            if (guard && (oldest == cache->count || cache->homes[index].seen < cache->homes[oldest].seen)) {
                 oldest = index;
             }
         }
@@ -570,7 +578,7 @@ naula_status naula_cache_write(const char *directory, const char *hex, const cha
     }
     if (!choose_kept(cache, kept)) {
         naula_memory_release(kept);
-        say(problem, "the cache record for git:%s would hold more confirmed homes than %d and was not written", hex,
+        say(problem, "the cache record for git:%s would hold more admitted homes than %d and was not written", hex,
             NAULA_CACHE_HOME_LIMIT);
         return NAULA_OK;
     }

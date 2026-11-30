@@ -14,32 +14,37 @@
 #define NAULA_CACHE_HOME_LIMIT 64
 
 /**
- * What a record says of a home. CONFIRMED was in the confirmed set when a run last confirmed anything and alone is
- * served offline; GUARD is kept only so its number still guards its account. A number that answered gone is a GUARD
+ * What a record says of a home. ADMITTED was admitted at the true tip the record keeps and alone is served offline;
+ * GUARD is kept only so its number still guards its account. A number that answered gone is a GUARD
  * and is asked again on the next run: a 404 is definite only for the run that saw it, since an expired token on a
  * private repo answers the same.
  */
-typedef enum cache_state { CACHE_CONFIRMED = 1, CACHE_GUARD = 2 } cache_state;
+typedef enum cache_state { CACHE_ADMITTED = 1, CACHE_GUARD = 2 } cache_state;
 
-/** One home, by number and the account it was under or by domain: its state, last confirmation and validator. */
+/** One home, by number and the account it was under or by domain: its state, when it was last seen, its validator. */
 typedef struct cache_home {
     naula_place place;
     char *account;
     cache_state state;
-    int64_t confirmed;
+    int64_t seen;
     char *etag;
 } cache_home;
 
 /**
- * A record. `primary` indexes a CONFIRMED home when `has_primary` is 1, which it is whenever any
- * home is CONFIRMED. `at` is the normalised `at` the record was written for. `foreign` marks a record found under this
+ * A record. `tip` is the true tip custody last reached, the commit the next run starts from, and `stated` the version
+ * on its line that last stated `homes`, empty for none, so the next run walks only what came after `tip`. `line` is the
+ * newest commit whose first-parent line was verified to reach `root`, the tip's first-parent root. `at` is the normalised
+ * `at` the record was written for. `foreign` marks a record found under this
  * anchor's name for another `at`: it is not used, and never overwritten.
  */
 typedef struct identity_cache {
     cache_home *homes;
     size_t count;
-    size_t primary;
-    int has_primary;
+    char tip[65];
+    char stated[65];
+    int stated_known;
+    char line[65];
+    char root[65];
     int present;
     int foreign;
     char **at;
@@ -74,7 +79,7 @@ naula_status naula_cache_read(const char *directory, const char *hex, const char
 
 /**
  * Replaces the record whole, stating `cache->at`: written to a temporary file beside it, then renamed over it. Past
- * NAULA_CACHE_HOME_LIMIT the oldest GUARD homes are left out; when CONFIRMED homes alone pass it, nothing is written.
+ * NAULA_CACHE_HOME_LIMIT the oldest GUARD homes are left out; when ADMITTED homes alone pass it, nothing is written.
  * A record that could not be written is left as it was and `problem` says why. Answers NAULA_OUT_OF_MEMORY or
  * NAULA_OK.
  */

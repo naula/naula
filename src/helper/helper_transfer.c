@@ -33,7 +33,7 @@ static size_t count_lines(const char *text) {
 static naula_status add_ref(helper *session, const char *line, size_t length, naula_refusal *refusal) {
     const char *tab = memchr(line, '\t', length);
     if (tab == NULL) {
-        naula_refuse(refusal, "ref-list-unreadable", "ask whoever runs the primary what it answers",
+        naula_refuse(refusal, "ref-list-unreadable", "ask whoever runs the home what it answers",
                      "git ls-remote printed a line naula cannot read: %.*s", (int)(length > 200 ? 200 : length), line);
         return NAULA_REFUSED;
     }
@@ -195,9 +195,9 @@ static void answer_unreported(helper_push_spec *specs, size_t count, const char 
     }
 }
 
-static void send_chunk(helper *session, helper_push_spec *specs, size_t count) {
+static void send_chunk(helper *session, const char *url, helper_push_spec *specs, size_t count) {
     char *texts[REFS_PER_GIT];
-    const char *arguments[REFS_PER_GIT + 5] = {"push", "--porcelain", "--end-of-options", session->url};
+    const char *arguments[REFS_PER_GIT + 5] = {"push", "--porcelain", "--end-of-options", url};
     size_t used = 4;
     for (size_t index = 0; index < count; index++) {
         texts[index] = cli_format("%s%s:%s", specs[index].force ? "+" : "", specs[index].source,
@@ -222,9 +222,8 @@ static void send_chunk(helper *session, helper_push_spec *specs, size_t count) {
     }
 }
 
-void helper_send(helper *session, helper_push_spec *specs, size_t count) {
+void helper_send_to(helper *session, const char *url, helper_push_spec *specs, size_t count) {
     for (size_t first = 0; first < count; first += REFS_PER_GIT) {
-        send_chunk(session, specs + first, count - first < REFS_PER_GIT ? count - first : REFS_PER_GIT);
+        send_chunk(session, url, specs + first, count - first < REFS_PER_GIT ? count - first : REFS_PER_GIT);
     }
-    session->pushed = 1;
 }

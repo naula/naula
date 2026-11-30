@@ -75,6 +75,7 @@ typedef struct reconciler {
     char *serving_word;
     char *serving_host;
     char tip[65];
+    naula_resolution resolution;
     naula_repo_file file;
     planned_home *planned;
     size_t planned_count;
@@ -794,6 +795,88 @@ static naula_status find_serving(reconciler *subject, const naula_repo_file *loc
     return status;
 }
 
+static int serves_the_true_tip(const naula_verdict *verdict) {
+    return verdict->admitted && (strcmp(verdict->code, "admitted") == 0 || strcmp(verdict->code, "rename-pending") == 0 ||
+                                 strcmp(verdict->code, "move-pending") == 0);
+}
+
+static naula_status take_serving(reconciler *subject, const naula_provider *provider, const naula_place *home,
+                                 found_home *found) {
+    release_found(&subject->serving);
+    subject->serving = *found;
+    subject->serving_provider = provider;
+    naula_memory_release(subject->serving_word);
+    naula_memory_release(subject->serving_host);
+    subject->serving_word = naula_memory_duplicate_text(home->provider);
+    subject->serving_host = copy_or_null(home->host);
+    return subject->serving_word == NULL || (home->host != NULL && subject->serving_host == NULL) ? NAULA_OUT_OF_MEMORY
+                                                                                                  : NAULA_OK;
+}
+
+/** An admitted home serving the true tip, made the serving home: the one whose tip every other home is brought to. */
+static naula_status serve_from_the_true_tip(reconciler *subject, naula_refusal *refusal) {
+    for (size_t index = 0; index < subject->resolution.verdict_count; index++) {
+        const naula_verdict *verdict = &subject->resolution.verdicts[index];
+        if (verdict->home.kind != NAULA_HOME_PROVIDER || !serves_the_true_tip(verdict)) {
+            continue;
+        }
+        const naula_provider *provider = naula_providers_find(subject->session->providers, verdict->home.provider, NULL);
+        found_home found;
+        memset(&found, 0, sizeof found);
+        int ours = 0;
+        naula_status status = provider == NULL ? NAULA_REFUSED
+                                               : examine(subject, provider, verdict->home.provider, verdict->home.host,
+                                                         verdict->home.number, &found, &ours, refusal);
+        if (status == NAULA_OK && ours) {
+            return take_serving(subject, provider, &verdict->home, &found);
+        }
+        release_found(&found);
+        if (status == NAULA_OUT_OF_MEMORY) {
+            return status;
+        }
+    }
+    naula_refuse(refusal, "home-unheard", "run again once a home serving the true tip answers; nothing was changed",
+                 "no admitted home serving the true tip %s of %s could be read", subject->resolution.true_tip,
+                 subject->id_text);
+    return NAULA_REFUSED;
+}
+
+/**
+ * The true tip by custody (spec 5.3, 7), started from the home found serving the id: the file it holds is what every
+ * home is brought to. While two admitted homes diverge nothing is written (`homes-diverged`).
+ */
+static naula_status resolve_true_tip(reconciler *subject, naula_refusal *refusal) {
+    naula_place place;
+    memset(&place, 0, sizeof place);
+    place.size = sizeof place;
+    place.kind = NAULA_HOME_PROVIDER;
+    place.provider = subject->serving_word;
+    place.host = subject->serving_host;
+    place.number = subject->serving.number;
+    naula_reference reference;
+    memset(&reference, 0, sizeof reference);
+    reference.size = sizeof reference;
+    reference.id = subject->id_text;
+    reference.at = &place;
+    reference.at_count = 1;
+    subject->resolution.size = sizeof subject->resolution;
+    naula_status status = naula_resolve(subject->session, &reference, NULL, &subject->resolution, refusal);
+    if (status == NAULA_OK && subject->resolution.state != NAULA_CURRENT) {
+        naula_refuse(refusal, "home-unheard", "run again once the homes answer; nothing was changed",
+                     "no admitted home of %s could be heard, so its true tip is unknown", subject->id_text);
+        status = NAULA_REFUSED;
+    }
+    for (size_t index = 0; status == NAULA_OK && index < subject->resolution.verdict_count; index++) {
+        const naula_verdict *verdict = &subject->resolution.verdicts[index];
+        if (strcmp(verdict->code, "homes-diverged") == 0) {
+            naula_refuse(refusal, "homes-diverged", "merge the two tips and push the merge through the helper", "%s",
+                         verdict->detail);
+            status = NAULA_REFUSED;
+        }
+    }
+    return status == NAULA_OK ? serve_from_the_true_tip(subject, refusal) : status;
+}
+
 /** Fetches the serving home's working branch into the checkout and reads the file its tip holds. */
 static naula_status read_wanted(reconciler *subject, naula_refusal *refusal) {
     const char *url = subject->serving.repository.clone_url;
@@ -818,11 +901,17 @@ static naula_status read_wanted(reconciler *subject, naula_refusal *refusal) {
     }
     snprintf(subject->tip, sizeof subject->tip, "%s", output);
     naula_memory_release(output);
+    if (strcmp(subject->tip, subject->resolution.true_tip) != 0) {
+        naula_refuse(refusal, "true-tip-moved", "run again; a home moved while naula read it",
+                     "the serving home now serves %s, not the true tip %s", subject->tip,
+                     subject->resolution.true_tip);
+        return NAULA_REFUSED;
+    }
     int present = 0;
     status = file_at(subject->repository, subject->tip, &subject->file, &present, refusal);
     if (status == NAULA_OK && !present) {
-        naula_refuse(refusal, "primary-file-invalid", "push a valid repo.json of format 2 to the primary",
-                     "the serving home's working branch holds no valid repo.json of format 2");
+        naula_refuse(refusal, "true-file-invalid", "push a valid repo.json of format 2 through the helper",
+                     "the true tip holds no valid repo.json of format 2");
         status = NAULA_REFUSED;
     }
     naula_id id;
@@ -940,42 +1029,33 @@ static int is_serving_home(const reconciler *subject, const planned_home *home) 
            same_text(home->wanted->host, subject->serving_host);
 }
 
-/** Every home found, the serving one aside, must list the serving home in its own repo.json, or it is not ours. */
-static naula_status check_both_ways(reconciler *subject, naula_refusal *refusal) {
-    const naula_repository *serving = &subject->serving.repository;
-    int serving_planned = 0;
+static int is_admitted_number(const reconciler *subject, const char *word, const char *host, uint64_t number) {
+    for (size_t index = 0; index < subject->resolution.home_count; index++) {
+        const naula_place *place = &subject->resolution.homes[index];
+        if (place->kind == NAULA_HOME_PROVIDER && place->number == number && strcmp(place->provider, word) == 0 &&
+            same_text(place->host, host)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/**
+ * Every home found must be admitted at the true tip by custody (spec 5.3): a repo holding the id under an account the
+ * true version states, but that custody did not admit, is a copy and takes no write.
+ */
+static naula_status check_admitted(reconciler *subject, naula_refusal *refusal) {
     for (size_t index = 0; index < subject->planned_count; index++) {
         const planned_home *home = &subject->planned[index];
-        if (home->found.number == 0) {
-            continue;
-        }
-        int is_serving = is_serving_home(subject, home);
-        serving_planned = serving_planned || is_serving;
-        if (is_serving) {
+        if (home->found.number == 0 ||
+            is_admitted_number(subject, home->wanted->provider, home->wanted->host, home->found.number)) {
             continue;
         }
         char *text = place_text(home->wanted->provider, home->wanted->host, home->found.number);
-        naula_status status = NAULA_OK;
-        if (!home->found.has_file) {
-            naula_refuse(refusal, "home-unadopted", "push the adopted repo.json to that home by hand, then run again",
-                         "%s holds %s but no repo.json of format 2, so nothing shows it is this repo's home",
-                         text == NULL ? "a home" : text, subject->id_text);
-            status = NAULA_REFUSED;
-        } else if (!file_lists(&home->found.file, subject->serving_word, subject->serving_host, serving->account)) {
-            naula_refuse(refusal, "disowned-by",
-                         "push the working branch to that home by hand if it is this repo's, or drop it from homes",
-                         "%s holds %s but its repo.json does not list the serving home %s/%s",
-                         text == NULL ? "a home" : text, subject->id_text, serving->account, serving->name);
-            status = NAULA_REFUSED;
-        }
+        naula_refuse(refusal, "not-admitted", "find out why that home serves this id, or drop it from homes",
+                     "%s holds %s but custody does not admit it at the true tip %s", text == NULL ? "a home" : text,
+                     subject->id_text, subject->resolution.true_tip);
         naula_memory_release(text);
-        if (status != NAULA_OK) {
-            return status;
-        }
-    }
-    if (!serving_planned) {
-        naula_refuse(refusal, "primary-not-listed", "list the home in homes, or push the file to the home that is",
-                     "the repo.json %s/%s serves does not list it", serving->account, serving->name);
         return NAULA_REFUSED;
     }
     return NAULA_OK;
@@ -1020,8 +1100,8 @@ static naula_status holds_reusable_workflow(reconciler *subject, char *found, si
 }
 
 /**
- * github-gradle names a release's assets after the repo, so a Gradle build whose primary has a release is reached by
- * name; a primary that cannot say whether it has one is counted as having one.
+ * github-gradle names a release's assets after the repo, so a Gradle build whose serving home has a release is reached
+ * by name; a serving home that cannot say whether it has one is counted as having one.
  */
 static naula_status publishes_by_name(reconciler *subject, char *found, size_t capacity, naula_refusal *refusal) {
     char groovy[96];
@@ -1050,7 +1130,7 @@ static naula_status publishes_by_name(reconciler *subject, char *found, size_t c
     }
     snprintf(found, capacity, "it has a Gradle build and %s, and github-gradle names release assets after the repo",
              status == NAULA_OK || strcmp(answer.code, "no_index_asset") == 0 ? "a release"
-                                                                               : "its primary cannot say it has no release");
+                                                                               : "its serving home cannot say it has no release");
     (void)refusal;
     return NAULA_OK;
 }
@@ -1517,6 +1597,9 @@ static void release_reconciler(reconciler *subject) {
     naula_memory_release(subject->serving_word);
     naula_memory_release(subject->serving_host);
     naula_repo_file_release(&subject->file);
+    if (subject->resolution.size != 0) {
+        naula_resolution_release(&subject->resolution);
+    }
 }
 
 static naula_status prepare(reconciler *subject, naula_refusal *refusal) {
@@ -1540,13 +1623,16 @@ static naula_status prepare(reconciler *subject, naula_refusal *refusal) {
     }
     status = find_serving(subject, &subject->history[0], refusal);
     if (status == NAULA_OK) {
+        status = resolve_true_tip(subject, refusal);
+    }
+    if (status == NAULA_OK) {
         status = read_wanted(subject, refusal);
     }
     if (status == NAULA_OK) {
         status = plan_homes(subject, refusal);
     }
     if (status == NAULA_OK) {
-        status = check_both_ways(subject, refusal);
+        status = check_admitted(subject, refusal);
     }
     if (status == NAULA_OK) {
         status = check_targets(subject, refusal);

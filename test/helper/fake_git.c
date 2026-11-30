@@ -21,7 +21,7 @@
 
 /**
  * Stands in for git: appends every call to `NAULA_FAKE_GIT_LOG` and hands it to the git `NAULA_REAL_GIT` names,
- * except that `ls-remote` also lists `NAULA_FAKE_GIT_REF` at the first object the real list holds, as a primary that
+ * except that `ls-remote` also lists `NAULA_FAKE_GIT_REF` at the first object the real list holds, as a home that
  * advertises a name of its choosing would.
  */
 static void log_call(int count, char **values) {

@@ -111,12 +111,16 @@ target_compile_definitions(repo_file_schema_parity_test PRIVATE NAULA_REPO_SCHEM
 naula_test(json_test)
 target_link_libraries(json_test PRIVATE naula naula_allocator_counting)
 
-naula_test(resolve_test http_fixture.c)
+naula_test(resolve_test http_fixture.c fake_forge.c fake_cache.c)
 target_link_libraries(resolve_test PRIVATE naula_test_hooks naula_allocator_counting)
 target_compile_definitions(resolve_test PRIVATE NAULA_TEST_SCRATCH="${CMAKE_CURRENT_BINARY_DIR}")
 if(WIN32)
     target_link_libraries(resolve_test PRIVATE ws2_32)
 endif()
+
+naula_test(custody_test fake_forge.c fake_cache.c)
+target_link_libraries(custody_test PRIVATE naula_test_hooks naula_allocator)
+target_compile_definitions(custody_test PRIVATE NAULA_TEST_SCRATCH="${CMAKE_CURRENT_BINARY_DIR}")
 
 naula_test(layout_plan_test)
 target_link_libraries(layout_plan_test PRIVATE naula naula_allocator_counting)
@@ -130,3 +134,7 @@ target_compile_definitions(layout_apply_test PRIVATE NAULA_TEST_HOOKS NAULA_TEST
 if(NAULA_COMMAND_LINE)
     add_subdirectory(cli)
 endif()
+
+naula_test(custody_attack_test fake_forge.c fake_cache.c)
+target_link_libraries(custody_attack_test PRIVATE naula_test_hooks naula_allocator)
+target_compile_definitions(custody_attack_test PRIVATE NAULA_TEST_SCRATCH="${CMAKE_CURRENT_BINARY_DIR}")

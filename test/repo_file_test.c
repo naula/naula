@@ -235,8 +235,7 @@ static void refused_fixtures_name_the_member(void) {
     static const struct {
         const char *fixture;
         const char *member;
-    } cases[] = {{"missing-homes", "homes"},
-                 {"forge-id", "dependencies[0].id"},
+    } cases[] = {{"forge-id", "dependencies[0].id"},
                  {"string-home", "homes[0]"},
                  {"place-present", "\"place\""},
                  {"claims-present", "\"claims\""},

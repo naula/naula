@@ -15,6 +15,10 @@ static const naula_provider *provider_for(naula_session *session, const naula_pl
     return naula_providers_find(session->providers, home->provider, refusal);
 }
 
+static const char *token_for(naula_session *session, const naula_place *home) {
+    return naula_session_token(session, home->provider, home->host);
+}
+
 static naula_status provider_contains(void *context, const naula_place *home, const char *ref, const char *commit,
                                       int *contained, naula_refusal *refusal) {
     naula_session *session = context;
@@ -23,20 +27,32 @@ static naula_status provider_contains(void *context, const naula_place *home, co
     if (provider == NULL) {
         return NAULA_REFUSED;
     }
-    return provider->contains(provider->context, home->host, home->number, ref, commit,
-                              naula_session_token(session, home->provider, home->host), contained, refusal);
+    return provider->contains(provider->context, home->host, home->number, ref, commit, token_for(session, home),
+                              contained, refusal);
 }
 
-static naula_status provider_parent_count(void *context, const naula_place *home, const char *commit, size_t *count,
-                                          naula_refusal *refusal) {
+static naula_status provider_commit(void *context, const naula_place *home, const char *ref, naula_commit *commit,
+                                    naula_refusal *refusal) {
     naula_session *session = context;
-    *count = 0;
     const naula_provider *provider = provider_for(session, home, refusal);
     if (provider == NULL) {
         return NAULA_REFUSED;
     }
-    return provider->parent_count(provider->context, home->host, home->number, commit,
-                                  naula_session_token(session, home->provider, home->host), count, refusal);
+    return provider->commit(provider->context, home->host, home->number, ref, token_for(session, home), commit,
+                            refusal);
+}
+
+static naula_status provider_read_file(void *context, const naula_place *home, const char *commit, const char *path,
+                                       uint8_t **bytes, size_t *length, naula_refusal *refusal) {
+    naula_session *session = context;
+    *bytes = NULL;
+    *length = 0;
+    const naula_provider *provider = provider_for(session, home, refusal);
+    if (provider == NULL) {
+        return NAULA_REFUSED;
+    }
+    return provider->read_file(provider->context, home->host, home->number, commit, path, token_for(session, home),
+                               bytes, length, refusal);
 }
 
 void naula_history_over_providers(naula_session *session, naula_history *history) {
@@ -44,5 +60,6 @@ void naula_history_over_providers(naula_session *session, naula_history *history
     history->size = sizeof *history;
     history->context = session;
     history->contains = provider_contains;
-    history->parent_count = provider_parent_count;
+    history->commit = provider_commit;
+    history->read_file = provider_read_file;
 }

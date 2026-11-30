@@ -4,6 +4,7 @@
 #include <stddef.h>
 
 #include "naula/id.h"
+#include "naula/provider.h"
 #include "naula/run.h"
 #include "naula/status.h"
 
@@ -53,6 +54,10 @@ naula_status naula_git_is_ancestor(const char *repository, const char *commit, c
 
 naula_status naula_git_parent_count(const char *repository, const char *commit, size_t *count,
                                     naula_refusal *refusal);
+
+/** The commit `revision` names, with its first parent (empty for a root) and how many parents it has. */
+naula_status naula_git_commit(const char *repository, const char *revision, naula_commit *commit,
+                              naula_refusal *refusal);
 
 /**
  * The id of the repository at `ref`: the first-parent root, or, when `stated_id` is not NULL, that id once it is

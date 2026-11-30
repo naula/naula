@@ -342,30 +342,28 @@ static naula_status github_contains(void *context, const char *host, uint64_t nu
     return status;
 }
 
-static naula_status github_parent_count(void *context, const char *host, uint64_t number, const char *commit,
-                                        const char *token, size_t *count, naula_refusal *refusal) {
+static naula_status github_commit(void *context, const char *host, uint64_t number, const char *ref,
+                                  const char *token, naula_commit *out, naula_refusal *refusal) {
     char route[ROUTE_SIZE];
+    char encoded_ref[ROUTE_SIZE / 2];
     forge_reply reply;
     (void)context;
-    *count = 0;
-    if (number == 0 || commit == NULL || !naula_forge_is_commit_text(commit)) {
-        return naula_forge_refuse_input(&flavor, refusal, "the number or the commit");
+    if (number == 0 || ref == NULL || ref[0] == '\0' || ref[0] == '-' ||
+        naula_forge_encode_text(ref, 1, encoded_ref, sizeof encoded_ref) == 0) {
+        return naula_forge_refuse_input(&flavor, refusal, "the number or the ref");
     }
-    snprintf(route, sizeof route, "repositories/%llu/commits/%s", (unsigned long long)number, commit);
+    snprintf(route, sizeof route, "repositories/%llu/commits/%s", (unsigned long long)number, encoded_ref);
     naula_status status = github_get(host, route, token, HISTORY_BODY_CAPACITY, &reply, refusal);
-    if (status == NAULA_NOT_FOUND) {
-        return settle_missing(host, number, token, "missing_commit", "commit",
-                              "check the commit exists in the repository", refusal);
+    if (status == NAULA_NOT_FOUND || (status == NAULA_REFUSED && strcmp(refusal->code, "refused_by_validation") == 0)) {
+        return settle_missing(host, number, token, "missing_commit_or_ref", "commit or ref",
+                              "check the commit or the branch exists in the repository", refusal);
     }
     if (status != NAULA_OK) {
         return status;
     }
     cJSON *json = naula_forge_parse_reply(&flavor, &reply, &status, refusal);
-    const cJSON *parents = json == NULL ? NULL : cJSON_GetObjectItemCaseSensitive(json, "parents");
-    if (json != NULL && !cJSON_IsArray(parents)) {
-        status = naula_forge_refuse_malformed(&flavor, refusal, "a commit with no parents list");
-    } else if (parents != NULL) {
-        *count = (size_t)cJSON_GetArraySize(parents);
+    if (json != NULL) {
+        status = naula_forge_read_commit(&flavor, json, out, refusal);
     }
     cJSON_Delete(json);
     naula_forge_reply_release(&reply);
@@ -487,7 +485,7 @@ static naula_status github_release_index(void *context, const char *host, uint64
 
 static naula_status github_describe(void *context, uint32_t *supported, int *anonymous_lookup) {
     (void)context;
-    *supported = NAULA_OP_LOOKUP | NAULA_OP_FIND | NAULA_OP_READ_FILE | NAULA_OP_CONTAINS | NAULA_OP_PARENT_COUNT |
+    *supported = NAULA_OP_LOOKUP | NAULA_OP_FIND | NAULA_OP_READ_FILE | NAULA_OP_CONTAINS | NAULA_OP_COMMIT |
                  NAULA_OP_LIST_REPOS | NAULA_OP_RELEASE_INDEX | NAULA_OP_CREATE | NAULA_OP_RENAME | NAULA_OP_TRANSFER |
                  NAULA_OP_ARCHIVE | NAULA_OP_READ_METADATA | NAULA_OP_WRITE_METADATA;
     *anonymous_lookup = 1;
@@ -498,7 +496,7 @@ static const naula_provider github_provider = {sizeof(naula_provider), "github",
                                                NULL,                   github_describe,
                                                github_lookup,          github_find,
                                                github_read_file,       github_contains,
-                                               github_parent_count,    github_list_repos,
+                                               github_commit,          github_list_repos,
                                                github_release_index,   naula_github_create,
                                                naula_github_rename,    naula_github_transfer,
                                                naula_github_archive,   naula_github_read_metadata,

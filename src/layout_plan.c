@@ -456,6 +456,12 @@ static naula_status report_notes(const layout_placement *placement, layout_build
                              "%s is kept in an org this root does not hold once by that name, so it is left alone",
                              name);
     }
+    if (placement->notes & LAYOUT_NOTE_HOMES_IN_TWO_ORGS) {
+        return layout_report(builder, "homes-in-two-orgs", layout_placement_reported_at(placement), NULL,
+                             "%s has homes in the accounts of two orgs that are not one tree, so it gets no link and "
+                             "is left alone until a version drops one",
+                             name);
+    }
     if (placement->org == LAYOUT_NONE) {
         return repo->current_path == NULL
                    ? NAULA_OK
@@ -692,7 +698,7 @@ static naula_status report_confirmation(const layout_tree *tree, const layout_pl
     const char *why = strcmp(problem, "member-of-unknown") == 0 ? "names no repo declaring an org this root holds"
                       : strcmp(problem, "org-name-taken") == 0
                           ? "names an org left out because something accepted owns its folder"
-                          : "names an org that does not list the account of its primary home";
+                          : "names an org that does not list the account of any of its homes";
     return layout_report(builder, problem, layout_placement_reported_at(placement), NULL,
                          "the memberOf of %s %s, so it confirms nothing", layout_placement_name(placement), why);
 }

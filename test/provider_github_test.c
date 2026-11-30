@@ -69,6 +69,13 @@ static char *finish(http_fixture *server) {
     return http_fixture_stop(server);
 }
 
+static naula_commit fresh_commit(void) {
+    naula_commit commit;
+    memset(&commit, 0, sizeof commit);
+    commit.size = sizeof commit;
+    return commit;
+}
+
 static naula_refusal fresh_refusal(void) {
     naula_refusal refusal;
     memset(&refusal, 0, sizeof refusal);
@@ -308,18 +315,18 @@ static void a_missing_file_ref_or_commit_in_a_live_repository_is_not_not_found(v
     naula_refusal refusal = fresh_refusal();
     uint8_t *bytes = NULL;
     size_t length = 0;
-    size_t count = 0;
+    naula_commit found = fresh_commit();
     CHECK(github()->read_file(NULL, NULL, NUMBER, "master", "nope", NULL, &bytes, &length, &refusal) == NAULA_REFUSED);
     check_text(refusal.code, "missing_file_or_ref", "missing file");
     CHECK(github()->read_file(NULL, NULL, NUMBER, "nobranch", "README", NULL, &bytes, &length, &refusal) == NAULA_REFUSED);
     check_text(refusal.code, "missing_file_or_ref", "unknown ref");
-    CHECK(github()->parent_count(NULL, NULL, NUMBER, COMMIT, NULL, &count, &refusal) == NAULA_REFUSED);
-    check_text(refusal.code, "missing_commit", "unknown commit");
+    CHECK(github()->commit(NULL, NULL, NUMBER, COMMIT, NULL, &found, &refusal) == NAULA_REFUSED);
+    check_text(refusal.code, "missing_commit_or_ref", "unknown commit");
     naula_memory_release(finish(server));
     routes[3] = route(REPOSITORY_ROUTE, 404, NOT_FOUND_BODY);
     server = serve(routes, 4);
     CHECK(github()->read_file(NULL, NULL, NUMBER, "master", "nope", NULL, &bytes, &length, &refusal) == NAULA_NOT_FOUND);
-    CHECK(github()->parent_count(NULL, NULL, NUMBER, COMMIT, NULL, &count, &refusal) == NAULA_NOT_FOUND);
+    CHECK(github()->commit(NULL, NULL, NUMBER, COMMIT, NULL, &found, &refusal) == NAULA_NOT_FOUND);
     naula_memory_release(finish(server));
     naula_memory_release(repository_body);
 }
@@ -453,14 +460,20 @@ static void contains_refuses_a_commit_that_is_not_hex_or_a_ref_that_reads_as_an_
     check_text(refusal.code, "invalid_request", "ref read as an option");
 }
 
-static void parent_count_reads_the_commit(void) {
+static void commit_reads_its_id_and_first_parent_by_commit_or_branch(void) {
     char *body = load("commit.json");
-    http_route routes[1] = {route("/repositories/1296269/commits/" COMMIT, 200, body)};
-    http_fixture *server = serve(routes, 1);
+    http_route routes[2] = {route("/repositories/1296269/commits/" COMMIT, 200, body),
+                            route("/repositories/1296269/commits/development", 200, body)};
+    http_fixture *server = serve(routes, 2);
     naula_refusal refusal = fresh_refusal();
-    size_t count = 0;
-    CHECK(github()->parent_count(NULL, NULL, NUMBER, COMMIT, NULL, &count, &refusal) == NAULA_OK);
-    CHECK(count == 2);
+    naula_commit found = fresh_commit();
+    CHECK(github()->commit(NULL, NULL, NUMBER, COMMIT, NULL, &found, &refusal) == NAULA_OK);
+    CHECK(found.parent_count == 2);
+    check_text(found.id, COMMIT, "the commit");
+    check_text(found.first_parent, "553c2077f0edc3d5dc5d17262f6aa498e69d6f8e", "its first parent");
+    found = fresh_commit();
+    CHECK(github()->commit(NULL, NULL, NUMBER, "development", NULL, &found, &refusal) == NAULA_OK);
+    check_text(found.id, COMMIT, "the tip a branch names");
     naula_memory_release(finish(server));
     naula_memory_release(body);
 }
@@ -470,9 +483,9 @@ static void a_root_commit_has_no_parents(void) {
     http_route routes[1] = {route("/repositories/1296269/commits/" COMMIT, 200, root_commit)};
     http_fixture *server = serve(routes, 1);
     naula_refusal refusal = fresh_refusal();
-    size_t count = 9;
-    CHECK(github()->parent_count(NULL, NULL, NUMBER, COMMIT, NULL, &count, &refusal) == NAULA_OK);
-    CHECK(count == 0);
+    naula_commit found = fresh_commit();
+    CHECK(github()->commit(NULL, NULL, NUMBER, COMMIT, NULL, &found, &refusal) == NAULA_OK);
+    CHECK(found.parent_count == 0 && found.first_parent[0] == '\0');
     naula_memory_release(finish(server));
 }
 
@@ -541,7 +554,7 @@ static void describe_names_the_supported_operations(void) {
     int anonymous = 0;
     CHECK(github()->describe(NULL, &supported, &anonymous) == NAULA_OK);
     CHECK((supported & NAULA_OP_LOOKUP) && (supported & NAULA_OP_FIND) && (supported & NAULA_OP_READ_FILE));
-    CHECK((supported & NAULA_OP_CONTAINS) && (supported & NAULA_OP_PARENT_COUNT) && (supported & NAULA_OP_LIST_REPOS));
+    CHECK((supported & NAULA_OP_CONTAINS) && (supported & NAULA_OP_COMMIT) && (supported & NAULA_OP_LIST_REPOS));
     CHECK((supported & NAULA_OP_RELEASE_INDEX) != 0 && anonymous == 1);
 }
 
@@ -798,7 +811,7 @@ int main(void) {
     contains_reads_compare_ahead_or_identical();
     contains_refuses_what_a_live_repository_does_not_know_and_is_not_found_once_it_is_gone();
     contains_refuses_a_commit_that_is_not_hex_or_a_ref_that_reads_as_an_option();
-    parent_count_reads_the_commit();
+    commit_reads_its_id_and_first_parent_by_commit_or_branch();
     a_root_commit_has_no_parents();
     list_repos_reads_every_page_of_an_organization();
     list_repos_falls_back_to_a_user_when_no_organization_has_the_name();

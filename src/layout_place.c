@@ -27,7 +27,7 @@ static int is_stationary(const layout_placement *placement) {
 }
 
 static int is_homeless(const naula_layout_repo *repo) {
-    return repo->primary.kind == 0 || repo->id.kind == NAULA_ID_LOCAL;
+    return repo->home_count == 0 || repo->id.kind == NAULA_ID_LOCAL;
 }
 
 const char *layout_placement_subject(const layout_placement *placement) {
@@ -53,7 +53,7 @@ const char *layout_placement_name(const layout_placement *placement) {
 static size_t extra_org(const naula_layout_input *input, const layout_tree *tree, const naula_layout_repo *repo,
                         unsigned *notes) {
     for (size_t index = 0; index < input->extra_count; index++) {
-        if (!layout_reference_names(&input->extra[index], &repo->id, &repo->primary)) {
+        if (!layout_reference_names_repo(&input->extra[index], repo)) {
             continue;
         }
         const char *name = input->extra_orgs == NULL ? NULL : input->extra_orgs[index];
@@ -65,13 +65,63 @@ static size_t extra_org(const naula_layout_input *input, const layout_tree *tree
     return LAYOUT_NONE;
 }
 
+/** The org an org is nested in, LAYOUT_NONE for the top org or one laid out under the root with no held parent. */
+static size_t nesting_parent(const layout_tree *tree, size_t org) {
+    return tree->orgs[org].nested ? tree->orgs[org].parent : LAYOUT_NONE;
+}
+
+static int is_ancestor_org(const layout_tree *tree, size_t ancestor, size_t org) {
+    for (size_t walked = org, steps = 0; walked != LAYOUT_NONE && steps <= tree->count;
+         walked = nesting_parent(tree, walked), steps++) {
+        if (walked == ancestor) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/** The deepest org both `left` and `right` are nested in, LAYOUT_NONE when they are in no common tree. */
+static size_t common_org(const layout_tree *tree, size_t left, size_t right) {
+    for (size_t walked = left, steps = 0; walked != LAYOUT_NONE && steps <= tree->count;
+         walked = nesting_parent(tree, walked), steps++) {
+        if (is_ancestor_org(tree, walked, right)) {
+            return walked;
+        }
+    }
+    return LAYOUT_NONE;
+}
+
+/**
+ * The org holding the accounts of the repo's homes, every home equal: the deepest org every one of them is nested in,
+ * so homes in two sub-orgs of one parent belong to that parent; none with LAYOUT_NOTE_HOMES_IN_TWO_ORGS where the
+ * orgs holding them share no tree (spec 8.3).
+ */
+static size_t owner_of_every_home(const layout_tree *tree, const naula_layout_repo *repo, unsigned *notes) {
+    size_t owner = LAYOUT_NONE;
+    for (size_t index = 0; index < repo->home_count; index++) {
+        size_t holder = layout_tree_account_owner(tree, &repo->homes[index]);
+        if (holder == LAYOUT_NONE) {
+            continue;
+        }
+        owner = owner == LAYOUT_NONE ? holder : common_org(tree, owner, holder);
+        if (owner == LAYOUT_NONE) {
+            *notes |= LAYOUT_NOTE_HOMES_IN_TWO_ORGS;
+            return LAYOUT_NONE;
+        }
+    }
+    return owner;
+}
+
 static size_t org_of(const naula_layout_input *input, const layout_tree *tree, const naula_layout_repo *repo,
                      unsigned *notes) {
     if (is_homeless(repo)) {
         int is_in_root = repo->current_path != NULL && layout_path_encloses(tree->root, repo->current_path);
         return is_in_root ? layout_tree_enclosing(tree, repo->current_path) : LAYOUT_NONE;
     }
-    size_t owner = layout_tree_account_owner(tree, &repo->primary);
+    size_t owner = owner_of_every_home(tree, repo, notes);
+    if (*notes & LAYOUT_NOTE_HOMES_IN_TWO_ORGS) {
+        return LAYOUT_NONE;
+    }
     return owner != LAYOUT_NONE ? owner : extra_org(input, tree, repo, notes);
 }
 
@@ -182,10 +232,19 @@ static naula_status place_held(const layout_org *org, layout_placement *placemen
     return status == NAULA_OK ? regular_link(org, repo, &placement->link, &placement->notes) : status;
 }
 
+static int homes_hold_first_shape(const naula_layout_repo *repo) {
+    for (size_t index = 0; index < repo->home_count; index++) {
+        if (repo->homes == NULL || repo->homes[index].size < offsetof(naula_home, url) + sizeof repo->homes[index].url) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
 static int repo_holds_first_shape(const naula_layout_repo *repo) {
     return repo->size >= offsetof(naula_layout_repo, current_path) + sizeof repo->current_path &&
            repo->id.size >= offsetof(naula_id, segment_count) + sizeof repo->id.segment_count &&
-           repo->primary.size >= offsetof(naula_home, url) + sizeof repo->primary.url;
+           homes_hold_first_shape(repo);
 }
 
 /** A checkout folder is named from the id's hex, so anything but a whole git commit could name a path. */

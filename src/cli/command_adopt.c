@@ -17,7 +17,7 @@ typedef struct adoption {
     naula_repo_file file;
     cli_context context;
     int context_open;
-    uint64_t primary_number;
+    uint64_t first_number;
 } adoption;
 
 /** A remote's account and name, from the host its url names; the test build also knows its own forge. */
@@ -119,7 +119,7 @@ static naula_status add_home(naula_repo_file *file, naula_home *home) {
 }
 
 /**
- * `homes` from the file's format 1 `hosts`, else from the remotes by account; `name` from the primary's host. A
+ * `homes` from the file's format 1 `hosts`, else from the remotes by account; `name` from the first home's host. A
  * remote whose host naula cannot tell is left out, and no home at all is refused.
  */
 static naula_status take_homes_and_name(adoption *run, naula_refusal *refusal) {
@@ -166,31 +166,31 @@ static naula_status take_homes_and_name(adoption *run, naula_refusal *refusal) {
         }
     }
     if (status == NAULA_OK && remote_name == NULL) {
-        naula_refuse(refusal, "name-unknown", "add a remote that reaches the primary home, then run again",
-                     "no remote reaches the primary home, so its name on the host is unknown");
+        naula_refuse(refusal, "name-unknown", "add a remote that reaches the first home of homes, then run again",
+                     "no remote reaches the first home of homes, so its name on the host is unknown");
         status = NAULA_REFUSED;
     }
     if (status == NAULA_OK) {
-        const naula_home *primary = &run->file.homes[0];
-        const naula_provider *provider = naula_providers_find(run->context.providers, primary->provider, refusal);
-        const char *token = cli_credentials_token(run->context.credentials, primary->provider, primary->host);
+        const naula_home *first = &run->file.homes[0];
+        const naula_provider *provider = naula_providers_find(run->context.providers, first->provider, refusal);
+        const char *token = cli_credentials_token(run->context.credentials, first->provider, first->host);
         uint64_t number = 0;
         status = provider == NULL ? NAULA_REFUSED
-                                  : provider->find(provider->context, primary->host, primary->account, remote_name,
+                                  : provider->find(provider->context, first->host, first->account, remote_name,
                                                    token, &number, refusal);
         naula_repository repository;
         memset(&repository, 0, sizeof repository);
         repository.size = sizeof repository;
         if (status == NAULA_OK && number == 0) {
-            naula_refuse(refusal, "name-unknown", "check the remote reaches the primary home",
-                         "%s account %s holds no repository %s", primary->provider, primary->account, remote_name);
+            naula_refuse(refusal, "name-unknown", "check the remote reaches the first home of homes",
+                         "%s account %s holds no repository %s", first->provider, first->account, remote_name);
             status = NAULA_REFUSED;
         }
         if (status == NAULA_OK) {
-            status = provider->lookup(provider->context, primary->host, number, token, &repository, refusal);
+            status = provider->lookup(provider->context, first->host, number, token, &repository, refusal);
         }
         if (status == NAULA_OK) {
-            run->primary_number = number;
+            run->first_number = number;
             naula_memory_release(run->file.name);
             run->file.name = naula_memory_duplicate_text(repository.name);
             status = run->file.name == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
@@ -309,33 +309,33 @@ static naula_status first_own_commit(adoption *run, const naula_place *other, co
 }
 
 /**
- * Another repo of the primary's account, or the repo the primary was forked from, whose id is ours: adopt proposes
+ * Another repo of the first home's account, or the repo it was forked from, whose id is ours: adopt proposes
  * the fork exception and decides nothing, since which of the two takes it is a person's call.
  */
 static naula_status refuse_a_shared_root(adoption *run, naula_refusal *refusal) {
-    const naula_home *primary = &run->file.homes[0];
-    const naula_provider *provider = naula_providers_find(run->context.providers, primary->provider, refusal);
+    const naula_home *first = &run->file.homes[0];
+    const naula_provider *provider = naula_providers_find(run->context.providers, first->provider, refusal);
     if (provider == NULL) {
         return NAULA_REFUSED;
     }
-    const char *token = cli_credentials_token(run->context.credentials, primary->provider, primary->host);
+    const char *token = cli_credentials_token(run->context.credentials, first->provider, first->host);
     naula_repository *repositories = NULL;
     size_t count = 0;
     naula_status status =
-        provider->list_repos(provider->context, primary->host, primary->account, token, &repositories, &count, refusal);
+        provider->list_repos(provider->context, first->host, first->account, token, &repositories, &count, refusal);
     char own[80];
     snprintf(own, sizeof own, "git:%s", run->root);
     for (size_t index = 0; status == NAULA_OK && index < count; index++) {
         const naula_repository *other = &repositories[index];
-        if (other->number == run->primary_number || other->archived) {
+        if (other->number == run->first_number || other->archived) {
             continue;
         }
         naula_place place;
         memset(&place, 0, sizeof place);
         place.size = sizeof place;
         place.kind = NAULA_HOME_PROVIDER;
-        place.provider = primary->provider;
-        place.host = primary->host;
+        place.provider = first->provider;
+        place.host = first->host;
         place.number = other->number;
         char *id = NULL;
         naula_refusal ignored = cli_fresh_refusal();

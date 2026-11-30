@@ -74,6 +74,13 @@ static char *finish(http_fixture *server) {
     return http_fixture_stop(server);
 }
 
+static naula_commit fresh_commit(void) {
+    naula_commit commit;
+    memset(&commit, 0, sizeof commit);
+    commit.size = sizeof commit;
+    return commit;
+}
+
 static naula_refusal fresh_refusal(void) {
     naula_refusal refusal;
     memset(&refusal, 0, sizeof refusal);
@@ -313,15 +320,15 @@ static void a_missing_file_ref_or_commit_in_a_live_repository_is_not_not_found(v
     naula_refusal refusal = fresh_refusal();
     uint8_t *bytes = NULL;
     size_t length = 0;
-    size_t count = 0;
+    naula_commit found = fresh_commit();
     CHECK(gitea()->read_file(gitea()->context, HOST, NUMBER, "main", "nope", NULL, &bytes, &length, &refusal) ==
           NAULA_REFUSED);
     check_text(refusal.code, "missing_file_or_ref", "missing file");
     CHECK(gitea()->read_file(gitea()->context, HOST, NUMBER, "nobranch", "README.md", NULL, &bytes, &length, &refusal) ==
           NAULA_REFUSED);
     check_text(refusal.code, "missing_file_or_ref", "unknown ref");
-    CHECK(gitea()->parent_count(gitea()->context, HOST, NUMBER, COMMIT, NULL, &count, &refusal) == NAULA_REFUSED);
-    check_text(refusal.code, "missing_commit", "unknown commit");
+    CHECK(gitea()->commit(gitea()->context, HOST, NUMBER, COMMIT, NULL, &found, &refusal) == NAULA_REFUSED);
+    check_text(refusal.code, "missing_commit_or_ref", "unknown commit");
     naula_memory_release(finish(server));
     naula_memory_release(body);
 }
@@ -448,22 +455,22 @@ static void the_version_is_checked_after_the_lookup(void) {
     http_fixture *server = serve(routes, 2);
     naula_refusal refusal = fresh_refusal();
     int contained = 1;
-    size_t count = 0;
+    naula_commit found = fresh_commit();
     CHECK(contains("main", &contained, &refusal) == NAULA_REFUSED);
     check_text(refusal.code, "token_needed", "an old host that wants a token");
-    CHECK(gitea()->parent_count(gitea()->context, HOST, NUMBER, COMMIT, NULL, &count, &refusal) == NAULA_REFUSED);
-    check_text(refusal.code, "token_needed", "parent_count on an old host that wants a token");
+    CHECK(gitea()->commit(gitea()->context, HOST, NUMBER, COMMIT, NULL, &found, &refusal) == NAULA_REFUSED);
+    check_text(refusal.code, "token_needed", "commit on an old host that wants a token");
     naula_memory_release(finish(server));
     routes[0] = route(REPOSITORY_ROUTE, 404, NOT_FOUND_BODY);
     server = serve(routes, 2);
     CHECK(contains("main", &contained, &refusal) == NAULA_NOT_FOUND && contained == 0);
-    CHECK(gitea()->parent_count(gitea()->context, HOST, NUMBER, COMMIT, NULL, &count, &refusal) == NAULA_NOT_FOUND);
+    CHECK(gitea()->commit(gitea()->context, HOST, NUMBER, COMMIT, NULL, &found, &refusal) == NAULA_NOT_FOUND);
     char *log = finish(server);
     CHECK(log != NULL && strstr(log, "GET " VERSION_ROUTE " ") == NULL);
     naula_memory_release(log);
 }
 
-static void read_file_and_parent_count_check_the_version_too(void) {
+static void read_file_and_commit_check_the_version_too(void) {
     char *repository = load("repository.json");
     http_route routes[2] = {route(REPOSITORY_ROUTE, 200, repository),
                             route(VERSION_ROUTE, 200, "{\"version\":\"1.19.4\"}")};
@@ -471,17 +478,17 @@ static void read_file_and_parent_count_check_the_version_too(void) {
     naula_refusal refusal = fresh_refusal();
     uint8_t *bytes = NULL;
     size_t length = 0;
-    size_t count = 0;
+    naula_commit found = fresh_commit();
     CHECK(gitea()->read_file(gitea()->context, HOST, NUMBER, "main", "README.md", NULL, &bytes, &length, &refusal) ==
           NAULA_REFUSED);
     check_text(refusal.code, "unsupported_operation", "read_file on an old host");
-    CHECK(gitea()->parent_count(gitea()->context, HOST, NUMBER, COMMIT, NULL, &count, &refusal) == NAULA_REFUSED);
-    check_text(refusal.code, "unsupported_operation", "parent_count on an old host");
+    CHECK(gitea()->commit(gitea()->context, HOST, NUMBER, COMMIT, NULL, &found, &refusal) == NAULA_REFUSED);
+    check_text(refusal.code, "unsupported_operation", "commit on an old host");
     naula_memory_release(finish(server));
     naula_memory_release(repository);
 }
 
-static void parent_count_reads_the_commit(void) {
+static void commit_reads_its_id_and_first_parent(void) {
     char *repository = load("repository.json");
     char *commit = load("commit.json");
     const char root[] = "{\"sha\":\"" COMMIT "\",\"parents\":[]}";
@@ -489,14 +496,16 @@ static void parent_count_reads_the_commit(void) {
                             route(COMMIT_ROUTE, 200, commit)};
     http_fixture *server = serve(routes, 3);
     naula_refusal refusal = fresh_refusal();
-    size_t count = 9;
-    CHECK(gitea()->parent_count(gitea()->context, HOST, NUMBER, COMMIT, NULL, &count, &refusal) == NAULA_OK);
-    CHECK(count == 1);
+    naula_commit found = fresh_commit();
+    CHECK(gitea()->commit(gitea()->context, HOST, NUMBER, COMMIT, NULL, &found, &refusal) == NAULA_OK);
+    CHECK(found.parent_count == 1 && found.first_parent[0] != '\0');
+    check_text(found.id, COMMIT, "the commit");
     naula_memory_release(finish(server));
     routes[2] = route(COMMIT_ROUTE, 200, root);
     server = serve(routes, 3);
-    CHECK(gitea()->parent_count(gitea()->context, HOST, NUMBER, COMMIT, NULL, &count, &refusal) == NAULA_OK);
-    CHECK(count == 0);
+    found = fresh_commit();
+    CHECK(gitea()->commit(gitea()->context, HOST, NUMBER, COMMIT, NULL, &found, &refusal) == NAULA_OK);
+    CHECK(found.parent_count == 0 && found.first_parent[0] == '\0');
     naula_memory_release(finish(server));
     naula_memory_release(commit);
     naula_memory_release(repository);
@@ -544,7 +553,7 @@ static void describe_names_the_supported_operations(void) {
         int anonymous = 1;
         check_text(words[index]->word, names[index], "word");
         CHECK(words[index]->describe(words[index]->context, &supported, &anonymous) == NAULA_OK);
-        CHECK((supported & NAULA_OP_CONTAINS) != 0 && (supported & NAULA_OP_PARENT_COUNT) != 0);
+        CHECK((supported & NAULA_OP_CONTAINS) != 0 && (supported & NAULA_OP_COMMIT) != 0);
         CHECK((supported & NAULA_OP_RELEASE_INDEX) != 0 && anonymous == 0);
     }
 }
@@ -820,8 +829,8 @@ int main(void) {
     a_host_older_than_gitea_1_20_is_refused_before_any_call_it_would_misread();
     gitea_1_20_and_later_and_every_forgejo_scheme_on_it_are_accepted();
     the_version_is_checked_after_the_lookup();
-    read_file_and_parent_count_check_the_version_too();
-    parent_count_reads_the_commit();
+    read_file_and_commit_check_the_version_too();
+    commit_reads_its_id_and_first_parent();
     list_repos_reads_pages_until_an_empty_one();
     list_repos_falls_back_to_a_user_and_answers_not_found_for_neither();
     describe_names_the_supported_operations();

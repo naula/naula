@@ -121,7 +121,7 @@ naula_status sync_gather_extra(cli_context *context, sync_model *model, const na
 naula_status sync_scan_checkouts(sync_model *model, const char *root);
 
 /**
- * The push half of `naula sync`: reconciles the hosts of every adopted checkout under the root to its primary's
+ * The push half of `naula sync`: reconciles the hosts of every adopted checkout under the root to its true version's
  * repo.json. A checkout whose hosts it could not bring there sets `incomplete` and is named on standard error; one
  * without a repo.json of format 2 is left alone.
  */

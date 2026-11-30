@@ -69,7 +69,8 @@ typedef struct naula_org_declaration {
  * identity or a repo that is `local:`. `access` is kept opaque so a rewrite never drops it. `org` is written in one of
  * two shapes: a declaration, read into `org`, or `{ "memberOf": <reference> }`, read into `member_of`, by which a repo
  * confirms that its account belongs to the org its reference's repo declares; at most one of the two is set. First
- * shape ends at `member_of`.
+ * shape ends at `member_of`. `home_count` 0 is a file that states no `homes`: custody then keeps the homes an earlier
+ * version stated (spec 5.3).
  */
 typedef struct naula_repo_file {
     uint32_t size;

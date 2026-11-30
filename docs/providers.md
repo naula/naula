@@ -96,6 +96,10 @@ by number: while it is live the 404 is refused `missing_commit_or_ref`, and only
 It is never read as "not contained", which the identity check would act on. A ref starting with `-` is refused before
 any request, as Gitea and Forgejo refuse it, so both providers refuse the same inputs.
 
+`commit` reads `GET repositories/{id}/commits/{ref}`, `ref` a branch or a whole commit, and answers its `sha`, its first
+parent and how many parents it has; a 404 or a 422 on a live repository is refused `missing_commit_or_ref`. Custody
+reads a version's tip and walks first parents with it (spec 5.3), so it replaces the parent count this table held.
+
 Every write but `create` goes to the repository's number, the route GitHub itself redirects a renamed repository to,
 so a write never reaches a repository that took the old name. That route is undocumented (spec section 9, known
 limits) and measured for reads only; whether GitHub takes a write on it is first shown by the live proof.
@@ -125,7 +129,7 @@ only `Accept: application/json`.
 | `find(account, name)` | `GET repos/{owner}/{repo}` | anonymous, 200 or 404; the answered owner and name are compared with the request, case-insensitively |
 | `read_file` | `GET repos/{owner}/{repo}/raw/{path}?ref=` | anonymous, raw bytes, 404 for a missing file or ref |
 | `contains` | `GET repos/{owner}/{repo}/commits?sha={commit}&not={ref}&limit=1&stat=false&verification=false&files=false` | the commits `commit` holds that `ref` lacks; see below |
-| `parent_count` | `GET repos/{owner}/{repo}/git/commits/{sha}?stat=false&verification=false&files=false` | `parents` array |
+| `commit` | `GET repos/{owner}/{repo}/git/commits/{ref}?stat=false&verification=false&files=false`, `ref` a branch or a commit | `sha`, and `parents` whose first is the first parent |
 | version | `GET version` | `{"version":"17.0.0-121-39320c0+gitea-1.22.0"}` on Codeberg |
 | fork parent | `parent.id` in the repository answer | present, null for a repo that is no fork |
 | `list_repos` | `GET orgs/{org}/repos`, then `users/{user}/repos`, `limit` and `page` | `limit` is clamped to the host's `max_response_items` (50 on Codeberg), so pages are read until an empty one |
@@ -159,7 +163,7 @@ asset at that is not by name, and looks the number up again after both.
 
 ### The minimum host: Gitea 1.20
 
-`read_file`, `contains`, `parent_count`, `release_index` and every write read `GET version`, after the lookup by number, and refuse a
+`read_file`, `contains`, `commit`, `release_index` and every write read `GET version`, after the lookup by number, and refuse a
 host older than Gitea 1.20 as `unsupported_operation`, with a fix naming the minimum. The lookup comes first so a
 host that wants a token, or has lost the repository, answers that rather than its age. Forgejo from 7 on reports its own version with the Gitea it
 carries after `+gitea-` (`7.0.0+gitea-1.22.0`), which is the part read; Gitea, and Forgejo before 7 (`1.21.11-1`), lead

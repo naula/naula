@@ -83,16 +83,30 @@ static naula_org_declaration declaration(const char *name, naula_reference *pare
 
 static naula_org_declaration forebay_suborg;
 
+#define HOME_POOL_SIZE 512
+
+static naula_home home_pool[HOME_POOL_SIZE];
+static size_t home_pool_used;
+
+/** One home of the pool, a GitHub account, so a repo built by value can point at it. */
+static naula_home *pooled_home(const char *account) {
+    naula_home *home = &home_pool[home_pool_used++ % HOME_POOL_SIZE];
+    memset(home, 0, sizeof *home);
+    home->size = sizeof *home;
+    home->kind = NAULA_HOME_PROVIDER;
+    home->provider = "github";
+    home->account = (char *)account;
+    return home;
+}
+
 static naula_layout_repo repo_at(const char *hex, const char *name, const char *account, const char *current_path) {
     naula_layout_repo repo;
     memset(&repo, 0, sizeof repo);
     repo.size = sizeof repo;
     repo.id = git_id(hex);
     repo.name = (char *)name;
-    repo.primary.size = sizeof repo.primary;
-    repo.primary.kind = NAULA_HOME_PROVIDER;
-    repo.primary.provider = "github";
-    repo.primary.account = (char *)account;
+    repo.homes = pooled_home(account);
+    repo.home_count = 1;
     repo.current_path = (char *)current_path;
     repo.adopted = 1;
     return repo;
@@ -130,6 +144,7 @@ static char *library_topics[] = {"shared"};
 static void start_world(scenario *world) {
     memset(world, 0, sizeof *world);
     hex_used = 0;
+    home_pool_used = 0;
     world->top = declaration("intisy", NULL, intisy_accounts, "RULES.md");
     world->top.project_names = tools_project;
     world->top.project_descriptions = tools_description;
@@ -643,7 +658,7 @@ static void refuses_an_account_held_by_two_orgs(void) {
     scenario world;
     start_world(&world);
     world.orgs[2].accounts = shared_account;
-    world.repos[6].primary.account = "Spisor";
+    world.repos[6].homes[0].account = "Spisor";
     naula_layout_plan plan;
     naula_refusal refusal;
     CHECK(plan_world(&world, &plan, &refusal) == NAULA_REFUSED);
@@ -682,6 +697,46 @@ static void refuses_a_parent_cycle(void) {
     world.orgs[0].parent = &spisor_docs_reference;
     CHECK(plan_world(&world, &plan, &refusal) == NAULA_REFUSED);
     CHECK(check_text(refusal.code, "parent-cycle", "own parent"));
+}
+
+static naula_home other_accounts[] = {{sizeof(naula_home), NAULA_HOME_PROVIDER, "github", NULL, "other", NULL, NULL}};
+
+/** A repo with homes in `first` and `second`, built by value with its two homes kept for the plan. */
+static naula_layout_repo *add_two_home_repo(scenario *world, char digit, const char *name, const char *first,
+                                            const char *second, const char *current_path) {
+    naula_layout_repo *repo = add_repo(world, repo_at(hex_of(digit), name, first, current_path));
+    naula_home *homes = &home_pool[home_pool_used];
+    home_pool_used += 2;
+    homes[0] = *repo->homes;
+    homes[1] = *repo->homes;
+    homes[1].account = (char *)second;
+    repo->homes = homes;
+    repo->home_count = 2;
+    return repo;
+}
+
+/**
+ * Homes in two sub-orgs of one parent belong to that parent; homes in orgs that share no tree (one laid out alone,
+ * with no parent) give no place and are reported `homes-in-two-orgs`.
+ */
+static void layout_gives_no_link_to_homes_in_two_unrelated_orgs(void) {
+    scenario world;
+    start_world(&world);
+    world.orgs[3] = declaration("other", NULL, other_accounts, "RULES.md");
+    world.org_repositories[3] = git_id(hex_of('8'));
+    world.org_count = 4;
+    add_repo(&world, repo_at(hex_of('8'), "docs", "other", NULL));
+    add_two_home_repo(&world, '1', "split", "spisor", "other", ROOT "/old/split");
+    add_two_home_repo(&world, '2', "shared", "spisor", "weivel", NULL);
+    naula_layout_plan plan;
+    naula_refusal refusal;
+    CHECK(plan_world(&world, &plan, &refusal) == NAULA_OK);
+    CHECK(find_report(&plan, "homes-in-two-orgs", ROOT "/old/split") != NULL);
+    CHECK(find_step(&plan, NAULA_MOVE_CHECKOUT, ROOT "/old/split") == NULL);
+    CHECK(find_step(&plan, NAULA_MAKE_LINK, ROOT "/spisor/split") == NULL);
+    CHECK(find_step(&plan, NAULA_MAKE_LINK, ROOT "/other/split") == NULL);
+    CHECK(links_to(&plan, ROOT "/shared", ROOT "/repos/222222222222"));
+    naula_layout_plan_release(&plan);
 }
 
 static void plan_refuses_two_repos_with_one_id(void) {
@@ -750,16 +805,16 @@ static void a_mirror_account_never_decides_the_org(void) {
     scenario world;
     start_world(&world);
     world.orgs[2].accounts = codeberg_spisor;
-    world.repos[6].primary.provider = "forgejo";
-    world.repos[6].primary.host = "codeberg.org";
-    world.repos[6].primary.account = "spisor";
+    world.repos[6].homes[0].provider = "forgejo";
+    world.repos[6].homes[0].host = "codeberg.org";
+    world.repos[6].homes[0].account = "spisor";
     naula_layout_repo *mirrored = add_repo(&world, repo_at(hex_of('1'), "mirrored", "spisor", NULL));
     naula_layout_repo *on_codeberg = add_repo(&world, repo_at(hex_of('2'), "on-codeberg", "spisor", NULL));
-    on_codeberg->primary.provider = "forgejo";
-    on_codeberg->primary.host = "Codeberg.org";
+    on_codeberg->homes[0].provider = "forgejo";
+    on_codeberg->homes[0].host = "Codeberg.org";
     naula_layout_repo *elsewhere = add_repo(&world, repo_at(hex_of('3'), "elsewhere", "spisor", ROOT "/old/elsewhere"));
-    elsewhere->primary.provider = "forgejo";
-    elsewhere->primary.host = "git.example.org";
+    elsewhere->homes[0].provider = "forgejo";
+    elsewhere->homes[0].host = "git.example.org";
     (void)mirrored;
     naula_layout_plan plan;
     naula_refusal refusal;
@@ -913,8 +968,7 @@ static void a_homeless_repo_is_kept_local_without_a_link(void) {
     scenario world;
     start_world(&world);
     naula_layout_repo *loose = add_repo(&world, repo_at(hex_of('1'), "scratch", "spisor", ROOT "/spisor/scratch"));
-    memset(&loose->primary, 0, sizeof loose->primary);
-    loose->primary.size = sizeof loose->primary;
+    loose->home_count = 0;
     naula_layout_plan plan;
     naula_refusal refusal;
     CHECK(plan_world(&world, &plan, &refusal) == NAULA_OK);
@@ -934,8 +988,7 @@ static void a_homeless_repo_outside_the_root_is_left_alone(void) {
     scenario world;
     start_world(&world);
     naula_layout_repo *loose = add_repo(&world, repo_at(hex_of('1'), "scratch", "spisor", "T:/elsewhere/scratch"));
-    memset(&loose->primary, 0, sizeof loose->primary);
-    loose->primary.size = sizeof loose->primary;
+    loose->home_count = 0;
     naula_layout_plan plan;
     naula_refusal refusal;
     CHECK(plan_world(&world, &plan, &refusal) == NAULA_OK);
@@ -2341,6 +2394,7 @@ int main(void) {
     refuses_an_account_held_by_two_orgs();
     refuses_a_parent_cycle();
     plan_refuses_two_repos_with_one_id();
+    layout_gives_no_link_to_homes_in_two_unrelated_orgs();
     plan_keeps_the_recorded_link_of_two_repos_with_one_id();
     plan_refuses_a_twelve_hex_collision_naming_both();
     a_mirror_account_never_decides_the_org();

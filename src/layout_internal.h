@@ -57,7 +57,13 @@ const char *layout_basename(const char *path);
 char *layout_relative(const char *from, const char *to);
 const char *layout_below_root(const char *root, const char *path);
 int layout_same_repository(const naula_id *left, const naula_id *right);
-int layout_reference_names(const naula_reference *reference, const naula_id *id, const naula_home *primary);
+int layout_reference_names(const naula_reference *reference, const naula_id *id, const naula_home *home);
+
+/** Whether a `url` reference names one of `repo`'s homes, by that url. */
+int layout_reference_names_repo(const naula_reference *reference, const naula_layout_repo *repo);
+
+/** Whether one of `repo`'s homes is in `account`: the same provider, host and account. */
+int layout_repo_homed_in(const naula_layout_repo *repo, const naula_home *account);
 
 /**
  * `rules_repository` is the repo that declares the org: an account any input repo with that id is homed in is held
@@ -73,6 +79,7 @@ typedef struct layout_org {
     const naula_id *repository;
     const naula_id *rules_repository;
     size_t parent;
+    int nested;
     int is_top;
     int not_listing;
     int replaces_entry;
@@ -137,7 +144,8 @@ typedef enum layout_note {
     LAYOUT_NOTE_NAME_INVALID = 1u << 0,
     LAYOUT_NOTE_TWO_PROJECT_TOPICS = 1u << 1,
     LAYOUT_NOTE_OUTSIDE_ROOT = 1u << 2,
-    LAYOUT_NOTE_ORG_UNKNOWN = 1u << 3
+    LAYOUT_NOTE_ORG_UNKNOWN = 1u << 3,
+    LAYOUT_NOTE_HOMES_IN_TWO_ORGS = 1u << 4
 } layout_note;
 
 /**

@@ -12,8 +12,8 @@ static int covers_first_shape(const naula_session_options *options) {
 }
 
 static int history_is_whole(const naula_history *history) {
-    return history->size >= offsetof(naula_history, parent_count) + sizeof history->parent_count &&
-           history->contains != NULL && history->parent_count != NULL;
+    return history->size >= offsetof(naula_history, read_file) + sizeof history->read_file &&
+           history->contains != NULL && history->commit != NULL && history->read_file != NULL;
 }
 
 /** A drive path (`C:/`, `C:\`), a UNC or `\\?\` path, or a POSIX path from the root. */
@@ -73,15 +73,18 @@ naula_status naula_session_open(const naula_session_options *options, naula_sess
         opened->history.size = sizeof opened->history;
         opened->history.context = options->history->context;
         opened->history.contains = options->history->contains;
-        opened->history.parent_count = options->history->parent_count;
+        opened->history.commit = options->history->commit;
+        opened->history.read_file = options->history->read_file;
     } else {
         naula_history_over_providers(opened, &opened->history);
     }
     opened->token_for = options->token_for;
-    opened->accept_primary = options->accept_primary;
     opened->accept_number = options->accept_number;
     opened->offline = options->offline;
     opened->context = options->context;
+    if (options->size >= offsetof(naula_session_options, accept_rewrite) + sizeof options->accept_rewrite) {
+        opened->accept_rewrite = options->accept_rewrite;
+    }
     *session = opened;
     return NAULA_OK;
 }

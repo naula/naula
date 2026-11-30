@@ -25,11 +25,13 @@ if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
     target_compile_options(helper_test PRIVATE -Wno-format-truncation -Wno-restrict)
 endif()
 
-foreach(name IN ITEMS clone_by_id_reaches_the_primary fetch_relinks_after_a_rename
+foreach(name IN ITEMS clone_by_id_reaches_the_true_tip fetch_relinks_after_a_rename
         push_of_a_feature_branch_never_reconciles push_refuses_a_rebase_across_the_root
-        push_reports_success_once_the_primary_has_it_and_warns_on_a_failed_mirror helper_never_commits
-        push_never_follows_a_primary_only_the_checkout_names fetch_and_push_never_follow_another_consumers_record
-        a_ref_name_that_reads_as_an_option_is_refused)
+        helper_push_succeeds_once_one_admitted_home_has_it helper_never_commits
+        push_never_follows_a_home_only_the_checkout_names fetch_and_push_never_follow_another_consumers_record
+        a_ref_name_that_reads_as_an_option_is_refused helper_push_refuses_while_a_home_holds_a_commit_the_branch_lacks
+        an_unheard_home_warns_and_never_blocks_a_push helper_refuses_only_a_push_that_keeps_the_pending_move
+        helper_lets_a_push_that_drops_the_pending_move_through clone_never_serves_from_a_copy_its_at_names)
     add_test(NAME helper/${name} COMMAND helper_test ${name})
     set_tests_properties(helper/${name} PROPERTIES TIMEOUT 300 ENVIRONMENT "${NAULA_CLI_ENVIRONMENT}")
 endforeach()

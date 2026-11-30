@@ -22,7 +22,7 @@ extern "C" {
 #define NAULA_OP_FIND (1u << 1)
 #define NAULA_OP_READ_FILE (1u << 2)
 #define NAULA_OP_CONTAINS (1u << 3)
-#define NAULA_OP_PARENT_COUNT (1u << 4)
+#define NAULA_OP_COMMIT (1u << 4)
 #define NAULA_OP_LIST_REPOS (1u << 5)
 #define NAULA_OP_RELEASE_INDEX (1u << 6)
 #define NAULA_OP_CREATE (1u << 7)
@@ -69,10 +69,24 @@ typedef struct naula_release_index {
 void naula_release_index_release(naula_release_index *index);
 
 /**
+ * One commit as a home answers it: `id` the whole commit a ref named, `first_parent` empty for a root, and how many
+ * parents it has. The caller sets `size`. First shape ends at `parent_count`.
+ */
+typedef struct naula_commit {
+    uint32_t size;
+    char id[65];
+    char first_parent[65];
+    size_t parent_count;
+} naula_commit;
+
+/**
  * `describe` answers the NAULA_OP_ bits this provider supports; a call to an operation it lacks is refused. `word` and
  * `context` outlive the registration. Bytes answered by read_file are released with naula_memory_release. First
  * shape ends at `release_index`; the writes, `create` to `write_metadata`, were appended and are read only when
  * `size` covers `write_metadata` (naula_provider_offers_writes).
+ *
+ * `commit` reads the commit `ref` names, a branch or a whole commit; one the repository does not hold is refused
+ * `missing_commit_or_ref`.
  *
  * `release_index` reads the asset named `asset` of the release tagged `tag`, or of the latest release when `tag` is
  * NULL. A 404 for the release or the asset is NAULA_NOT_FOUND only once a lookup by number says the repository is
@@ -103,8 +117,8 @@ typedef struct naula_provider {
                               const char *token, uint8_t **bytes, size_t *length, naula_refusal *refusal);
     naula_status (*contains)(void *context, const char *host, uint64_t number, const char *ref, const char *commit,
                              const char *token, int *contained, naula_refusal *refusal);
-    naula_status (*parent_count)(void *context, const char *host, uint64_t number, const char *commit,
-                                 const char *token, size_t *count, naula_refusal *refusal);
+    naula_status (*commit)(void *context, const char *host, uint64_t number, const char *ref, const char *token,
+                           naula_commit *out, naula_refusal *refusal);
     naula_status (*list_repos)(void *context, const char *host, const char *account, const char *token,
                                naula_repository **out, size_t *count, naula_refusal *refusal);
     naula_status (*release_index)(void *context, const char *host, uint64_t number, const char *tag,

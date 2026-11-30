@@ -59,6 +59,10 @@ size_t naula_forge_encode_text(const char *text, int keep_slash, char *out, size
 
 naula_status naula_forge_refuse_input(const forge_flavor *flavor, naula_refusal *refusal, const char *what);
 naula_status naula_forge_refuse_malformed(const forge_flavor *flavor, naula_refusal *refusal, const char *what);
+
+/** Reads a commit answer's `sha` and `parents` (each an object with a `sha`) into `out`, refusing one out of shape. */
+naula_status naula_forge_read_commit(const forge_flavor *flavor, const cJSON *json, naula_commit *out,
+                                     naula_refusal *refusal);
 naula_status naula_forge_refuse_unsupported(const forge_flavor *flavor, naula_refusal *refusal, const char *operation,
                                             const char *fix);
 

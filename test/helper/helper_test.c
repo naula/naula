@@ -133,18 +133,27 @@ static unsigned commit_count(const char *repository) {
     return count;
 }
 
-static void clone_by_id_reaches_the_primary(void) {
+/** Clones the bare repo `bare` into `work`, commits `name` there and pushes it back, as a second pusher would. */
+static void extend_bare(const char *bare, const char *work, const char *name, const char *text) {
+    char bare_path[1024];
+    char work_path[1024];
+    path_in(bare_path, bare);
+    path_in(work_path, work);
+    git(NULL, "clone", "--quiet", bare_path, work_path, NULL);
+    commit_in(work_path, name, text);
+    git(work_path, "push", "--quiet", "origin", "HEAD:main", NULL);
+}
+
+static void clone_by_id_reaches_the_true_tip(void) {
     start_case();
     char root[1024];
     char checkout[1200];
     char hex[65];
     char remote[80];
-    char app[1024];
     char unknown[1100];
     char elsewhere[1100];
     make_app_root(NULL, 1, root, checkout, hex);
-    commit_file("app", "later.txt", "only the primary has this\n");
-    path_in(app, "app");
+    extend_bare("app-mirror.git", "mirror-work", "later.txt", "only the mirror has this\n");
     snprintf(remote, sizeof remote, "naula::git:%s", hex);
     snprintf(unknown, sizeof unknown, "%s/unknown", here.folder);
     snprintf(elsewhere, sizeof elsewhere, "%s/elsewhere", here.folder);
@@ -155,8 +164,8 @@ static void clone_by_id_reaches_the_primary(void) {
     expect_git(git_through_helper(NULL, "clone", "--quiet", "--config", "remote.origin.naula-at=forge:501", remote,
                                   elsewhere, NULL),
                1, "a clone by id naming its at");
-    expect_same_revision(elsewhere, "HEAD", app, "refs/heads/main", 1, "the clone holds the primary's tip");
-    expect_same_revision(elsewhere, "HEAD", served(502)->path, "refs/heads/main", 0, "not the mirror's");
+    expect_same_revision(elsewhere, "HEAD", served(502)->path, "refs/heads/main", 1,
+                         "the clone holds the true tip, which the mirror published");
 }
 
 static void fetch_relinks_after_a_rename(void) {
@@ -174,7 +183,7 @@ static void fetch_relinks_after_a_rename(void) {
     expect_path(root, "app2", 1, "the link by the new name");
     expect_absent(root, "app", "the link by the old name");
     expect_same_revision(checkout, "refs/remotes/origin/main", served(501)->path, "refs/heads/main", 1,
-                         "the fetch reached the primary");
+                         "the fetch reached the home");
 }
 
 static void push_of_a_feature_branch_never_reconciles(void) {
@@ -187,7 +196,7 @@ static void push_of_a_feature_branch_never_reconciles(void) {
     commit_in(checkout, "feature.txt", "a feature\n");
     expect_git(git_through_helper(checkout, "push", "--quiet", "origin", "feature", NULL), 1, "a feature push");
     expect_same_revision(checkout, "refs/heads/feature", served(501)->path, "refs/heads/feature", 1,
-                         "the primary has the feature branch");
+                         "the home has the feature branch");
     CHECK(log_holds("topics 501 1") == 0);
 }
 
@@ -205,10 +214,10 @@ static void push_refuses_a_rebase_across_the_root(void) {
     expect_output("id-changed", 1, "the changed id is named");
     char after[65];
     revision(served(501)->path, "refs/heads/main", after);
-    check_text(after, before, "nothing reached the primary");
+    check_text(after, before, "nothing reached the home");
 }
 
-static void push_reports_success_once_the_primary_has_it_and_warns_on_a_failed_mirror(void) {
+static void helper_push_succeeds_once_one_admitted_home_has_it(void) {
     start_case();
     char root[1024];
     char checkout[1200];
@@ -217,7 +226,7 @@ static void push_reports_success_once_the_primary_has_it_and_warns_on_a_failed_m
     commit_in(checkout, "notes.txt", "first\n");
     expect_git(git_through_helper(checkout, "push", "--quiet", "origin", "main", NULL), 1,
                "a push while the mirror waits for acceptance");
-    expect_same_revision(checkout, "refs/heads/main", served(501)->path, "refs/heads/main", 1, "the primary has it");
+    expect_same_revision(checkout, "refs/heads/main", served(501)->path, "refs/heads/main", 1, "alpha has it");
     expect_output("home-unaccepted", 1, "the unaccepted mirror is a warning");
     expect_output("naula sync --accept-home", 1, "the warning names the sync that accepts it");
     expect_output("forge:mirror", 1, "the warning names the home");
@@ -228,7 +237,7 @@ static void push_reports_success_once_the_primary_has_it_and_warns_on_a_failed_m
     commit_in(checkout, "notes.txt", "second\n");
     expect_git(git_through_helper(checkout, "push", "--quiet", "origin", "main", NULL), 1,
                "a push while the mirror fails");
-    expect_same_revision(checkout, "refs/heads/main", served(501)->path, "refs/heads/main", 1, "the primary has it");
+    expect_same_revision(checkout, "refs/heads/main", served(501)->path, "refs/heads/main", 1, "alpha has it");
     expect_output("push-failed", 1, "the failed mirror is a warning");
     expect_output("forge:502", 1, "the warning names the mirror");
     expect_same_revision(checkout, "refs/heads/main", served(502)->path, "refs/heads/main", 0, "the mirror is behind");
@@ -248,15 +257,15 @@ static void helper_never_commits(void) {
     CHECK(commit_count(checkout) == before);
     CHECK(commit_count(served(501)->path) == before);
     expect_same_revision(checkout, "refs/heads/main", served(501)->path, "refs/heads/main", 1,
-                         "the primary holds exactly what was pushed");
+                         "the home holds exactly what was pushed");
 }
 
 /**
- * A repo.json that drops every home the cache confirmed and names one of its own, holding the id and listing itself,
- * as a pusher of the working branch could commit, never takes a push, even one that would fast-forward it: the
- * primary the cache confirmed stays the anchor and takes it.
+ * A repo.json that drops every admitted home and names one of its own, holding the id and listing itself, as a pusher
+ * of the working branch could commit, never takes a push, even one that would fast-forward it: no published version
+ * made it known, so the home the cache admitted takes it.
  */
-static void push_never_follows_a_primary_only_the_checkout_names(void) {
+static void push_never_follows_a_home_only_the_checkout_names(void) {
     start_case();
     char root[1024];
     char checkout[1200];
@@ -278,7 +287,7 @@ static void push_never_follows_a_primary_only_the_checkout_names(void) {
     revision(bare, "refs/heads/main", after);
     check_text(after, before, "the home only the checkout names takes nothing");
     expect_same_revision(checkout, "refs/heads/main", served(501)->path, "refs/heads/main", 1,
-                         "the primary the cache confirmed takes the push");
+                         "the home the cache admitted takes the push");
 }
 
 /** Removes the record the case's cache keeps for `hex` under the `at` that `at_text` writes alone. */
@@ -301,8 +310,8 @@ static void forget_record(const char *hex, const char *at_text) {
 
 /**
  * Another consumer of our id meets a copy first (a dependency naming the copy's number, read by naula check or
- * siblings), so the cache keeps a record of our id whose primary is the copy, which holds our root and lists only
- * itself. Our checkout's own record is gone. A fetch and a push of our checkout still reach our primary alone.
+ * siblings), so the cache keeps a record of our id that admits the copy, which holds our root and lists only itself.
+ * Our checkout's own record is gone. A fetch and a push of our checkout still reach our home alone.
  */
 static void fetch_and_push_never_follow_another_consumers_record(void) {
     start_case();
@@ -327,15 +336,15 @@ static void fetch_and_push_never_follow_another_consumers_record(void) {
     snprintf(id, sizeof id, "git:%s", hex);
     expect_exit(naula("resolve", id, "--at", "forge:702", NULL), 0, "another consumer confirms the copy");
     forget_record(hex, "forge:501");
-    commit_file("app", "later.txt", "only the primary has this\n");
+    commit_file("app", "later.txt", "only our home has this\n");
     expect_git(git_through_helper(checkout, "fetch", "--quiet", "origin", NULL), 1, "a fetch");
     expect_same_revision(checkout, "refs/remotes/origin/main", served(501)->path, "refs/heads/main", 1,
-                         "the fetch reached our primary");
+                         "the fetch reached our home");
     git(checkout, "merge", "--quiet", "--ff-only", "origin/main", NULL);
     commit_in(checkout, "notes.txt", "ours\n");
     expect_git(git_through_helper(checkout, "push", "--quiet", "origin", "main", NULL), 1, "a push");
     expect_same_revision(checkout, "refs/heads/main", served(501)->path, "refs/heads/main", 1,
-                         "the push reached our primary");
+                         "the push reached our home");
     char after[65];
     revision(bare, "refs/heads/main", after);
     check_text(after, copy_tip, "the copy took nothing");
@@ -349,7 +358,7 @@ static int file_holds(const char *path, const char *text) {
 }
 
 /**
- * A primary that advertises a name that is no ref, one git would read as an option, has its whole list refused: no
+ * A home that advertises a name that is no ref, one git would read as an option, has its whole list refused: no
  * git is run with that name, and nothing the option would do happens. git puts its exec path first on the PATH it
  * hands the helper, so the stand-in git is that exec path; naula's own git calls never pass GIT_EXEC_PATH on.
  */
@@ -374,12 +383,118 @@ static void a_ref_name_that_reads_as_an_option_is_refused(void) {
     here.environment[1] = real;
     here.environment[2] = "NAULA_FAKE_GIT_REF=--upload-pack=touch pwned";
     expect_git(git_through_helper(checkout, exec_path, "fetch", "origin", NULL), 0,
-               "a fetch from a primary advertising an option");
+               "a fetch from a home advertising an option");
     here.environment[0] = NULL;
     expect_output("ref-name-invalid", 1, "the name is refused");
     CHECK(file_holds(log_path, "ls-remote"));
     CHECK(!file_holds(log_path, "upload-pack"));
     CHECK(!exists(marker));
+}
+
+static void helper_push_refuses_while_a_home_holds_a_commit_the_branch_lacks(void) {
+    start_case();
+    char root[1024];
+    char checkout[1200];
+    char hex[65];
+    char before[65];
+    make_app_root(NULL, 1, root, checkout, hex);
+    extend_bare("app-mirror.git", "mirror-work", "theirs.txt", "pushed past the helper\n");
+    revision(served(501)->path, "refs/heads/main", before);
+    commit_in(checkout, "ours.txt", "local work\n");
+    expect_git(git_through_helper(checkout, "push", "origin", "main", NULL), 0, "a push the mirror is ahead of");
+    expect_output("fetch-first", 1, "the newer home is named");
+    char after[65];
+    revision(served(501)->path, "refs/heads/main", after);
+    check_text(after, before, "nothing was sent to alpha");
+}
+
+static void an_unheard_home_warns_and_never_blocks_a_push(void) {
+    start_case();
+    char root[1024];
+    char checkout[1200];
+    char hex[65];
+    make_app_root(NULL, 1, root, checkout, hex);
+    served(502)->timed_out = 1;
+    commit_in(checkout, "notes.txt", "while the mirror is slow\n");
+    expect_git(git_through_helper(checkout, "push", "--quiet", "origin", "main", NULL), 1,
+               "a push while one home times out");
+    expect_output("home-unheard", 1, "the slow home is a warning");
+    expect_same_revision(checkout, "refs/heads/main", served(501)->path, "refs/heads/main", 1, "alpha has it");
+}
+
+/**
+ * The true version moves app to account gamma, where nothing exists yet, so its home at alpha is admitted
+ * move-pending; `drop` 0 pushes a further version that still asks for the move, 1 one that states alpha again.
+ */
+static int push_beside_a_pending_move(int drop, char *checkout_out) {
+    char root[1024];
+    char hex[65];
+    char file[TEXT_SIZE];
+    make_app_root(NULL, 0, root, checkout_out, hex);
+    homes_file(file, "app", "gamma", NULL, NULL);
+    commit_in(checkout_out, "repo.json", file);
+    expect_git(git_through_helper(checkout_out, "push", "--quiet", "origin", "main", NULL), 1,
+               "the version asking for the move");
+    if (drop) {
+        homes_file(file, "app", "alpha", NULL, NULL);
+        commit_in(checkout_out, "repo.json", file);
+    } else {
+        commit_in(checkout_out, "notes.txt", "more from the old account\n");
+    }
+    return git_through_helper(checkout_out, "push", "origin", "main", NULL);
+}
+
+static void helper_refuses_only_a_push_that_keeps_the_pending_move(void) {
+    start_case();
+    char checkout[1200];
+    char before[65];
+    int code = push_beside_a_pending_move(0, checkout);
+    expect_git(code, 0, "a further version from the old account");
+    expect_output("move-pending", 1, "the pending move is named");
+    revision(served(501)->path, "refs/heads/main", before);
+    expect_same_revision(checkout, "refs/heads/main", served(501)->path, "refs/heads/main", 0,
+                         "nothing further was published from alpha");
+}
+
+static void helper_lets_a_push_that_drops_the_pending_move_through(void) {
+    start_case();
+    char checkout[1200];
+    int code = push_beside_a_pending_move(1, checkout);
+    expect_git(code, 1, "a version taking the move back");
+    expect_output("move-pending", 0, "nothing is refused");
+    expect_same_revision(checkout, "refs/heads/main", served(501)->path, "refs/heads/main", 1, "alpha has it");
+}
+
+/**
+ * A copy of the app in mallory's account, holding the app's history plus a version listing itself, is named in the
+ * remote's `naula-at` beside the app's own home: the clone still comes from the home admitted at the true tip.
+ */
+static void clone_never_serves_from_a_copy_its_at_names(void) {
+    start_case();
+    char root[1024];
+    char checkout[1200];
+    char hex[65];
+    char file[TEXT_SIZE];
+    char remote[80];
+    char elsewhere[1100];
+    char copy_work[1024];
+    make_app_root(NULL, 0, root, checkout, hex);
+    bare_clone("app", "copy.git");
+    path_in(copy_work, "copy-work");
+    char copy_bare[1024];
+    path_in(copy_bare, "copy.git");
+    git(NULL, "clone", "--quiet", copy_bare, copy_work, NULL);
+    homes_file(file, "app", "mallory", NULL, NULL);
+    commit_in(copy_work, "repo.json", file);
+    git(copy_work, "push", "--quiet", "origin", "HEAD:main", NULL);
+    serve(702, "mallory", "app", "copy.git", NULL);
+    snprintf(remote, sizeof remote, "naula::git:%s", hex);
+    snprintf(elsewhere, sizeof elsewhere, "%s/elsewhere", here.folder);
+    expect_git(git_through_helper(NULL, "clone", "--quiet", "--config", "remote.origin.naula-at=forge:501", "--config",
+                                  "remote.origin.naula-at=forge:702", remote, elsewhere, NULL),
+               1, "a clone whose at names the app and a copy");
+    expect_same_revision(elsewhere, "HEAD", served(501)->path, "refs/heads/main", 1, "the clone holds the app's tip");
+    expect_same_revision(elsewhere, "HEAD", served(702)->path, "refs/heads/main", 0, "never the copy's");
 }
 
 typedef struct test_entry {
@@ -388,16 +503,21 @@ typedef struct test_entry {
 } test_entry;
 
 static const test_entry tests[] = {
-    {"clone_by_id_reaches_the_primary", clone_by_id_reaches_the_primary},
+    {"clone_by_id_reaches_the_true_tip", clone_by_id_reaches_the_true_tip},
     {"fetch_relinks_after_a_rename", fetch_relinks_after_a_rename},
     {"push_of_a_feature_branch_never_reconciles", push_of_a_feature_branch_never_reconciles},
     {"push_refuses_a_rebase_across_the_root", push_refuses_a_rebase_across_the_root},
-    {"push_reports_success_once_the_primary_has_it_and_warns_on_a_failed_mirror",
-     push_reports_success_once_the_primary_has_it_and_warns_on_a_failed_mirror},
+    {"helper_push_succeeds_once_one_admitted_home_has_it", helper_push_succeeds_once_one_admitted_home_has_it},
     {"helper_never_commits", helper_never_commits},
-    {"push_never_follows_a_primary_only_the_checkout_names", push_never_follows_a_primary_only_the_checkout_names},
+    {"push_never_follows_a_home_only_the_checkout_names", push_never_follows_a_home_only_the_checkout_names},
     {"fetch_and_push_never_follow_another_consumers_record", fetch_and_push_never_follow_another_consumers_record},
     {"a_ref_name_that_reads_as_an_option_is_refused", a_ref_name_that_reads_as_an_option_is_refused},
+    {"helper_push_refuses_while_a_home_holds_a_commit_the_branch_lacks",
+     helper_push_refuses_while_a_home_holds_a_commit_the_branch_lacks},
+    {"an_unheard_home_warns_and_never_blocks_a_push", an_unheard_home_warns_and_never_blocks_a_push},
+    {"helper_refuses_only_a_push_that_keeps_the_pending_move", helper_refuses_only_a_push_that_keeps_the_pending_move},
+    {"helper_lets_a_push_that_drops_the_pending_move_through", helper_lets_a_push_that_drops_the_pending_move_through},
+    {"clone_never_serves_from_a_copy_its_at_names", clone_never_serves_from_a_copy_its_at_names},
 };
 
 int main(int count, char **values) {

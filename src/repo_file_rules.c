@@ -140,8 +140,6 @@ const repo_file_rule REPO_FILE_RULES[] = {
     VALUE("/then/type", "object"),
     MEMBER("/then/properties/homes"),
     VALUE("/then/properties/homes/not", "{}"),
-    VALUE("/else/type", "object"),
-    REQUIRED("/else/required/homes"),
 
     VALUE(DEFINITION "freeText/type", "string"),
     PATTERN(DEFINITION "freeText/pattern", "^[^\\x00]*$", repo_file_is_any_text),

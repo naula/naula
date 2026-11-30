@@ -41,22 +41,18 @@ static const char *session_token(void *opaque, const char *provider, const char 
     return cli_credentials_token(context->credentials, provider, host);
 }
 
-static int accept_primary(void *opaque, const char *id, const naula_place *was, const naula_place *becomes) {
+/** A rewrite is followed only in a run given the new true tip with --accept-rewrite; any other run names it. */
+static int accept_rewrite(void *opaque, const char *id, const char *was, const char *becomes) {
     cli_context *context = opaque;
-    char *becomes_text = naula_place_text(becomes);
-    char *was_text = was == NULL ? NULL : naula_place_text(was);
-    int accepted = 0;
-    for (size_t index = 0; becomes_text != NULL && index < context->arguments->accept_primary_count; index++) {
-        accepted = accepted || strcmp(context->arguments->accept_primary[index], becomes_text) == 0;
+    for (size_t index = 0; index < context->arguments->accept_rewrite_count; index++) {
+        if (strcmp(context->arguments->accept_rewrite[index], becomes) == 0) {
+            return 1;
+        }
     }
-    if (!accepted && becomes_text != NULL) {
-        ask(context, cli_format("primary-changed: %s had the primary %s and now answers %s; once you know the move is "
-                                "genuine, run again with --accept-primary %s",
-                                id, was_text == NULL ? "(none)" : was_text, becomes_text, becomes_text));
-    }
-    naula_memory_release(becomes_text);
-    naula_memory_release(was_text);
-    return accepted;
+    ask(context, cli_format("history-rewritten: no admitted home of %s holds its true tip %s any more, and they all "
+                            "serve %s; once you know the rewrite is genuine, run again with --accept-rewrite %s",
+                            id, was, becomes, becomes));
+    return 0;
 }
 
 /**
@@ -126,8 +122,8 @@ naula_status cli_context_open(const cli_arguments *arguments, cli_context *conte
         options.providers = context->providers;
         options.history = cli_history_reader(context->history);
         options.token_for = session_token;
-        options.accept_primary = accept_primary;
         options.accept_number = accept_number;
+        options.accept_rewrite = accept_rewrite;
         options.offline = arguments->offline;
         options.context = context;
         status = naula_session_open(&options, &context->session, refusal);
@@ -169,9 +165,43 @@ naula_status cli_read_home_file(cli_context *context, const naula_place *place, 
 
 naula_status cli_resolve(cli_context *context, const naula_reference *reference, naula_resolution *resolution,
                          naula_refusal *refusal) {
+    return cli_resolve_trusting(context, reference, NULL, resolution, refusal);
+}
+
+naula_status cli_resolve_trusting(cli_context *context, const naula_reference *reference, const char *trusted,
+                                  naula_resolution *resolution, naula_refusal *refusal) {
     memset(resolution, 0, sizeof *resolution);
     resolution->size = sizeof *resolution;
-    return naula_resolve(context->session, reference, resolution, refusal);
+    return naula_resolve(context->session, reference, trusted, resolution, refusal);
+}
+
+size_t cli_serving_home(const naula_resolution *resolution) {
+    for (size_t index = 0; index < resolution->home_count; index++) {
+        if (resolution->repositories[index].clone_url != NULL && cli_serves_true_tip(resolution, index)) {
+            return index;
+        }
+    }
+    return resolution->home_count;
+}
+
+const naula_repository *cli_serving_repository(const naula_resolution *resolution) {
+    size_t index = cli_serving_home(resolution);
+    return index < resolution->home_count ? &resolution->repositories[index] : NULL;
+}
+
+int cli_serves_true_tip(const naula_resolution *resolution, size_t home) {
+    for (size_t index = 0; index < resolution->verdict_count; index++) {
+        const naula_verdict *verdict = &resolution->verdicts[index];
+        const naula_place *place = &resolution->homes[home];
+        if (verdict->home.kind == place->kind && verdict->home.number == place->number &&
+            verdict->home.kind == NAULA_HOME_PROVIDER && strcmp(verdict->home.provider, place->provider) == 0 &&
+            (verdict->home.host == NULL) == (place->host == NULL) &&
+            (verdict->home.host == NULL || strcmp(verdict->home.host, place->host) == 0)) {
+            return strcmp(verdict->code, "admitted") == 0 || strcmp(verdict->code, "rename-pending") == 0 ||
+                   strcmp(verdict->code, "move-pending") == 0;
+        }
+    }
+    return 0;
 }
 
 void cli_print_verdicts(const naula_resolution *resolution) {

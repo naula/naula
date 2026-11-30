@@ -235,7 +235,7 @@ static int at_names(const naula_reference *reference, const char *text) {
     return 0;
 }
 
-/** `"at": [...]` naming every confirmed home in the resolution's order, the line the gate asks to commit. */
+/** `"at": [...]` naming every home admitted at the true tip, the line the gate asks to commit. */
 static char *at_line(const naula_resolution *resolution) {
     char *line = naula_memory_duplicate_text("\"at\": [");
     for (size_t index = 0; line != NULL && index < resolution->home_count; index++) {
@@ -265,7 +265,7 @@ static void weigh_resolution(check_run *run, size_t index, const naula_resolutio
     }
     if (named < resolution->home_count) {
         check_add(&run->findings, CHECK_WARNING, "at-narrow", "commit the line below in that dependency",
-                  "dependencies[%zu] (%s) names %zu of its %zu confirmed homes in at", index, dependency->import_name,
+                  "dependencies[%zu] (%s) names %zu of its %zu admitted homes in at", index, dependency->import_name,
                   named, resolution->home_count);
         check_attach_line(&run->findings, at_line(resolution));
     }

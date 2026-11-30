@@ -5,10 +5,12 @@
 
 #include "cli.h"
 
+struct sync_request;
+
 #define HELPER_LINE_SIZE 4096
 #define HELPER_BATCH_LIMIT 256
 
-/** One ref the primary holds, as `git ls-remote` printed it: its object, or the ref `target` it points at. */
+/** One ref the serving home holds, as `git ls-remote` printed it: its object, or the ref `target` it points at. */
 typedef struct helper_ref {
     char *name;
     char object[65];
@@ -30,7 +32,7 @@ typedef struct helper_push_spec {
  * One run of the helper for one remote, `remote` its name or empty when git named it by its url alone. git reads its
  * answers from `protocol`; everything else naula prints goes to
  * standard error. `git_dir` is the repository git named, NULL outside one, and `work_tree` the checkout around it,
- * NULL for a bare one. `refs` is what the primary held when git asked for the list.
+ * NULL for a bare one. `refs` is what the serving home held when git asked for the list.
  */
 typedef struct helper {
     FILE *protocol;
@@ -59,7 +61,7 @@ naula_status helper_open_context(helper *session, naula_refusal *refusal);
 
 /**
  * Resolves the id once from the remote's `naula-at`, else from the homes of the checkout's own repo.json, refusing
- * `no-homes-known` when neither names one; `url` is then the primary's clone url. No record the cache keeps for
+ * `no-homes-known` when neither names one; `url` is then the clone url of a home serving the true tip. No record the cache keeps for
  * another `at` is read, so another consumer's first contact with a copy never steers this checkout.
  */
 naula_status helper_resolve(helper *session, naula_refusal *refusal);
@@ -80,20 +82,41 @@ naula_status helper_refuse_ref_name(const char *name, naula_refusal *refusal);
 /** Prints a refusal as naula does, `naula: <code>: <detail>` and its fix, on standard error. */
 void helper_print_refusal(const char *prefix, const naula_refusal *refusal);
 
-/** Answers `list`: every ref the primary holds and where its HEAD points, kept in `refs` for a push. */
+/** Answers `list`: every ref the serving home holds and where its HEAD points, kept in `refs` for a push. */
 naula_status helper_list(helper *session, naula_refusal *refusal);
 
-/** Fetches the refs `names` names from the primary into the repository, as git asked. */
+/** Fetches the refs `names` names from the serving home into the repository, as git asked. */
 naula_status helper_fetch(helper *session, char *const *names, size_t count, naula_refusal *refusal);
 
-/** The commit the primary held at `name` when git asked for the list, NULL when it held none. */
+/** The commit the serving home held at `name` when git asked for the list, NULL when it held none. */
 const char *helper_remote_object(const helper *session, const char *name);
 
-/** Pushes the specs to the primary, once the working branch among them passes its checks; fills each `answer`. */
+/**
+ * Pushes the specs to every admitted home it may write, once no admitted home holds a commit a pushed branch lacks
+ * and the working branch among them passes its checks; fills each `answer`, `ok` once one home took it.
+ */
 void helper_push(helper *session, helper_push_spec *specs, size_t count);
 
-/** Sends the specs to the primary with git, filling each `answer` from what git reports per ref. */
+/** Sends the specs to every admitted home a push goes to; a spec is `ok` once one took it, a home refusing is warned. */
 void helper_send(helper *session, helper_push_spec *specs, size_t count);
+
+/** Sends the specs to `url` with git, filling each `answer` from what git reports per ref. */
+void helper_send_to(helper *session, const char *url, helper_push_spec *specs, size_t count);
+
+/**
+ * Refuses `fetch-first` while an admitted home holds, at `spec`'s destination, a commit its source does not contain,
+ * as git refuses a non-fast-forward; a home not heard is warned `home-unheard` and never blocks the push (spec 11).
+ */
+naula_status helper_refuse_newer_homes(helper *session, const helper_push_spec *spec, naula_refusal *refusal);
+
+/**
+ * Refuses `move-pending` while a home's transfer is pending and the pushed version still asks for it, so no further
+ * version is published from the old account; a version stating the old account again goes through (spec 7.2).
+ */
+naula_status helper_refuse_kept_move(const helper *session, const naula_repo_file *pushed, naula_refusal *refusal);
+
+/** A request for the root at `root`, its `.naula.json` read; NAULA_OK leaves `request` for sync_request_release. */
+naula_status helper_open_request(const char *root, struct sync_request *request, naula_refusal *refusal);
 
 /** What runs once git ends the session: the reconciliation after a push of the working branch, then the relink. */
 void helper_finish(helper *session);

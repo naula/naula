@@ -204,6 +204,36 @@ naula_status naula_git_parent_count(const char *repository, const char *commit, 
     return NAULA_OK;
 }
 
+naula_status naula_git_commit(const char *repository, const char *revision, naula_commit *commit,
+                              naula_refusal *refusal) {
+    if (!is_revision_name(revision)) {
+        return refuse_revision(revision, refusal);
+    }
+    const char *arguments[] = {"rev-list", "--parents", "-n", "1", "--end-of-options", revision, NULL};
+    naula_run_result result;
+    naula_status status = run_git_succeeding(repository, arguments, "rev-list", &result, refusal);
+    if (status != NAULA_OK) {
+        return status;
+    }
+    const char *cursor = result.output;
+    size_t length = strcspn(cursor, " \r\n");
+    snprintf(commit->id, sizeof commit->id, "%.*s", (int)(length < 64 ? length : 64), cursor);
+    commit->first_parent[0] = '\0';
+    commit->parent_count = 0;
+    for (cursor += length; *cursor == ' ';) {
+        cursor++;
+        length = strcspn(cursor, " \r\n");
+        if (commit->parent_count == 0) {
+            snprintf(commit->first_parent, sizeof commit->first_parent, "%.*s", (int)(length < 64 ? length : 64),
+                     cursor);
+        }
+        commit->parent_count++;
+        cursor += length;
+    }
+    naula_run_result_release(&result);
+    return NAULA_OK;
+}
+
 static int line_equals(const char *lines, const char *wanted, size_t length) {
     for (const char *line = lines; *line != '\0';) {
         const char *end = strchr(line, '\n');
