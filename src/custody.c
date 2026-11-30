@@ -647,7 +647,32 @@ static int is_root_of_the_id(const resolver *subject, const char *root_commit, i
     return strcmp(root_commit, subject->hex) == 0 || stated_and_passed;
 }
 
-naula_status naula_custody_reaches_the_root(resolver *subject, size_t home, const char *commit, int adopt, int *ours,
+static int is_verified(const resolver *subject, const char *commit) {
+    if (subject->line[0] != '\0' && strcmp(commit, subject->line) == 0) {
+        return 1;
+    }
+    for (size_t index = 0; index < subject->verified_count; index++) {
+        if (strcmp(subject->verified[index], commit) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static naula_status keep_verified(resolver *subject, const walk_seen *seen) {
+    char (*grown)[NAULA_COMMIT_SIZE] =
+        naula_memory_reallocate(subject->verified, (subject->verified_count + seen->count + 1) * sizeof *grown);
+    if (grown == NULL) {
+        return NAULA_OUT_OF_MEMORY;
+    }
+    subject->verified = grown;
+    for (size_t index = 0; index < seen->count; index++) {
+        memcpy(subject->verified[subject->verified_count++], seen->commits[index], NAULA_COMMIT_SIZE);
+    }
+    return NAULA_OK;
+}
+
+naula_status naula_custody_reaches_the_root(resolver *subject, size_t home, const char *commit, int *ours,
                                             naula_refusal *refusal) {
     char walked[NAULA_COMMIT_SIZE];
     char previous[NAULA_COMMIT_SIZE] = "";
@@ -657,7 +682,7 @@ naula_status naula_custody_reaches_the_root(resolver *subject, size_t home, cons
     snprintf(walked, sizeof walked, "%s", commit);
     naula_status status = NAULA_OK;
     while (walked[0] != '\0') {
-        if (subject->line[0] != '\0' && strcmp(walked, subject->line) == 0) {
+        if (is_verified(subject, walked)) {
             *ours = 1;
             break;
         }
@@ -679,14 +704,11 @@ naula_status naula_custody_reaches_the_root(resolver *subject, size_t home, cons
                 stated = status == NAULA_OK && file != NULL && file->id != NULL;
             }
             *ours = status == NAULA_OK && is_root_of_the_id(subject, previous, stated);
-            if (*ours && subject->first_root[0] == '\0') {
-                snprintf(subject->first_root, sizeof subject->first_root, "%s", previous);
-            }
         }
     }
-    walk_release(&seen);
-    if (status == NAULA_OK && *ours && adopt) {
-        snprintf(subject->line, sizeof subject->line, "%s", commit);
+    if (status == NAULA_OK && *ours) {
+        status = keep_verified(subject, &seen);
     }
+    walk_release(&seen);
     return status;
 }

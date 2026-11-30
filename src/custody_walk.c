@@ -80,15 +80,57 @@ static naula_status holder_of(resolver *subject, const char *commit, size_t *hol
     return NAULA_OK;
 }
 
-/** Whether `commit`'s first-parent line reaches the id's root as `home` serves it; `adopt` makes it the verified line. */
-static naula_status holds_the_id(resolver *subject, size_t home, const char *commit, int adopt, int *ours) {
+/** Whether a successor's first-parent line, from where it met the true tip's history, reaches the id's root. */
+static naula_status reaches_the_root(resolver *subject, size_t home, const char *commit, int *ours) {
     naula_refusal refusal = naula_resolver_fresh_refusal();
-    naula_status status = naula_custody_reaches_the_root(subject, home, commit, adopt, ours, &refusal);
+    naula_status status = naula_custody_reaches_the_root(subject, home, commit, ours, &refusal);
     if (status == NAULA_OUT_OF_MEMORY) {
         return status;
     }
     if (status != NAULA_OK) {
         *ours = 0;
+    }
+    return NAULA_OK;
+}
+
+/**
+ * Whether a commit custody starts from is a commit of this id as `home` serves it: it holds the root X and X has no
+ * parents, or the version at it states X as the repo's own id (spec 5.2's fork exception). Two requests, whatever the
+ * history's length; once it holds, `commit` is the verified line and X, for a root, the recorded root.
+ *
+ * @implNote A start is trusted on first use (spec 5.5), so its first-parent root is not walked: only a successor's line
+ * is, from where it meets the history already verified.
+ */
+static naula_status holds_the_id(resolver *subject, size_t home, const char *commit, int *ours) {
+    *ours = 0;
+    int held = 0;
+    naula_status status = holds(subject, home, commit, subject->hex, &held);
+    if (status != NAULA_OK || !held) {
+        return status;
+    }
+    naula_refusal refusal = naula_resolver_fresh_refusal();
+    const naula_repo_file *file = NULL;
+    status = naula_custody_version(subject, home, commit, &file, &refusal);
+    if (status == NAULA_OUT_OF_MEMORY) {
+        return status;
+    }
+    int stated = status == NAULA_OK && file != NULL && file->id != NULL;
+    if (!stated) {
+        const naula_history *history = &subject->session->history;
+        naula_commit root;
+        memset(&root, 0, sizeof root);
+        root.size = sizeof root;
+        refusal = naula_resolver_fresh_refusal();
+        status = history->commit(history->context, &at(subject, home)->place, subject->hex, &root, &refusal);
+        if (status == NAULA_OUT_OF_MEMORY) {
+            return status;
+        }
+        *ours = status == NAULA_OK && root.parent_count == 0;
+    }
+    *ours |= stated;
+    if (*ours) {
+        snprintf(subject->line, sizeof subject->line, "%s", commit);
+        snprintf(subject->first_root, sizeof subject->first_root, "%s", stated ? "" : subject->hex);
     }
     return NAULA_OK;
 }
@@ -110,7 +152,7 @@ static naula_status start_from_first_contact(resolver *subject) {
         int ours = 0;
         naula_status status = naula_resolver_check_fork(subject, index, &copy);
         if (status == NAULA_OK && !copy) {
-            status = holds_the_id(subject, index, home->tip, 1, &ours);
+            status = holds_the_id(subject, index, home->tip, &ours);
         }
         if (status != NAULA_OK) {
             return status;
@@ -154,7 +196,7 @@ static naula_status start_from_lineage(resolver *subject) {
         }
     }
     int ours = 0;
-    naula_status status = newest == NULL ? NAULA_OK : holds_the_id(subject, newest_holder, newest, 1, &ours);
+    naula_status status = newest == NULL ? NAULA_OK : holds_the_id(subject, newest_holder, newest, &ours);
     return status != NAULA_OK || !ours ? status : start_at(subject, newest, newest_holder);
 }
 
@@ -180,7 +222,7 @@ naula_status naula_custody_start(resolver *subject, const char *trusted) {
     }
     int ours = 0;
     if (status == NAULA_OK && holder != NAULA_NO_CANDIDATE) {
-        status = holds_the_id(subject, holder, trusted, 1, &ours);
+        status = holds_the_id(subject, holder, trusted, &ours);
     }
     if (status != NAULA_OK || ours) {
         return status == NAULA_OK ? start_at(subject, trusted, holder) : status;
@@ -391,7 +433,7 @@ static naula_status gather_successors(resolver *subject, size_t *tips, size_t *c
         }
         int ours = 0;
         if (status == NAULA_OK && admitted) {
-            status = holds_the_id(subject, subject->holder, home->boundary, 0, &ours);
+            status = reaches_the_root(subject, subject->holder, home->boundary, &ours);
             if (status == NAULA_OK && !ours) {
                 admitted = 0;
                 snprintf(reason, sizeof reason, "id-changed: its first-parent line leads to another root than %s",
@@ -501,7 +543,7 @@ static naula_status follow_rewrite(resolver *subject, naula_refusal *refusal) {
     const char *tip = at(subject, becomes)->tip;
     int ours = 0;
     subject->line[0] = '\0';
-    status = holds_the_id(subject, becomes, tip, 1, &ours);
+    status = holds_the_id(subject, becomes, tip, &ours);
     if (status != NAULA_OK) {
         return status;
     }

@@ -663,6 +663,7 @@ static void release_resolver(resolver *subject) {
     }
     naula_memory_release(subject->versions);
     naula_custody_release_set(&subject->admitted);
+    naula_memory_release(subject->verified);
 }
 
 naula_status naula_resolve(naula_session *session, const naula_reference *reference, const char *trusted,

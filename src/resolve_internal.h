@@ -115,6 +115,8 @@ typedef struct resolver {
     char stated[NAULA_COMMIT_SIZE];
     char line[NAULA_COMMIT_SIZE];
     char first_root[NAULA_COMMIT_SIZE];
+    char (*verified)[NAULA_COMMIT_SIZE];
+    size_t verified_count;
     size_t holder;
     size_t walk_steps;
     admitted_set admitted;
@@ -200,11 +202,15 @@ naula_status naula_custody_set_at(resolver *subject, const char *version, size_t
                                   char stated[NAULA_COMMIT_SIZE], naula_refusal *refusal);
 
 /**
- * Whether `commit`'s first-parent line, as `home` serves it, reaches the id: down to `line`, a commit already verified,
- * or to a root that is the one verified before, else X itself or a root below a stated X (spec 5.2's fork exception).
- * On success `line` becomes `commit` when `adopt` is set. A walk past the run's bound answers `unverifiable`.
+ * Whether a successor's first-parent line, from `commit` where it met the true tip's history and as `home` serves it,
+ * reaches the id: down to `line` or any commit verified earlier in this run, or to a root that is the one recorded,
+ * else X itself or a root below a stated X (spec 5.2's fork exception). Every commit it walks is then verified for the
+ * rest of the run. A walk past the run's bound answers `unverifiable`.
+ *
+ * @implNote A successor meeting the true tip's history away from its first-parent line, as a pull merge whose base is
+ * an old commit of a merged branch, walks from there to the root once per run: nothing recorded lies on that line.
  */
-naula_status naula_custody_reaches_the_root(resolver *subject, size_t home, const char *commit, int adopt, int *ours,
+naula_status naula_custody_reaches_the_root(resolver *subject, size_t home, const char *commit, int *ours,
                                             naula_refusal *refusal);
 
 /** Makes known every home a version stated that the admitted successor `home` walked (spec 5.3 rule 3). */
