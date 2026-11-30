@@ -683,7 +683,8 @@ static void a_web_home_the_version_states_is_admitted(void) {
 static void write_record_of(const char *path, const char *tip, int count, int first_admitted, const char *state) {
     static char record[32768];
     size_t used = (size_t)snprintf(record, sizeof record,
-                                   "{\"at\":[\"forge:10\"],\"id\":\"" ID "\",\"tip\":\"%s\",\"homes\":[", tip);
+                                   "{\"at\":[\"forge:10\"],\"id\":\"" ID "\",\"tip\":\"%s\",\"stated\":\"%s\",\"homes\":[",
+                                   tip, tip);
     for (int index = 0; index < count; index++) {
         used += (size_t)snprintf(record + used, sizeof record - used,
                                  "%s{\"state\":\"%s\",\"provider\":\"forge\",\"account\":\"a%d\",\"number\":%d,"
@@ -1152,7 +1153,8 @@ static void a_record_for_another_at_is_ignored_and_kept(void) {
     CHECK(resolve_once(cache, ID, "forge:10", NULL, &resolution, &refusal) == NAULA_OK);
     naula_resolution_release(&resolution);
     static const char *const foreign =
-        "{\"at\":[\"forge:66\"],\"id\":\"" ID "\",\"tip\":\"" X "\",\"homes\":[{\"state\":\"admitted\",\"provider\":"
+        "{\"at\":[\"forge:66\"],\"id\":\"" ID "\",\"tip\":\"" X "\",\"stated\":\"\","
+        "\"homes\":[{\"state\":\"admitted\",\"provider\":"
         "\"forge\",\"account\":\"mallory\",\"number\":66,\"seen\":1}]}";
     fake_write_text_file(path, foreign);
     CHECK(resolve_once(cache, ID, "forge:10", NULL, &resolution, &refusal) == NAULA_OK);

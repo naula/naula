@@ -292,6 +292,8 @@ static naula_status build_cache(const resolver *subject, identity_cache *next) {
     }
     memset(next, 0, sizeof *next);
     snprintf(next->tip, sizeof next->tip, "%s", subject->true_tip);
+    snprintf(next->stated, sizeof next->stated, "%s", subject->stated);
+    next->stated_known = 1;
     next->homes = naula_memory_allocate(capacity * sizeof *next->homes);
     next->at = naula_memory_allocate((subject->at_text_count + 1) * sizeof *next->at);
     if (next->homes == NULL || next->at == NULL) {

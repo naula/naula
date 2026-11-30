@@ -48,6 +48,7 @@ static naula_status add_org(layout_tree *tree, const naula_org_declaration *decl
     org->repository = repository;
     org->rules_repository = repository;
     org->parent = parent;
+    org->nested = parent != LAYOUT_NONE;
     return NAULA_OK;
 }
 
@@ -288,6 +289,7 @@ static void resolve_parents(layout_tree *tree) {
             }
         }
         org->parent = found == LAYOUT_NONE ? 0 : found;
+        org->nested = found != LAYOUT_NONE;
     }
 }
 

@@ -1330,6 +1330,27 @@ static void two_homes_extended_while_each_was_down_diverge_and_resolve_prints_th
     expect_output(before, 1, "the true tip stays at their base");
 }
 
+/** `naula resolve --json` names the true tip as `tip` and marks each home `admitted`. */
+static void resolve_prints_tip_and_admitted_as_json(void) {
+    start_case();
+    char root[1024];
+    char app[1024];
+    char app_root[65];
+    char tip[65];
+    char id[80];
+    char wanted[120];
+    make_app_with_mirror(root);
+    path_in(app, "app");
+    root_commit(app, app_root);
+    revision(app, "refs/heads/main", tip);
+    snprintf(id, sizeof id, "git:%s", app_root);
+    expect_exit(naula("resolve", id, "--at", "forge:501", "--json", NULL), 0, "resolve as json");
+    snprintf(wanted, sizeof wanted, "\"tip\":\"%s\"", tip);
+    expect_output(wanted, 1, "the true tip under tip");
+    expect_output("\"admitted\":true", 1, "each admitted home");
+    expect_output("\"primary\"", 0, "no primary");
+}
+
 static void rename_is_refused_before_push_when_a_home_has_the_name(void) {
     start_case();
     char root[1024];
@@ -2073,6 +2094,7 @@ static const test_entry tests[] = {
     {"sync_moves_nothing_when_our_repo_beside_a_fork_of_its_name_is_made_a_copy",
      sync_moves_nothing_when_our_repo_beside_a_fork_of_its_name_is_made_a_copy},
     {"sync_converges_after_a_home_refused_the_rename", sync_converges_after_a_home_refused_the_rename},
+    {"resolve_prints_tip_and_admitted_as_json", resolve_prints_tip_and_admitted_as_json},
     {"sync_reconciles_from_the_true_tip_and_catches_up_stale_homes",
      sync_reconciles_from_the_true_tip_and_catches_up_stale_homes},
     {"two_homes_extended_while_each_was_down_diverge_and_resolve_prints_the_merge",

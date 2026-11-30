@@ -58,7 +58,7 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         sync_refuses_a_fork_of_our_name_in_another_held_account
         sync_moves_nothing_when_our_repo_beside_a_fork_of_its_name_is_made_a_copy
         sync_converges_after_a_home_refused_the_rename
-        sync_reconciles_from_the_true_tip_and_catches_up_stale_homes
+        sync_reconciles_from_the_true_tip_and_catches_up_stale_homes resolve_prints_tip_and_admitted_as_json
         two_homes_extended_while_each_was_down_diverge_and_resolve_prints_the_merge
         rename_is_refused_before_push_when_a_home_has_the_name
         rename_is_refused_for_a_reusable_workflow_repo transfer_moves_the_checkout_only_across_orgs

@@ -699,30 +699,43 @@ static void refuses_a_parent_cycle(void) {
     CHECK(check_text(refusal.code, "parent-cycle", "own parent"));
 }
 
-/** Two homes in sibling orgs give no place; a home in the top org beside one in its sub-org lays out in the sub-org. */
+static naula_home other_accounts[] = {{sizeof(naula_home), NAULA_HOME_PROVIDER, "github", NULL, "other", NULL, NULL}};
+
+/** A repo with homes in `first` and `second`, built by value with its two homes kept for the plan. */
+static naula_layout_repo *add_two_home_repo(scenario *world, char digit, const char *name, const char *first,
+                                            const char *second, const char *current_path) {
+    naula_layout_repo *repo = add_repo(world, repo_at(hex_of(digit), name, first, current_path));
+    naula_home *homes = &home_pool[home_pool_used];
+    home_pool_used += 2;
+    homes[0] = *repo->homes;
+    homes[1] = *repo->homes;
+    homes[1].account = (char *)second;
+    repo->homes = homes;
+    repo->home_count = 2;
+    return repo;
+}
+
+/**
+ * Homes in two sub-orgs of one parent belong to that parent; homes in orgs that share no tree (one laid out alone,
+ * with no parent) give no place and are reported `homes-in-two-orgs`.
+ */
 static void layout_gives_no_link_to_homes_in_two_unrelated_orgs(void) {
     scenario world;
     start_world(&world);
-    naula_layout_repo *split = add_repo(&world, repo_at(hex_of('1'), "split", "spisor", ROOT "/old/split"));
-    static naula_home split_homes[2];
-    split_homes[0] = *split->homes;
-    split_homes[1] = *pooled_home("weivel");
-    split->homes = split_homes;
-    split->home_count = 2;
-    naula_layout_repo *nested = add_repo(&world, repo_at(hex_of('2'), "nested", "intisy", NULL));
-    static naula_home nested_homes[2];
-    nested_homes[0] = *nested->homes;
-    nested_homes[1] = *pooled_home("spisor");
-    nested->homes = nested_homes;
-    nested->home_count = 2;
+    world.orgs[3] = declaration("other", NULL, other_accounts, "RULES.md");
+    world.org_repositories[3] = git_id(hex_of('8'));
+    world.org_count = 4;
+    add_repo(&world, repo_at(hex_of('8'), "docs", "other", NULL));
+    add_two_home_repo(&world, '1', "split", "spisor", "other", ROOT "/old/split");
+    add_two_home_repo(&world, '2', "shared", "spisor", "weivel", NULL);
     naula_layout_plan plan;
     naula_refusal refusal;
     CHECK(plan_world(&world, &plan, &refusal) == NAULA_OK);
     CHECK(find_report(&plan, "homes-in-two-orgs", ROOT "/old/split") != NULL);
     CHECK(find_step(&plan, NAULA_MOVE_CHECKOUT, ROOT "/old/split") == NULL);
     CHECK(find_step(&plan, NAULA_MAKE_LINK, ROOT "/spisor/split") == NULL);
-    CHECK(find_step(&plan, NAULA_MAKE_LINK, ROOT "/weivel/split") == NULL);
-    CHECK(links_to(&plan, ROOT "/spisor/nested", ROOT "/spisor/repos/222222222222"));
+    CHECK(find_step(&plan, NAULA_MAKE_LINK, ROOT "/other/split") == NULL);
+    CHECK(links_to(&plan, ROOT "/shared", ROOT "/repos/222222222222"));
     naula_layout_plan_release(&plan);
 }
 

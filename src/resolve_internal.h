@@ -58,6 +58,8 @@ typedef struct candidate {
     int admitted;
     int diverged;
     char *pending_account;
+    char (*walked)[NAULA_COMMIT_SIZE];
+    size_t walked_count;
     char code[64];
     char detail[NAULA_RESOLVE_DETAIL_SIZE];
     const char *fix;
@@ -109,9 +111,14 @@ typedef struct resolver {
     size_t version_count;
     size_t version_capacity;
     char true_tip[NAULA_COMMIT_SIZE];
+    char stated[NAULA_COMMIT_SIZE];
     size_t holder;
+    size_t walk_steps;
     admitted_set admitted;
 } resolver;
+
+/** The most commits one run walks, whatever homes answer; past it a walk answers `unverifiable`. */
+#define NAULA_WALK_LIMIT 200000u
 
 naula_refusal naula_resolver_fresh_refusal(void);
 
@@ -148,6 +155,12 @@ naula_status naula_resolver_holds_id(resolver *subject, size_t index, int *holds
 naula_status naula_resolver_stated_home(resolver *subject, const naula_home *home, const char *name, size_t *index,
                                         int *missing);
 
+/**
+ * Whether the provider finds no repository `name` under a stated account and no record holds a number for it, which a
+ * pending move explains (spec 7.2). Nothing is made known by asking.
+ */
+naula_status naula_resolver_account_is_empty(resolver *subject, const naula_home *home, const char *name, int *empty);
+
 /** Settles a home as `copy-of` when its provider says it is a fork of a repo serving the id. */
 naula_status naula_resolver_check_fork(resolver *subject, size_t index, int *copy);
 
@@ -175,9 +188,16 @@ int naula_resolver_equals_ignoring_case(const char *left, const char *right);
 naula_status naula_custody_version(resolver *subject, size_t home, const char *commit, const naula_repo_file **file,
                                    naula_refusal *refusal);
 
-/** The homes admitted at `version`, along its own first-parent line (spec 5.3 rule 2). */
-naula_status naula_custody_set_at(resolver *subject, const char *version, size_t holder, const admitted_set *previous,
-                                  admitted_set *set, naula_refusal *refusal);
+/**
+ * The homes admitted at `version`, along its own first-parent line (spec 5.3 rule 2); `stated` is the version that
+ * last stated `homes` there, empty for none. The walk stops at the cache's true tip, whose stating version the record
+ * keeps, so a resolve with nothing new reads no history.
+ */
+naula_status naula_custody_set_at(resolver *subject, const char *version, size_t holder, admitted_set *set,
+                                  char stated[NAULA_COMMIT_SIZE], naula_refusal *refusal);
+
+/** Makes known every home a version stated that the admitted successor `home` walked (spec 5.3 rule 3). */
+naula_status naula_custody_know_walked(resolver *subject, size_t home);
 
 /** Whether `home` may publish the tip it serves, which holds the true tip; `reason` says why not. */
 naula_status naula_custody_judge(resolver *subject, size_t home, int *admitted, char *reason, size_t reason_size,

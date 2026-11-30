@@ -72,16 +72,20 @@ typedef struct naula_resolution {
  * a clone's last fetched tip, NULL for none) once a known home holds it, else at the tip the first home of `at` that
  * answers serves, which must hold the id and be no fork of a repo serving it.
  *
- * A tip T a known home H serves becomes the new true tip when T holds the true tip V, H is admitted at V, and every
- * version on T's first-parent chain down to where it meets V's first-parent line still names H. The homes admitted at
- * V are those the newest version on V's own first-parent line that states `homes` states, each by the number a
- * lookup answers for its account and serving the id; with no such version they are the known homes. This repeats
- * until no admitted home serves anything newer. Two admitted homes whose tips hold neither each other stop it at
- * their merge base (`homes-diverged`). A true tip no live admitted home holds, while they all serve one line holding
- * the id, asks the session's `accept_rewrite` and fails closed as `history-rewritten`.
+ * A tip T a known home H serves becomes the new true tip when T holds the true tip V, H is admitted at V, T reaches
+ * the id's root, and every version on T's first-parent chain down to the first commit V holds (asked of a home that
+ * holds V, never of H) still names H or still asks for the move H was pending at V. The homes admitted at V are those
+ * the newest version on V's own first-parent line that states `homes` states, each by the number a lookup answers for
+ * its account and serving the id, with a home admitted at the previous version paired one to one with a stated account
+ * not created yet (`move-pending`); with no such version they are the known homes. This repeats until no admitted home
+ * serves anything newer. Two admitted homes whose tips hold neither each other stop it at their merge base
+ * (`homes-diverged`). A true tip no live admitted home holds, while they all serve one line holding the id, asks the
+ * session's `accept_rewrite` and fails closed as `history-rewritten`. A walk that meets a commit twice, or passes
+ * the run's walk bound, answers `unverifiable`.
  *
- * The cache keeps one record per `at`: the true tip, the numbers of the homes admitted at it, and the numbers that
- * guard each account. A run that reaches nothing newer never moves the true tip back. An `at` with no record yet reads
+ * The cache keeps one record per `at`: the true tip, the version on its line that last stated `homes`, the numbers of
+ * the homes admitted at it, and the numbers that guard each account; the next run walks only what came after the true
+ * tip. A run that reaches nothing newer never moves the true tip back. An `at` with no record yet reads
  * only its lineage, the records that admitted a place their `at` and this one both name, and accepts a number for an
  * account only when every lineage record holding that account holds it, asking the session's `accept_number`
  * otherwise. A `local:` id is refused (`unresolvable`), and so is a reference by `url` (`unverifiable`). With no home

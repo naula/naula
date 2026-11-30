@@ -65,8 +65,14 @@ static size_t extra_org(const naula_layout_input *input, const layout_tree *tree
     return LAYOUT_NONE;
 }
 
+/** The org an org is nested in, LAYOUT_NONE for the top org or one laid out under the root with no held parent. */
+static size_t nesting_parent(const layout_tree *tree, size_t org) {
+    return tree->orgs[org].nested ? tree->orgs[org].parent : LAYOUT_NONE;
+}
+
 static int is_ancestor_org(const layout_tree *tree, size_t ancestor, size_t org) {
-    for (size_t walked = org; walked != LAYOUT_NONE; walked = tree->orgs[walked].parent) {
+    for (size_t walked = org, steps = 0; walked != LAYOUT_NONE && steps <= tree->count;
+         walked = nesting_parent(tree, walked), steps++) {
         if (walked == ancestor) {
             return 1;
         }
@@ -74,24 +80,36 @@ static int is_ancestor_org(const layout_tree *tree, size_t ancestor, size_t org)
     return 0;
 }
 
+/** The deepest org both `left` and `right` are nested in, LAYOUT_NONE when they are in no common tree. */
+static size_t common_org(const layout_tree *tree, size_t left, size_t right) {
+    for (size_t walked = left, steps = 0; walked != LAYOUT_NONE && steps <= tree->count;
+         walked = nesting_parent(tree, walked), steps++) {
+        if (is_ancestor_org(tree, walked, right)) {
+            return walked;
+        }
+    }
+    return LAYOUT_NONE;
+}
+
 /**
- * The org holding the accounts of the repo's homes, every home equal: the deepest where they lie on one line of the
- * org tree, none with LAYOUT_NOTE_HOMES_IN_TWO_ORGS where two orgs that are not one tree hold them (spec 8.3).
+ * The org holding the accounts of the repo's homes, every home equal: the deepest org every one of them is nested in,
+ * so homes in two sub-orgs of one parent belong to that parent; none with LAYOUT_NOTE_HOMES_IN_TWO_ORGS where the
+ * orgs holding them share no tree (spec 8.3).
  */
 static size_t owner_of_every_home(const layout_tree *tree, const naula_layout_repo *repo, unsigned *notes) {
-    size_t deepest = LAYOUT_NONE;
+    size_t owner = LAYOUT_NONE;
     for (size_t index = 0; index < repo->home_count; index++) {
-        size_t owner = layout_tree_account_owner(tree, &repo->homes[index]);
-        if (owner == LAYOUT_NONE || deepest == LAYOUT_NONE || is_ancestor_org(tree, owner, deepest)) {
-            deepest = deepest == LAYOUT_NONE ? owner : deepest;
-        } else if (is_ancestor_org(tree, deepest, owner)) {
-            deepest = owner;
-        } else {
+        size_t holder = layout_tree_account_owner(tree, &repo->homes[index]);
+        if (holder == LAYOUT_NONE) {
+            continue;
+        }
+        owner = owner == LAYOUT_NONE ? holder : common_org(tree, owner, holder);
+        if (owner == LAYOUT_NONE) {
             *notes |= LAYOUT_NOTE_HOMES_IN_TWO_ORGS;
             return LAYOUT_NONE;
         }
     }
-    return deepest;
+    return owner;
 }
 
 static size_t org_of(const naula_layout_input *input, const layout_tree *tree, const naula_layout_repo *repo,

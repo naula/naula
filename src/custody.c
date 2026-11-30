@@ -49,6 +49,41 @@ static naula_status first_parent(const resolver *subject, size_t home, const cha
     return status;
 }
 
+
+/** The commits one walk has met, so a home answering a cycle ends it, and the run's bound on every walk together. */
+typedef struct walk_seen {
+    char (*commits)[NAULA_COMMIT_SIZE];
+    size_t count;
+} walk_seen;
+
+static void walk_release(walk_seen *seen) {
+    naula_memory_release(seen->commits);
+    seen->commits = NULL;
+    seen->count = 0;
+}
+
+static naula_status walk_step(resolver *subject, walk_seen *seen, const char *commit, naula_refusal *refusal) {
+    for (size_t index = 0; index < seen->count; index++) {
+        if (strcmp(seen->commits[index], commit) == 0) {
+            naula_refuse(refusal, "unverifiable", "find out why the home answers a commit as its own ancestor",
+                         "a home answered %s as its own ancestor", commit);
+            return NAULA_REFUSED;
+        }
+    }
+    if (++subject->walk_steps > NAULA_WALK_LIMIT) {
+        naula_refuse(refusal, "unverifiable", "resolve from a newer pinned commit",
+                     "custody walked more than %u commits in one run", NAULA_WALK_LIMIT);
+        return NAULA_REFUSED;
+    }
+    char (*grown)[NAULA_COMMIT_SIZE] = naula_memory_reallocate(seen->commits, (seen->count + 1) * sizeof *grown);
+    if (grown == NULL) {
+        return NAULA_OUT_OF_MEMORY;
+    }
+    seen->commits = grown;
+    snprintf(seen->commits[seen->count++], NAULA_COMMIT_SIZE, "%s", commit);
+    return NAULA_OK;
+}
+
 static naula_status keep_version(resolver *subject, const char *commit, version_read **kept) {
     if (subject->version_count == subject->version_capacity) {
         size_t capacity = subject->version_capacity == 0 ? 8 : subject->version_capacity * 2;
@@ -169,33 +204,6 @@ static int is_named(const naula_repo_file *file, const candidate *home) {
     return 0;
 }
 
-/**
- * Whether `file` moves `home` to another account of its provider: it names no account `home` answers to, and states
- * an account there under which its provider finds no repository yet (spec 7.2). `pending` is that account.
- */
-static naula_status moves_home(resolver *subject, const naula_repo_file *file, size_t home, const naula_home **pending) {
-    const candidate *subject_home = at(subject, home);
-    *pending = NULL;
-    if (subject_home->place.kind != NAULA_HOME_PROVIDER || is_named(file, subject_home)) {
-        return NAULA_OK;
-    }
-    for (size_t entry = 0; entry < file->home_count && *pending == NULL; entry++) {
-        const naula_home *stated = &file->homes[entry];
-        if (stated->kind != NAULA_HOME_PROVIDER || strcmp(stated->provider, subject_home->place.provider) != 0 ||
-            !naula_resolver_same_host(stated->provider, stated->host, subject_home->place.host)) {
-            continue;
-        }
-        size_t index = 0;
-        int missing = 0;
-        naula_status status = naula_resolver_stated_home(subject, stated, file->name, &index, &missing);
-        if (status != NAULA_OK) {
-            return status;
-        }
-        *pending = missing ? stated : NULL;
-    }
-    return NAULA_OK;
-}
-
 /** Whether a heard provider home is the stated account's: its provider answers that account and it holds the id. */
 static naula_status serves_stated(resolver *subject, size_t index, const naula_home *stated, int *serves) {
     candidate *home = at(subject, index);
@@ -242,44 +250,107 @@ static naula_status admit_stated(resolver *subject, const naula_repo_file *file,
     return status == NAULA_OK && serves ? set_add(set, index) : status;
 }
 
-/** A known home a version moves to an account where nothing is created yet stays admitted by number, `move-pending`. */
-static naula_status admit_pending_moves(resolver *subject, const naula_repo_file *file, const admitted_set *previous,
-                                        admitted_set *set) {
-    for (size_t index = 0; index < subject->count; index++) {
-        candidate *home = at(subject, index);
-        int was_admitted = home->known || (previous != NULL && naula_custody_is_member(previous, index));
-        if (!was_admitted || naula_custody_is_member(set, index)) {
-            continue;
+static int states_account(const naula_repo_file *file, const naula_place *place, const char *account) {
+    for (size_t entry = 0; entry < file->home_count; entry++) {
+        const naula_home *home = &file->homes[entry];
+        if (home->kind == NAULA_HOME_PROVIDER && strcmp(home->provider, place->provider) == 0 &&
+            naula_resolver_same_host(home->provider, home->host, place->host) &&
+            naula_resolver_equals_ignoring_case(home->account, account)) {
+            return 1;
         }
-        naula_status read = naula_resolver_read_home(subject, index);
-        if (read != NAULA_OK) {
-            return read;
-        }
-        if (home->reach != REACH_HEARD) {
-            continue;
-        }
-        const naula_home *pending = NULL;
-        naula_status status = moves_home(subject, file, index, &pending);
-        if (status == NAULA_OK && pending != NULL) {
-            naula_memory_release(home->pending_account);
-            home->pending_account = naula_memory_duplicate_text(pending->account);
-            status = home->pending_account == NULL ? NAULA_OUT_OF_MEMORY : set_add(set, index);
-        }
+    }
+    return 0;
+}
+
+/**
+ * A stated account where the provider finds no repository yet (spec 7.2) pairs, one to one, with a home admitted at
+ * the previous version on this line whose provider still answers an account this version no longer states: that home
+ * stays admitted by number, `move-pending`. Nothing else pairs, so a dropped home is never readmitted this way.
+ */
+static naula_status pair_moves(resolver *subject, const naula_repo_file *file, const admitted_set *previous,
+                               admitted_set *set) {
+    for (size_t entry = 0; entry < file->home_count; entry++) {
+        const naula_home *stated = &file->homes[entry];
+        size_t index = 0;
+        int missing = 0;
+        naula_status status = stated->kind == NAULA_HOME_PROVIDER
+                                  ? naula_resolver_stated_home(subject, stated, file->name, &index, &missing)
+                                  : NAULA_OK;
         if (status != NAULA_OK) {
             return status;
+        }
+        for (size_t member = 0; missing && member < previous->count; member++) {
+            size_t candidate_index = previous->members[member];
+            candidate *home = at(subject, candidate_index);
+            const char *account = home->repository.account;
+            int pairs = home->reach == REACH_HEARD && home->place.kind == NAULA_HOME_PROVIDER && account != NULL &&
+                        home->pending_account == NULL && !naula_custody_is_member(set, candidate_index) &&
+                        strcmp(home->place.provider, stated->provider) == 0 &&
+                        naula_resolver_same_host(stated->provider, stated->host, home->place.host) &&
+                        !states_account(file, &home->place, account);
+            if (pairs) {
+                home->pending_account = naula_memory_duplicate_text(stated->account);
+                status = home->pending_account == NULL ? NAULA_OUT_OF_MEMORY : set_add(set, candidate_index);
+                missing = 0;
+            }
+            if (status != NAULA_OK) {
+                return status;
+            }
         }
     }
     return NAULA_OK;
 }
 
-static naula_status set_from_version(resolver *subject, const naula_repo_file *file, const admitted_set *previous,
-                                     admitted_set *set) {
+static int has_missing_account(resolver *subject, const naula_repo_file *file, naula_status *status) {
+    for (size_t entry = 0; entry < file->home_count; entry++) {
+        size_t index = 0;
+        int missing = 0;
+        if (file->homes[entry].kind != NAULA_HOME_PROVIDER) {
+            continue;
+        }
+        *status = naula_resolver_stated_home(subject, &file->homes[entry], file->name, &index, &missing);
+        if (*status != NAULA_OK || missing) {
+            return missing;
+        }
+    }
+    return 0;
+}
+
+static void clear_pending(resolver *subject) {
+    for (size_t index = 0; index < subject->count; index++) {
+        naula_memory_release(at(subject, index)->pending_account);
+        at(subject, index)->pending_account = NULL;
+    }
+}
+
+static naula_status set_on_line(resolver *subject, const char *version, size_t holder, admitted_set *set,
+                                char stated[NAULA_COMMIT_SIZE], unsigned depth, naula_refusal *refusal);
+
+/** The set a version stating `homes` gives, at `commit`; a pending move pairs against the previous version's set. */
+static naula_status set_from_version(resolver *subject, const naula_repo_file *file, const char *commit, size_t holder,
+                                     admitted_set *set, unsigned depth, naula_refusal *refusal) {
     set->stated = 1;
     naula_status status = NAULA_OK;
+    int pending = depth < 8 && has_missing_account(subject, file, &status);
+    admitted_set previous;
+    memset(&previous, 0, sizeof previous);
+    char parent[NAULA_COMMIT_SIZE] = "";
+    if (status == NAULA_OK && pending) {
+        status = first_parent(subject, holder, commit, parent, refusal);
+    }
+    if (status == NAULA_OK && pending && parent[0] != '\0') {
+        char ignored[NAULA_COMMIT_SIZE];
+        status = set_on_line(subject, parent, holder, &previous, ignored, depth + 1, refusal);
+    }
+    clear_pending(subject);
     for (size_t entry = 0; status == NAULA_OK && entry < file->home_count; entry++) {
         status = admit_stated(subject, file, entry, set);
     }
-    return status == NAULA_OK ? admit_pending_moves(subject, file, previous, set) : status;
+    if (status == NAULA_OK && pending) {
+        status = pair_moves(subject, file, &previous, set);
+    }
+    naula_custody_release_set(&previous);
+    return status;
 }
 
 /** Before any version states `homes`, the homes the reader knows: by `at`, its cache, or a stating version. */
@@ -306,32 +377,73 @@ static naula_status set_from_known(resolver *subject, admitted_set *set) {
     return NAULA_OK;
 }
 
+/** The set the cache recorded for its true tip, from the version it names as the last to state `homes`. */
+static naula_status set_from_record(resolver *subject, size_t holder, admitted_set *set, char stated[NAULA_COMMIT_SIZE],
+                                    unsigned depth, int *used, naula_refusal *refusal) {
+    *used = 0;
+    snprintf(stated, NAULA_COMMIT_SIZE, "%s", subject->cache.stated);
+    if (stated[0] == '\0') {
+        *used = 1;
+        return set_from_known(subject, set);
+    }
+    const naula_repo_file *file = NULL;
+    naula_status status = naula_custody_version(subject, holder, stated, &file, refusal);
+    if (status != NAULA_OK || file == NULL || file->home_count == 0) {
+        return status;
+    }
+    *used = 1;
+    return set_from_version(subject, file, stated, holder, set, depth, refusal);
+}
+
+static naula_status set_on_line(resolver *subject, const char *version, size_t holder, admitted_set *set,
+                                char stated[NAULA_COMMIT_SIZE], unsigned depth, naula_refusal *refusal) {
+    char commit[NAULA_COMMIT_SIZE];
+    walk_seen seen = {NULL, 0};
+    memset(set, 0, sizeof *set);
+    stated[0] = '\0';
+    snprintf(commit, sizeof commit, "%s", version);
+    naula_status status = NAULA_OK;
+    for (;;) {
+        status = walk_step(subject, &seen, commit, refusal);
+        if (status != NAULA_OK) {
+            break;
+        }
+        if (subject->cache.present && subject->cache.stated_known && strcmp(commit, subject->cache.tip) == 0) {
+            int used = 0;
+            status = set_from_record(subject, holder, set, stated, depth, &used, refusal);
+            if (status != NAULA_OK || used) {
+                break;
+            }
+        }
+        const naula_repo_file *file = NULL;
+        status = naula_custody_version(subject, holder, commit, &file, refusal);
+        if (status == NAULA_OK && file != NULL && file->home_count > 0) {
+            snprintf(stated, NAULA_COMMIT_SIZE, "%s", commit);
+            status = set_from_version(subject, file, commit, holder, set, depth, refusal);
+            break;
+        }
+        if (status == NAULA_OK) {
+            status = first_parent(subject, holder, commit, commit, refusal);
+        }
+        if (status != NAULA_OK) {
+            break;
+        }
+        if (commit[0] == '\0') {
+            status = set_from_known(subject, set);
+            break;
+        }
+    }
+    walk_release(&seen);
+    return status;
+}
+
 /**
  * The homes admitted at `version`, computed along its own first-parent line: what the newest version there that
  * states `homes` states, else the known homes. A drop is sticky: a later version that states no `homes` keeps it.
  */
-naula_status naula_custody_set_at(resolver *subject, const char *version, size_t holder, const admitted_set *previous,
-                                  admitted_set *set, naula_refusal *refusal) {
-    char commit[NAULA_COMMIT_SIZE];
-    memset(set, 0, sizeof *set);
-    snprintf(commit, sizeof commit, "%s", version);
-    for (;;) {
-        const naula_repo_file *file = NULL;
-        naula_status status = naula_custody_version(subject, holder, commit, &file, refusal);
-        if (status != NAULA_OK) {
-            return status;
-        }
-        if (file != NULL && file->home_count > 0) {
-            return set_from_version(subject, file, previous, set);
-        }
-        status = first_parent(subject, holder, commit, commit, refusal);
-        if (status != NAULA_OK) {
-            return status;
-        }
-        if (commit[0] == '\0') {
-            return set_from_known(subject, set);
-        }
-    }
+naula_status naula_custody_set_at(resolver *subject, const char *version, size_t holder, admitted_set *set,
+                                  char stated[NAULA_COMMIT_SIZE], naula_refusal *refusal) {
+    return set_on_line(subject, version, holder, set, stated, 0, refusal);
 }
 
 /** Makes every home a walked version states known (spec 5.3 rule 3): a known home served that version. */
@@ -347,33 +459,55 @@ static naula_status know_stated_homes(resolver *subject, const naula_repo_file *
     return NAULA_OK;
 }
 
-static int names_or_moves(resolver *subject, const naula_repo_file *file, size_t home, naula_status *status) {
-    if (is_named(file, at(subject, home))) {
-        return 1;
+/**
+ * Whether a version names `home`, an admitted home walked from the true tip, or moves it: it no longer states the
+ * account `home` answers to and states one on its host where nothing exists yet. `home` was admitted at the version
+ * before, so the pairing is against that version and never one this version creates for itself.
+ */
+static naula_status names_or_moves(resolver *subject, const naula_repo_file *file, const candidate *home, int *names) {
+    *names = is_named(file, home);
+    const char *account = home->repository.account;
+    if (*names || home->place.kind != NAULA_HOME_PROVIDER || account == NULL ||
+        states_account(file, &home->place, account)) {
+        return NAULA_OK;
     }
-    const naula_home *pending = NULL;
-    *status = moves_home(subject, file, home, &pending);
-    return pending != NULL;
-}
-
-/** Whether `commit` sits on `version`'s first-parent line, as `home` serves both. */
-static naula_status on_first_parent_line(resolver *subject, size_t home, const char *version, const char *commit,
-                                         int *on_line, naula_refusal *refusal) {
-    char walked[NAULA_COMMIT_SIZE];
-    snprintf(walked, sizeof walked, "%s", version);
-    *on_line = 0;
-    while (walked[0] != '\0') {
-        if (strcmp(walked, commit) == 0) {
-            *on_line = 1;
-            return NAULA_OK;
+    for (size_t entry = 0; entry < file->home_count && !*names; entry++) {
+        const naula_home *stated = &file->homes[entry];
+        if (stated->kind != NAULA_HOME_PROVIDER || strcmp(stated->provider, home->place.provider) != 0 ||
+            !naula_resolver_same_host(stated->provider, stated->host, home->place.host)) {
+            continue;
         }
-        int held = 0;
-        naula_status status = holds(subject, home, walked, commit, &held, refusal);
-        if (status != NAULA_OK || !held) {
+        naula_status status = naula_resolver_account_is_empty(subject, stated, file->name, names);
+        if (status != NAULA_OK) {
             return status;
         }
-        status = first_parent(subject, home, walked, walked, refusal);
-        if (status != NAULA_OK) {
+    }
+    return NAULA_OK;
+}
+
+static naula_status remember_walked(candidate *home, const char *commit) {
+    char (*grown)[NAULA_COMMIT_SIZE] = naula_memory_reallocate(home->walked, (home->walked_count + 1) * sizeof *grown);
+    if (grown == NULL) {
+        return NAULA_OUT_OF_MEMORY;
+    }
+    home->walked = grown;
+    snprintf(home->walked[home->walked_count++], NAULA_COMMIT_SIZE, "%s", commit);
+    return NAULA_OK;
+}
+
+naula_status naula_custody_know_walked(resolver *subject, size_t home) {
+    candidate *publisher = at(subject, home);
+    for (size_t index = 0; index < publisher->walked_count; index++) {
+        const naula_repo_file *file = NULL;
+        naula_refusal ignored = naula_resolver_fresh_refusal();
+        naula_status status = naula_custody_version(subject, home, publisher->walked[index], &file, &ignored);
+        if (status == NAULA_OUT_OF_MEMORY) {
+            return status;
+        }
+        if (status == NAULA_OK && file != NULL) {
+            status = know_stated_homes(subject, file);
+        }
+        if (status != NAULA_OK && status != NAULA_REFUSED) {
             return status;
         }
     }
@@ -382,48 +516,60 @@ static naula_status on_first_parent_line(resolver *subject, size_t home, const c
 
 /**
  * Whether `home` may publish its tip T, which holds the true tip V: every version on T's first-parent chain down to
- * the first commit V holds names it, and that commit sits on V's first-parent line, so T's first-parent root is V's.
- * A merge whose second parent is V is a successor; side branches merged in are not walked. `reason` says why not.
+ * the first commit V holds names it or moves it to an account where nothing exists yet. Whether V holds a commit is
+ * asked of the home that holds V, never of the publisher, so a publisher cannot claim its way onto V's history; that
+ * T's first-parent root is the id's is checked apart (`holds_the_id`). A merge whose second parent is V is a
+ * successor, its base on either side of V; side branches merged in are not walked. `reason` says why not.
+ *
+ * @implNote The publisher still answers its own commits' parents and files. Against a host that lies about those, full
+ * protection for the installer waits for verified commit objects (task 28); the command line and the helper read
+ * them through git, which checks every object it receives.
  */
 naula_status naula_custody_judge(resolver *subject, size_t home, int *admitted, char *reason, size_t reason_size,
                                  naula_refusal *refusal) {
+    candidate *publisher = at(subject, home);
     char walked[NAULA_COMMIT_SIZE];
-    snprintf(walked, sizeof walked, "%s", at(subject, home)->tip);
+    walk_seen seen = {NULL, 0};
+    snprintf(walked, sizeof walked, "%s", publisher->tip);
     *admitted = 0;
+    publisher->walked_count = 0;
+    naula_status status = NAULA_OK;
     for (;;) {
+        status = walk_step(subject, &seen, walked, refusal);
         int in_true = 0;
-        naula_status status = holds(subject, home, subject->true_tip, walked, &in_true, refusal);
-        if (status != NAULA_OK) {
-            return status;
+        if (status == NAULA_OK) {
+            status = holds(subject, subject->holder, subject->true_tip, walked, &in_true, refusal);
         }
-        if (in_true) {
+        if (status != NAULA_OK || in_true) {
             break;
         }
         const naula_repo_file *file = NULL;
         status = naula_custody_version(subject, home, walked, &file, refusal);
-        if (status == NAULA_OK && file != NULL) {
-            status = know_stated_homes(subject, file);
+        if (status == NAULA_OK) {
+            status = remember_walked(publisher, walked);
         }
-        if (status == NAULA_OK && file != NULL && file->home_count > 0 && !names_or_moves(subject, file, home, &status)) {
+        int names = 1;
+        if (status == NAULA_OK && file != NULL && file->home_count > 0) {
+            status = names_or_moves(subject, file, publisher, &names);
+        }
+        if (status == NAULA_OK && !names) {
             snprintf(reason, reason_size, "the version %s it serves does not state it", walked);
-            return status;
+            walk_release(&seen);
+            return NAULA_OK;
         }
         if (status == NAULA_OK) {
             status = first_parent(subject, home, walked, walked, refusal);
         }
         if (status != NAULA_OK) {
-            return status;
+            break;
         }
         if (walked[0] == '\0') {
             snprintf(reason, reason_size, "its first-parent line never meets the true tip's history");
+            walk_release(&seen);
             return NAULA_OK;
         }
     }
-    int on_line = 0;
-    naula_status status = on_first_parent_line(subject, home, subject->true_tip, walked, &on_line, refusal);
-    if (status == NAULA_OK && !on_line) {
-        snprintf(reason, reason_size, "its first-parent line meets the true tip's history off its first-parent line");
-    }
-    *admitted = status == NAULA_OK && on_line;
+    walk_release(&seen);
+    *admitted = status == NAULA_OK;
     return status;
 }

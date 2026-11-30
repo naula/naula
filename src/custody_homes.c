@@ -132,6 +132,7 @@ static void release_candidate(candidate *subject) {
     }
     naula_memory_release(subject->document_homes);
     naula_memory_release(subject->pending_account);
+    naula_memory_release(subject->walked);
     naula_memory_release(subject);
 }
 
@@ -713,4 +714,22 @@ naula_status naula_resolver_check_fork(resolver *subject, size_t index, int *cop
         naula_candidate_settle(home, "copy-of", "it is a fork of %s, which serves this id", text);
     }
     return status;
+}
+
+naula_status naula_resolver_account_is_empty(resolver *subject, const naula_home *home, const char *name, int *empty) {
+    *empty = 0;
+    uint64_t cached = 0;
+    int disagree = 0;
+    const naula_provider *provider = naula_providers_find(subject->session->providers, home->provider, NULL);
+    if (provider == NULL || name == NULL || cache_number(subject, home, &cached, &disagree)) {
+        return NAULA_OK;
+    }
+    uint64_t found = 0;
+    naula_refusal refusal = naula_resolver_fresh_refusal();
+    naula_status status = find_number(subject, provider, home, name, &found, &refusal);
+    if (status == NAULA_OUT_OF_MEMORY) {
+        return status;
+    }
+    *empty = status == NAULA_OK && found == 0;
+    return NAULA_OK;
 }

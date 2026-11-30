@@ -31,7 +31,8 @@ typedef struct cache_home {
 } cache_home;
 
 /**
- * A record. `tip` is the true tip custody last reached, the commit the next run starts from. `at` is the normalised
+ * A record. `tip` is the true tip custody last reached, the commit the next run starts from, and `stated` the version
+ * on its line that last stated `homes`, empty for none, so the next run walks only what came after `tip`. `at` is the normalised
  * `at` the record was written for. `foreign` marks a record found under this
  * anchor's name for another `at`: it is not used, and never overwritten.
  */
@@ -39,6 +40,8 @@ typedef struct identity_cache {
     cache_home *homes;
     size_t count;
     char tip[65];
+    char stated[65];
+    int stated_known;
     int present;
     int foreign;
     char **at;

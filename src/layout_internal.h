@@ -79,6 +79,7 @@ typedef struct layout_org {
     const naula_id *repository;
     const naula_id *rules_repository;
     size_t parent;
+    int nested;
     int is_top;
     int not_listing;
     int replaces_entry;

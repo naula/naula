@@ -14,6 +14,10 @@ static int has_tip(const candidate *home) {
     return home->reach == REACH_HEARD && home->place.kind == NAULA_HOME_PROVIDER && home->tip[0] != '\0';
 }
 
+/**
+ * Whether `ref` holds `commit` on `home`. A home that times out or cannot be reached is settled unheard rather than
+ * answered as not holding it, so a slow home never reads as one serving another history.
+ */
 static naula_status holds(const resolver *subject, size_t home, const char *ref, const char *commit, int *held) {
     *held = 0;
     if (strcmp(ref, commit) == 0) {
@@ -22,9 +26,15 @@ static naula_status holds(const resolver *subject, size_t home, const char *ref,
     }
     const naula_history *history = &subject->session->history;
     naula_refusal refusal = naula_resolver_fresh_refusal();
-    naula_status status = history->contains(history->context, &at(subject, home)->place, ref, commit, held, &refusal);
+    candidate *asked = at(subject, home);
+    naula_status status = history->contains(history->context, &asked->place, ref, commit, held, &refusal);
     if (status == NAULA_OUT_OF_MEMORY) {
         return status;
+    }
+    if (status == NAULA_TIMED_OUT || status == NAULA_UNREACHABLE) {
+        asked->reach = REACH_UNHEARD;
+        asked->failure = status;
+        naula_candidate_settle(asked, "home-unheard", "%s: %.200s", refusal.code, refusal.detail);
     }
     if (status != NAULA_OK) {
         *held = 0;
@@ -248,8 +258,7 @@ static naula_status refresh_set(resolver *subject) {
     naula_status status = NAULA_OK;
     if (subject->holder != NAULA_NO_CANDIDATE) {
         naula_refusal refusal = naula_resolver_fresh_refusal();
-        const admitted_set *previous = subject->admitted.members != NULL ? &subject->admitted : NULL;
-        status = naula_custody_set_at(subject, subject->true_tip, subject->holder, previous, &next, &refusal);
+        status = naula_custody_set_at(subject, subject->true_tip, subject->holder, &next, subject->stated, &refusal);
         if (status != NAULA_OK) {
             naula_custody_release_set(&next);
             status = settle_unread_set(subject, status, &refusal);
@@ -257,6 +266,7 @@ static naula_status refresh_set(resolver *subject) {
     }
     if (status == NAULA_OK && subject->holder == NAULA_NO_CANDIDATE) {
         int from_cache = subject->cache.present && strcmp(subject->cache.tip, subject->true_tip) == 0;
+        snprintf(subject->stated, sizeof subject->stated, "%s", from_cache ? subject->cache.stated : "");
         status = from_cache ? set_from_cache(subject, &next) : set_known_as_set(subject, &next);
     }
     if (status == NAULA_OK) {
@@ -286,7 +296,12 @@ static size_t newest_of(const resolver *subject, const size_t *tips, size_t coun
 static naula_status merge_base(resolver *subject, size_t left, size_t right, char base[NAULA_COMMIT_SIZE]) {
     snprintf(base, NAULA_COMMIT_SIZE, "%s", at(subject, left)->tip);
     const naula_history *history = &subject->session->history;
+    size_t steps = 0;
     while (base[0] != '\0') {
+        if (++steps > NAULA_WALK_LIMIT || ++subject->walk_steps > NAULA_WALK_LIMIT) {
+            base[0] = '\0';
+            return NAULA_OK;
+        }
         int held = 0;
         naula_status status = tip_holds(subject, right, base, &held);
         if (status != NAULA_OK || held) {
@@ -352,6 +367,9 @@ static naula_status stop_at_divergence(resolver *subject, const size_t *tips, si
 
 static naula_status gather_successors(resolver *subject, size_t *tips, size_t *count) {
     *count = 0;
+    if (subject->holder == NAULA_NO_CANDIDATE) {
+        return NAULA_OK;
+    }
     for (size_t member = 0; member < subject->admitted.count; member++) {
         candidate *home = at(subject, subject->admitted.members[member]);
         if (strcmp(home->code, "copy-of") == 0 && home->reach == REACH_HEARD) {
@@ -371,16 +389,30 @@ static naula_status gather_successors(resolver *subject, size_t *tips, size_t *c
         naula_refusal refusal = naula_resolver_fresh_refusal();
         if (status == NAULA_OK && extends) {
             status = naula_custody_judge(subject, index, &admitted, reason, sizeof reason, &refusal);
+            if (status == NAULA_TIMED_OUT || status == NAULA_UNREACHABLE) {
+                home->reach = REACH_UNHEARD;
+                home->failure = status;
+                naula_candidate_settle(home, "home-unheard", "its history could not be read: %.180s", refusal.detail);
+                continue;
+            }
             if (status != NAULA_OK && status != NAULA_OUT_OF_MEMORY) {
                 admitted = 0;
                 snprintf(reason, sizeof reason, "its history could not be read: %.180s", refusal.detail);
                 status = NAULA_OK;
             }
         }
+        int ours = 0;
+        if (status == NAULA_OK && admitted) {
+            status = holds_the_id(subject, index, home->tip, &ours);
+            if (status == NAULA_OK && !ours) {
+                admitted = 0;
+                snprintf(reason, sizeof reason, "its tip %s does not reach the id's root", home->tip);
+            }
+        }
         if (status != NAULA_OK) {
             return status;
         }
-        if (extends && !admitted) {
+        if (extends && !admitted && home->reach == REACH_HEARD) {
             naula_candidate_settle(home, "copy-of", "it extends the true tip with versions it may not publish: %s",
                                    reason);
         }
@@ -398,7 +430,7 @@ static naula_status advance(resolver *subject) {
         return NAULA_OUT_OF_MEMORY;
     }
     naula_status status = NAULA_OK;
-    for (;;) {
+    for (size_t rounds = 0; rounds <= subject->count; rounds++) {
         size_t count = 0;
         status = gather_successors(subject, tips, &count);
         if (status != NAULA_OK || count == 0) {
@@ -413,7 +445,10 @@ static naula_status advance(resolver *subject) {
             break;
         }
         start_at(subject, at(subject, newest)->tip, newest);
-        status = refresh_set(subject);
+        status = naula_custody_know_walked(subject, newest);
+        if (status == NAULA_OK) {
+            status = refresh_set(subject);
+        }
         if (status == NAULA_OK) {
             status = read_known(subject);
         }

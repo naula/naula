@@ -465,6 +465,38 @@ static void helper_lets_a_push_that_drops_the_pending_move_through(void) {
     expect_same_revision(checkout, "refs/heads/main", served(501)->path, "refs/heads/main", 1, "alpha has it");
 }
 
+/**
+ * A copy of the app in mallory's account, holding the app's history plus a version listing itself, is named in the
+ * remote's `naula-at` beside the app's own home: the clone still comes from the home admitted at the true tip.
+ */
+static void clone_never_serves_from_a_copy_its_at_names(void) {
+    start_case();
+    char root[1024];
+    char checkout[1200];
+    char hex[65];
+    char file[TEXT_SIZE];
+    char remote[80];
+    char elsewhere[1100];
+    char copy_work[1024];
+    make_app_root(NULL, 0, root, checkout, hex);
+    bare_clone("app", "copy.git");
+    path_in(copy_work, "copy-work");
+    char copy_bare[1024];
+    path_in(copy_bare, "copy.git");
+    git(NULL, "clone", "--quiet", copy_bare, copy_work, NULL);
+    homes_file(file, "app", "mallory", NULL, NULL);
+    commit_in(copy_work, "repo.json", file);
+    git(copy_work, "push", "--quiet", "origin", "HEAD:main", NULL);
+    serve(702, "mallory", "app", "copy.git", NULL);
+    snprintf(remote, sizeof remote, "naula::git:%s", hex);
+    snprintf(elsewhere, sizeof elsewhere, "%s/elsewhere", here.folder);
+    expect_git(git_through_helper(NULL, "clone", "--quiet", "--config", "remote.origin.naula-at=forge:501", "--config",
+                                  "remote.origin.naula-at=forge:702", remote, elsewhere, NULL),
+               1, "a clone whose at names the app and a copy");
+    expect_same_revision(elsewhere, "HEAD", served(501)->path, "refs/heads/main", 1, "the clone holds the app's tip");
+    expect_same_revision(elsewhere, "HEAD", served(702)->path, "refs/heads/main", 0, "never the copy's");
+}
+
 typedef struct test_entry {
     const char *name;
     void (*run)(void);
@@ -485,6 +517,7 @@ static const test_entry tests[] = {
     {"an_unheard_home_warns_and_never_blocks_a_push", an_unheard_home_warns_and_never_blocks_a_push},
     {"helper_refuses_only_a_push_that_keeps_the_pending_move", helper_refuses_only_a_push_that_keeps_the_pending_move},
     {"helper_lets_a_push_that_drops_the_pending_move_through", helper_lets_a_push_that_drops_the_pending_move_through},
+    {"clone_never_serves_from_a_copy_its_at_names", clone_never_serves_from_a_copy_its_at_names},
 };
 
 int main(int count, char **values) {

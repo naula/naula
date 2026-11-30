@@ -138,7 +138,7 @@ static void resolve_and_expect(const char *cache, const char *first, const char 
 
 static void custody_admits_a_tip_from_a_home_admitted_at_the_version_it_extends(void) {
     char cache[512];
-    fake_cache_folder("extends", cache, sizeof cache);
+    fake_cache_folder("custody-extends", cache, sizeof cache);
     fake_forge_reset();
     const char *both = fake_repo_file(NAME, ALPHA "," BETA, NULL);
     const char *first = fake_grow("first", fake_root(), both);
@@ -162,7 +162,7 @@ static void custody_admits_a_tip_from_a_home_admitted_at_the_version_it_extends(
 
 static void a_copy_extending_the_true_tip_with_a_commit_listing_itself_is_a_copy(void) {
     char cache[512];
-    fake_cache_folder("copy-extends", cache, sizeof cache);
+    fake_cache_folder("custody-copy-extends", cache, sizeof cache);
     fake_forge_reset();
     const char *first = fake_grow("first", fake_root(), fake_repo_file(NAME, ALPHA, NULL));
     const char *forged = fake_grow("forged", first, fake_repo_file(NAME, ALPHA "," MALLORY, NULL));
@@ -180,7 +180,7 @@ static void a_copy_extending_the_true_tip_with_a_commit_listing_itself_is_a_copy
 
 static void a_copy_listing_the_original_is_a_copy(void) {
     char cache[512];
-    fake_cache_folder("copy-lists", cache, sizeof cache);
+    fake_cache_folder("custody-copy-lists", cache, sizeof cache);
     fake_forge_reset();
     const char *first = fake_grow("first", fake_root(), fake_repo_file(NAME, ALPHA, NULL));
     const char *own = fake_grow("own", first, fake_repo_file(NAME, ALPHA, NULL));
@@ -196,7 +196,7 @@ static void a_copy_listing_the_original_is_a_copy(void) {
 
 static void a_stale_home_is_reported_and_still_serves_its_commits(void) {
     char cache[512];
-    fake_cache_folder("stale", cache, sizeof cache);
+    fake_cache_folder("custody-stale", cache, sizeof cache);
     fake_forge_reset();
     const char *both = fake_repo_file(NAME, ALPHA "," BETA, NULL);
     const char *first = fake_grow("first", fake_root(), both);
@@ -214,7 +214,7 @@ static void a_stale_home_is_reported_and_still_serves_its_commits(void) {
 
 static void homes_diverged_stops_at_the_merge_base(void) {
     char cache[512];
-    fake_cache_folder("diverged", cache, sizeof cache);
+    fake_cache_folder("custody-diverged", cache, sizeof cache);
     fake_forge_reset();
     const char *both = fake_repo_file(NAME, ALPHA "," BETA, NULL);
     const char *first = fake_grow("first", fake_root(), both);
@@ -238,7 +238,7 @@ static void homes_diverged_stops_at_the_merge_base(void) {
 
 static void a_home_added_by_a_version_is_admitted_from_that_version(void) {
     char cache[512];
-    fake_cache_folder("added", cache, sizeof cache);
+    fake_cache_folder("custody-added", cache, sizeof cache);
     fake_forge_reset();
     const char *first = fake_grow("first", fake_root(), fake_repo_file(NAME, ALPHA, NULL));
     const char *both = fake_repo_file(NAME, ALPHA "," BETA, NULL);
@@ -257,7 +257,7 @@ static void a_home_added_by_a_version_is_admitted_from_that_version(void) {
 
 static void a_home_dropped_by_a_version_stops_counting(void) {
     char cache[512];
-    fake_cache_folder("dropped", cache, sizeof cache);
+    fake_cache_folder("custody-dropped", cache, sizeof cache);
     fake_forge_reset();
     const char *both = fake_repo_file(NAME, ALPHA "," BETA, NULL);
     const char *first = fake_grow("first", fake_root(), both);
@@ -275,7 +275,7 @@ static void a_home_dropped_by_a_version_stops_counting(void) {
 
 static void admission_is_by_number_so_a_transfer_keeps_it(void) {
     char cache[512];
-    fake_cache_folder("transfer", cache, sizeof cache);
+    fake_cache_folder("custody-transfer", cache, sizeof cache);
     fake_forge_reset();
     const char *first = fake_grow("first", fake_root(), fake_repo_file(NAME, ALPHA "," BETA, NULL));
     fake_repo *alpha = fake_add_repo(NULL, 1, "alpha", NAME, first);
@@ -295,7 +295,7 @@ static void admission_is_by_number_so_a_transfer_keeps_it(void) {
 
 static void cache_keeps_the_true_tip_and_never_moves_it_back(void) {
     char cache[512];
-    fake_cache_folder("never-back", cache, sizeof cache);
+    fake_cache_folder("custody-never-back", cache, sizeof cache);
     fake_forge_reset();
     const char *both = fake_repo_file(NAME, ALPHA "," BETA, NULL);
     const char *first = fake_grow("first", fake_root(), both);
@@ -316,7 +316,7 @@ static void cache_keeps_the_true_tip_and_never_moves_it_back(void) {
 
 static void a_merge_with_the_true_tip_as_second_parent_is_admitted(void) {
     char cache[512];
-    fake_cache_folder("merge", cache, sizeof cache);
+    fake_cache_folder("custody-merge", cache, sizeof cache);
     fake_forge_reset();
     const char *both = fake_repo_file(NAME, ALPHA "," BETA, NULL);
     const char *base = fake_grow("base", fake_root(), both);
@@ -335,11 +335,30 @@ static void a_merge_with_the_true_tip_as_second_parent_is_admitted(void) {
     naula_resolution_release(&resolution);
 }
 
+/** A pull merge on a home whose own line forked from V's second-parent side: its base is not on V's first parents. */
+static void a_pull_merge_whose_base_is_on_the_true_tips_second_parent_is_admitted(void) {
+    char cache[512];
+    fake_cache_folder("custody-merge-second-side", cache, sizeof cache);
+    fake_forge_reset();
+    const char *both = fake_repo_file(NAME, ALPHA "," BETA, NULL);
+    const char *first = fake_grow("first", fake_root(), both);
+    const char *main_line = fake_grow("main-line", first, both);
+    const char *side = fake_grow("side", first, both);
+    const char *merged = fake_merge("merged", main_line, side, both);
+    fake_add_repo(NULL, 1, "alpha", NAME, merged);
+    fake_repo *beta = fake_add_repo(NULL, 2, "beta", NAME, merged);
+    resolve_and_expect(cache, "forge:1", NULL, merged);
+    const char *on_side = fake_grow("on-side", side, both);
+    const char *pulled = fake_merge("pulled", on_side, merged, both);
+    beta->development = pulled;
+    resolve_and_expect(cache, "forge:1", NULL, pulled);
+}
+
 static void a_dropped_home_never_publishes_past_the_drop_even_to_a_reader_pinned_before_it(void) {
     char cache[512];
     char pinned[512];
-    fake_cache_folder("pinned-before-drop", cache, sizeof cache);
-    fake_cache_folder("pinned-before-drop-unheard", pinned, sizeof pinned);
+    fake_cache_folder("custody-pinned-before-drop", cache, sizeof cache);
+    fake_cache_folder("custody-pinned-before-drop-unheard", pinned, sizeof pinned);
     fake_forge_reset();
     const char *both = fake_repo_file(NAME, ALPHA "," BETA, NULL);
     const char *first = fake_grow("first", fake_root(), both);
@@ -365,7 +384,7 @@ static void a_dropped_home_never_publishes_past_the_drop_even_to_a_reader_pinned
 
 static void a_stated_home_counts_only_when_its_number_serves_the_repo(void) {
     char cache[512];
-    fake_cache_folder("serves", cache, sizeof cache);
+    fake_cache_folder("custody-serves", cache, sizeof cache);
     fake_forge_reset();
     const char *first = fake_grow("first", fake_root(), fake_repo_file(NAME, ALPHA "," GAMMA, NULL));
     const char *elsewhere = fake_grow("elsewhere-root", NULL, fake_repo_file(NAME, GAMMA, NULL));
@@ -382,7 +401,7 @@ static void a_stated_home_counts_only_when_its_number_serves_the_repo(void) {
 
 static void a_home_becomes_known_only_when_a_version_states_it(void) {
     char cache[512];
-    fake_cache_folder("known-by-version", cache, sizeof cache);
+    fake_cache_folder("custody-known-by-version", cache, sizeof cache);
     fake_forge_reset();
     const char *placed = fake_declaring_file(NAME, "tree", ALPHA "," BETA);
     const char *first = fake_grow("first", fake_root(), placed);
@@ -404,7 +423,7 @@ static void a_home_becomes_known_only_when_a_version_states_it(void) {
 
 static void placements_never_make_a_home_known(void) {
     char cache[512];
-    fake_cache_folder("placements", cache, sizeof cache);
+    fake_cache_folder("custody-placements", cache, sizeof cache);
     fake_forge_reset();
     const char *placed = fake_declaring_file(NAME, "tree", ALPHA "," BETA);
     const char *first = fake_grow("first", fake_root(), placed);
@@ -422,7 +441,7 @@ static void placements_never_make_a_home_known(void) {
 
 static void a_known_home_an_org_drops_stays_admitted_until_the_repo_drops_it(void) {
     char cache[512];
-    fake_cache_folder("org-drops", cache, sizeof cache);
+    fake_cache_folder("custody-org-drops", cache, sizeof cache);
     fake_forge_reset();
     const char *unstated = fake_repo_file(NAME, NULL, NULL);
     const char *first = fake_grow("first", fake_root(), unstated);
@@ -450,7 +469,7 @@ static void a_known_home_an_org_drops_stays_admitted_until_the_repo_drops_it(voi
 
 static void side_branches_merged_in_are_not_walked(void) {
     char cache[512];
-    fake_cache_folder("side-branch", cache, sizeof cache);
+    fake_cache_folder("custody-side-branch", cache, sizeof cache);
     fake_forge_reset();
     const char *both = fake_repo_file(NAME, ALPHA "," BETA, NULL);
     const char *first = fake_grow("first", fake_root(), both);
@@ -470,7 +489,7 @@ static void side_branches_merged_in_are_not_walked(void) {
 
 static void a_dropped_home_stays_dropped_when_a_later_version_states_no_homes(void) {
     char cache[512];
-    fake_cache_folder("sticky-drop", cache, sizeof cache);
+    fake_cache_folder("custody-sticky-drop", cache, sizeof cache);
     fake_forge_reset();
     const char *first = fake_grow("first", fake_root(), fake_repo_file(NAME, ALPHA "," BETA, NULL));
     const char *drop = fake_grow("drop", first, fake_repo_file(NAME, ALPHA, NULL));
@@ -488,7 +507,7 @@ static void a_dropped_home_stays_dropped_when_a_later_version_states_no_homes(vo
 
 static void neither_at_nor_cache_readmits_a_dropped_home(void) {
     char cache[512];
-    fake_cache_folder("no-readmit", cache, sizeof cache);
+    fake_cache_folder("custody-no-readmit", cache, sizeof cache);
     fake_forge_reset();
     const char *both = fake_repo_file(NAME, ALPHA "," BETA, NULL);
     const char *first = fake_grow("first", fake_root(), both);
@@ -513,7 +532,7 @@ static void neither_at_nor_cache_readmits_a_dropped_home(void) {
 
 static void a_dropped_home_cannot_bypass_its_drop_with_a_merge_whose_first_parent_predates_it(void) {
     char cache[512];
-    fake_cache_folder("bypass", cache, sizeof cache);
+    fake_cache_folder("custody-bypass", cache, sizeof cache);
     fake_forge_reset();
     const char *both = fake_repo_file(NAME, ALPHA "," BETA, NULL);
     const char *first = fake_grow("first", fake_root(), both);
@@ -533,7 +552,7 @@ static void a_dropped_home_cannot_bypass_its_drop_with_a_merge_whose_first_paren
 
 static void a_version_never_admits_the_home_that_publishes_it(void) {
     char cache[512];
-    fake_cache_folder("self-admit", cache, sizeof cache);
+    fake_cache_folder("custody-self-admit", cache, sizeof cache);
     fake_forge_reset();
     const char *first = fake_grow("first", fake_root(), fake_repo_file(NAME, ALPHA, NULL));
     fake_add_repo(NULL, 1, "alpha", NAME, first);
@@ -549,8 +568,8 @@ static void a_version_never_admits_the_home_that_publishes_it(void) {
 static void on_an_empty_cache_only_at_homes_advance(void) {
     char cache[512];
     char other[512];
-    fake_cache_folder("empty-cache", cache, sizeof cache);
-    fake_cache_folder("empty-cache-elsewhere", other, sizeof other);
+    fake_cache_folder("custody-empty-cache", cache, sizeof cache);
+    fake_cache_folder("custody-empty-cache-elsewhere", other, sizeof other);
     fake_forge_reset();
     const char *first = fake_grow("first", fake_root(), fake_repo_file(NAME, ALPHA, NULL));
     fake_add_repo(NULL, 1, "alpha", NAME, first);
@@ -568,7 +587,7 @@ static void on_an_empty_cache_only_at_homes_advance(void) {
 
 static void a_rewrite_every_live_home_serves_asks_accept_rewrite(void) {
     char cache[512];
-    fake_cache_folder("rewrite", cache, sizeof cache);
+    fake_cache_folder("custody-rewrite", cache, sizeof cache);
     fake_forge_reset();
     const char *both = fake_repo_file(NAME, ALPHA "," BETA, NULL);
     const char *first = fake_grow("first", fake_root(), both);
@@ -594,7 +613,7 @@ static void a_rewrite_every_live_home_serves_asks_accept_rewrite(void) {
 
 static void a_refused_rewrite_fails_closed(void) {
     char cache[512];
-    fake_cache_folder("rewrite-refused", cache, sizeof cache);
+    fake_cache_folder("custody-rewrite-refused", cache, sizeof cache);
     fake_forge_reset();
     const char *both = fake_repo_file(NAME, ALPHA "," BETA, NULL);
     const char *first = fake_grow("first", fake_root(), both);
@@ -618,7 +637,7 @@ static void a_refused_rewrite_fails_closed(void) {
 
 static void a_pending_move_keeps_its_home_admitted_until_it_lands(void) {
     char cache[512];
-    fake_cache_folder("pending-move", cache, sizeof cache);
+    fake_cache_folder("custody-pending-move", cache, sizeof cache);
     fake_forge_reset();
     const char *first = fake_grow("first", fake_root(), fake_repo_file(NAME, ALPHA "," BETA, NULL));
     fake_repo *alpha = fake_add_repo(NULL, 1, "alpha", NAME, first);
@@ -645,7 +664,7 @@ static void a_pending_move_keeps_its_home_admitted_until_it_lands(void) {
 
 static void an_unaccepted_org_rename_leaves_every_derived_home_where_it_is(void) {
     char cache[512];
-    fake_cache_folder("org-rename", cache, sizeof cache);
+    fake_cache_folder("custody-org-rename", cache, sizeof cache);
     fake_forge_reset();
     const char *unstated = fake_repo_file(NAME, NULL, NULL);
     const char *first = fake_grow("first", fake_root(), unstated);
@@ -676,6 +695,7 @@ int main(void) {
     admission_is_by_number_so_a_transfer_keeps_it();
     cache_keeps_the_true_tip_and_never_moves_it_back();
     a_merge_with_the_true_tip_as_second_parent_is_admitted();
+    a_pull_merge_whose_base_is_on_the_true_tips_second_parent_is_admitted();
     a_dropped_home_never_publishes_past_the_drop_even_to_a_reader_pinned_before_it();
     a_stated_home_counts_only_when_its_number_serves_the_repo();
     a_home_becomes_known_only_when_a_version_states_it();
