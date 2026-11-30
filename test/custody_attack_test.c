@@ -393,6 +393,39 @@ static void a_successor_whose_first_parent_line_leads_to_another_root_is_refused
     naula_resolution_release(&resolution);
 }
 
+/**
+ * First contact verifies the tip's first-parent root by walking to it, one request per commit. The installer reaches
+ * GitHub anonymously at 60 requests an hour, or 5,000 with a token, so a 9,203-commit repo cannot be added at all.
+ * First contact must cost a bounded number of requests, as the one `contains` and one `commit` of X it cost before.
+ */
+static void first_contact_is_not_a_walk_to_the_root(void) {
+    char cache[512];
+    fake_cache_folder("attack-first-contact-cost", cache, sizeof cache);
+    fake_forge_reset();
+    liar_mode = LIAR_HONEST;
+    const char *file = fake_repo_file(NAME, ALPHA, NULL);
+    const char *tip = fake_grow("f0", fake_root(), file);
+    char label[32];
+    for (int index = 1; index < 200; index++) {
+        snprintf(label, sizeof label, "f%d", index);
+        tip = fake_grow(label, tip, file);
+    }
+    fake_add_repo(NULL, 1, "alpha", NAME, tip);
+    fake_forge_forget_log();
+    naula_resolution resolution;
+    naula_refusal refusal;
+    CHECK(resolve_at(cache, "forge:1", NULL, &resolution, &refusal) == NAULA_OK);
+    CHECK(tip_is(&resolution, tip));
+    naula_resolution_release(&resolution);
+    size_t requests = count_lines_starting(fake_forge_log(), "commit ") +
+                      count_lines_starting(fake_forge_log(), "contains ") +
+                      count_lines_starting(fake_forge_log(), "read ");
+    if (requests > 40) {
+        fprintf(stderr, "first contact over 200 commits made %zu history requests\n", requests);
+    }
+    CHECK(requests <= 40);
+}
+
 int main(void) {
     CHECK(naula_providers_open(&registry) == NAULA_OK);
     CHECK(naula_providers_register(registry, fake_forge_provider(), NULL) == NAULA_OK);
@@ -404,6 +437,7 @@ int main(void) {
     a_home_answering_a_first_parent_cycle_cannot_hang_custody();
     a_pending_move_survives_nine_commits_before_it_lands();
     a_successor_whose_first_parent_line_leads_to_another_root_is_refused();
+    first_contact_is_not_a_walk_to_the_root();
     naula_providers_close(registry);
     return check_summary("custody_attack_test");
 }
