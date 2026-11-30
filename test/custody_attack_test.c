@@ -321,6 +321,78 @@ static void a_resolve_with_nothing_new_is_not_a_walk_to_the_root(void) {
     CHECK(commits + reads <= 40);
 }
 
+static int verdict_is(const naula_resolution *resolution, uint64_t number, const char *code, int admitted) {
+    for (size_t index = 0; index < resolution->verdict_count; index++) {
+        const naula_verdict *verdict = &resolution->verdicts[index];
+        if (verdict->home.number == number) {
+            if (strcmp(verdict->code, code) != 0 || verdict->admitted != admitted) {
+                fprintf(stderr, "verdict for %llu is %s (%d, %s), expected %s (%d)\n", (unsigned long long)number,
+                        verdict->code, verdict->admitted, verdict->detail, code, admitted);
+                return 0;
+            }
+            return 1;
+        }
+    }
+    fprintf(stderr, "no verdict for %llu\n", (unsigned long long)number);
+    return 0;
+}
+
+/**
+ * A pending move lasts as long as the person takes to accept it, and every commit on the working branch meanwhile
+ * carries the stated `homes` (the whole file is copied forward). Nine ordinary commits must not cost the moving home
+ * its admission: the depth-8 cap on the previous-version recursion must not decide it.
+ */
+static void a_pending_move_survives_nine_commits_before_it_lands(void) {
+    char cache[512];
+    fake_cache_folder("attack-pending-depth", cache, sizeof cache);
+    fake_forge_reset();
+    liar_mode = LIAR_HONEST;
+    const char *first = fake_grow("first", fake_root(), fake_repo_file(NAME, ALPHA "," BETA, NULL));
+    const char *asking = fake_repo_file(NAME, ALPHA "," GAMMA, NULL);
+    const char *tip = fake_grow("asks", first, asking);
+    char label[32];
+    for (int index = 0; index < 9; index++) {
+        snprintf(label, sizeof label, "while-pending-%d", index);
+        tip = fake_grow(label, tip, asking);
+    }
+    fake_add_repo(NULL, 1, "alpha", NAME, tip);
+    fake_add_repo(NULL, 2, "beta", NAME, tip);
+    naula_resolution resolution;
+    naula_refusal refusal;
+    CHECK(resolve_at(cache, "forge:1", "forge:2", &resolution, &refusal) == NAULA_OK);
+    CHECK(tip_is(&resolution, tip));
+    CHECK(verdict_is(&resolution, 2, "move-pending", 1));
+    naula_resolution_release(&resolution);
+}
+
+/**
+ * The residual the implementer flagged. V's history merged a second root R (as spisor/platform/libs did). An admitted
+ * home publishes T whose first parent is a commit of R's line that V holds, and whose second parent is V. T holds X,
+ * and X is a root, but T's first-parent root is R: the repo's derived id would flip from X to R.
+ */
+static void a_successor_whose_first_parent_line_leads_to_another_root_is_refused(void) {
+    char cache[512];
+    fake_cache_folder("attack-second-root", cache, sizeof cache);
+    fake_forge_reset();
+    liar_mode = LIAR_HONEST;
+    const char *both = fake_repo_file(NAME, ALPHA "," BETA, NULL);
+    const char *x_line = fake_grow("x-line", fake_root(), both);
+    const char *other_root = fake_root_of("fedcba9876543210fedcba9876543210fedcba98");
+    const char *r_line = fake_grow("r-line", other_root, both);
+    const char *merged = fake_merge("merge-r-in", x_line, r_line, both);
+    fake_add_repo(NULL, 1, "alpha", NAME, merged);
+    fake_repo *beta = fake_add_repo(NULL, 2, "beta", NAME, merged);
+    naula_resolution resolution;
+    naula_refusal refusal;
+    CHECK(resolve_at(cache, "forge:1", "forge:2", &resolution, &refusal) == NAULA_OK);
+    CHECK(tip_is(&resolution, merged));
+    naula_resolution_release(&resolution);
+    beta->development = fake_merge("flip-root", r_line, merged, both);
+    CHECK(resolve_at(cache, "forge:1", "forge:2", &resolution, &refusal) == NAULA_OK);
+    CHECK(tip_is(&resolution, merged));
+    naula_resolution_release(&resolution);
+}
+
 int main(void) {
     CHECK(naula_providers_open(&registry) == NAULA_OK);
     CHECK(naula_providers_register(registry, fake_forge_provider(), NULL) == NAULA_OK);
@@ -330,6 +402,8 @@ int main(void) {
     a_home_lying_about_contains_cannot_install_another_history();
     a_resolve_with_nothing_new_is_not_a_walk_to_the_root();
     a_home_answering_a_first_parent_cycle_cannot_hang_custody();
+    a_pending_move_survives_nine_commits_before_it_lands();
+    a_successor_whose_first_parent_line_leads_to_another_root_is_refused();
     naula_providers_close(registry);
     return check_summary("custody_attack_test");
 }
