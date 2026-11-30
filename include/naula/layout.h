@@ -15,9 +15,9 @@
  * `repos` folder. The applier checks every component of both a step's `path` and its `target` below the root and
  * refuses a step that reaches through a link, except the link a MAKE_LINK replaces or a REMOVE_LINK removes.
  *
- * The trust model rests on `naula_layout_repo.primary`: an org holds an account because a repo is homed there, so
- * `primary` must be the home the provider verified, the account the host answered for that very repository, never
- * the `homes` text of its repo.json, which anyone can write. Task 15's reader fills it so.
+ * The trust model rests on `naula_layout_repo.homes`: an org holds an account because a repo is homed there, so
+ * `homes` must be the homes custody admitted at the repo's true tip, each the account the host answered for that very
+ * repository by number, never the `homes` text of a repo.json, which anyone can write. Task 15's reader fills it so.
  */
 
 #include <stddef.h>
@@ -33,11 +33,14 @@ extern "C" {
 #endif
 
 /**
- * One repo the root may hold, as its host and its checkout show it. `primary` is the provider-verified home (see the
- * top of this header); with `kind` 0, or a `local:` id, it is a repo with no home. `current_path` is where its checkout is now, NULL when it is not cloned; a held repo whose
- * checkout is outside the root is left alone and reported `path-outside-root`. `clean_and_pushed` says
+ * One repo the root may hold, as its hosts and its checkout show it. `homes` are its provider-verified homes, every one
+ * equal (see the top of this header); with none, or a `local:` id, it is a repo with no home. Its org is the one that
+ * holds the accounts of its homes, the deepest where they lie in one org tree; homes in two orgs that are not one tree
+ * give it no place and are reported `homes-in-two-orgs` (spec 8.3). `current_path` is where its checkout is now,
+ * NULL when it is not cloned; a held repo whose checkout is outside the root is left alone and reported
+ * `path-outside-root`. `clean_and_pushed` says
  * every commit of the checkout is on a home and nothing is uncommitted; only then may an archived clone be removed.
- * `member_of` is the `org.memberOf` of its repo.json, NULL when it states none: it confirms the account of `primary`,
+ * `member_of` is the `org.memberOf` of its repo.json, NULL when it states none: it confirms the accounts of `homes`,
  * and no other, for the org the referenced repo declares. First shape ends at `current_path`; a struct without
  * `adopted` is read as adopted, and one without `member_of` confirms nothing.
  */
@@ -47,7 +50,8 @@ typedef struct naula_layout_repo {
     char *name;
     char **topics;
     size_t topic_count;
-    naula_home primary;
+    naula_home *homes;
+    size_t home_count;
     int archived;
     int clean_and_pushed;
     char *current_path;

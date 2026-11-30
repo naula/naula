@@ -41,8 +41,8 @@ typedef struct cli_arguments {
     const char *previous;
     const char *project;
     const char *fork_id;
-    const char *accept_primary[CLI_LIST_LIMIT];
-    size_t accept_primary_count;
+    const char *accept_rewrite[CLI_LIST_LIMIT];
+    size_t accept_rewrite_count;
     const char *accept_home[CLI_LIST_LIMIT];
     size_t accept_home_count;
     uint64_t accept_number[CLI_LIST_LIMIT];
@@ -127,6 +127,9 @@ naula_status cli_history_open(const char *cache_directory, naula_providers *prov
 const naula_history *cli_history_reader(cli_history *history);
 void cli_history_close(cli_history *history);
 
+/** Forgets every fetch of this run, so a home that took a push since is read again. */
+void cli_history_forget_fetches(cli_history *history);
+
 /**
  * The id of the repo `url` serves, from its development branch where it has one and else `default_branch`, with
  * `stated_id` checked as the fork exception. `working_branch` answers the branch read, released by the caller.
@@ -185,6 +188,19 @@ naula_status cli_reference_copy(const naula_reference *from, naula_reference *to
 /** Resolves `reference` with the context's session; the resolution is the caller's to release. */
 naula_status cli_resolve(cli_context *context, const naula_reference *reference, naula_resolution *resolution,
                          naula_refusal *refusal);
+
+/** cli_resolve starting from `trusted`, a commit the caller already holds, where the cache keeps no true tip. */
+naula_status cli_resolve_trusting(cli_context *context, const naula_reference *reference, const char *trusted,
+                                  naula_resolution *resolution, naula_refusal *refusal);
+
+/** Whether the admitted home `home` of a resolution serves its true tip, by its verdict. */
+int cli_serves_true_tip(const naula_resolution *resolution, size_t home);
+
+/** The index of an admitted home serving the true tip with a clone url, `home_count` for none. */
+size_t cli_serving_home(const naula_resolution *resolution);
+
+/** What the provider answered for an admitted home serving the true tip with a clone url, NULL for none. */
+const naula_repository *cli_serving_repository(const naula_resolution *resolution);
 
 /** The verdicts of a resolution as lines on standard error, for a refused one. */
 void cli_print_verdicts(const naula_resolution *resolution);

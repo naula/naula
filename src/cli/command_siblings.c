@@ -109,19 +109,21 @@ static naula_status locate(cli_context *context, sibling *item, naula_refusal *r
         return item->url == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
     }
     naula_resolution resolution;
-    naula_status status = cli_resolve(context, &dependency->reference, &resolution, refusal);
-    if (status == NAULA_OK && (resolution.state != NAULA_CONFIRMED ||
-                               !cli_clone_url_is_allowed(resolution.primary_repository.clone_url))) {
-        naula_refuse(refusal, "primary-unreadable", "run again once the primary answers",
-                     "%s has no primary naula can clone from in this run", dependency->import_name);
+    naula_status status =
+        cli_resolve_trusting(context, &dependency->reference, dependency->commit, &resolution, refusal);
+    const naula_repository *serving = status == NAULA_OK ? cli_serving_repository(&resolution) : NULL;
+    if (status == NAULA_OK && (resolution.state != NAULA_CURRENT || serving == NULL ||
+                               !cli_clone_url_is_allowed(serving->clone_url))) {
+        naula_refuse(refusal, "true-tip-unreadable", "run again once a home serving the true tip answers",
+                     "%s has no home serving its true tip naula can clone from in this run", dependency->import_name);
         status = NAULA_REFUSED;
     }
     if (status == NAULA_OK) {
-        status = cli_history_check_commit(context->history, resolution.primary_repository.clone_url,
-                                          dependency->commit, dependency->reference.id, refusal);
+        status = cli_history_check_commit(context->history, serving->clone_url, dependency->commit,
+                                          dependency->reference.id, refusal);
     }
     if (status == NAULA_OK) {
-        item->url = naula_memory_duplicate_text(resolution.primary_repository.clone_url);
+        item->url = naula_memory_duplicate_text(serving->clone_url);
         status = item->url == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
     }
     if (status != NAULA_OK && status != NAULA_OUT_OF_MEMORY) {

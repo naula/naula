@@ -228,7 +228,7 @@
   },
   {
     "name": "a git id with no homes",
-    "accepted": false,
+    "accepted": true,
     "document": {
       "format": 2,
       "name": "a",

@@ -519,9 +519,10 @@ static void siblings_compares_paths_ignoring_case(void) {
 
 /**
  * `lib`'s pinned commit exists only on a fork of it, which another dependency names and the run fetches first, so it
- * sits in the shared history store; a branch of lib's own primary must hold it, and the refusal comes before any clone.
+ * sits in the shared history store; a branch of a home serving lib's true tip must hold it, and the refusal comes before
+ * any clone.
  */
-static void siblings_checks_every_commit_on_its_own_primary_before_cloning(void) {
+static void siblings_checks_every_commit_on_its_own_home_before_cloning(void) {
     start_case();
     char lib_file[TEXT_SIZE];
     app_file(lib_file, "lib", "alpha", NULL);
@@ -656,13 +657,14 @@ static void clone_of_a_refused_repo_writes_nothing(void) {
     git(NULL, "clone", "--quiet", url, copy, NULL);
     commit_file("copy", "repo.json", copy_file);
     serve(801, "delta", "thing", "copy", NULL);
+    served(801)->fork_parent = 301;
     init_root(root);
     char file[1100];
     static char before[TEXT_SIZE];
     static char after[TEXT_SIZE];
     snprintf(file, sizeof file, "%s/.naula.json", root);
     read_whole(file, before, sizeof before);
-    expect_exit(naula("clone", "forge:801", "--root", root, NULL), 1, "a copy another home disowns");
+    expect_exit(naula("clone", "forge:801", "--root", root, NULL), 1, "a fork of the repo serving the id");
     read_whole(file, after, sizeof after);
     check_text(after, before, "the root file after a refused clone");
 }
@@ -907,7 +909,7 @@ static void init_and_sync_take_a_root_with_a_trailing_separator(void) {
 }
 
 /** gamma's thing copied into alpha, its repo.json pointing at beta's app, which holds another id and disowns it. */
-static void sync_skips_a_copy_a_home_disowns(void) {
+static void sync_skips_a_fork_whose_parent_serves_its_id(void) {
     start_case();
     char alpha[65];
     char beta_app[65];
@@ -927,6 +929,7 @@ static void sync_skips_a_copy_a_home_disowns(void) {
              "app", "app");
     commit_file("alpha-copy", "repo.json", file);
     serve(103, "alpha", "app", "alpha-copy", NULL);
+    served(103)->fork_parent = 301;
     path_in(root, "root");
     expect_exit(naula("init", root, "forge:101", NULL), 0, "a copy in a held account");
     expect_output("copy-skipped", 1, "the copy is named");
@@ -934,7 +937,11 @@ static void sync_skips_a_copy_a_home_disowns(void) {
     expect_path(root, "tools/tool", 1, "the rest is laid out");
 }
 
-static void sync_refuses_a_copy_naula_linked(void) {
+/**
+ * Our linked tool states a second home in beta, where beta's own tool is another repo: custody admits only homes that
+ * serve the id, so our tool stays ours and keeps its link, and the write the file asks for in beta is refused.
+ */
+static void sync_keeps_our_repo_when_a_stated_home_holds_another_repo(void) {
     start_case();
     char alpha[65];
     char beta_app[65];
@@ -944,7 +951,8 @@ static void sync_refuses_a_copy_naula_linked(void) {
     init_root(root);
     char file[TEXT_SIZE];
     snprintf(file, sizeof file, "{\"format\":2,\"name\":\"%s\",\"importName\":\"%s\",\"homes\":["
-             "{\"provider\":\"forge\",\"account\":\"alpha\"},{\"provider\":\"forge\",\"account\":\"beta\"}]}\n",
+             "{\"provider\":\"forge\",\"account\":\"alpha\"},{\"provider\":\"forge\",\"account\":\"beta\"}],"
+             "\"topics\":[\"tools\"]}\n",
              "tool", "tool");
     commit_file("alpha-tool", "repo.json", file);
     char other[TEXT_SIZE];
@@ -953,7 +961,8 @@ static void sync_refuses_a_copy_naula_linked(void) {
     make_repo("beta-tool", other_files);
     serve(203, "beta", "tool", "beta-tool", NULL);
     expect_exit(naula("sync", "--root", root, NULL), 1, "our own repo with a mistake in its homes");
-    expect_output("copy-linked", 1, "why it was not skipped");
+    expect_output("copy-linked", 0, "our repo is never taken for a copy");
+    expect_output("home-unaccepted", 1, "the write the file asks for in beta is refused");
     expect_path(root, "tools/tool", 1, "its link is kept");
 }
 
@@ -1101,8 +1110,8 @@ static void sync_keeps_a_linked_copys_checkout_from_a_fork_of_its_id(void) {
     init_root(root);
     tool_link_target(root, before, sizeof before);
     make_tool_disowned_beside_a_fork("tool", "evil");
-    expect_exit(naula("sync", "--root", root, NULL), 1, "our linked repo made a copy beside a fork of its id");
-    expect_output("copy-linked", 1, "the copy naula linked refuses");
+    expect_exit(naula("sync", "--root", root, NULL), 1, "our linked repo beside a fork of its id");
+    expect_output("id-contested", 1, "the fork may not take the checkout naula linked");
     expect_tool_left_as_it_was(root, before, "the tool keeps its link and checkout");
 }
 
@@ -1119,7 +1128,6 @@ static void sync_refuses_a_fork_taking_a_checkout_naula_linked(void) {
     make_tool_disowned_beside_a_fork("renamed", "evil");
     expect_exit(naula("sync", "--root", root, NULL), 1, "a fork of our id beside our renamed copy");
     expect_output("id-contested", 1, "the fork may not take the checkout naula linked");
-    expect_output("copy-skipped", 1, "the renamed copy has no link of its own");
     expect_output("copy-linked", 0, "a link is never matched by its id alone");
     expect_tool_left_as_it_was(root, before, "the tool keeps its link and checkout");
 }
@@ -1224,9 +1232,8 @@ static void sync_moves_nothing_when_our_repo_beside_a_fork_of_its_name_is_made_a
     make_fork_of_our_name_in_beta(root);
     expect_exit(naula("sync", "--root", root, NULL), 1, "a fork of our name and id in another held account");
     make_tool_disowned_by_zeta("tool");
-    expect_exit(naula("sync", "--root", root, NULL), 1, "our repo made a copy beside the fork");
-    expect_output("copy-linked", 1, "our linked copy refuses");
-    expect_output("id-contested", 1, "and so does the contested id");
+    expect_exit(naula("sync", "--root", root, NULL), 1, "our repo beside the fork");
+    expect_output("id-contested", 1, "the contested id refuses");
     expect_output("move ", 0, "nothing moves");
     expect_output("unlink ", 0, "no link is removed");
     tool_link_target(root, after, sizeof after);
@@ -1257,9 +1264,9 @@ static void sync_converges_after_a_home_refused_the_rename(void) {
     served(502)->refuse_rename = 1;
     expect_exit(naula("sync", "--root", root, "--accept-home", "forge:mirror", NULL), 1, "a mirror refuses the rename");
     expect_output("rename-refused", 1, "the refusing home is reported");
-    check_text(served(501)->name, "app2", "the primary is renamed");
+    check_text(served(501)->name, "app2", "the home is renamed");
     check_text(served(502)->name, "app", "the refusing home keeps its name");
-    expect_path(root, "app2", 1, "the link follows the primary");
+    expect_path(root, "app2", 1, "the link follows the true version");
     served(502)->refuse_rename = 0;
     expect_exit(naula("sync", "--root", root, NULL), 0, "the next sync converges");
     check_text(served(502)->name, "app2", "the mirror is renamed on the retry");
@@ -1268,6 +1275,59 @@ static void sync_converges_after_a_home_refused_the_rename(void) {
     size_t written = strlen(here.log);
     expect_exit(naula("sync", "--root", root, NULL), 0, "a converged repo");
     CHECK(strlen(here.log) == written);
+}
+
+/** Clones the bare repo `bare` into `work`, commits `name` holding `text` there and pushes it back. */
+static void extend_bare(const char *bare, const char *work, const char *name, const char *text) {
+    char bare_path[1024];
+    char work_path[1024];
+    char path[1100];
+    path_in(bare_path, bare);
+    path_in(work_path, work);
+    git(NULL, "clone", "--quiet", bare_path, work_path, NULL);
+    snprintf(path, sizeof path, "%s/%s", work_path, name);
+    write_text(path, text);
+    git(work_path, "add", "-A", NULL);
+    git(work_path, "commit", "--quiet", "-m", name, NULL);
+    git(work_path, "push", "--quiet", "origin", "HEAD:main", NULL);
+}
+
+/** The mirror took a version alpha has not: sync brings every host to that true version and pushes it to alpha. */
+static void sync_reconciles_from_the_true_tip_and_catches_up_stale_homes(void) {
+    start_case();
+    char root[1024];
+    char app[1024];
+    char file[TEXT_SIZE];
+    make_app_with_mirror(root);
+    path_in(app, "app");
+    git(app, "config", "receive.denyCurrentBranch", "updateInstead", NULL);
+    homes_file(file, "app", "alpha", "mirror", ",\"topics\":[\"tools\"]");
+    extend_bare("app-mirror.git", "mirror-work", "repo.json", file);
+    expect_exit(naula("sync", "--root", root, "--accept-home", "forge:mirror", NULL), 0, "a sync after the mirror moved on");
+    CHECK(log_holds("topics 501 1") == 1);
+    expect_same_branch(app, served(502)->path, 1, "alpha caught up to the true tip");
+    expect_path(root, "tools/app", 1, "the link follows the true version");
+}
+
+/** Each home took a commit the other lacks while the other was down: resolve stops at their base and names the merge. */
+static void two_homes_extended_while_each_was_down_diverge_and_resolve_prints_the_merge(void) {
+    start_case();
+    char root[1024];
+    char app[1024];
+    char app_root[65];
+    char before[65];
+    char id[80];
+    make_app_with_mirror(root);
+    path_in(app, "app");
+    root_commit(app, app_root);
+    revision(app, "refs/heads/main", before);
+    commit_file("app", "alpha.txt", "while the mirror was down\n");
+    extend_bare("app-mirror.git", "mirror-work", "mirror.txt", "while alpha was down\n");
+    snprintf(id, sizeof id, "git:%s", app_root);
+    expect_exit(naula("resolve", id, "--at", "forge:501", NULL), 0, "two homes extended apart");
+    expect_output("homes-diverged", 1, "both homes are named");
+    expect_output("merge", 1, "the merge to make is printed");
+    expect_output(before, 1, "the true tip stays at their base");
 }
 
 static void rename_is_refused_before_push_when_a_home_has_the_name(void) {
@@ -1376,7 +1436,7 @@ static void planned_move_creates_the_new_home_and_pushes_every_ref(void) {
             check_text(pushed, wanted, refs[index]);
         }
     }
-    naula("sync", "--root", root, "--accept-primary", "forge:900", "--accept-home", "forge:fresh", NULL);
+    naula("sync", "--root", root, "--accept-home", "forge:fresh", NULL);
     CHECK(log_holds("create 900 fresh/app") == 1);
 }
 
@@ -1465,7 +1525,7 @@ static void retire_archives_only_after_the_listing_commit_is_pushed(void) {
     CHECK(log_holds("archive 601") == 0);
     path_in(old, "old.git");
     git(lib, "push", "--quiet", old, "main", NULL);
-    expect_exit(naula("retire", "forge:601", "--repo", lib, "--root", root, "--accept-primary", "forge:602", NULL), 0,
+    expect_exit(naula("retire", "forge:601", "--repo", lib, "--root", root, NULL), 0,
                 "the listing is pushed");
     CHECK(log_holds("archive 601") == 1);
 }
@@ -1605,15 +1665,15 @@ static void new_creates_every_home_and_the_link(void) {
     CHECK(log_holds("create 901 alphamirror/widget") == 1);
     CHECK(log_holds("topics 900 1") == 1);
     expect_path(root, "tools/widget", 1, "the new repo's link");
-    const forge_repo *primary = find_served(900);
+    const forge_repo *first = find_served(900);
     const forge_repo *mirror = find_served(901);
-    CHECK(primary != NULL && mirror != NULL);
-    if (primary != NULL && mirror != NULL) {
+    CHECK(first != NULL && mirror != NULL);
+    if (first != NULL && mirror != NULL) {
         char main_tip[65];
         char development[65];
         char mirrored[65];
-        revision(primary->path, "refs/heads/main", main_tip);
-        revision(primary->path, "refs/heads/development", development);
+        revision(first->path, "refs/heads/main", main_tip);
+        revision(first->path, "refs/heads/development", development);
         revision(mirror->path, "refs/heads/development", mirrored);
         CHECK(main_tip[0] != '\0');
         check_text(development, main_tip, "both branches at the first commit");
@@ -1651,10 +1711,10 @@ static void add_writes_id_at_importname_and_commit(void) {
     read_text(path, text, sizeof text);
     snprintf(wanted, sizeof wanted, "\"id\": \"git:%s\"", lib_root);
     expect_text(text, wanted, 1, "the id from its history");
-    expect_text(text, "\"forge:401\"", 1, "at from the confirmed homes");
+    expect_text(text, "\"forge:401\"", 1, "at from the admitted homes");
     expect_text(text, "\"importName\": \"lib\"", 1, "the dependency's import name");
     snprintf(wanted, sizeof wanted, "\"commit\": \"%s\"", head);
-    expect_text(text, wanted, 1, "the primary's tip");
+    expect_text(text, wanted, 1, "the true tip");
     expect_exit(naula("add", "forge:401", "--repo", app, NULL), 1, "a second add");
     expect_output("dependency-present", 1, "the dependency is there already");
 }
@@ -1983,8 +2043,8 @@ static const test_entry tests[] = {
     {"siblings_refuses_a_link_in_its_own_siblings_folder", siblings_refuses_a_link_in_its_own_siblings_folder},
     {"siblings_refuses_a_link_a_dependency_tracks", siblings_refuses_a_link_a_dependency_tracks},
     {"siblings_compares_paths_ignoring_case", siblings_compares_paths_ignoring_case},
-    {"siblings_checks_every_commit_on_its_own_primary_before_cloning",
-     siblings_checks_every_commit_on_its_own_primary_before_cloning},
+    {"siblings_checks_every_commit_on_its_own_home_before_cloning",
+     siblings_checks_every_commit_on_its_own_home_before_cloning},
     {"siblings_stops_a_fetch_past_its_byte_limit", siblings_stops_a_fetch_past_its_byte_limit},
     {"sync_refuses_while_a_listed_repo_is_unread", sync_refuses_while_a_listed_repo_is_unread},
     {"clone_of_a_refused_repo_writes_nothing", clone_of_a_refused_repo_writes_nothing},
@@ -1999,8 +2059,8 @@ static const test_entry tests[] = {
      check_reads_a_repo_in_a_folder_named_outside_the_code_page},
     {"sync_resumes_a_move_with_its_memory_bank", sync_resumes_a_move_with_its_memory_bank},
     {"check_counts_an_unheard_home_as_unverifiable", check_counts_an_unheard_home_as_unverifiable},
-    {"sync_skips_a_copy_a_home_disowns", sync_skips_a_copy_a_home_disowns},
-    {"sync_refuses_a_copy_naula_linked", sync_refuses_a_copy_naula_linked},
+    {"sync_skips_a_fork_whose_parent_serves_its_id", sync_skips_a_fork_whose_parent_serves_its_id},
+    {"sync_keeps_our_repo_when_a_stated_home_holds_another_repo", sync_keeps_our_repo_when_a_stated_home_holds_another_repo},
     {"sync_notes_an_empty_repo_as_unadopted", sync_notes_an_empty_repo_as_unadopted},
     {"init_and_sync_take_a_root_with_a_trailing_separator", init_and_sync_take_a_root_with_a_trailing_separator},
     {"sync_takes_the_lock_before_cloning", sync_takes_the_lock_before_cloning},
@@ -2013,6 +2073,10 @@ static const test_entry tests[] = {
     {"sync_moves_nothing_when_our_repo_beside_a_fork_of_its_name_is_made_a_copy",
      sync_moves_nothing_when_our_repo_beside_a_fork_of_its_name_is_made_a_copy},
     {"sync_converges_after_a_home_refused_the_rename", sync_converges_after_a_home_refused_the_rename},
+    {"sync_reconciles_from_the_true_tip_and_catches_up_stale_homes",
+     sync_reconciles_from_the_true_tip_and_catches_up_stale_homes},
+    {"two_homes_extended_while_each_was_down_diverge_and_resolve_prints_the_merge",
+     two_homes_extended_while_each_was_down_diverge_and_resolve_prints_the_merge},
     {"rename_is_refused_before_push_when_a_home_has_the_name", rename_is_refused_before_push_when_a_home_has_the_name},
     {"rename_is_refused_for_a_reusable_workflow_repo", rename_is_refused_for_a_reusable_workflow_repo},
     {"transfer_moves_the_checkout_only_across_orgs", transfer_moves_the_checkout_only_across_orgs},

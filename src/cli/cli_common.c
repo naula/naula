@@ -25,7 +25,7 @@ static const char usage_text[] =
     "  add <home | url> [--repo <dir>]      add a dependency with its id, at, importName and commit\n"
     "  retire <home> [--repo <dir>]         archive an old home once every dependent reaches the new one\n"
     "A home is a place: github:<number>, gitea@<host>:<number>, web:<domain> or a git url.\n"
-    "Options: --root <folder>, --json (resolve, check), --offline, --accept-primary <place>,\n"
+    "Options: --root <folder>, --json (resolve, check), --offline, --accept-rewrite <commit>,\n"
     "  --accept-home <provider>[@<host>]:<account> (sync, new: write to a home in an account no held org owns),\n"
     "  --accept-number <number>. Exit 0 done, 1 refused, 2 usage.\n";
 
@@ -74,7 +74,7 @@ static const option_spec value_options[] = {
     {"--root", CLI_ALLOW_ROOT},
     {"--repo", CLI_ALLOW_REPO},
     {"--previous", CLI_ALLOW_PREVIOUS},
-    {"--accept-primary", CLI_ALLOW_ACCEPT},
+    {"--accept-rewrite", CLI_ALLOW_ACCEPT},
     {"--accept-home", CLI_ALLOW_ACCEPT},
     {"--project", CLI_ALLOW_PROJECT},
     {"--fork-id", CLI_ALLOW_FORK_ID},
@@ -114,8 +114,8 @@ static int take_value(const char *command, const char *name, const char *value, 
         arguments->project = value;
     } else if (strcmp(name, "--fork-id") == 0) {
         arguments->fork_id = value;
-    } else if (strcmp(name, "--accept-primary") == 0) {
-        stored = push(arguments->accept_primary, &arguments->accept_primary_count, value);
+    } else if (strcmp(name, "--accept-rewrite") == 0) {
+        stored = push(arguments->accept_rewrite, &arguments->accept_rewrite_count, value);
     } else if (strcmp(name, "--accept-home") == 0) {
         stored = push(arguments->accept_home, &arguments->accept_home_count, value);
     } else {

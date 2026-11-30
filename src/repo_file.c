@@ -10,8 +10,8 @@ static const char *const NAME_FIX = "write the repo's name: letters, digits, dot
 static const char *const IMPORT_NAME_FIX =
     "use lowercase words joined by single hyphens or dots, for example \"config-ledger\" or \"api.http\"";
 static const char *const HOMES_FIX =
-    "list where the repo lives, primary first, as { \"provider\", \"account\" }, { \"provider\": \"web\", \"domain\" } "
-    "or { \"url\" }; only a local: repo has none";
+    "list where the repo lives, every home equal, as { \"provider\", \"account\" }, { \"provider\": \"web\", "
+    "\"domain\" } or { \"url\" }; a local: repo has none";
 static const char *const ID_FIX =
     "leave id out, or state git:<hex> of the fork's first own commit, or local:<name> for a repo with no home";
 static const char *const DEPENDENCY_FIX = "give each dependency an id with at, or a url, then importName and commit";
@@ -116,11 +116,8 @@ static naula_status read_where(const cJSON *object, naula_repo_file *file, naula
     if (is_local && homes != NULL) {
         return repo_file_refuse(refusal, &path, HOMES_FIX, "is given for a local: repo, which has none");
     }
-    if (is_local) {
+    if (is_local || homes == NULL) {
         return NAULA_OK;
-    }
-    if (homes == NULL) {
-        return repo_file_refuse(refusal, &path, HOMES_FIX, "is missing");
     }
     return read_homes(homes, file, refusal);
 }

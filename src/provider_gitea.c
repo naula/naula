@@ -49,7 +49,6 @@ static const struct {
 
 static const missing_answer missing_file = {"missing_file_or_ref", "file or ref",
                                             "check the path and the ref exist in the repository"};
-static const missing_answer missing_commit = {"missing_commit", "commit", "check the commit exists in the repository"};
 static const missing_answer missing_commit_or_ref = {"missing_commit_or_ref", "commit or ref",
                                                      "check the commit and the branch exist in the repository"};
 static const missing_answer missing_release = {"missing_release", "release",
@@ -417,38 +416,36 @@ static naula_status gitea_contains(void *context, const char *host, uint64_t num
     return status;
 }
 
-static naula_status read_parent_count(const gitea_target *at, const char *prefix, const char *commit, size_t *count,
-                                      naula_refusal *refusal) {
+static naula_status read_commit(const gitea_target *at, const char *prefix, const char *ref, naula_commit *out,
+                               naula_refusal *refusal) {
     char route[FORGE_ROUTE_SIZE];
+    char encoded_ref[FORGE_ROUTE_SIZE / 4];
     forge_reply reply;
     const forge_flavor *flavor = &at->edition->flavor;
-    if (snprintf(route, sizeof route, routes.commit, prefix, commit) >= (int)sizeof route) {
-        return naula_forge_refuse_input(flavor, refusal, "the commit");
+    if (naula_forge_encode_text(ref, 0, encoded_ref, sizeof encoded_ref) == 0 ||
+        snprintf(route, sizeof route, routes.commit, prefix, encoded_ref) >= (int)sizeof route) {
+        return naula_forge_refuse_input(flavor, refusal, "the ref");
     }
     naula_status status = get(at, route, FORGE_SMALL_BODY_CAPACITY, &reply, refusal);
     if (status != NAULA_OK) {
         return status;
     }
     cJSON *json = naula_forge_parse_reply(flavor, &reply, &status, refusal);
-    const cJSON *parents = json == NULL ? NULL : cJSON_GetObjectItemCaseSensitive(json, "parents");
-    if (json != NULL && !cJSON_IsArray(parents)) {
-        status = naula_forge_refuse_malformed(flavor, refusal, "a commit with no parents list");
-    } else if (parents != NULL) {
-        *count = (size_t)cJSON_GetArraySize(parents);
+    if (json != NULL) {
+        status = naula_forge_read_commit(flavor, json, out, refusal);
     }
     cJSON_Delete(json);
     naula_forge_reply_release(&reply);
     return status;
 }
 
-static naula_status gitea_parent_count(void *context, const char *host, uint64_t number, const char *commit,
-                                       const char *token, size_t *count, naula_refusal *refusal) {
+static naula_status gitea_commit(void *context, const char *host, uint64_t number, const char *ref, const char *token,
+                                 naula_commit *out, naula_refusal *refusal) {
     char prefix[FORGE_ROUTE_SIZE / 4];
     gitea_target at = {context, host, number, token};
     naula_repository repository = naula_gitea_fresh_repository();
-    *count = 0;
-    if (number == 0 || commit == NULL || !naula_forge_is_commit_text(commit)) {
-        return naula_forge_refuse_input(&at.edition->flavor, refusal, "the number or the commit");
+    if (number == 0 || !is_usable_ref(ref)) {
+        return naula_forge_refuse_input(&at.edition->flavor, refusal, "the number or the ref");
     }
     naula_status status = naula_gitea_lookup(&at, &repository, refusal);
     if (status == NAULA_OK && !naula_gitea_repository_prefix(&repository, prefix, sizeof prefix)) {
@@ -458,11 +455,8 @@ static naula_status gitea_parent_count(void *context, const char *host, uint64_t
         status = naula_gitea_require_version(&at, refusal);
     }
     if (status == NAULA_OK) {
-        status = read_parent_count(&at, prefix, commit, count, refusal);
-        status = naula_gitea_settle_read(&at, &repository, status, &missing_commit, refusal);
-    }
-    if (status != NAULA_OK) {
-        *count = 0;
+        status = read_commit(&at, prefix, ref, out, refusal);
+        status = naula_gitea_settle_read(&at, &repository, status, &missing_commit_or_ref, refusal);
     }
     naula_repository_release(&repository);
     return status;
@@ -624,7 +618,7 @@ static naula_status gitea_release_index(void *context, const char *host, uint64_
 
 static naula_status gitea_describe(void *context, uint32_t *supported, int *anonymous_lookup) {
     (void)context;
-    *supported = NAULA_OP_LOOKUP | NAULA_OP_FIND | NAULA_OP_READ_FILE | NAULA_OP_CONTAINS | NAULA_OP_PARENT_COUNT |
+    *supported = NAULA_OP_LOOKUP | NAULA_OP_FIND | NAULA_OP_READ_FILE | NAULA_OP_CONTAINS | NAULA_OP_COMMIT |
                  NAULA_OP_LIST_REPOS | NAULA_OP_RELEASE_INDEX | NAULA_OP_CREATE | NAULA_OP_RENAME | NAULA_OP_TRANSFER |
                  NAULA_OP_ARCHIVE | NAULA_OP_READ_METADATA | NAULA_OP_WRITE_METADATA;
     *anonymous_lookup = 0;
@@ -634,7 +628,7 @@ static naula_status gitea_describe(void *context, uint32_t *supported, int *anon
 #define GITEA_PROVIDER(word, edition)                                                                               \
     {sizeof(naula_provider), word,                 (void *)&(edition),   gitea_describe,                            \
      gitea_lookup,           gitea_find,           gitea_read_file,      gitea_contains,                            \
-     gitea_parent_count,     gitea_list_repos,     gitea_release_index,  naula_gitea_create,                        \
+     gitea_commit,     gitea_list_repos,     gitea_release_index,  naula_gitea_create,                        \
      naula_gitea_rename,     naula_gitea_transfer, naula_gitea_archive,  naula_gitea_read_metadata,                 \
      naula_gitea_write_metadata}
 

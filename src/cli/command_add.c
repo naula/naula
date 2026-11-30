@@ -34,23 +34,7 @@ static naula_status refuse_present(const naula_repo_file *file, const char *id, 
     return NAULA_OK;
 }
 
-/** The commit at the tip of the working branch of the resolved primary. */
-static naula_status primary_tip(cli_context *context, const naula_resolution *resolution, char tip[65],
-                                naula_refusal *refusal) {
-    const naula_repository *primary = &resolution->primary_repository;
-    naula_id id;
-    char *branch = NULL;
-    naula_status status = cli_history_id(context->history, primary->clone_url, primary->default_branch,
-                                         resolution->file.id, &id, &branch, refusal);
-    if (status == NAULA_OK) {
-        naula_id_release(&id);
-        status = cli_remote_tip(primary->clone_url, branch, tip, refusal);
-    }
-    naula_memory_release(branch);
-    return status;
-}
-
-/** `{ id, at, importName, commit }`, `at` written from every home the resolver confirmed. */
+/** `{ id, at, importName, commit }`: `at` from every home admitted at the true tip, `commit` that true tip. */
 static naula_status add_by_home(cli_context *context, naula_repo_file *file, const char *text,
                                 naula_refusal *refusal) {
     naula_reference reference;
@@ -60,15 +44,7 @@ static naula_status add_by_home(cli_context *context, naula_repo_file *file, con
     }
     naula_resolution resolution;
     status = cli_resolve(context, &reference, &resolution, refusal);
-    char tip[65] = "";
-    if (status == NAULA_OK && resolution.primary_repository.clone_url == NULL) {
-        naula_refuse(refusal, "primary-unreadable", "add the dependency from a provider home",
-                     "the primary of %s is a home naula cannot read history from", reference.id);
-        status = NAULA_REFUSED;
-    }
-    if (status == NAULA_OK) {
-        status = primary_tip(context, &resolution, tip, refusal);
-    }
+    const char *tip = resolution.true_tip;
     if (status == NAULA_OK) {
         status = refuse_present(file, reference.id, NULL, resolution.file.import_name, refusal);
     }

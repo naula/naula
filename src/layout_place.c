@@ -27,7 +27,7 @@ static int is_stationary(const layout_placement *placement) {
 }
 
 static int is_homeless(const naula_layout_repo *repo) {
-    return repo->primary.kind == 0 || repo->id.kind == NAULA_ID_LOCAL;
+    return repo->home_count == 0 || repo->id.kind == NAULA_ID_LOCAL;
 }
 
 const char *layout_placement_subject(const layout_placement *placement) {
@@ -53,7 +53,7 @@ const char *layout_placement_name(const layout_placement *placement) {
 static size_t extra_org(const naula_layout_input *input, const layout_tree *tree, const naula_layout_repo *repo,
                         unsigned *notes) {
     for (size_t index = 0; index < input->extra_count; index++) {
-        if (!layout_reference_names(&input->extra[index], &repo->id, &repo->primary)) {
+        if (!layout_reference_names_repo(&input->extra[index], repo)) {
             continue;
         }
         const char *name = input->extra_orgs == NULL ? NULL : input->extra_orgs[index];
@@ -65,13 +65,45 @@ static size_t extra_org(const naula_layout_input *input, const layout_tree *tree
     return LAYOUT_NONE;
 }
 
+static int is_ancestor_org(const layout_tree *tree, size_t ancestor, size_t org) {
+    for (size_t walked = org; walked != LAYOUT_NONE; walked = tree->orgs[walked].parent) {
+        if (walked == ancestor) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/**
+ * The org holding the accounts of the repo's homes, every home equal: the deepest where they lie on one line of the
+ * org tree, none with LAYOUT_NOTE_HOMES_IN_TWO_ORGS where two orgs that are not one tree hold them (spec 8.3).
+ */
+static size_t owner_of_every_home(const layout_tree *tree, const naula_layout_repo *repo, unsigned *notes) {
+    size_t deepest = LAYOUT_NONE;
+    for (size_t index = 0; index < repo->home_count; index++) {
+        size_t owner = layout_tree_account_owner(tree, &repo->homes[index]);
+        if (owner == LAYOUT_NONE || deepest == LAYOUT_NONE || is_ancestor_org(tree, owner, deepest)) {
+            deepest = deepest == LAYOUT_NONE ? owner : deepest;
+        } else if (is_ancestor_org(tree, deepest, owner)) {
+            deepest = owner;
+        } else {
+            *notes |= LAYOUT_NOTE_HOMES_IN_TWO_ORGS;
+            return LAYOUT_NONE;
+        }
+    }
+    return deepest;
+}
+
 static size_t org_of(const naula_layout_input *input, const layout_tree *tree, const naula_layout_repo *repo,
                      unsigned *notes) {
     if (is_homeless(repo)) {
         int is_in_root = repo->current_path != NULL && layout_path_encloses(tree->root, repo->current_path);
         return is_in_root ? layout_tree_enclosing(tree, repo->current_path) : LAYOUT_NONE;
     }
-    size_t owner = layout_tree_account_owner(tree, &repo->primary);
+    size_t owner = owner_of_every_home(tree, repo, notes);
+    if (*notes & LAYOUT_NOTE_HOMES_IN_TWO_ORGS) {
+        return LAYOUT_NONE;
+    }
     return owner != LAYOUT_NONE ? owner : extra_org(input, tree, repo, notes);
 }
 
@@ -182,10 +214,19 @@ static naula_status place_held(const layout_org *org, layout_placement *placemen
     return status == NAULA_OK ? regular_link(org, repo, &placement->link, &placement->notes) : status;
 }
 
+static int homes_hold_first_shape(const naula_layout_repo *repo) {
+    for (size_t index = 0; index < repo->home_count; index++) {
+        if (repo->homes == NULL || repo->homes[index].size < offsetof(naula_home, url) + sizeof repo->homes[index].url) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
 static int repo_holds_first_shape(const naula_layout_repo *repo) {
     return repo->size >= offsetof(naula_layout_repo, current_path) + sizeof repo->current_path &&
            repo->id.size >= offsetof(naula_id, segment_count) + sizeof repo->id.segment_count &&
-           repo->primary.size >= offsetof(naula_home, url) + sizeof repo->primary.url;
+           homes_hold_first_shape(repo);
 }
 
 /** A checkout folder is named from the id's hex, so anything but a whole git commit could name a path. */

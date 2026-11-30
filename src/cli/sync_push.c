@@ -70,6 +70,7 @@ naula_status cli_reconcile(cli_context *context, const char *repository, const n
     options.held_account_count = held_count;
     options.accepted_homes = context->arguments->accept_home;
     options.accepted_home_count = context->arguments->accept_home_count;
+    cli_history_forget_fetches(context->history);
     memset(report, 0, sizeof *report);
     report->size = sizeof *report;
     return naula_reconcile(context->session, repository, &options, report, refusal);
@@ -85,26 +86,28 @@ static int is_dropped(const sync_request *request, const char *name) {
 }
 
 /**
- * An org holds an account only where its declaring repo's primary lives (spisor rev 270); an account it merely lists
- * is left out, so a home there is written to only once a run accepts it.
+ * An org holds an account only where its declaring repo is homed (spisor rev 270), by every home admitted at its true
+ * tip; an account it merely lists is left out, so a home there is written to only once a run accepts it.
  */
 static void add_owned_accounts(sync_held *held, const naula_resolution *resolution) {
     const naula_org_declaration *org = resolution->file.org;
-    if (org == NULL || resolution->home_count == 0 || resolution->primary_repository.account == NULL) {
-        return;
-    }
-    const naula_place *primary = &resolution->homes[resolution->primary];
-    naula_home owned;
-    memset(&owned, 0, sizeof owned);
-    owned.size = sizeof owned;
-    owned.kind = NAULA_HOME_PROVIDER;
-    owned.provider = primary->provider;
-    owned.host = primary->host;
-    owned.account = resolution->primary_repository.account;
-    for (size_t index = 0; index < org->account_count && held->count < HELD_ACCOUNT_LIMIT; index++) {
-        if (same_account(&org->accounts[index], &owned)) {
-            held->homes[held->count++] = owned;
-            return;
+    for (size_t home = 0; org != NULL && home < resolution->home_count; home++) {
+        const naula_place *place = &resolution->homes[home];
+        if (place->kind != NAULA_HOME_PROVIDER || resolution->repositories[home].account == NULL) {
+            continue;
+        }
+        naula_home owned;
+        memset(&owned, 0, sizeof owned);
+        owned.size = sizeof owned;
+        owned.kind = NAULA_HOME_PROVIDER;
+        owned.provider = place->provider;
+        owned.host = place->host;
+        owned.account = resolution->repositories[home].account;
+        for (size_t index = 0; index < org->account_count && held->count < HELD_ACCOUNT_LIMIT; index++) {
+            if (same_account(&org->accounts[index], &owned)) {
+                held->homes[held->count++] = owned;
+                break;
+            }
         }
     }
 }

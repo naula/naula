@@ -48,19 +48,20 @@ typedef struct naula_reconcile_report {
 } naula_reconcile_report;
 
 /**
- * Brings every home of the repo checked out at `repository` to the repo.json at the tip of the working branch of the
- * home that serves it, never to the local file: the serving home is the first home of the local file found on its
- * host holding the repo's id (the checkout's first-parent root, or the fork id it states). In order, each step
- * comparing before it changes anything: rename the primary, then every other home; transfer a home whose account
- * changed; create a home that does not exist and push every branch and tag to it; push to every other home; write
- * the metadata the file states. The caller relinks.
+ * Brings every home of the repo checked out at `repository` to the repo.json at its true tip (spec 5.3, 7), never to
+ * the local file: custody starts from the first home of the local file found on its host holding the repo's id (the
+ * checkout's first-parent root, or the fork id it states) and reaches the true tip, which a home serving it hands
+ * over. In order, each step comparing before it changes anything: rename every home; transfer a home whose account
+ * changed; create a home that does not exist and push every branch and tag to it; push to every other home, which
+ * catches up a stale one; write the metadata the file states. The caller relinks.
  *
- * A home is this repo's only when its host shows it holds the id, the way the resolver confirms one, and, unless it
- * serves the file, its own repo.json lists the serving home; so a copy holding the id can neither take writes nor
- * steer them. Refused before anything is sent: `home-unheard` (a home could not be heard, so nothing is decided from
- * it), `no-home-found`, `serving-unproven`, `home-unaccepted` (a home to write to under an account no org of the
- * root holds and no run accepted), `transfer-source-unaccepted` (the same for the account a transfer moves the repo
- * out of), `id-changed`, `primary-not-listed`, `disowned-by`, `home-unadopted`, `name-taken`
+ * A home is this repo's only when custody admits it at the true tip, so a copy holding the id can neither take writes
+ * nor steer them (`not-admitted`). Refused before anything is sent: `home-unheard` (a home could not be heard, so
+ * nothing is decided from it), `homes-diverged` (two admitted homes serve tips neither of which holds the other, so
+ * nothing is written past their merge base), `true-tip-moved`, `no-home-found`, `serving-unproven`,
+ * `home-unaccepted` (a home to write to under an account no org of the root holds and no run accepted),
+ * `transfer-source-unaccepted` (the same for the account a transfer moves the repo out of), `id-changed`,
+ * `not-admitted`, `name-taken`
  * and `name-unverifiable` (another repo holds, or may hold, the name under a home's account) and `literal-consumers` (a
  * rename or transfer of a repo holding a `workflow_call` workflow, or a Gradle build with a release, which consumers
  * reach by its name). A write a host refuses is reported and the run goes on; it answers NAULA_REFUSED

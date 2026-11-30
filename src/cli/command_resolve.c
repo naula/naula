@@ -7,14 +7,14 @@
 #include "naula/memory.h"
 
 static const char *state_name(uint32_t state) {
-    return state == NAULA_CONFIRMED ? "confirmed" : state == NAULA_STALE ? "stale" : "domain-only";
+    return state == NAULA_STALE ? "stale" : "current";
 }
 
 static void print_text(const char *id, const naula_resolution *resolution) {
-    printf("id %s\nstate %s\n", id, state_name(resolution->state));
+    printf("id %s\nstate %s\ntip %s\n", id, state_name(resolution->state), resolution->true_tip);
     for (size_t index = 0; index < resolution->home_count; index++) {
         char *text = naula_place_text(&resolution->homes[index]);
-        printf("%s %s\n", index == resolution->primary ? "primary" : "home", text == NULL ? "(home)" : text);
+        printf("home %s\n", text == NULL ? "(home)" : text);
         naula_memory_release(text);
     }
     for (size_t index = 0; index < resolution->verdict_count; index++) {
@@ -42,7 +42,7 @@ static cJSON *verdicts_json(const naula_resolution *resolution) {
         char *text = naula_place_text(&verdict->home);
         cJSON *item = cJSON_CreateObject();
         int made = text != NULL && item != NULL && cJSON_AddStringToObject(item, "home", text) != NULL &&
-                   cJSON_AddBoolToObject(item, "confirmed", verdict->confirmed) != NULL &&
+                   cJSON_AddBoolToObject(item, "admitted", verdict->admitted) != NULL &&
                    cJSON_AddStringToObject(item, "code", verdict->code) != NULL &&
                    cJSON_AddStringToObject(item, "detail", verdict->detail) != NULL;
         naula_memory_release(text);
@@ -65,11 +65,7 @@ static int print_json(const char *id, const naula_resolution *resolution, const 
         for (size_t index = 0; made && index < resolution->home_count; index++) {
             made = add_place(homes, &resolution->homes[index]);
         }
-        if (made && resolution->home_count > 0) {
-            char *primary = naula_place_text(&resolution->homes[resolution->primary]);
-            made = primary != NULL && cJSON_AddStringToObject(root, "primary", primary) != NULL;
-            naula_memory_release(primary);
-        }
+        made = made && cJSON_AddStringToObject(root, "tip", resolution->true_tip) != NULL;
     }
     if (made && refusal != NULL) {
         made = cJSON_AddStringToObject(root, "refused", refusal->code) != NULL &&

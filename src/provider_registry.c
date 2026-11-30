@@ -25,7 +25,7 @@ static int has_every_write(const naula_provider *provider) {
 
 static int has_every_function(const naula_provider *provider) {
     return provider->describe != NULL && provider->lookup != NULL && provider->find != NULL &&
-           provider->read_file != NULL && provider->contains != NULL && provider->parent_count != NULL &&
+           provider->read_file != NULL && provider->contains != NULL && provider->commit != NULL &&
            provider->list_repos != NULL && provider->release_index != NULL &&
            (!naula_provider_offers_writes(provider) || has_every_write(provider));
 }

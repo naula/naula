@@ -512,3 +512,21 @@ naula_status naula_forge_append_page(const forge_flavor *flavor, forge_repositor
     return status;
 }
 
+
+naula_status naula_forge_read_commit(const forge_flavor *flavor, const cJSON *json, naula_commit *out,
+                                     naula_refusal *refusal) {
+    const char *id = naula_forge_text_member(json, "sha");
+    const cJSON *parents = cJSON_GetObjectItemCaseSensitive(json, "parents");
+    if (id == NULL || !naula_forge_is_commit_text(id) || !cJSON_IsArray(parents)) {
+        return naula_forge_refuse_malformed(flavor, refusal, "a commit with no sha or no parents list");
+    }
+    const cJSON *first = cJSON_GetArrayItem(parents, 0);
+    const char *parent = first == NULL ? NULL : naula_forge_text_member(first, "sha");
+    if (first != NULL && (parent == NULL || !naula_forge_is_commit_text(parent))) {
+        return naula_forge_refuse_malformed(flavor, refusal, "a commit whose first parent has no sha");
+    }
+    snprintf(out->id, sizeof out->id, "%s", id);
+    snprintf(out->first_parent, sizeof out->first_parent, "%s", parent == NULL ? "" : parent);
+    out->parent_count = (size_t)cJSON_GetArraySize(parents);
+    return NAULA_OK;
+}

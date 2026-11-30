@@ -179,13 +179,25 @@ static naula_status resolve_from(helper *session, place_list *list, naula_refusa
         cli_print_questions(&session->context);
         return status;
     }
-    if (!cli_clone_url_is_allowed(session->resolution.primary_repository.clone_url)) {
-        naula_refuse(refusal, "clone-url-refused", "ask the host for an https clone url",
-                     "the primary of git:%s answers no url naula hands to git", session->id_hex);
+    const naula_repository *serving = cli_serving_repository(&session->resolution);
+    if (serving == NULL || !cli_clone_url_is_allowed(serving->clone_url)) {
+        cli_print_verdicts(&session->resolution);
+        naula_refuse(refusal, "clone-url-refused", "run again once a home serving the true tip answers an https url",
+                     "no home serving the true tip of git:%s answers a url naula hands to git", session->id_hex);
         return NAULA_REFUSED;
     }
+    for (size_t index = 0; index < session->resolution.verdict_count; index++) {
+        const naula_verdict *verdict = &session->resolution.verdicts[index];
+        if (strcmp(verdict->code, "home-unheard") == 0 || strcmp(verdict->code, "homes-diverged") == 0 ||
+            strcmp(verdict->code, "stale") == 0) {
+            char *text = naula_place_text(&verdict->home);
+            fprintf(stderr, "naula: warning %s: %s: %s\n", verdict->code, text == NULL ? "(home)" : text,
+                    verdict->detail);
+            naula_memory_release(text);
+        }
+    }
     session->resolved = 1;
-    session->url = session->resolution.primary_repository.clone_url;
+    session->url = serving->clone_url;
     return NAULA_OK;
 }
 

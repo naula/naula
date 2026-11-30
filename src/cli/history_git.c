@@ -171,9 +171,12 @@ static void remove_stopped_packs(const char *packs, char *const *before, size_t 
 }
 
 /**
- * Fetches commits only, every one kept in a pack (`fetch.unpackLimit=1`) so the bytes it brings can be counted while
- * it runs: a home that sends past the byte limit, or is still sending at the time limit however slowly it trickles, is
- * stopped and refused.
+ * Fetches the whole history, every object kept in a pack (`fetch.unpackLimit=1`) so the bytes it brings can be counted
+ * while it runs: a home that sends past the byte limit, or is still sending at the time limit however slowly it
+ * trickles, is stopped and refused.
+ *
+ * @implNote Custody reads repo.json at every version it walks (spec 5.3), so trees and blobs come too; a commits-only
+ * fetch could answer ancestry but not what a version states.
  */
 static naula_status fetch_into(cli_history *history, fetched_home *home, naula_refusal *refusal) {
     naula_status status = prepare_scratch(history, home->format, refusal);
@@ -184,7 +187,7 @@ static naula_status fetch_into(cli_history *history, fetched_home *home, naula_r
     snprintf(refspec, sizeof refspec, "+refs/heads/*:refs/naula/%s/*", home->space);
     const char *arguments[] = {"-c", "gc.auto=0", "-c", "maintenance.auto=false", "-c", "fetch.unpackLimit=1", "-c",
                                "http.lowSpeedLimit=1", "-c", "http.lowSpeedTime=60", "fetch", "--quiet", "--no-tags",
-                               "--prune", "--filter=tree:0", "--end-of-options", home->url, refspec, NULL};
+                               "--prune", "--end-of-options", home->url, refspec, NULL};
     fetch_budget budget = {cli_join(history->scratch[home->format], "objects/pack"), 0, history->byte_limit, 0};
     if (budget.packs == NULL) {
         return NAULA_OUT_OF_MEMORY;
@@ -353,61 +356,114 @@ static naula_status fetch_place(cli_history *history, const naula_place *place, 
     return status;
 }
 
+static naula_status refuse_missing(const char *ref, naula_refusal *refusal) {
+    naula_refuse(refusal, "missing_commit_or_ref", "name a branch or a commit the home has",
+                 "the home has no branch or commit %.120s", ref);
+    return NAULA_REFUSED;
+}
+
+/**
+ * The revision `ref` names on the fetched home: `refs/naula/<space>/<branch>` for a branch it has, or a whole commit
+ * one of its own branches reaches, never one only another home's fetch brought into the scratch repo; refused
+ * `missing_commit_or_ref` for neither.
+ */
+static naula_status home_revision(cli_history *history, const naula_place *place, const char *ref,
+                                  fetched_home **home, char **revision, naula_refusal *refusal) {
+    *revision = NULL;
+    if (place->kind != NAULA_HOME_PROVIDER || place->number == 0) {
+        return refuse_unreadable(place, refusal);
+    }
+    int is_commit = repo_file_is_commit(ref);
+    if (!is_commit && !is_safe_branch(ref)) {
+        return refuse_missing(ref, refusal);
+    }
+    naula_status status = fetch_place(history, place, home, refusal);
+    int exists = 0;
+    if (status == NAULA_OK && is_commit) {
+        status = has_commit(history, *home, ref, &exists, refusal);
+        if (status == NAULA_OK && exists) {
+            status = on_a_branch(history, *home, ref, &exists, refusal);
+        }
+    } else if (status == NAULA_OK) {
+        status = has_branch(history, *home, ref, &exists, refusal);
+    }
+    if (status != NAULA_OK) {
+        return status;
+    }
+    if (!exists) {
+        return refuse_missing(ref, refusal);
+    }
+    *revision = is_commit ? naula_memory_duplicate_text(ref) : cli_format("refs/naula/%s/%s", (*home)->space, ref);
+    return *revision == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+}
+
 static naula_status history_contains(void *context, const naula_place *place, const char *ref, const char *commit,
                                      int *contained, naula_refusal *refusal) {
     cli_history *history = context;
     fetched_home *home = NULL;
+    char *revision = NULL;
     *contained = 0;
-    if (place->kind != NAULA_HOME_PROVIDER || place->number == 0) {
-        return refuse_unreadable(place, refusal);
+    if (!repo_file_is_commit(commit)) {
+        return refuse_missing(commit, refusal);
     }
-    if (!repo_file_is_commit(commit) || !is_safe_branch(ref)) {
-        naula_refuse(refusal, "missing_commit_or_ref", "name a branch the home has", "the ref or the commit is not one naula reads");
-        return NAULA_REFUSED;
-    }
-    naula_status status = fetch_place(history, place, &home, refusal);
+    naula_status status = home_revision(history, place, ref, &home, &revision, refusal);
     int exists = 0;
-    if (status == NAULA_OK) {
-        status = has_branch(history, home, ref, &exists, refusal);
-    }
-    if (status == NAULA_OK && !exists) {
-        naula_refuse(refusal, "missing_commit_or_ref", "name a branch the home has", "the home has no branch %s", ref);
-        return NAULA_REFUSED;
-    }
     if (status == NAULA_OK) {
         status = has_commit(history, home, commit, &exists, refusal);
     }
-    if (status != NAULA_OK || !exists) {
-        return status;
+    if (status == NAULA_OK && exists) {
+        status = naula_git_is_ancestor(history->scratch[home->format], commit, revision, contained, refusal);
     }
-    char *tip = cli_format("refs/naula/%s/%s", home->space, ref);
-    if (tip == NULL) {
-        return NAULA_OUT_OF_MEMORY;
-    }
-    status = naula_git_is_ancestor(history->scratch[home->format], commit, tip, contained, refusal);
-    naula_memory_release(tip);
+    naula_memory_release(revision);
     return status;
 }
 
-static naula_status history_parent_count(void *context, const naula_place *place, const char *commit, size_t *count,
-                                         naula_refusal *refusal) {
+static naula_status history_commit(void *context, const naula_place *place, const char *ref, naula_commit *commit,
+                                   naula_refusal *refusal) {
     cli_history *history = context;
     fetched_home *home = NULL;
-    *count = 0;
-    if (!repo_file_is_commit(commit)) {
-        naula_refuse(refusal, "missing_commit", "name a whole commit", "%s is not a commit naula reads", commit);
-        return NAULA_REFUSED;
-    }
-    naula_status status = fetch_place(history, place, &home, refusal);
-    int exists = 0;
+    char *revision = NULL;
+    naula_status status = home_revision(history, place, ref, &home, &revision, refusal);
     if (status == NAULA_OK) {
-        status = has_commit(history, home, commit, &exists, refusal);
+        status = naula_git_commit(history->scratch[home->format], revision, commit, refusal);
     }
-    if (status == NAULA_OK && !exists) {
-        naula_refuse(refusal, "missing_commit", "name a commit the home holds", "the home does not hold %s", commit);
+    naula_memory_release(revision);
+    return status;
+}
+
+static naula_status history_read_file(void *context, const naula_place *place, const char *commit, const char *path,
+                                      uint8_t **bytes, size_t *length, naula_refusal *refusal) {
+    cli_history *history = context;
+    fetched_home *home = NULL;
+    char *revision = NULL;
+    *bytes = NULL;
+    *length = 0;
+    if (!repo_file_is_commit(commit) || strcmp(path, "repo.json") != 0) {
+        return refuse_missing(commit, refusal);
+    }
+    naula_status status = home_revision(history, place, commit, &home, &revision, refusal);
+    char *object = status == NAULA_OK ? cli_format("%s:%s", revision, path) : NULL;
+    naula_memory_release(revision);
+    if (status != NAULA_OK || object == NULL) {
+        return status == NAULA_OK ? NAULA_OUT_OF_MEMORY : status;
+    }
+    const char *arguments[] = {"cat-file", "blob", object, NULL};
+    naula_run_result result;
+    status = naula_git_run(history->scratch[home->format], arguments, NULL, 0, &result, refusal);
+    naula_memory_release(object);
+    if (status != NAULA_OK) {
+        return status;
+    }
+    if (result.exit_code != 0) {
+        naula_run_result_release(&result);
+        naula_refuse(refusal, "missing_file_or_ref", "commit repo.json", "%s holds no %s", commit, path);
         return NAULA_REFUSED;
     }
-    return status == NAULA_OK ? naula_git_parent_count(history->scratch[home->format], commit, count, refusal) : status;
+    *bytes = (uint8_t *)result.output;
+    *length = result.output_length;
+    result.output = NULL;
+    naula_run_result_release(&result);
+    return NAULA_OK;
 }
 
 naula_status cli_history_id(cli_history *history, const char *url, const char *default_branch, const char *stated_id,
@@ -491,7 +547,7 @@ naula_status cli_history_check_commit(cli_history *history, const char *url, con
         status = on_a_branch(history, home, commit, &exists, refusal);
     }
     if (status == NAULA_OK && !exists) {
-        naula_refuse(refusal, "commit-not-on-home", "pin a commit that a branch of the primary holds",
+        naula_refuse(refusal, "commit-not-on-home", "pin a commit that a branch of a home serving the true tip holds",
                      "no branch of %s holds %s", url, commit);
         status = NAULA_REFUSED;
     }
@@ -545,13 +601,21 @@ naula_status cli_history_open(const char *cache_directory, naula_providers *prov
     history->reader.size = sizeof history->reader;
     history->reader.context = history;
     history->reader.contains = history_contains;
-    history->reader.parent_count = history_parent_count;
+    history->reader.commit = history_commit;
+    history->reader.read_file = history_read_file;
     *opened = history;
     return NAULA_OK;
 }
 
 const naula_history *cli_history_reader(cli_history *history) {
     return &history->reader;
+}
+
+void cli_history_forget_fetches(cli_history *history) {
+    for (size_t index = 0; index < history->count; index++) {
+        naula_memory_release(history->homes[index].url);
+    }
+    history->count = 0;
 }
 
 void cli_history_close(cli_history *history) {

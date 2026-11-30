@@ -13,6 +13,7 @@
 
 #define NAULA_RESOLVE_DETAIL_SIZE 256
 #define NAULA_NO_CANDIDATE ((size_t)-1)
+#define NAULA_COMMIT_SIZE 65
 
 struct naula_session {
     char *cache_directory;
@@ -20,64 +21,72 @@ struct naula_session {
     int owns_providers;
     naula_history history;
     const char *(*token_for)(void *context, const char *provider, const char *host);
-    int (*accept_primary)(void *context, const char *id, const naula_place *was, const naula_place *becomes);
     int (*accept_number)(void *context, const char *id, const naula_home *account, uint64_t was, uint64_t becomes);
+    int (*accept_rewrite)(void *context, const char *id, const char *was, const char *becomes);
     int offline;
     void *context;
 };
 
 const char *naula_session_token(const naula_session *session, const char *provider, const char *host);
 
-/** A history that reads each provider home through its provider's `contains` and `parent_count`. */
+/** A history that reads each provider home through its provider's `contains`, `commit` and `read_file`. */
 void naula_history_over_providers(naula_session *session, naula_history *history);
 
-typedef enum candidate_outcome {
-    CANDIDATE_PENDING = 0,
-    CANDIDATE_CONFIRMED,
-    CANDIDATE_REFUSED,
-    CANDIDATE_DEAD,
-    CANDIDATE_UNKNOWN
-} candidate_outcome;
+/** How a home answered when it was read: not yet, with its tip, gone, or not heard at all. */
+typedef enum home_reach { REACH_UNREAD = 0, REACH_HEARD, REACH_GONE, REACH_UNHEARD, REACH_REFUSED } home_reach;
 
 /**
- * One home the resolver met. `wanted` marks one reached from `at` or a confirmed home's `homes`, which is confirmed
- * or refused in full; any other is only read, to see whom it lists, or probed as a fork parent. `in_closure` marks a
- * confirmed home linked both ways to the anchor, the only homes an answer holds. `holds_id` is set once its history
- * holds the id. A home listed by an account whose number was never learned has number 0 and keeps that `account`.
- * `listed` maps each entry of its homes to the candidate it named, NAULA_NO_CANDIDATE for itself and for one never
- * reached.
+ * One home custody met. A home reached by account whose number was never learned has number 0 and keeps that
+ * `account`. `known` marks one reached from `at`, the cache, or a version a known home served; nothing else is ever
+ * read. `tip` is the commit its working branch `branch` points at once it is heard; a web home serves no tip and
+ * reads its identity document into `document_homes` instead. `code`, `detail` and `fix` carry its verdict.
+ * `pending_account` is the account a version moves it to while its provider still answers the old one.
  */
 typedef struct candidate {
     naula_place place;
     char *account;
-    int read;
-    int readable;
+    int known;
+    int from_at;
+    home_reach reach;
+    naula_status failure;
     naula_repository repository;
     char *branch;
-    naula_repo_file file;
+    char tip[NAULA_COMMIT_SIZE];
     naula_home *document_homes;
     size_t document_home_count;
-    size_t *listed;
-    candidate_outcome outcome;
+    int holds_id;
+    int admitted;
+    int diverged;
+    char *pending_account;
     char code[64];
     char detail[NAULA_RESOLVE_DETAIL_SIZE];
-    int wanted;
-    int probe;
-    int evaluating;
-    int expanded;
-    int holds_id;
-    int in_closure;
     const char *fix;
 } candidate;
 
 /** One account the session was asked about in this run, so each is asked once. */
 typedef struct number_answer {
-    const naula_home *account;
+    char provider[64];
+    char host[256];
+    char account[256];
     uint64_t found;
     int accepted;
 } number_answer;
 
 #define NAULA_NUMBER_ANSWER_LIMIT 16u
+
+/** A repo.json read at one commit in this run, so no version is read twice: `parsed` 0 for none that is a version. */
+typedef struct version_read {
+    char commit[NAULA_COMMIT_SIZE];
+    int parsed;
+    naula_repo_file file;
+} version_read;
+
+/** The homes admitted at a version: candidate indexes, and `stated` 0 when no version stated them. */
+typedef struct admitted_set {
+    size_t *members;
+    size_t count;
+    int stated;
+} admitted_set;
 
 typedef struct resolver {
     naula_session *session;
@@ -96,35 +105,62 @@ typedef struct resolver {
     size_t lineage_capacity;
     number_answer answers[NAULA_NUMBER_ANSWER_LIMIT];
     size_t answer_count;
+    version_read **versions;
+    size_t version_count;
+    size_t version_capacity;
+    char true_tip[NAULA_COMMIT_SIZE];
+    size_t holder;
+    admitted_set admitted;
 } resolver;
 
-/** The homes a readable candidate lists: its repo.json's, or a web home's document's. */
-const naula_home *naula_candidate_homes(const candidate *subject, size_t *count);
+naula_refusal naula_resolver_fresh_refusal(void);
 
-/** Whether `home` names `subject`: the same provider, host and account, or the same domain. */
-int naula_home_names(const naula_home *home, const candidate *subject);
+/** Sets a candidate's verdict code and detail. */
+void naula_candidate_settle(candidate *subject, const char *code, const char *format, ...);
 
 /** `place` as people write it, with the account for a home known only by account. */
 void naula_candidate_text(const candidate *subject, char *out, size_t size);
 
+/** The account a provider answered for the home, else the one it was reached by. */
+const char *naula_candidate_account(const candidate *subject);
+
+/** Whether `home` names `subject`: the same provider, host and account it answers to, or the same domain. */
+int naula_home_names(const naula_home *home, const candidate *subject);
+
 /** The index of the candidate at `place` (and `account` for number 0), adding it when new. REFUSED past the limit. */
 naula_status naula_resolver_add(resolver *subject, const naula_place *place, const char *account, size_t *index);
-
-/** Confirms or refuses the candidate at `index` in full. Answers NAULA_OUT_OF_MEMORY or NAULA_OK. */
-naula_status naula_resolver_confirm(resolver *subject, size_t index, unsigned depth);
 
 void naula_resolver_release_candidates(resolver *subject);
 
 /**
- * The distinct numbers the lineage holds for a listed account, at most `capacity`; more than that answers
- * `capacity` + 1, which no caller settles. Nothing local orders two of them: a number and a confirmation time can both
- * be forged, so more than one is asked of the session, never settled.
+ * Reads a home once: a provider home's lookup and the tip of its working branch, a web home's identity document.
+ * A failure settles it (gone, unheard or refused); only NAULA_OUT_OF_MEMORY is answered.
+ */
+naula_status naula_resolver_read_home(resolver *subject, size_t index);
+
+/** Whether a heard home's tip holds the id's root, asked once. */
+naula_status naula_resolver_holds_id(resolver *subject, size_t index, int *holds);
+
+/**
+ * The candidate a home a version states names, made known: a provider home by the number its account was admitted
+ * at, else one found under its account and `name`. `missing` is set when the provider finds no repository there.
+ */
+naula_status naula_resolver_stated_home(resolver *subject, const naula_home *home, const char *name, size_t *index,
+                                        int *missing);
+
+/** Settles a home as `copy-of` when its provider says it is a fork of a repo serving the id. */
+naula_status naula_resolver_check_fork(resolver *subject, size_t index, int *copy);
+
+/**
+ * The distinct numbers the lineage holds for a stated account, at most `capacity`; more than that answers
+ * `capacity` + 1, which no caller settles. Nothing local orders two of them: a number and a time can both be forged,
+ * so more than one is asked of the session, never settled.
  */
 size_t naula_resolver_lineage_numbers(const resolver *subject, const naula_home *home, uint64_t *numbers,
                                       size_t capacity);
 
 /** The fix a refusal names when a lineage holds another number for an account that was not accepted. */
-#define NAULA_NUMBER_FIX "accept the new number through the session's accept_number to confirm the home again"
+#define NAULA_NUMBER_FIX "accept the new number through the session's accept_number to admit the home again"
 
 naula_status naula_resolver_copy_place(const naula_place *from, naula_place *to);
 
@@ -134,5 +170,30 @@ int naula_resolver_same_place(const naula_place *left, const char *left_account,
 int naula_resolver_same_host(const char *word, const char *left, const char *right);
 
 int naula_resolver_equals_ignoring_case(const char *left, const char *right);
+
+/** The version at `commit` as `home` serves it, read once in a run; NULL when it is no version of this id. */
+naula_status naula_custody_version(resolver *subject, size_t home, const char *commit, const naula_repo_file **file,
+                                   naula_refusal *refusal);
+
+/** The homes admitted at `version`, along its own first-parent line (spec 5.3 rule 2). */
+naula_status naula_custody_set_at(resolver *subject, const char *version, size_t holder, const admitted_set *previous,
+                                  admitted_set *set, naula_refusal *refusal);
+
+/** Whether `home` may publish the tip it serves, which holds the true tip; `reason` says why not. */
+naula_status naula_custody_judge(resolver *subject, size_t home, int *admitted, char *reason, size_t reason_size,
+                                 naula_refusal *refusal);
+
+int naula_custody_is_member(const admitted_set *set, size_t index);
+
+void naula_custody_release_set(admitted_set *set);
+
+/** Reads every known home and chooses where custody starts (spec 5.4); `true_tip` stays empty when nothing serves. */
+naula_status naula_custody_start(resolver *subject, const char *trusted);
+
+/** Follows custody from the true tip until no admitted home serves anything newer. */
+naula_status naula_custody_walk(resolver *subject, naula_refusal *refusal);
+
+/** Sets every known home's verdict against the true tip, whose version is `file` (NULL when none was read). */
+naula_status naula_custody_classify(resolver *subject, const naula_repo_file *file);
 
 #endif

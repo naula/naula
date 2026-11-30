@@ -14,12 +14,13 @@ typedef struct pushed_tip {
     int has_file;
 } pushed_tip;
 
-/** The working branch is the primary's `development` where it has one or is given one, else its default branch. */
+/** The working branch is `development` where the serving home has one or is given one, else its default branch. */
 static int is_working_branch(const helper *session, const char *destination) {
     if (strcmp(destination, HEADS "development") == 0) {
         return 1;
     }
-    const char *branch = session->resolution.primary_repository.default_branch;
+    const naula_repository *serving = cli_serving_repository(&session->resolution);
+    const char *branch = serving == NULL ? NULL : serving->default_branch;
     return helper_remote_object(session, HEADS "development") == NULL && branch != NULL &&
            strncmp(destination, HEADS, strlen(HEADS)) == 0 && strcmp(destination + strlen(HEADS), branch) == 0;
 }
@@ -52,7 +53,7 @@ static naula_status read_tip(const helper *session, const char *revision, pushed
     return status;
 }
 
-/** The previous tip's commit, fetched from the primary when the repository does not hold it yet. */
+/** The previous tip's commit, fetched from the serving home when the repository does not hold it yet. */
 static naula_status hold_previous(const helper *session, const char *previous, const char *destination,
                                   naula_refusal *refusal) {
     char *commit = cli_format("%s^{commit}", previous);
@@ -177,6 +178,9 @@ static naula_status check_working_branch(helper *session, const helper_push_spec
     if (status == NAULA_OK) {
         status = check_name(session, &tip, previous, refusal);
     }
+    if (status == NAULA_OK) {
+        status = helper_refuse_kept_move(session, tip.has_file ? &tip.file : NULL, refusal);
+    }
     naula_repo_file_release(&tip.file);
     return status;
 }
@@ -203,6 +207,11 @@ void helper_push(helper *session, helper_push_spec *specs, size_t count) {
         } else if (spec->source[0] != '\0' && !helper_ref_name_is_valid(spec->source) &&
                    !helper_object_is_valid(spec->source)) {
             status = helper_refuse_ref_name(spec->source, &refusal);
+        }
+    }
+    for (size_t index = 0; status == NAULA_OK && index < count; index++) {
+        if (specs[index].source[0] != '\0' && !specs[index].force) {
+            status = helper_refuse_newer_homes(session, &specs[index], &refusal);
         }
     }
     int working = 0;

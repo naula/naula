@@ -288,9 +288,8 @@ static naula_status record_at(const sync_repo *repo, const char *checkout, naula
 }
 
 static naula_status clone_one(const char *root, sync_repo *repo, const char *checkout, naula_refusal *refusal) {
-    const char *url = repo->resolved && repo->resolution.primary_repository.clone_url != NULL
-                          ? repo->resolution.primary_repository.clone_url
-                          : repo->clone_url;
+    const naula_repository *serving = repo->resolved ? cli_serving_repository(&repo->resolution) : NULL;
+    const char *url = serving != NULL ? serving->clone_url : repo->clone_url;
     if (!cli_clone_url_is_allowed(url)) {
         naula_refuse(refusal, "clone-url-refused", "ask the host for an https clone url", "%s has no clone url naula uses",
                      repo->layout.name);

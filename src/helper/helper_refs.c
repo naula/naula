@@ -52,7 +52,7 @@ int helper_object_is_valid(const char *text) {
 }
 
 naula_status helper_refuse_ref_name(const char *name, naula_refusal *refusal) {
-    naula_refuse(refusal, "ref-name-invalid", "ask whoever runs the primary why it holds such a ref",
+    naula_refuse(refusal, "ref-name-invalid", "ask whoever runs the home why it holds such a ref",
                  "\"%.200s\" is no ref name git checks, or does not start with refs/; nothing was run with it", name);
     return NAULA_REFUSED;
 }

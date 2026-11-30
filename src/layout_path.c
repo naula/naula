@@ -235,10 +235,22 @@ static int reference_id_names(const char *text, const naula_id *id) {
     return hex_length == strlen(id->commit) && memcmp(hex, id->commit, hex_length) == 0;
 }
 
-int layout_reference_names(const naula_reference *reference, const naula_id *id, const naula_home *primary) {
+int layout_reference_names(const naula_reference *reference, const naula_id *id, const naula_home *home) {
     if (reference->id != NULL) {
         return reference_id_names(reference->id, id);
     }
-    return reference->url != NULL && primary != NULL && primary->kind == NAULA_HOME_URL && primary->url != NULL &&
-           strcmp(reference->url, primary->url) == 0;
+    return reference->url != NULL && home != NULL && home->kind == NAULA_HOME_URL && home->url != NULL &&
+           strcmp(reference->url, home->url) == 0;
+}
+
+int layout_reference_names_repo(const naula_reference *reference, const naula_layout_repo *repo) {
+    if (reference->id != NULL || repo->home_count == 0) {
+        return layout_reference_names(reference, &repo->id, NULL);
+    }
+    for (size_t index = 0; index < repo->home_count; index++) {
+        if (layout_reference_names(reference, &repo->id, &repo->homes[index])) {
+            return 1;
+        }
+    }
+    return 0;
 }

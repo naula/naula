@@ -20,8 +20,7 @@ static void warn(const naula_refusal *refusal) {
     }
 }
 
-/** A request for the root at `root`, its `.naula.json` read; NAULA_OK leaves `request` for sync_request_release. */
-static naula_status open_request(const char *root, sync_request *request, naula_refusal *refusal) {
+naula_status helper_open_request(const char *root, sync_request *request, naula_refusal *refusal) {
     memset(request, 0, sizeof *request);
     request->root_file.size = sizeof request->root_file;
     request->root = naula_memory_duplicate_text(root);
@@ -34,7 +33,7 @@ static naula_status open_request(const char *root, sync_request *request, naula_
 }
 
 /**
- * The hosts brought to the primary's repo.json with the rules naula sync uses: an account an org of the root holds,
+ * The hosts brought to the true version's repo.json with the rules naula sync uses: an account an org of the root holds,
  * or one an earlier run accepted, is written to; the helper accepts none itself, so anything else is a warning naming
  * the naula sync that would accept it.
  */
@@ -42,7 +41,7 @@ static void reconcile(helper *session, const char *root) {
     naula_refusal refusal = cli_fresh_refusal();
     sync_request request;
     sync_held *held = NULL;
-    int opened = root != NULL && open_request(root, &request, &refusal) == NAULA_OK;
+    int opened = root != NULL && helper_open_request(root, &request, &refusal) == NAULA_OK;
     if (opened) {
         held = sync_held_gather(&session->context, &request);
     }
@@ -60,13 +59,13 @@ static void reconcile(helper *session, const char *root) {
 }
 
 /**
- * The root laid out again as the primary's files say, moving no checkout since git works inside this one; a fetch of
+ * The root laid out again as the true versions' files say, moving no checkout since git works inside this one; a fetch of
  * an org's declaring repo also clones that org's missing repos and removes its clean archived clones.
  */
 static void relink(helper *session, const char *root) {
     naula_refusal refusal = cli_fresh_refusal();
     sync_request request;
-    if (open_request(root, &request, &refusal) != NAULA_OK) {
+    if (helper_open_request(root, &request, &refusal) != NAULA_OK) {
         warn(&refusal);
         return;
     }

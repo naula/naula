@@ -38,7 +38,7 @@ else()
     set(naula_disk_platform_sources src/disk_posix.c src/link_posix.c)
     set(naula_transport_libraries ${CMAKE_DL_LIBS} Threads::Threads m)
 endif()
-set(naula_sources src/status.c src/id.c src/sha256.c src/home.c src/provider_registry.c src/forge_common.c src/forge_write.c src/forge_create.c src/provider_github.c src/provider_github_write.c src/provider_gitea.c src/provider_gitea_write.c src/provider_web.c src/json.c src/json_grammar.c src/metadata.c src/repo_file.c src/repo_file_common.c src/repo_file_org.c src/repo_file_write.c src/repo_file_format_one.c src/repo_file_rules.c src/windows_name.c src/transport.c src/transport_sink.c ${naula_transport_platform_source} src/session.c src/history_provider.c src/confirm.c src/resolve.c src/cache.c ${naula_cache_platform_source} src/layout_path.c src/layout_tree.c src/layout_place.c src/layout_plan.c src/layout_apply.c src/journal.c src/link_record.c src/memory_bank.c src/root_file.c src/root_lock.c ${naula_disk_platform_sources})
+set(naula_sources src/status.c src/id.c src/sha256.c src/home.c src/provider_registry.c src/forge_common.c src/forge_write.c src/forge_create.c src/provider_github.c src/provider_github_write.c src/provider_gitea.c src/provider_gitea_write.c src/provider_web.c src/json.c src/json_grammar.c src/metadata.c src/repo_file.c src/repo_file_common.c src/repo_file_org.c src/repo_file_write.c src/repo_file_format_one.c src/repo_file_rules.c src/windows_name.c src/transport.c src/transport_sink.c ${naula_transport_platform_source} src/session.c src/history_provider.c src/custody_homes.c src/custody.c src/custody_walk.c src/resolve.c src/cache.c ${naula_cache_platform_source} src/layout_path.c src/layout_tree.c src/layout_place.c src/layout_plan.c src/layout_apply.c src/journal.c src/link_record.c src/memory_bank.c src/root_file.c src/root_lock.c ${naula_disk_platform_sources})
 
 add_library(naula STATIC ${naula_sources})
 target_include_directories(naula PUBLIC include)
@@ -66,7 +66,8 @@ set(NAULA_CLI_SOURCES src/cli/cli_common.c src/cli/cli_platform.c src/cli/cli_co
     src/cli/cli_repo.c src/cli/command_new.c src/cli/command_adopt.c src/cli/command_add.c src/cli/command_retire.c)
 list(TRANSFORM NAULA_CLI_SOURCES PREPEND ${CMAKE_CURRENT_SOURCE_DIR}/)
 set(NAULA_HELPER_SOURCES src/helper/git_remote_naula.c src/helper/helper_protocol.c src/helper/helper_resolve.c
-    src/helper/helper_transfer.c src/helper/helper_push.c src/helper/helper_after.c src/helper/helper_refs.c)
+    src/helper/helper_transfer.c src/helper/helper_push.c src/helper/helper_after.c src/helper/helper_refs.c
+    src/helper/helper_homes.c)
 list(TRANSFORM NAULA_HELPER_SOURCES PREPEND ${CMAKE_CURRENT_SOURCE_DIR}/)
 
 # The commands, shared by the naula program and git-remote-naula; each program links exactly one allocator itself.

@@ -11,7 +11,6 @@ typedef struct retirement {
     naula_place place;
     naula_resolution resolution;
     size_t retiring;
-    char local_primary[128];
 } retirement;
 
 static int same_place(const naula_place *left, const naula_place *right) {
@@ -23,30 +22,7 @@ static int same_place(const naula_place *left, const naula_place *right) {
     return same;
 }
 
-static int same_homes(const naula_repo_file *left, const naula_repo_file *right) {
-    if (left->home_count != right->home_count) {
-        return 0;
-    }
-    for (size_t index = 0; index < left->home_count; index++) {
-        const naula_home *one = &left->homes[index];
-        const naula_home *other = &right->homes[index];
-        const char *const left_texts[] = {one->provider, one->host, one->account, one->domain, one->url};
-        const char *const right_texts[] = {other->provider, other->host, other->account, other->domain, other->url};
-        if (one->kind != other->kind) {
-            return 0;
-        }
-        for (size_t member = 0; member < 5; member++) {
-            if ((left_texts[member] == NULL) != (right_texts[member] == NULL) ||
-                (left_texts[member] != NULL && strcmp(left_texts[member], right_texts[member]) != 0)) {
-                return 0;
-            }
-        }
-    }
-    return 1;
-}
-
-static naula_status local_id(const char *repository, char id_text[80], char local_primary[128],
-                             naula_refusal *refusal) {
+static naula_status local_id(const char *repository, char id_text[80], naula_refusal *refusal) {
     naula_repo_file file;
     naula_status status = cli_read_repo_file(repository, &file, refusal);
     if (status == NAULA_NOT_FOUND) {
@@ -54,9 +30,6 @@ static naula_status local_id(const char *repository, char id_text[80], char loca
         return NAULA_REFUSED;
     }
     char *branch = NULL;
-    if (status == NAULA_OK && file.home_count > 0 && file.homes[0].kind == NAULA_HOME_PROVIDER) {
-        snprintf(local_primary, 128, "%s", file.homes[0].account);
-    }
     if (status == NAULA_OK) {
         status = cli_working_branch(repository, &branch, refusal);
     }
@@ -73,7 +46,20 @@ static naula_status local_id(const char *repository, char id_text[80], char loca
     return status;
 }
 
-/** The old home must be confirmed in this run: one that cannot be heard is never retired as though it were gone. */
+static const naula_verdict *verdict_of(const naula_resolution *resolution, const naula_place *place) {
+    for (size_t index = 0; index < resolution->verdict_count; index++) {
+        if (same_place(&resolution->verdicts[index].home, place)) {
+            return &resolution->verdicts[index];
+        }
+    }
+    return NULL;
+}
+
+/**
+ * The old home must be heard in this run, admitted at the true tip and serving it, beside another admitted home: one
+ * that cannot be heard is never retired as though it were gone, and GitHub makes an archived repo read-only, so the
+ * version naming its successors must be on it before it is archived.
+ */
 static naula_status confirm_the_old_home(retirement *run, naula_refusal *refusal) {
     naula_reference reference;
     memset(&reference, 0, sizeof reference);
@@ -82,15 +68,18 @@ static naula_status confirm_the_old_home(retirement *run, naula_refusal *refusal
     reference.at = &run->place;
     reference.at_count = 1;
     naula_status status = cli_resolve(&run->context, &reference, &run->resolution, refusal);
+    const naula_verdict *verdict = verdict_of(&run->resolution, &run->place);
+    int unheard = status == NAULA_TIMED_OUT || status == NAULA_UNREACHABLE ||
+                  (verdict != NULL && strcmp(verdict->code, "home-unheard") == 0) ||
+                  (status == NAULA_OK && run->resolution.state == NAULA_STALE);
+    if (unheard) {
+        cli_print_verdicts(&run->resolution);
+        naula_refuse(refusal, "home-unheard", "run naula retire again once the home answers; nothing was archived",
+                     "the home to retire could not be heard, so it is not retired");
+        return NAULA_REFUSED;
+    }
     if (status != NAULA_OK) {
         cli_print_verdicts(&run->resolution);
-        if (status == NAULA_TIMED_OUT || status == NAULA_UNREACHABLE) {
-            naula_refusal heard = *refusal;
-            naula_refuse(refusal, "home-unheard", "run naula retire again once the home answers; nothing was archived",
-                         "the home to retire could not be heard, so it is not retired: %s: %s", heard.code,
-                         heard.detail);
-            status = NAULA_REFUSED;
-        }
         return status;
     }
     run->retiring = run->resolution.home_count;
@@ -100,63 +89,24 @@ static naula_status confirm_the_old_home(retirement *run, naula_refusal *refusal
         }
     }
     if (run->retiring == run->resolution.home_count) {
-        naula_refuse(refusal, "not-a-home", "name a home the repo's homes hold", "the place is not a confirmed home of %s",
-                     run->id_text);
+        naula_refuse(refusal, "not-a-home", "name a home the repo's homes hold",
+                     "the place is not a home admitted at the true tip of %s", run->id_text);
         return NAULA_REFUSED;
     }
-    const char *serving_account = run->resolution.primary_repository.account;
-    if (run->retiring == run->resolution.primary && serving_account != NULL &&
-        strcmp(run->local_primary, serving_account) != 0) {
+    if (!cli_serves_true_tip(&run->resolution, run->retiring)) {
         naula_refuse(refusal, "listing-not-pushed",
-                     "push the working branch, whose repo.json lists the new home first, to the old home first",
-                     "the old home still serves a repo.json naming itself the primary, and the local one names %s",
-                     run->local_primary);
+                     "push the working branch, whose repo.json lists the new home, to the old home first",
+                     "the old home serves %s, not the true tip %s",
+                     verdict == NULL ? "another commit" : verdict->code, run->resolution.true_tip);
         return NAULA_REFUSED;
     }
-    if (run->retiring == run->resolution.primary) {
-        naula_refuse(refusal, "retire-primary", "list the new home first in homes, push, and run naula sync first",
-                     "the home to retire is still the primary");
+    if (run->resolution.home_count < 2) {
+        naula_refuse(refusal, "listing-not-pushed",
+                     "push the working branch, whose repo.json lists the new home, to the old home first",
+                     "the true version the old home serves admits no other home to take its place");
         return NAULA_REFUSED;
     }
     return NAULA_OK;
-}
-
-/** GitHub makes an archived repo read-only, so the file naming its successors must be on it before it is archived. */
-static naula_status refuse_until_the_listing_is_pushed(retirement *run, naula_refusal *refusal) {
-    naula_repository repository;
-    naula_status status = cli_history_lookup(run->context.history, &run->place, &repository, refusal);
-    if (status != NAULA_OK) {
-        return status;
-    }
-    naula_id id;
-    char *branch = NULL;
-    status = cli_history_id(run->context.history, repository.clone_url, repository.default_branch,
-                            run->resolution.file.id, &id, &branch, refusal);
-    uint8_t *bytes = NULL;
-    size_t length = 0;
-    if (status == NAULA_OK) {
-        naula_id_release(&id);
-        status = cli_read_home_file(&run->context, &run->place, branch, &bytes, &length, refusal);
-    }
-    naula_repo_file file;
-    memset(&file, 0, sizeof file);
-    file.size = sizeof file;
-    int listed = 0;
-    if (status == NAULA_OK) {
-        status = naula_repo_file_parse(bytes, length, &file, refusal);
-        listed = status == NAULA_OK && same_homes(&file, &run->resolution.file);
-    }
-    if (status == NAULA_NOT_FOUND || (status == NAULA_OK && !listed)) {
-        naula_refuse(refusal, "listing-not-pushed",
-                     "push the working branch, whose repo.json lists the new home, to the old home first",
-                     "the old home's repo.json does not list the homes the primary's does");
-        status = NAULA_REFUSED;
-    }
-    naula_repo_file_release(&file);
-    naula_memory_release(bytes);
-    naula_memory_release(branch);
-    naula_repository_release(&repository);
-    return status;
 }
 
 static int id_matches(const char *dependency_id, const char *id_text) {
@@ -253,7 +203,7 @@ int cli_command_retire(int count, char **values) {
         status = NAULA_REFUSED;
     }
     if (status == NAULA_OK) {
-        status = local_id(repository, run.id_text, run.local_primary, &refusal);
+        status = local_id(repository, run.id_text, &refusal);
     }
     int opened = 0;
     if (status == NAULA_OK) {
@@ -262,9 +212,6 @@ int cli_command_retire(int count, char **values) {
     }
     if (status == NAULA_OK) {
         status = confirm_the_old_home(&run, &refusal);
-    }
-    if (status == NAULA_OK) {
-        status = refuse_until_the_listing_is_pushed(&run, &refusal);
     }
     if (status == NAULA_OK) {
         status = refuse_while_a_dependent_lacks(&run, root, &refusal);

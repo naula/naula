@@ -14,7 +14,7 @@ typedef struct creation {
     naula_repo_file file;
     char *scratch;
     char commit[65];
-    naula_place primary;
+    naula_place first_home;
     size_t failed;
 } creation;
 
@@ -298,22 +298,22 @@ static naula_status create_homes(creation *run, naula_refusal *refusal) {
         }
         if (status != NAULA_OK) {
             report_failure(run, home, &failure);
-            if (run->primary.number == 0) {
+            if (run->first_home.number == 0) {
                 *refusal = failure;
                 return status;
             }
-        } else if (run->primary.number == 0) {
-            run->primary.size = sizeof run->primary;
-            run->primary.kind = NAULA_HOME_PROVIDER;
-            run->primary.provider = naula_memory_duplicate_text(home->provider);
-            run->primary.host = home->host == NULL ? NULL : naula_memory_duplicate_text(home->host);
-            run->primary.number = number;
-            if (run->primary.provider == NULL || (home->host != NULL && run->primary.host == NULL)) {
+        } else if (run->first_home.number == 0) {
+            run->first_home.size = sizeof run->first_home;
+            run->first_home.kind = NAULA_HOME_PROVIDER;
+            run->first_home.provider = naula_memory_duplicate_text(home->provider);
+            run->first_home.host = home->host == NULL ? NULL : naula_memory_duplicate_text(home->host);
+            run->first_home.number = number;
+            if (run->first_home.provider == NULL || (home->host != NULL && run->first_home.host == NULL)) {
                 return NAULA_OUT_OF_MEMORY;
             }
         }
     }
-    if (run->primary.number == 0) {
+    if (run->first_home.number == 0) {
         naula_refuse(refusal, "no-home-created", "list a provider home in the org's declaring repo",
                      "no home of the org is one naula can create a repo in");
         return NAULA_REFUSED;
@@ -326,7 +326,7 @@ static naula_status clone_into_the_root(creation *run, naula_refusal *refusal) {
     memset(&reference, 0, sizeof reference);
     reference.size = sizeof reference;
     reference.id = cli_format("git:%s", run->commit);
-    reference.at = &run->primary;
+    reference.at = &run->first_home;
     reference.at_count = 1;
     if (reference.id == NULL) {
         return NAULA_OUT_OF_MEMORY;
@@ -379,7 +379,7 @@ int cli_command_new(int count, char **values) {
                      "%zu home%s could not be made ready", run.failed, run.failed == 1 ? "" : "s");
         status = NAULA_REFUSED;
     }
-    naula_place_release(&run.primary);
+    naula_place_release(&run.first_home);
     naula_memory_release(run.scratch);
     naula_repo_file_release(&run.file);
     naula_resolution_release(&run.declaring);

@@ -161,15 +161,15 @@ static naula_status web_contains(void *context, const char *host, uint64_t numbe
     return unsupported("contains", refusal);
 }
 
-static naula_status web_parent_count(void *context, const char *host, uint64_t number, const char *commit,
-                                     const char *token, size_t *count, naula_refusal *refusal) {
+static naula_status web_commit(void *context, const char *host, uint64_t number, const char *ref, const char *token,
+                               naula_commit *out, naula_refusal *refusal) {
     (void)context;
     (void)host;
     (void)number;
-    (void)commit;
+    (void)ref;
     (void)token;
-    *count = 0;
-    return unsupported("parent_count", refusal);
+    (void)out;
+    return unsupported("commit", refusal);
 }
 
 static naula_status web_list_repos(void *context, const char *host, const char *account, const char *token,
@@ -262,7 +262,7 @@ static naula_status web_write_metadata(void *context, const char *host, uint64_t
 
 static const naula_provider web_provider = {sizeof(naula_provider), "web",           NULL,
                                             web_describe,           web_lookup,      web_find,
-                                            web_read_file,          web_contains,    web_parent_count,
+                                            web_read_file,          web_contains,    web_commit,
                                             web_list_repos,         web_release_index, web_create,
                                             web_rename,             web_transfer,    web_archive,
                                             web_read_metadata,      web_write_metadata};

@@ -170,7 +170,7 @@ static naula_status collect_held(const naula_layout_input *input, layout_tree *t
 static int is_homed_under(const layout_tree *tree, const naula_id *repository, const naula_home *account) {
     for (size_t index = 0; index < tree->repo_count && repository != NULL; index++) {
         if (layout_same_repository(&tree->repos[index].id, repository) &&
-            same_account(&tree->repos[index].primary, account)) {
+            layout_repo_homed_in(&tree->repos[index], account)) {
             return 1;
         }
     }
@@ -183,7 +183,7 @@ static int names_repository(const layout_tree *tree, const naula_reference *refe
     }
     for (size_t index = 0; index < tree->repo_count; index++) {
         if (layout_same_repository(&tree->repos[index].id, repository) &&
-            layout_reference_names(reference, repository, &tree->repos[index].primary)) {
+            layout_reference_names_repo(reference, &tree->repos[index])) {
             return 1;
         }
     }
@@ -616,13 +616,13 @@ static int same_account(const naula_home *left, const naula_home *right) {
            layout_same_name(left->account, right->account);
 }
 
-/** Only a repo whose primary home is in `account` can confirm it, since only someone who can push there wrote it. */
+/** Only a repo with a home in `account` can confirm it, since only someone who can push there wrote it. */
 static int is_confirmed(const layout_tree *tree, const layout_org *org, const naula_home *account) {
     for (size_t index = 0; index < tree->confirmation_count && org->rules_repository != NULL; index++) {
         const layout_confirmation *confirmation = &tree->confirmations[index];
         if (confirmation->declaring != NULL &&
             layout_same_repository(confirmation->declaring, org->rules_repository) &&
-            same_account(&confirmation->repo->primary, account)) {
+            layout_repo_homed_in(confirmation->repo, account)) {
             return 1;
         }
     }
@@ -905,6 +905,15 @@ void layout_tree_release(layout_tree *tree) {
     memset(tree, 0, sizeof *tree);
 }
 
+static int lists_any_home(const layout_org *org, const naula_layout_repo *repo) {
+    for (size_t index = 0; index < repo->home_count; index++) {
+        if (lists_account(org, &repo->homes[index])) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 const char *layout_tree_confirmation_problem(const layout_tree *tree, const naula_layout_repo *repo) {
     for (size_t index = 0; index < tree->confirmation_count; index++) {
         const layout_confirmation *confirmation = &tree->confirmations[index];
@@ -918,7 +927,7 @@ const char *layout_tree_confirmation_problem(const layout_tree *tree, const naul
             const layout_org *candidate = &tree->orgs[org];
             if (candidate->rules_repository != NULL &&
                 layout_same_repository(candidate->rules_repository, confirmation->declaring) &&
-                lists_account(candidate, &repo->primary)) {
+                lists_any_home(candidate, repo)) {
                 return NULL;
             }
         }
@@ -931,6 +940,15 @@ const char *layout_tree_confirmation_problem(const layout_tree *tree, const naul
         return "member-of-unlisted";
     }
     return NULL;
+}
+
+int layout_repo_homed_in(const naula_layout_repo *repo, const naula_home *account) {
+    for (size_t index = 0; index < repo->home_count; index++) {
+        if (same_account(&repo->homes[index], account)) {
+            return 1;
+        }
+    }
+    return 0;
 }
 
 size_t layout_tree_account_owner(const layout_tree *tree, const naula_home *home) {

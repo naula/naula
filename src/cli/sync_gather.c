@@ -39,7 +39,14 @@ static char *copy_text(const char *text) {
     return text == NULL ? NULL : naula_memory_duplicate_text(text);
 }
 
-static naula_status set_primary(naula_home *home, const char *provider, const char *host, const char *account) {
+/** Adds a provider-verified home to the repo's layout, every home equal. */
+static naula_status add_home(naula_layout_repo *layout, const char *provider, const char *host, const char *account) {
+    naula_home *grown = naula_memory_reallocate(layout->homes, (layout->home_count + 1) * sizeof *grown);
+    if (grown == NULL) {
+        return NAULA_OUT_OF_MEMORY;
+    }
+    layout->homes = grown;
+    naula_home *home = &layout->homes[layout->home_count];
     memset(home, 0, sizeof *home);
     home->size = sizeof *home;
     home->kind = NAULA_HOME_PROVIDER;
@@ -50,6 +57,7 @@ static naula_status set_primary(naula_home *home, const char *provider, const ch
         naula_home_release(home);
         return NAULA_OUT_OF_MEMORY;
     }
+    layout->home_count++;
     return NAULA_OK;
 }
 
@@ -92,7 +100,10 @@ static void release_repo(sync_repo *repo) {
         naula_memory_release(repo->layout.topics[index]);
     }
     naula_memory_release(repo->layout.topics);
-    naula_home_release(&repo->layout.primary);
+    for (size_t index = 0; index < repo->layout.home_count; index++) {
+        naula_home_release(&repo->layout.homes[index]);
+    }
+    naula_memory_release(repo->layout.homes);
     naula_memory_release(repo->layout.current_path);
     naula_place_release(&repo->place);
     naula_memory_release(repo->clone_url);
@@ -174,7 +185,7 @@ static naula_status parse_id(const char *text, naula_id *id, naula_refusal *refu
     return naula_id_parse(text, strlen(text), id, refusal);
 }
 
-/** Resolves a held org's declaring repo; one whose primary declares no org is refused, since a root holds orgs. */
+/** Resolves a held org's declaring repo; one whose true version declares no org is refused, since a root holds orgs. */
 static naula_status hold_org(cli_context *context, sync_model *model, const naula_reference *reference,
                              naula_refusal *refusal) {
     naula_id id;
@@ -251,7 +262,6 @@ static sync_repo *new_repo(sync_model *model) {
     memset(repo, 0, sizeof *repo);
     repo->layout.size = sizeof repo->layout;
     repo->layout.id.size = sizeof repo->layout.id;
-    repo->layout.primary.size = sizeof repo->layout.primary;
     repo->resolution.size = sizeof repo->resolution;
     return repo;
 }
@@ -328,27 +338,33 @@ static naula_status read_listed_file(cli_context *context, sync_model *model, sy
     return NAULA_OK;
 }
 
-static naula_status primary_from_resolution(sync_repo *repo) {
-    const naula_place *primary = &repo->resolution.homes[repo->resolution.primary];
-    if (primary->kind != NAULA_HOME_PROVIDER || repo->resolution.primary_repository.account == NULL) {
-        return NAULA_OK;
+/** The layout's homes: every home admitted at the true tip, by the account its provider answered. */
+static naula_status homes_from_resolution(sync_repo *repo) {
+    const naula_resolution *resolution = &repo->resolution;
+    naula_status status = NAULA_OK;
+    for (size_t index = 0; status == NAULA_OK && index < resolution->home_count; index++) {
+        const naula_place *home = &resolution->homes[index];
+        const char *account = resolution->repositories[index].account;
+        if (home->kind == NAULA_HOME_PROVIDER && account != NULL) {
+            status = add_home(&repo->layout, home->provider, home->host, account);
+        }
     }
-    return set_primary(&repo->layout.primary, primary->provider, primary->host,
-                       repo->resolution.primary_repository.account);
+    return status;
 }
 
-/** Fills the layout from the confirmed primary's file; `member_of` points into the resolution, which the repo owns. */
+/** Fills the layout from the true version's file; `member_of` points into the resolution, which the repo owns. */
 static naula_status fill_from_resolution(sync_repo *repo) {
     const naula_repo_file *file = &repo->resolution.file;
     repo->layout.adopted = 1;
-    repo->layout.archived = repo->resolution.primary_repository.archived;
+    const naula_repository *serving = cli_serving_repository(&repo->resolution);
+    repo->layout.archived = serving != NULL && serving->archived;
     repo->layout.member_of = file->member_of;
     repo->layout.name = copy_text(file->name);
     if (repo->layout.name == NULL) {
         return NAULA_OUT_OF_MEMORY;
     }
     naula_status status = copy_topics(&repo->layout, file->metadata.topics, file->metadata.topic_count);
-    return status == NAULA_OK ? primary_from_resolution(repo) : status;
+    return status == NAULA_OK ? homes_from_resolution(repo) : status;
 }
 
 static naula_status host_topics(cli_context *context, const naula_provider *provider, sync_repo *repo) {
@@ -383,7 +399,7 @@ static naula_status fill_from_host(cli_context *context, const naula_provider *p
     if (repo->layout.name == NULL) {
         return NAULA_OUT_OF_MEMORY;
     }
-    naula_status status = set_primary(&repo->layout.primary, repo->place.provider, repo->place.host, listed->account);
+    naula_status status = add_home(&repo->layout, repo->place.provider, repo->place.host, listed->account);
     if (status == NAULA_OK && file->name != NULL) {
         return copy_topics(&repo->layout, file->metadata.topics, file->metadata.topic_count);
     }
@@ -639,12 +655,18 @@ naula_status sync_gather_extra(cli_context *context, sync_model *model, const na
     if (status != NAULA_OK && refusal != NULL) {
         *refusal = resolved;
     }
-    const naula_place *primary = repo->resolved ? &repo->resolution.homes[repo->resolution.primary] : NULL;
-    if (status == NAULA_OK) {
-        status = copy_place(primary, &repo->place);
+    size_t serving = repo->resolved ? cli_serving_home(&repo->resolution) : 0;
+    if (status == NAULA_OK && serving == repo->resolution.home_count) {
+        naula_refuse(refusal, "extra-unconfirmed", "run again once a home serving its true tip answers",
+                     "%s: no admitted home serving its true tip %s could be read", reference->id,
+                     repo->resolution.true_tip);
+        status = NAULA_REFUSED;
     }
     if (status == NAULA_OK) {
-        repo->clone_url = copy_text(repo->resolution.primary_repository.clone_url);
+        status = copy_place(&repo->resolution.homes[serving], &repo->place);
+    }
+    if (status == NAULA_OK) {
+        repo->clone_url = copy_text(repo->resolution.repositories[serving].clone_url);
         status = fill_from_resolution(repo);
     }
     if (status != NAULA_OK) {
