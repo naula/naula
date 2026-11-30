@@ -6,6 +6,7 @@
 #include "resolve_internal.h"
 
 #define REPO_FILE "repo.json"
+#define NAULA_PENDING_DEPTH 64u
 #define PLACE_TEXT_SIZE 160
 
 static const naula_history *history_of(const resolver *subject) {
@@ -316,6 +317,55 @@ static int has_missing_account(resolver *subject, const naula_repo_file *file, n
     return 0;
 }
 
+static int same_home(const naula_home *left, const naula_home *right) {
+    return left->kind == right->kind && naula_resolver_equals_ignoring_case(left->provider, right->provider) &&
+           naula_resolver_equals_ignoring_case(left->host, right->host) &&
+           naula_resolver_equals_ignoring_case(left->account, right->account) &&
+           naula_resolver_equals_ignoring_case(left->domain, right->domain) &&
+           naula_resolver_equals_ignoring_case(left->url, right->url);
+}
+
+static int same_homes(const naula_repo_file *left, const naula_repo_file *right) {
+    if (left->home_count != right->home_count) {
+        return 0;
+    }
+    for (size_t index = 0; index < left->home_count; index++) {
+        if (!same_home(&left->homes[index], &right->homes[index])) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/**
+ * The newest version below `commit` on its first-parent line that states other `homes` than `file`: every commit in
+ * between repeats the list (the whole file is copied forward), so the move was asked there. Empty for none.
+ */
+static naula_status previous_differing_version(resolver *subject, size_t holder, const char *commit,
+                                               const naula_repo_file *file, char found[NAULA_COMMIT_SIZE],
+                                               naula_refusal *refusal) {
+    char walked[NAULA_COMMIT_SIZE];
+    walk_seen seen = {NULL, 0};
+    found[0] = '\0';
+    naula_status status = first_parent(subject, holder, commit, walked, refusal);
+    while (status == NAULA_OK && walked[0] != '\0') {
+        status = walk_step(subject, &seen, walked, refusal);
+        const naula_repo_file *earlier = NULL;
+        if (status == NAULA_OK) {
+            status = naula_custody_version(subject, holder, walked, &earlier, refusal);
+        }
+        if (status == NAULA_OK && earlier != NULL && earlier->home_count > 0 && !same_homes(earlier, file)) {
+            snprintf(found, NAULA_COMMIT_SIZE, "%s", walked);
+            break;
+        }
+        if (status == NAULA_OK) {
+            status = first_parent(subject, holder, walked, walked, refusal);
+        }
+    }
+    walk_release(&seen);
+    return status;
+}
+
 static void clear_pending(resolver *subject) {
     for (size_t index = 0; index < subject->count; index++) {
         naula_memory_release(at(subject, index)->pending_account);
@@ -331,16 +381,21 @@ static naula_status set_from_version(resolver *subject, const naula_repo_file *f
                                      admitted_set *set, unsigned depth, naula_refusal *refusal) {
     set->stated = 1;
     naula_status status = NAULA_OK;
-    int pending = depth < 8 && has_missing_account(subject, file, &status);
+    int pending = has_missing_account(subject, file, &status);
     admitted_set previous;
     memset(&previous, 0, sizeof previous);
-    char parent[NAULA_COMMIT_SIZE] = "";
-    if (status == NAULA_OK && pending) {
-        status = first_parent(subject, holder, commit, parent, refusal);
+    char earlier[NAULA_COMMIT_SIZE] = "";
+    if (status == NAULA_OK && pending && depth >= NAULA_PENDING_DEPTH) {
+        naula_refuse(refusal, "unverifiable", "let the moves land, then resolve again",
+                     "more than %u moves are pending one on another along %s's line", NAULA_PENDING_DEPTH, commit);
+        status = NAULA_REFUSED;
     }
-    if (status == NAULA_OK && pending && parent[0] != '\0') {
+    if (status == NAULA_OK && pending) {
+        status = previous_differing_version(subject, holder, commit, file, earlier, refusal);
+    }
+    if (status == NAULA_OK && pending && earlier[0] != '\0') {
         char ignored[NAULA_COMMIT_SIZE];
-        status = set_on_line(subject, parent, holder, &previous, ignored, depth + 1, refusal);
+        status = set_on_line(subject, earlier, holder, &previous, ignored, depth + 1, refusal);
     }
     clear_pending(subject);
     for (size_t entry = 0; status == NAULA_OK && entry < file->home_count; entry++) {
@@ -377,7 +432,10 @@ static naula_status set_from_known(resolver *subject, admitted_set *set) {
     return NAULA_OK;
 }
 
-/** The set the cache recorded for its true tip, from the version it names as the last to state `homes`. */
+/**
+ * The set the cache recorded for its true tip, from the version it names as the last to state `homes`, once the tip
+ * holds that version; a record naming one the tip does not hold is not used.
+ */
 static naula_status set_from_record(resolver *subject, size_t holder, admitted_set *set, char stated[NAULA_COMMIT_SIZE],
                                     unsigned depth, int *used, naula_refusal *refusal) {
     *used = 0;
@@ -386,8 +444,12 @@ static naula_status set_from_record(resolver *subject, size_t holder, admitted_s
         *used = 1;
         return set_from_known(subject, set);
     }
+    int held = 0;
+    naula_status status = holds(subject, holder, subject->cache.tip, stated, &held, refusal);
     const naula_repo_file *file = NULL;
-    naula_status status = naula_custody_version(subject, holder, stated, &file, refusal);
+    if (status == NAULA_OK && held) {
+        status = naula_custody_version(subject, holder, stated, &file, refusal);
+    }
     if (status != NAULA_OK || file == NULL || file->home_count == 0) {
         return status;
     }
@@ -571,5 +633,60 @@ naula_status naula_custody_judge(resolver *subject, size_t home, int *admitted, 
     }
     walk_release(&seen);
     *admitted = status == NAULA_OK;
+    if (*admitted) {
+        snprintf(publisher->boundary, sizeof publisher->boundary, "%s", walked);
+    }
+    return status;
+}
+
+/** The root verified before, else X itself, else a root below a stated X (spec 5.2's fork exception). */
+static int is_root_of_the_id(const resolver *subject, const char *root_commit, int stated_and_passed) {
+    if (subject->first_root[0] != '\0') {
+        return strcmp(root_commit, subject->first_root) == 0;
+    }
+    return strcmp(root_commit, subject->hex) == 0 || stated_and_passed;
+}
+
+naula_status naula_custody_reaches_the_root(resolver *subject, size_t home, const char *commit, int adopt, int *ours,
+                                            naula_refusal *refusal) {
+    char walked[NAULA_COMMIT_SIZE];
+    char previous[NAULA_COMMIT_SIZE] = "";
+    walk_seen seen = {NULL, 0};
+    int passed_id = 0;
+    *ours = 0;
+    snprintf(walked, sizeof walked, "%s", commit);
+    naula_status status = NAULA_OK;
+    while (walked[0] != '\0') {
+        if (subject->line[0] != '\0' && strcmp(walked, subject->line) == 0) {
+            *ours = 1;
+            break;
+        }
+        status = walk_step(subject, &seen, walked, refusal);
+        if (status != NAULA_OK) {
+            break;
+        }
+        passed_id |= strcmp(walked, subject->hex) == 0;
+        snprintf(previous, sizeof previous, "%s", walked);
+        status = first_parent(subject, home, walked, walked, refusal);
+        if (status != NAULA_OK) {
+            break;
+        }
+        if (walked[0] == '\0') {
+            const naula_repo_file *file = NULL;
+            int stated = 0;
+            if (passed_id && strcmp(previous, subject->hex) != 0) {
+                status = naula_custody_version(subject, home, commit, &file, refusal);
+                stated = status == NAULA_OK && file != NULL && file->id != NULL;
+            }
+            *ours = status == NAULA_OK && is_root_of_the_id(subject, previous, stated);
+            if (*ours && subject->first_root[0] == '\0') {
+                snprintf(subject->first_root, sizeof subject->first_root, "%s", previous);
+            }
+        }
+    }
+    walk_release(&seen);
+    if (status == NAULA_OK && *ours && adopt) {
+        snprintf(subject->line, sizeof subject->line, "%s", commit);
+    }
     return status;
 }

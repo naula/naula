@@ -60,6 +60,7 @@ typedef struct candidate {
     char *pending_account;
     char (*walked)[NAULA_COMMIT_SIZE];
     size_t walked_count;
+    char boundary[NAULA_COMMIT_SIZE];
     char code[64];
     char detail[NAULA_RESOLVE_DETAIL_SIZE];
     const char *fix;
@@ -112,6 +113,8 @@ typedef struct resolver {
     size_t version_capacity;
     char true_tip[NAULA_COMMIT_SIZE];
     char stated[NAULA_COMMIT_SIZE];
+    char line[NAULA_COMMIT_SIZE];
+    char first_root[NAULA_COMMIT_SIZE];
     size_t holder;
     size_t walk_steps;
     admitted_set admitted;
@@ -195,6 +198,14 @@ naula_status naula_custody_version(resolver *subject, size_t home, const char *c
  */
 naula_status naula_custody_set_at(resolver *subject, const char *version, size_t holder, admitted_set *set,
                                   char stated[NAULA_COMMIT_SIZE], naula_refusal *refusal);
+
+/**
+ * Whether `commit`'s first-parent line, as `home` serves it, reaches the id: down to `line`, a commit already verified,
+ * or to a root that is the one verified before, else X itself or a root below a stated X (spec 5.2's fork exception).
+ * On success `line` becomes `commit` when `adopt` is set. A walk past the run's bound answers `unverifiable`.
+ */
+naula_status naula_custody_reaches_the_root(resolver *subject, size_t home, const char *commit, int adopt, int *ours,
+                                            naula_refusal *refusal);
 
 /** Makes known every home a version stated that the admitted successor `home` walked (spec 5.3 rule 3). */
 naula_status naula_custody_know_walked(resolver *subject, size_t home);

@@ -549,6 +549,7 @@ static void base64(const char *text, char *out, size_t size) {
 typedef struct github_home {
     char repository_route[64];
     char tip_route[96];
+    char tip_commit_route[128];
     char contents_route[160];
     char compare_route[200];
     char root_route[128];
@@ -566,6 +567,7 @@ static void github_home_fill(github_home *home, unsigned number, const char *acc
     }
     snprintf(home->repository_route, sizeof home->repository_route, "/repositories/%u", number);
     snprintf(home->tip_route, sizeof home->tip_route, "/repositories/%u/commits/development", number);
+    snprintf(home->tip_commit_route, sizeof home->tip_commit_route, "/repositories/%u/commits/%s", number, tip);
     snprintf(home->contents_route, sizeof home->contents_route, "/repositories/%u/contents/repo.json?ref=%s", number,
              tip);
     snprintf(home->compare_route, sizeof home->compare_route, "/repositories/%u/compare/%s...%s?per_page=1", number,
@@ -600,7 +602,8 @@ static size_t github_routes(const github_home *home, http_route *routes) {
     routes[2] = route(home->contents_route, home->contents);
     routes[3] = route(home->compare_route, ahead);
     routes[4] = route(home->root_route, root);
-    return 5;
+    routes[5] = route(home->tip_commit_route, home->tip);
+    return 6;
 }
 
 static http_fixture *serve_http(const http_route *routes, size_t count, int web) {
@@ -626,7 +629,7 @@ static void refuses_a_github_fork_whose_parent_serves_the_id(void) {
                      fake_repo_file("lib", "{\"provider\":\"github\",\"account\":\"octo\"}", NULL));
     github_home_fill(&fork, 2002, "mallory", 1001, "2222222222222222222222222222222222222222",
                      fake_repo_file("lib", "{\"provider\":\"github\",\"account\":\"mallory\"}", NULL));
-    http_route routes[10];
+    http_route routes[12];
     size_t count = github_routes(&original, routes);
     count += github_routes(&fork, routes + count);
     http_fixture *server = serve_http(routes, count, 0);
@@ -640,7 +643,9 @@ static void refuses_a_github_fork_whose_parent_serves_the_id(void) {
 
     CHECK(resolve_once(NULL, ID, "github:1001", NULL, &resolution, &refusal) == NAULA_OK);
     CHECK(resolution.home_count == 1 && resolution.homes[0].number == 1001);
-    check_text(resolution.repositories[0].account, "octo", "the original through GitHub");
+    if (resolution.home_count == 1) {
+        check_text(resolution.repositories[0].account, "octo", "the original through GitHub");
+    }
     naula_resolution_release(&resolution);
     naula_github_use_api_root(NULL);
     naula_memory_release(http_fixture_stop(server));
@@ -683,8 +688,9 @@ static void a_web_home_the_version_states_is_admitted(void) {
 static void write_record_of(const char *path, const char *tip, int count, int first_admitted, const char *state) {
     static char record[32768];
     size_t used = (size_t)snprintf(record, sizeof record,
-                                   "{\"at\":[\"forge:10\"],\"id\":\"" ID "\",\"tip\":\"%s\",\"stated\":\"%s\",\"homes\":[",
-                                   tip, tip);
+                                   "{\"at\":[\"forge:10\"],\"id\":\"" ID "\",\"tip\":\"%s\",\"stated\":\"%s\","
+                                   "\"line\":\"%s\",\"root\":\"" X "\",\"homes\":[",
+                                   tip, tip, tip);
     for (int index = 0; index < count; index++) {
         used += (size_t)snprintf(record + used, sizeof record - used,
                                  "%s{\"state\":\"%s\",\"provider\":\"forge\",\"account\":\"a%d\",\"number\":%d,"

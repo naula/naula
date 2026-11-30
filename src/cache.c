@@ -373,8 +373,10 @@ static naula_status read_record(const cJSON *json, const char *hex, char *const 
     }
     const char *tip = naula_forge_text_member(json, "tip");
     const char *stated = naula_forge_text_member(json, "stated");
+    const char *line = naula_forge_text_member(json, "line");
+    const char *first_root = naula_forge_text_member(json, "root");
     status = read_homes(json, "homes", cache, &valid);
-    valid = valid && is_commit_text(tip) && stated != NULL && (stated[0] == '\0' || is_commit_text(stated));
+    valid = valid && is_commit_text(tip) && is_commit_text(line) && is_commit_text(first_root) && stated != NULL && (stated[0] == '\0' || is_commit_text(stated));
     if (status == NAULA_OK && !valid) {
         say(problem, "the cache record for git:%s holds a home or true tip naula cannot read and was ignored", hex);
     }
@@ -385,6 +387,8 @@ static naula_status read_record(const cJSON *json, const char *hex, char *const 
     snprintf(cache->tip, sizeof cache->tip, "%s", tip);
     snprintf(cache->stated, sizeof cache->stated, "%s", stated);
     cache->stated_known = 1;
+    snprintf(cache->line, sizeof cache->line, "%s", line);
+    snprintf(cache->root, sizeof cache->root, "%s", first_root);
     cache->present = 1;
     return NAULA_OK;
 }
@@ -474,7 +478,9 @@ static char *print_record(const char *hex, const identity_cache *cache, const un
     cJSON *at = root == NULL ? NULL : cJSON_AddArrayToObject(root, "at");
     int built = at != NULL && cJSON_AddStringToObject(root, "id", id) != NULL &&
                 cJSON_AddStringToObject(root, "tip", cache->tip) != NULL &&
-                cJSON_AddStringToObject(root, "stated", cache->stated) != NULL;
+                cJSON_AddStringToObject(root, "stated", cache->stated) != NULL &&
+                cJSON_AddStringToObject(root, "line", cache->line) != NULL &&
+                cJSON_AddStringToObject(root, "root", cache->root) != NULL;
     for (size_t index = 0; built && index < cache->at_count; index++) {
         cJSON *text = cJSON_CreateString(cache->at[index]);
         built = text != NULL && cJSON_AddItemToArray(at, text);

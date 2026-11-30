@@ -80,37 +80,16 @@ static naula_status holder_of(resolver *subject, const char *commit, size_t *hol
     return NAULA_OK;
 }
 
-/**
- * Whether `commit` is a commit of this id as `home` serves it: it holds the root X and X has no parents, or the
- * version at it states X as the repo's own id (spec 5.2's fork exception).
- */
-static naula_status holds_the_id(resolver *subject, size_t home, const char *commit, int *ours) {
-    *ours = 0;
-    int held = 0;
-    naula_status status = holds(subject, home, commit, subject->hex, &held);
-    if (status != NAULA_OK || !held) {
-        return status;
-    }
+/** Whether `commit`'s first-parent line reaches the id's root as `home` serves it; `adopt` makes it the verified line. */
+static naula_status holds_the_id(resolver *subject, size_t home, const char *commit, int adopt, int *ours) {
     naula_refusal refusal = naula_resolver_fresh_refusal();
-    const naula_repo_file *file = NULL;
-    status = naula_custody_version(subject, home, commit, &file, &refusal);
+    naula_status status = naula_custody_reaches_the_root(subject, home, commit, adopt, ours, &refusal);
     if (status == NAULA_OUT_OF_MEMORY) {
         return status;
     }
-    if (status == NAULA_OK && file != NULL && file->id != NULL) {
-        *ours = 1;
-        return NAULA_OK;
+    if (status != NAULA_OK) {
+        *ours = 0;
     }
-    const naula_history *history = &subject->session->history;
-    naula_commit root;
-    memset(&root, 0, sizeof root);
-    root.size = sizeof root;
-    refusal = naula_resolver_fresh_refusal();
-    status = history->commit(history->context, &at(subject, home)->place, subject->hex, &root, &refusal);
-    if (status == NAULA_OUT_OF_MEMORY) {
-        return status;
-    }
-    *ours = status == NAULA_OK && root.parent_count == 0;
     return NAULA_OK;
 }
 
@@ -131,7 +110,7 @@ static naula_status start_from_first_contact(resolver *subject) {
         int ours = 0;
         naula_status status = naula_resolver_check_fork(subject, index, &copy);
         if (status == NAULA_OK && !copy) {
-            status = holds_the_id(subject, index, home->tip, &ours);
+            status = holds_the_id(subject, index, home->tip, 1, &ours);
         }
         if (status != NAULA_OK) {
             return status;
@@ -174,7 +153,9 @@ static naula_status start_from_lineage(resolver *subject) {
             newest_holder = holder;
         }
     }
-    return newest == NULL ? NAULA_OK : start_at(subject, newest, newest_holder);
+    int ours = 0;
+    naula_status status = newest == NULL ? NAULA_OK : holds_the_id(subject, newest_holder, newest, 1, &ours);
+    return status != NAULA_OK || !ours ? status : start_at(subject, newest, newest_holder);
 }
 
 naula_status naula_custody_start(resolver *subject, const char *trusted) {
@@ -185,6 +166,8 @@ naula_status naula_custody_start(resolver *subject, const char *trusted) {
     if (subject->cache.present && subject->cache.tip[0] != '\0') {
         size_t holder = NAULA_NO_CANDIDATE;
         status = holder_of(subject, subject->cache.tip, &holder);
+        snprintf(subject->line, sizeof subject->line, "%s", subject->cache.line);
+        snprintf(subject->first_root, sizeof subject->first_root, "%s", subject->cache.root);
         return status == NAULA_OK ? start_at(subject, subject->cache.tip, holder) : status;
     }
     status = start_from_lineage(subject);
@@ -195,7 +178,11 @@ naula_status naula_custody_start(resolver *subject, const char *trusted) {
     if (trusted != NULL && trusted[0] != '\0') {
         status = holder_of(subject, trusted, &holder);
     }
-    if (status != NAULA_OK || holder != NAULA_NO_CANDIDATE) {
+    int ours = 0;
+    if (status == NAULA_OK && holder != NAULA_NO_CANDIDATE) {
+        status = holds_the_id(subject, holder, trusted, 1, &ours);
+    }
+    if (status != NAULA_OK || ours) {
         return status == NAULA_OK ? start_at(subject, trusted, holder) : status;
     }
     return start_from_first_contact(subject);
@@ -356,6 +343,7 @@ static naula_status stop_at_divergence(resolver *subject, const size_t *tips, si
                 mark_diverged(subject, tips[right], tips[left], base);
                 if (base[0] != '\0' && strcmp(base, subject->true_tip) != 0) {
                     start_at(subject, base, tips[left]);
+                    snprintf(subject->line, sizeof subject->line, "%s", base);
                     return refresh_set(subject);
                 }
                 return NAULA_OK;
@@ -403,10 +391,11 @@ static naula_status gather_successors(resolver *subject, size_t *tips, size_t *c
         }
         int ours = 0;
         if (status == NAULA_OK && admitted) {
-            status = holds_the_id(subject, index, home->tip, &ours);
+            status = holds_the_id(subject, subject->holder, home->boundary, 0, &ours);
             if (status == NAULA_OK && !ours) {
                 admitted = 0;
-                snprintf(reason, sizeof reason, "its tip %s does not reach the id's root", home->tip);
+                snprintf(reason, sizeof reason, "id-changed: its first-parent line leads to another root than %s",
+                         subject->hex);
             }
         }
         if (status != NAULA_OK) {
@@ -445,6 +434,7 @@ static naula_status advance(resolver *subject) {
             break;
         }
         start_at(subject, at(subject, newest)->tip, newest);
+        snprintf(subject->line, sizeof subject->line, "%s", subject->true_tip);
         status = naula_custody_know_walked(subject, newest);
         if (status == NAULA_OK) {
             status = refresh_set(subject);
@@ -510,7 +500,8 @@ static naula_status follow_rewrite(resolver *subject, naula_refusal *refusal) {
     }
     const char *tip = at(subject, becomes)->tip;
     int ours = 0;
-    status = holds_the_id(subject, becomes, tip, &ours);
+    subject->line[0] = '\0';
+    status = holds_the_id(subject, becomes, tip, 1, &ours);
     if (status != NAULA_OK) {
         return status;
     }
