@@ -1357,9 +1357,9 @@ static void resolve_prints_tip_and_admitted_as_json(void) {
     expect_output("\"primary\"", 0, "no primary");
     expect_output("\"start\":\"record\"", 1, "the app's at was resolved before, so trust starts at its record");
     expect_exit(naula("resolve", id, "--at", "forge:502", NULL), 0, "resolve from the mirror alone");
-    expect_output("start first-contact\n", 1, "no record of the mirror's at, and none it grew from");
+    expect_output("start first-contact", 1, "no record of the mirror's at, and none it grew from");
     expect_exit(naula("resolve", id, "--at", "forge:501", "--at", "forge:502", NULL), 0, "resolve from both");
-    expect_output("start lineage\n", 1, "an at that grew from the app's record starts at its lineage");
+    expect_output("start lineage", 1, "an at that grew from the app's record starts at its lineage");
 }
 
 static void rename_is_refused_before_push_when_a_home_has_the_name(void) {
