@@ -5,6 +5,7 @@
 
 #include "naula/memory.h"
 #include "repo_file_internal.h"
+#include "repo_file_naming.h"
 #include "repo_file_rules.h"
 
 #define INITIAL_CAPACITY 1024u
@@ -329,6 +330,62 @@ static void write_hold(container *into, const naula_org_declaration *org) {
     close_container(&list);
 }
 
+static void write_roles(container *into, const naula_naming *naming) {
+    container object = open_container(into->builder, into->level + 1, '{');
+    for (size_t index = 0; index < naming->role_count; index++) {
+        write_text_member(&object, naming->role_topics[index], naming->role_words[index]);
+    }
+    close_container(&object);
+}
+
+static void write_naming(container *into, const naula_naming *naming) {
+    if (naming == NULL) {
+        return;
+    }
+    next_key(into, "naming");
+    container object = open_container(into->builder, into->level + 1, '{');
+    for (size_t index = 0; index < REPO_FILE_NAMING_MEMBER_COUNT; index++) {
+        const repo_file_naming_member *member = &REPO_FILE_NAMING_MEMBERS[index];
+        if ((naming->stated & member->bit) == 0) {
+            continue;
+        }
+        if (member->kind == REPO_FILE_NAMING_FLAG) {
+            next_key(&object, member->key);
+            append_text(into->builder, repo_file_naming_flag(naming, member) ? "true" : "false");
+        } else if (member->kind == REPO_FILE_NAMING_ROLES) {
+            next_key(&object, member->key);
+            write_roles(&object, naming);
+        } else {
+            size_t count = 0;
+            char *const *items = repo_file_naming_items(naming, member, &count);
+            write_text_list(&object, member->key, items, count);
+        }
+    }
+    close_container(&object);
+}
+
+/** The ids first, then the accounts: the canonical order, whatever order the file listed them in. */
+static void write_incoming(container *into, const naula_org_declaration *org) {
+    size_t id_count = 0;
+    size_t account_count = 0;
+    char *const *ids = naula_org_incoming(org, &id_count);
+    const naula_home *accounts = naula_org_incoming_accounts(org, &account_count);
+    if (id_count + account_count == 0) {
+        return;
+    }
+    next_key(into, "incoming");
+    container list = open_container(into->builder, into->level + 1, '[');
+    for (size_t index = 0; index < id_count; index++) {
+        next_entry(&list);
+        append_string(into->builder, ids[index]);
+    }
+    for (size_t index = 0; index < account_count; index++) {
+        next_entry(&list);
+        write_home(into->builder, into->level + 2, &accounts[index]);
+    }
+    close_container(&list);
+}
+
 static void write_org(text_builder *builder, int level, const naula_org_declaration *org, int is_suborg) {
     container object = open_container(builder, level, '{');
     if (!is_suborg) {
@@ -341,6 +398,9 @@ static void write_org(text_builder *builder, int level, const naula_org_declarat
     write_homes(&object, "accounts", org->accounts, org->account_count);
     write_text_member(&object, "rules", org->rules);
     write_projects(&object, org);
+    write_naming(&object, naula_org_naming(org));
+    write_text_member(&object, "adoption", naula_org_adoption_required(org) ? "required" : NULL);
+    write_incoming(&object, org);
     write_suborgs(&object, org);
     write_hold(&object, org);
     close_container(&object);

@@ -44,9 +44,56 @@ typedef struct naula_dependency {
     char *path;
 } naula_dependency;
 
+/** Bits of naula_naming's `stated`, one per member the file writes, so a rewrite keeps a `false` or a `[]`. */
+typedef enum naula_naming_member {
+    NAULA_NAMING_LOWERCASE_WORDS = 1u << 0,
+    NAULA_NAMING_ROLES = 1u << 1,
+    NAULA_NAMING_ABBREVIATIONS = 1u << 2,
+    NAULA_NAMING_ABBREVIATION_ENDINGS = 1u << 3,
+    NAULA_NAMING_RETIRED = 1u << 4,
+    NAULA_NAMING_RETIRED_PREFIXES = 1u << 5,
+    NAULA_NAMING_SHARED_NAMES = 1u << 6,
+    NAULA_NAMING_UNIQUE = 1u << 7,
+    NAULA_NAMING_SHARED = 1u << 8,
+    NAULA_NAMING_APPLICATIONS = 1u << 9
+} naula_naming_member;
+
+/**
+ * An org's `naming`: the policy `naula check` enforces on the org's repos and every org below it, and nothing it does
+ * not state. `role_topics[i]` requires the name to end in the word `role_words[i]`. First shape ends at
+ * `application_count`.
+ */
+typedef struct naula_naming {
+    uint32_t size;
+    uint32_t stated;
+    int lowercase_words;
+    int unique;
+    char **role_topics;
+    char **role_words;
+    size_t role_count;
+    char **abbreviations;
+    size_t abbreviation_count;
+    char **abbreviation_endings;
+    size_t abbreviation_ending_count;
+    char **retired;
+    size_t retired_count;
+    char **retired_prefixes;
+    size_t retired_prefix_count;
+    char **shared_names;
+    size_t shared_name_count;
+    char **shared;
+    size_t shared_count;
+    char **applications;
+    size_t application_count;
+} naula_naming;
+
 /**
  * The `org` member, or one of its `suborgs` (whose `name` is its key and which has no `parent` or `hold`).
- * `project_names[i]` is described by `project_descriptions[i]`. First shape ends at `hold_count`.
+ * `project_names[i]` is described by `project_descriptions[i]`. First shape ends at `hold_count`; `naming` follows it
+ * and is NULL for an org that states none. `adoption_required` (`"adoption": "required"`) and `incoming` follow
+ * `naming`: the ids of repos of another org's tree this org consents to receive as homes in its accounts, and the
+ * accounts no org holds that this org consents to its repos naming as homes. Read them only through
+ * naula_org_adoption_required, naula_org_incoming and naula_org_incoming_accounts.
  */
 typedef struct naula_org_declaration {
     uint32_t size;
@@ -62,7 +109,28 @@ typedef struct naula_org_declaration {
     size_t suborg_count;
     naula_reference *hold;
     size_t hold_count;
+    naula_naming *naming;
+    int adoption_required;
+    char **incoming;
+    size_t incoming_count;
+    naula_home *incoming_accounts;
+    size_t incoming_account_count;
 } naula_org_declaration;
+
+/**
+ * The org's `naming` when its struct is large enough to carry one and the naming's own `size` covers its first shape,
+ * else NULL.
+ */
+const naula_naming *naula_org_naming(const naula_org_declaration *org);
+
+/** Whether the org states `"adoption": "required"`; 0 for a struct too small to carry it. */
+int naula_org_adoption_required(const naula_org_declaration *org);
+
+/** The org's `incoming` ids and their count; NULL and 0 for none or a struct too small to carry them. */
+char *const *naula_org_incoming(const naula_org_declaration *org, size_t *count);
+
+/** The accounts the org's `incoming` names and their count; NULL and 0 for none or a struct too small. */
+const naula_home *naula_org_incoming_accounts(const naula_org_declaration *org, size_t *count);
 
 /**
  * `format` is the format the bytes were in; the writer always writes 2. `id` is set only for a fork taking its own

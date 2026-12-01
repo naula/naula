@@ -1,3 +1,4 @@
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -146,6 +147,62 @@ static void the_org_fixture_reads_its_declaration(void) {
     check_text(org->suborgs[0].name, "forebay", "suborg name");
     check_text(org->suborgs[0].rules, "forebay/CLAUDE.md", "suborg rules");
     CHECK(org->suborgs[0].parent == NULL && org->suborgs[0].account_count == 1);
+    naula_repo_file_release(&file);
+}
+
+static void the_org_fixture_reads_its_naming(void) {
+    naula_repo_file file;
+    naula_refusal refusal;
+    if (parse_fixture("valid-org", &file, &refusal) != NAULA_OK) {
+        check_failures++;
+        return;
+    }
+    const naula_naming *naming = naula_org_naming(file.org);
+    CHECK(naming != NULL && naming->lowercase_words == 1 && naming->unique == 1 && naming->role_count == 2);
+    if (naming != NULL && naming->role_count == 2 && naming->abbreviation_count == 2 && naming->application_count == 2) {
+        check_text(naming->role_topics[1], "reference", "a role's topic");
+        check_text(naming->role_words[1], "stub", "a role's word");
+        check_text(naming->abbreviations[1], "ctl", "an abbreviation");
+        check_text(naming->retired_prefixes[0], "core-", "a retired prefix");
+        check_text(naming->applications[1], "forebay", "an application part");
+    } else {
+        check_failures++;
+    }
+    const naula_naming *below = naula_org_naming(&file.org->suborgs[0]);
+    CHECK(below != NULL && below->stated == (NAULA_NAMING_UNIQUE | NAULA_NAMING_RETIRED) && below->unique == 0 &&
+          below->retired_count == 0);
+    naula_org_declaration small = *file.org;
+    small.size = (uint32_t)(offsetof(naula_org_declaration, hold_count) + sizeof small.hold_count);
+    CHECK(naula_org_naming(&small) == NULL);
+    naula_repo_file_release(&file);
+}
+
+static void the_org_fixture_reads_its_adoption_and_incoming(void) {
+    naula_repo_file file;
+    naula_refusal refusal;
+    if (parse_fixture("valid-org", &file, &refusal) != NAULA_OK) {
+        check_failures++;
+        return;
+    }
+    CHECK(naula_org_adoption_required(file.org) == 1);
+    CHECK(naula_org_adoption_required(&file.org->suborgs[0]) == 0);
+    size_t count = 0;
+    char *const *incoming = naula_org_incoming(file.org, &count);
+    CHECK(count == 1);
+    if (count == 1) {
+        check_text(incoming[0], "git:149922759dd0000000000000000000000000000a", "an incoming id");
+    }
+    size_t account_count = 0;
+    const naula_home *accounts = naula_org_incoming_accounts(file.org, &account_count);
+    CHECK(account_count == 1);
+    if (account_count == 1) {
+        check_text(accounts[0].account, "personal", "an incoming account");
+    }
+    naula_org_declaration small = *file.org;
+    small.size = (uint32_t)(offsetof(naula_org_declaration, naming) + sizeof small.naming);
+    CHECK(naula_org_adoption_required(&small) == 0);
+    CHECK(naula_org_incoming(&small, &count) == NULL && count == 0);
+    CHECK(naula_org_incoming_accounts(&small, &count) == NULL && count == 0);
     naula_repo_file_release(&file);
 }
 
@@ -829,6 +886,8 @@ int main(void) {
     the_valid_fixture_reads_every_member();
     the_fork_fixture_states_its_own_id();
     the_org_fixture_reads_its_declaration();
+    the_org_fixture_reads_its_naming();
+    the_org_fixture_reads_its_adoption_and_incoming();
     the_top_org_fixture_holds_orgs();
     the_member_of_fixture_confirms_an_org();
     a_local_repo_needs_no_home();

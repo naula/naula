@@ -1,4 +1,5 @@
 #include <stdarg.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -6,6 +7,7 @@
 #include "naula/json.h"
 #include "naula/memory.h"
 #include "repo_file_internal.h"
+#include "repo_file_naming.h"
 #include "repo_file_rules.h"
 #include "windows_name.h"
 
@@ -389,6 +391,46 @@ static void release_org_members(naula_org_declaration *org) {
         repo_file_release_reference(&org->hold[index]);
     }
     naula_memory_release(org->hold);
+    if (org->size >= offsetof(naula_org_declaration, naming) + sizeof org->naming) {
+        repo_file_release_naming(org->naming);
+    }
+    if (org->size >= offsetof(naula_org_declaration, incoming_count) + sizeof org->incoming_count) {
+        for (size_t index = 0; index < org->incoming_count; index++) {
+            naula_memory_release(org->incoming[index]);
+        }
+        naula_memory_release(org->incoming);
+    }
+    if (org->size >= offsetof(naula_org_declaration, incoming_account_count) + sizeof org->incoming_account_count) {
+        for (size_t index = 0; index < org->incoming_account_count; index++) {
+            naula_home_release(&org->incoming_accounts[index]);
+        }
+        naula_memory_release(org->incoming_accounts);
+    }
+}
+
+int naula_org_adoption_required(const naula_org_declaration *org) {
+    return org != NULL &&
+           org->size >= offsetof(naula_org_declaration, adoption_required) + sizeof org->adoption_required &&
+           org->adoption_required;
+}
+
+char *const *naula_org_incoming(const naula_org_declaration *org, size_t *count) {
+    *count = 0;
+    if (org == NULL || org->size < offsetof(naula_org_declaration, incoming_count) + sizeof org->incoming_count) {
+        return NULL;
+    }
+    *count = org->incoming_count;
+    return org->incoming;
+}
+
+const naula_home *naula_org_incoming_accounts(const naula_org_declaration *org, size_t *count) {
+    *count = 0;
+    if (org == NULL ||
+        org->size < offsetof(naula_org_declaration, incoming_account_count) + sizeof org->incoming_account_count) {
+        return NULL;
+    }
+    *count = org->incoming_account_count;
+    return org->incoming_accounts;
 }
 
 void repo_file_release_org(naula_org_declaration *org) {

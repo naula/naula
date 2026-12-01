@@ -41,6 +41,7 @@ static void check_refuses_a_rebased_root(void) {
     app_file(file, "app", "alpha", NULL);
     const char *files[] = {"repo.json", file, NULL};
     make_repo("app", files);
+    serve(701, "alpha", "app", "app", NULL);
     commit_file("app", "second.txt", "second\n");
     char repo[1024];
     char first[65];
@@ -78,6 +79,7 @@ static void check_warns_on_a_narrow_at_and_prints_the_line(void) {
     app_file(file, "app", "alpha", dependency);
     const char *files[] = {"repo.json", file, NULL};
     make_repo("app", files);
+    serve(701, "alpha", "app", "app", NULL);
     char repo[1024];
     path_in(repo, "app");
     expect_exit(naula("check", "--repo", repo, NULL), 0, "a narrow at is a warning");
@@ -93,6 +95,7 @@ static void check_warns_on_a_url_dependency(void) {
              "\"commit\":\"0123456789abcdef0123456789abcdef01234567\"}]");
     const char *files[] = {"repo.json", file, NULL};
     make_repo("app", files);
+    serve(701, "alpha", "app", "app", NULL);
     char repo[1024];
     path_in(repo, "app");
     expect_exit(naula("check", "--repo", repo, NULL), 0, "a url dependency is a warning");
@@ -108,6 +111,7 @@ static void check_refuses_an_owner_repo_literal_outside_exempt_places(void) {
                             "jobs:\n  test:\n    uses: alpha/workflows/.github/workflows/test.yml@main\n",
                             "docs/specs/2026-01-01-history.md", "It once lived at alpha/old-name.\n", NULL};
     make_repo("app", exempt);
+    serve(701, "alpha", "app", "app", NULL);
     char repo[1024];
     path_in(repo, "app");
     expect_exit(naula("check", "--repo", repo, NULL), 0, "exempt places may name a repo");
@@ -995,7 +999,9 @@ static void check_counts_an_unheard_home_as_unverifiable(void) {
     char host[1024];
     path_in(host, "host");
     here.environment[0] = "NAULA_FETCH_TIME_LIMIT_MS=1";
-    expect_exit(naula("check", "--repo", host, NULL), 0, "a home whose history cannot be read in time");
+    expect_exit(naula("check", "--home", "forge:921", "--repo", host, NULL), 1,
+                "a place whose history cannot be read in time");
+    expect_output("error naming-unverifiable", 1, "the org of a place that was not heard fails closed");
     expect_output("name-unverifiable", 1, "the warning");
     expect_output("name-taken", 0, "never taken for unheard");
 }
@@ -2044,6 +2050,1424 @@ static void sync_writes_metadata_only_into_a_home_the_run_may_write(void) {
     CHECK(log_holds("topics 301 1") == 0);
 }
 
+/** An org's declaring repo `docs` in `account`, served at `number`, holding `account` and `org_extra` in its org. */
+static void make_declaring(const char *folder, unsigned number, const char *account, const char *org_extra,
+                           char root[65]) {
+    char file[TEXT_SIZE];
+    snprintf(file, sizeof file,
+             "{\"format\":2,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
+             "\"%s\"}],\"org\":{\"name\":\"%s\",\"accounts\":[{\"provider\":\"forge\",\"account\":\"%s\"}]%s}}\n",
+             account, account, account, org_extra == NULL ? "" : org_extra);
+    const char *files[] = {"repo.json", file, NULL};
+    make_repo(folder, files);
+    serve(number, account, "docs", folder, NULL);
+    char path[1024];
+    path_in(path, folder);
+    root_commit(path, root);
+}
+
+/** The text of a member's repo.json, `memberOf` naming the org declared at `org_root` unless that is NULL. */
+static void member_file(char *out, const char *name, const char *import_name, const char *homes,
+                        const char *org_root, unsigned org_number, const char *extra) {
+    char member_of[256] = "";
+    if (org_root != NULL) {
+        snprintf(member_of, sizeof member_of, ",\"org\":{\"memberOf\":{\"id\":\"git:%s\",\"at\":[\"forge:%u\"]}}",
+                 org_root, org_number);
+    }
+    snprintf(out, TEXT_SIZE, "{\"format\":2,\"name\":\"%s\",\"importName\":\"%s\",\"homes\":[%s]%s%s}\n", name,
+             import_name, homes, extra == NULL ? "" : extra, member_of);
+}
+
+static void forge_home(char *out, size_t capacity, const char *account) {
+    snprintf(out, capacity, "{\"provider\":\"forge\",\"account\":\"%s\"}", account);
+}
+
+/** A repo at `folder` homed and served at `number` in `account`, a member of the org at `org_root` unless NULL. */
+static void make_member(const char *folder, unsigned number, const char *name, const char *import_name,
+                        const char *account, const char *org_root, unsigned org_number, const char *extra,
+                        char *path) {
+    char home[128];
+    char file[TEXT_SIZE];
+    forge_home(home, sizeof home, account);
+    member_file(file, name, import_name, home, org_root, org_number, extra);
+    const char *files[] = {"repo.json", file, NULL};
+    make_repo(folder, files);
+    serve(number, account, name, folder, NULL);
+    path_in(path, folder);
+}
+
+/** A local clone of the served `folder`, at `local`, with `text` committed as its repo.json and never pushed. */
+static void clone_and_change(const char *folder, const char *local, const char *text, char *path) {
+    char url[1100];
+    forge_url(folder, url);
+    path_in(path, local);
+    git(NULL, "clone", "--quiet", url, path, NULL);
+    commit_file(local, "repo.json", text);
+}
+
+static void check_enforces_only_the_naming_an_org_states(void) {
+    start_case();
+    char alpha[65];
+    make_declaring("alpha-docs", 101, "alpha", ",\"naming\":{\"abbreviations\":[\"libs\"]}", alpha);
+    char repo[1024];
+    make_member("hub", 102, "hub-libs", "hub-libs", "alpha", NULL, 0, NULL, repo);
+    expect_exit(naula("check", "--repo", repo, NULL), 1, "an abbreviation the org states");
+    expect_output("error name-abbreviation", 1, "the abbreviation is refused");
+    expect_output("\"libs\"", 1, "the word is named");
+    expect_output("name-retired", 0, "a retired name the org never stated");
+    make_member("other", 103, "Hub_Tool", "hub-tool", "alpha", NULL, 0, NULL, repo);
+    expect_exit(naula("check", "--repo", repo, NULL), 0, "words and capitals the org never stated");
+    expect_output("error ", 0, "nothing the org did not state");
+}
+
+static void naming_applies_downward_to_a_suborg(void) {
+    start_case();
+    char alpha[65];
+    char gamma[65];
+    make_declaring("alpha-docs", 101, "alpha",
+                   ",\"naming\":{\"retired\":[\"hub\"]},\"suborgs\":{\"beta\":{\"accounts\":[{\"provider\":\"forge\","
+                   "\"account\":\"beta\"}],\"naming\":{\"abbreviations\":[\"libs\"]}},\"gamma\":{\"accounts\":[{"
+                   "\"provider\":\"forge\",\"account\":\"gamma\"}]}}",
+                   alpha);
+    char parent[256];
+    snprintf(parent, sizeof parent, ",\"parent\":{\"id\":\"git:%s\",\"at\":[\"forge:101\"]}", alpha);
+    make_declaring("gamma-docs", 301, "gamma", parent, gamma);
+    char repo[1024];
+    make_member("beta-hub", 201, "hub-libs", "hub-libs", "beta", alpha, 101, NULL, repo);
+    expect_exit(naula("check", "--repo", repo, NULL), 1, "a sub-org entry's repo");
+    expect_output("error name-retired: the naming of alpha", 1, "the parent's naming reaches the sub-org");
+    expect_output("error name-abbreviation: the naming of beta", 1, "the sub-org adds its own");
+    make_member("alpha-tool", 102, "tool-libs", "tool-libs", "alpha", NULL, 0, NULL, repo);
+    expect_exit(naula("check", "--repo", repo, NULL), 0, "the sub-org's naming never reaches its parent's repos");
+    make_member("gamma-hub", 302, "hub-thing", "hub-thing", "gamma", NULL, 0, NULL, repo);
+    expect_exit(naula("check", "--repo", repo, NULL), 1, "a sub-org with a declaring repo of its own");
+    expect_output("error name-retired: the naming of alpha", 1, "a listing parent's naming reaches it");
+}
+
+static void a_parent_that_does_not_list_the_org_imposes_nothing(void) {
+    start_case();
+    char alpha[65];
+    char gamma[65];
+    make_declaring("alpha-docs", 101, "alpha", ",\"naming\":{\"retired\":[\"hub\"]}", alpha);
+    char parent[256];
+    snprintf(parent, sizeof parent, ",\"parent\":{\"id\":\"git:%s\",\"at\":[\"forge:101\"]}", alpha);
+    make_declaring("gamma-docs", 301, "gamma", parent, gamma);
+    char repo[1024];
+    make_member("gamma-hub", 302, "hub-thing", "hub-thing", "gamma", NULL, 0, NULL, repo);
+    expect_exit(naula("check", "--repo", repo, NULL), 0, "a parent naming a child it never listed");
+    expect_output("note parent-not-listing", 1, "why the parent's naming does not apply");
+    expect_output("name-retired", 0, "no policy taken from a parent that never agreed");
+}
+
+static void naming_of_an_org_not_holding_the_account_is_refused(void) {
+    start_case();
+    char alpha[65];
+    make_declaring("alpha-docs", 101, "alpha", ",\"naming\":{\"retired\":[\"hub\"]}", alpha);
+    char repo[1024];
+    make_member("mallory", 501, "tool", "tool", "mallory", alpha, 101, NULL, repo);
+    expect_exit(naula("check", "--repo", repo, NULL), 1, "memberOf an org that does not hold the account");
+    expect_output("error member-of-unlisted", 1, "the org does not hold the repo");
+}
+
+static void naming_of_an_unheard_org_fails_closed(void) {
+    start_case();
+    char alpha[65];
+    make_declaring("alpha-docs", 101, "alpha", ",\"naming\":{\"retired\":[\"hub\"]}", alpha);
+    served(101)->timed_out = 1;
+    char repo[1024];
+    make_member("hub", 102, "hub-thing", "hub-thing", "alpha", NULL, 0, NULL, repo);
+    expect_exit(naula("check", "--repo", repo, NULL), 1, "an org whose declaring repo does not answer");
+    expect_output("error naming-unverifiable", 1, "the policy that could not be read fails the check");
+}
+
+static void naming_refuses_a_name_another_account_of_the_org_holds(void) {
+    start_case();
+    char alpha[65];
+    make_declaring("alpha-docs", 101, "alpha",
+                   ",\"naming\":{\"unique\":true},\"suborgs\":{\"beta\":{\"accounts\":[{\"provider\":\"forge\","
+                   "\"account\":\"beta\"}]}}",
+                   alpha);
+    const char *other[] = {"README.md", "another tool\n", NULL};
+    make_repo("beta-tool", other);
+    serve(202, "beta", "tool", "beta-tool", NULL);
+    char repo[1024];
+    make_member("alpha-tool", 102, "tool", "tool", "alpha", NULL, 0, NULL, repo);
+    expect_exit(naula("check", "--repo", repo, NULL), 1, "a name a sub-org's account already holds");
+    expect_output("error name-not-unique", 1, "the name is unique within the org");
+}
+
+static void naming_keeps_uniqueness_an_error_in_an_account_the_repo_lists(void) {
+    start_case();
+    char alpha[65];
+    make_declaring("alpha-docs", 101, "alpha",
+                   ",\"naming\":{\"unique\":true},\"suborgs\":{\"beta\":{\"accounts\":[{\"provider\":\"forge\","
+                   "\"account\":\"beta\"}]}}",
+                   alpha);
+    const char *other[] = {"README.md", "another tool\n", NULL};
+    make_repo("beta-tool", other);
+    serve(202, "beta", "tool", "beta-tool", NULL);
+    served(202)->timed_out = 1;
+    char homes[256];
+    snprintf(homes, sizeof homes, "{\"provider\":\"forge\",\"account\":\"alpha\"},{\"provider\":\"forge\","
+             "\"account\":\"beta\"}");
+    char file[TEXT_SIZE];
+    member_file(file, "tool", "tool", homes, NULL, 0, NULL);
+    const char *files[] = {"repo.json", file, NULL};
+    make_repo("alpha-tool", files);
+    serve(102, "alpha", "tool", "alpha-tool", NULL);
+    char repo[1024];
+    path_in(repo, "alpha-tool");
+    expect_exit(naula("check", "--repo", repo, NULL), 1, "an unheard name in an org account the repo lists as a home");
+    expect_output("error naming-unverifiable", 1, "listing the account downgrades nothing to a warning");
+}
+
+static void shared_repo_depending_on_an_application_repo_is_refused(void) {
+    start_case();
+    char alpha[65];
+    make_declaring("alpha-docs", 101, "alpha",
+                   ",\"projects\":{\"shared\":\"What every application uses.\",\"game\":\"An application.\"},"
+                   "\"naming\":{\"shared\":[\"shared\"],\"applications\":[\"game\",\"beta\"]},\"suborgs\":{\"beta\":{"
+                   "\"accounts\":[{\"provider\":\"forge\",\"account\":\"beta\"}]}}",
+                   alpha);
+    char game_file[TEXT_SIZE];
+    app_file(game_file, "engine", "alpha", ",\"topics\":[\"game\"]");
+    const char *game_files[] = {"repo.json", game_file, NULL};
+    make_repo("alpha-engine", game_files);
+    serve(103, "alpha", "engine", "alpha-engine", NULL);
+    char base_file[TEXT_SIZE];
+    app_file(base_file, "base", "alpha", ",\"topics\":[\"shared\"]");
+    const char *base_files[] = {"repo.json", base_file, NULL};
+    make_repo("alpha-base", base_files);
+    serve(104, "alpha", "base", "alpha-base", NULL);
+    char beta_file[TEXT_SIZE];
+    app_file(beta_file, "client", "beta", NULL);
+    const char *beta_files[] = {"repo.json", beta_file, NULL};
+    make_repo("beta-client", beta_files);
+    serve(201, "beta", "client", "beta-client", NULL);
+    char path[1024];
+    char engine_root[65];
+    char engine_head[65];
+    char base_root[65];
+    char base_head[65];
+    char client_root[65];
+    char client_head[65];
+    path_in(path, "alpha-engine");
+    root_commit(path, engine_root);
+    revision(path, "HEAD", engine_head);
+    path_in(path, "alpha-base");
+    root_commit(path, base_root);
+    revision(path, "HEAD", base_head);
+    path_in(path, "beta-client");
+    root_commit(path, client_root);
+    revision(path, "HEAD", client_head);
+    char extra[TEXT_SIZE];
+    snprintf(extra, sizeof extra,
+             ",\"topics\":[\"shared\"],\"dependencies\":[{\"id\":\"git:%s\",\"at\":[\"forge:104\"],\"importName\":"
+             "\"base\",\"commit\":\"%s\"}]",
+             base_root, base_head);
+    char repo[1024];
+    make_member("kit", 105, "kit", "kit", "alpha", NULL, 0, extra, repo);
+    expect_exit(naula("check", "--repo", repo, NULL), 0, "a shared repo depending on a shared one");
+    expect_output("shared-depends-on-application", 0, "nothing refused");
+    snprintf(extra, sizeof extra,
+             ",\"topics\":[\"shared\"],\"dependencies\":[{\"id\":\"git:%s\",\"at\":[\"forge:103\"],\"importName\":"
+             "\"engine\",\"commit\":\"%s\"},{\"id\":\"git:%s\",\"at\":[\"forge:201\"],\"importName\":\"client\","
+             "\"commit\":\"%s\"}]",
+             engine_root, engine_head, client_root, client_head);
+    make_member("toolkit", 106, "toolkit", "toolkit", "alpha", NULL, 0, extra, repo);
+    expect_exit(naula("check", "--repo", repo, NULL), 1, "a shared repo depending on application repos");
+    expect_output("(engine) is in the application game", 1, "a repo in an application project");
+    expect_output("(client) is in the application beta", 1, "a repo in an application sub-org");
+}
+
+static void an_org_without_naming_gets_the_shape_only(void) {
+    start_case();
+    char alpha[65];
+    make_declaring("alpha-docs", 101, "alpha", NULL, alpha);
+    char repo[1024];
+    make_member("hub", 102, "Hub_libs.ctl", "hub-libs.ctl", "alpha", NULL, 0, NULL, repo);
+    expect_exit(naula("check", "--repo", repo, NULL), 0, "an org that states no naming");
+    expect_output("error ", 0, "nothing beyond the shape");
+    commit_file("hub", "repo.json",
+                "{\"format\":2,\"name\":\"a b\",\"importName\":\"a\",\"homes\":[{\"provider\":\"forge\",\"account\":"
+                "\"alpha\"}]}\n");
+    expect_exit(naula("check", "--repo", repo, NULL), 1, "a name out of shape");
+    expect_output("repo-file-invalid", 1, "the shape is the format's");
+}
+
+static void a_repo_whose_account_no_org_holds_gets_the_shape_only(void) {
+    start_case();
+    char repo[1024];
+    make_member("tool", 701, "hub-libs", "hub-libs", "delta", NULL, 0, NULL, repo);
+    expect_exit(naula("check", "--repo", repo, NULL), 0, "an account no org holds");
+    expect_output("note org-unheld", 1, "why only the shape is checked");
+}
+
+static void a_member_of_naming_another_org_cannot_relax_the_accounts_own(void) {
+    start_case();
+    char alpha[65];
+    char mallory[65];
+    make_declaring("alpha-docs", 101, "alpha", ",\"naming\":{\"retired\":[\"hub\"]}", alpha);
+    make_declaring("mallory-docs", 501, "mallory",
+                   ",\"suborgs\":{\"alpha\":{\"accounts\":[{\"provider\":\"forge\",\"account\":\"alpha\"}]}}",
+                   mallory);
+    char repo[1024];
+    make_member("hub", 102, "hub-thing", "hub-thing", "alpha", mallory, 501, NULL, repo);
+    expect_exit(naula("check", "--repo", repo, NULL), 1, "memberOf another org in an org's declaring account");
+    expect_output("error member-of-contested", 1, "the account is contested, which fails the check");
+}
+
+static void the_working_tree_cannot_take_a_repo_out_of_its_org(void) {
+    start_case();
+    char alpha[65];
+    make_declaring("alpha-docs", 101, "alpha", ",\"naming\":{\"retired\":[\"hub\"]}", alpha);
+    char repo[1024];
+    make_member("hub", 102, "hub-thing", "hub-thing", "alpha", NULL, 0, NULL, repo);
+    char local[1024];
+    clone_and_change("hub", "fake-org",
+                     "{\"format\":2,\"name\":\"hub-thing\",\"importName\":\"hub-thing\",\"homes\":[{\"provider\":"
+                     "\"forge\",\"account\":\"alpha\"}],\"org\":{\"name\":\"fake\",\"accounts\":[{\"provider\":"
+                     "\"forge\",\"account\":\"alpha\"}]}}\n",
+                     local);
+    expect_exit(naula("check", "--repo", local, NULL), 1, "an org declared only in the working tree");
+    expect_output("error name-retired: the naming of alpha", 1, "the account's org still applies");
+    char member[TEXT_SIZE];
+    char home[128];
+    forge_home(home, sizeof home, "alpha");
+    member_file(member, "hub-tool", "hub-tool", home, alpha, 101, NULL);
+    const char *files[] = {"repo.json", member, NULL};
+    make_repo("confirmed", files);
+    serve(103, "alpha", "hub-tool", "confirmed", NULL);
+    char plain[TEXT_SIZE];
+    member_file(plain, "hub-tool", "hub-tool", home, NULL, 0, NULL);
+    clone_and_change("confirmed", "dropped", plain, local);
+    expect_exit(naula("check", "--repo", local, NULL), 1, "a memberOf dropped from the working tree");
+    expect_output("error name-retired: the naming of alpha", 1, "dropping memberOf opts nothing out");
+}
+
+static void deleting_repo_json_sheds_no_rule(void) {
+    start_case();
+    char alpha[65];
+    make_declaring("alpha-docs", 101, "alpha", ",\"naming\":{\"retired\":[\"hub\"]}", alpha);
+    char repo[1024];
+    make_member("hub", 102, "hub-thing", "hub-thing", "alpha", NULL, 0, NULL, repo);
+    char url[1100];
+    forge_url("hub", url);
+    path_in(repo, "local");
+    git(NULL, "clone", "--quiet", url, repo, NULL);
+    git(repo, "rm", "--quiet", "repo.json", NULL);
+    git(repo, "commit", "--quiet", "-m", "drop the file", NULL);
+    expect_exit(naula("check", "--repo", repo, NULL), 1, "a repo.json its primary still serves, deleted");
+    expect_output("error repo-file-deleted", 1, "deleting the file is refused");
+}
+
+static void a_declarer_in_an_account_others_confirm_is_contested(void) {
+    start_case();
+    char alpha[65];
+    make_declaring("alpha-docs", 101, "alpha",
+                   ",\"naming\":{\"retired\":[\"hub\"]},\"suborgs\":{}", alpha);
+    commit_file("alpha-docs", "repo.json",
+                "{\"format\":2,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\","
+                "\"account\":\"alpha\"}],\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\","
+                "\"account\":\"alpha\"},{\"provider\":\"forge\",\"account\":\"extra\"}],\"naming\":{\"retired\":["
+                "\"hub\"]}}}\n");
+    char repo[1024];
+    make_member("member", 302, "hub-member", "hub-member", "extra", alpha, 101, NULL, repo);
+    const char *files[] = {"repo.json",
+                           "{\"format\":2,\"name\":\"hub-rogue\",\"importName\":\"hub-rogue\",\"homes\":[{\"provider\":"
+                           "\"forge\",\"account\":\"extra\"}],\"org\":{\"name\":\"rogue\",\"accounts\":[{\"provider\":"
+                           "\"forge\",\"account\":\"extra\"}]}}\n",
+                           NULL};
+    make_repo("rogue", files);
+    serve(309, "extra", "hub-rogue", "rogue", NULL);
+    char rogue[1024];
+    path_in(rogue, "rogue");
+    expect_exit(naula("check", "--repo", rogue, NULL), 1, "a declarer where others confirm an org");
+    expect_output("error member-of-contested", 1, "the declarer is contested");
+    expect_exit(naula("check", "--repo", repo, NULL), 1, "a member in the contested account");
+    expect_output("error member-of-contested", 1, "every repo of the account is");
+}
+
+static void naming_refuses_an_org_nested_past_its_depth(void) {
+    start_case();
+    char roots[10][65];
+    char extra[2048];
+    for (unsigned level = 0; level < 10; level++) {
+        char account[16];
+        char folder[32];
+        char suborg[256] = "";
+        char parent[256] = "";
+        snprintf(account, sizeof account, "l%u", level);
+        snprintf(folder, sizeof folder, "l%u-docs", level);
+        if (level < 9) {
+            snprintf(suborg, sizeof suborg,
+                     ",\"suborgs\":{\"l%u\":{\"accounts\":[{\"provider\":\"forge\",\"account\":\"l%u\"}]}}",
+                     level + 1, level + 1);
+        }
+        if (level > 0) {
+            snprintf(parent, sizeof parent, ",\"parent\":{\"id\":\"git:%s\",\"at\":[\"forge:%u\"]}", roots[level - 1],
+                     600 + level - 1);
+        }
+        snprintf(extra, sizeof extra, "%s%s%s", level == 0 ? ",\"naming\":{\"retired\":[\"hub\"]}" : "", suborg,
+                 parent);
+        make_declaring(folder, 600 + level, account, extra, roots[level]);
+    }
+    char repo[1024];
+    make_member("deep", 619, "hub-thing", "hub-thing", "l9", NULL, 0, NULL, repo);
+    expect_exit(naula("check", "--repo", repo, NULL), 1, "an org ten levels deep");
+    expect_output("error parent-chain-too-deep", 1, "the depth bound fails closed");
+    make_member("shallow", 613, "hub-thing", "hub-thing", "l3", NULL, 0, NULL, repo);
+    expect_exit(naula("check", "--repo", repo, NULL), 1, "an org four levels deep");
+    expect_output("error name-retired: the naming of l0", 1, "the top org's naming reaches four levels down");
+}
+
+static void naming_refuses_orgs_that_name_each_other_as_parents(void) {
+    start_case();
+    char alpha[65];
+    char beta[65];
+    make_declaring("alpha-docs", 101, "alpha", ",\"naming\":{\"retired\":[\"hub\"]}", alpha);
+    char extra[1024];
+    snprintf(extra, sizeof extra,
+             ",\"suborgs\":{\"alpha\":{\"accounts\":[{\"provider\":\"forge\",\"account\":\"alpha\"}]}},"
+             "\"parent\":{\"id\":\"git:%s\",\"at\":[\"forge:101\"]}",
+             alpha);
+    make_declaring("beta-docs", 201, "beta", extra, beta);
+    char file[TEXT_SIZE];
+    snprintf(file, sizeof file,
+             "{\"format\":2,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
+             "\"alpha\"}],\"org\":{\"name\":\"alpha\",\"parent\":{\"id\":\"git:%s\",\"at\":[\"forge:201\"]},"
+             "\"accounts\":[{\"provider\":\"forge\",\"account\":\"alpha\"}],\"naming\":{\"retired\":[\"hub\"]},"
+             "\"suborgs\":{\"beta\":{\"accounts\":[{\"provider\":\"forge\",\"account\":\"beta\"}]}}}}\n",
+             beta);
+    commit_file("alpha-docs", "repo.json", file);
+    char repo[1024];
+    make_member("hub", 102, "hub-thing", "hub-thing", "alpha", NULL, 0, NULL, repo);
+    expect_exit(naula("check", "--repo", repo, NULL), 1, "two orgs naming each other as parents");
+    expect_output("error parent-cycle", 1, "the cycle is refused");
+}
+
+static void an_unreadable_repo_file_in_the_account_fails_closed(void) {
+    start_case();
+    char alpha[65];
+    make_declaring("alpha-docs", 101, "alpha", ",\"naming\":{\"retired\":[\"hub\"]}", alpha);
+    char repo[1024];
+    make_member("hub", 102, "hub-thing", "hub-thing", "alpha", NULL, 0, NULL, repo);
+    commit_file("alpha-docs", "repo.json",
+                "{\"format\":2,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\","
+                "\"account\":\"alpha\"}],\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\","
+                "\"account\":\"alpha\"}],\"naming\":{\"retired\":[\"hub\"]},\"futureMember\":1}}\n");
+    expect_exit(naula("check", "--repo", repo, NULL), 1, "a declaring repo whose repo.json does not parse");
+    expect_output("error naming-unverifiable: the repo.json of docs", 1, "the unreadable repo is named");
+    commit_file("alpha-docs", "repo.json",
+                "{\"format\":2,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\","
+                "\"account\":\"alpha\"}],\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\","
+                "\"account\":\"alpha\"}],\"naming\":{\"retired\":[\"hub\"]}}}\n");
+    served(101)->contents_forbidden = 1;
+    expect_exit(naula("check", "--repo", repo, NULL), 1, "a listed repo whose contents are forbidden");
+    expect_output("error naming-unverifiable: the repo.json of docs", 1, "forbidden is unreadable, never no file");
+}
+
+static void a_second_declaring_repo_in_the_account_is_refused(void) {
+    start_case();
+    char alpha[65];
+    make_declaring("alpha-docs", 101, "alpha", ",\"naming\":{\"retired\":[\"hub\"]}", alpha);
+    const char *files[] = {"repo.json",
+                           "{\"format\":2,\"name\":\"rogue\",\"importName\":\"rogue\",\"homes\":[{\"provider\":"
+                           "\"forge\",\"account\":\"alpha\"}],\"org\":{\"name\":\"rogue\",\"accounts\":[{\"provider\":"
+                           "\"forge\",\"account\":\"alpha\"}]}}\n",
+                           NULL};
+    make_repo("rogue", files);
+    serve(109, "alpha", "rogue", "rogue", NULL);
+    char repo[1024];
+    make_member("tool", 102, "tool", "tool", "alpha", NULL, 0, NULL, repo);
+    expect_exit(naula("check", "--repo", repo, NULL), 1, "two repos declaring an org in one account");
+    expect_output("error account-held-twice", 1, "neither declaration is taken");
+}
+
+static void a_dependency_outside_the_orgs_is_never_scanned(void) {
+    start_case();
+    char alpha[65];
+    make_declaring("alpha-docs", 101, "alpha",
+                   ",\"projects\":{\"shared\":\"S.\",\"game\":\"A.\"},\"naming\":{\"shared\":[\"shared\"],"
+                   "\"applications\":[\"game\"]}",
+                   alpha);
+    char lib_file[TEXT_SIZE];
+    app_file(lib_file, "lib", "zeta", NULL);
+    const char *lib_files[] = {"repo.json", lib_file, NULL};
+    make_repo("zeta-lib", lib_files);
+    serve(801, "zeta", "lib", "zeta-lib", NULL);
+    const char *slow_files[] = {"README.md", "a large third-party account\n", NULL};
+    make_repo("zeta-slow", slow_files);
+    serve(802, "zeta", "slow", "zeta-slow", NULL);
+    served(802)->timed_out = 1;
+    char path[1024];
+    char lib_root[65];
+    char lib_head[65];
+    path_in(path, "zeta-lib");
+    root_commit(path, lib_root);
+    revision(path, "HEAD", lib_head);
+    char extra[TEXT_SIZE];
+    snprintf(extra, sizeof extra,
+             ",\"topics\":[\"shared\"],\"dependencies\":[{\"id\":\"git:%s\",\"at\":[\"forge:801\"],\"importName\":"
+             "\"lib\",\"commit\":\"%s\"}]",
+             lib_root, lib_head);
+    char repo[1024];
+    make_member("kit", 105, "kit", "kit", "alpha", NULL, 0, extra, repo);
+    expect_exit(naula("check", "--repo", repo, NULL), 0, "a shared repo depending on a third party");
+    expect_output("naming-unverifiable", 0, "the third party's account is never read");
+}
+
+static void a_rename_is_found_under_the_name_it_starts_from(void) {
+    start_case();
+    char alpha[65];
+    make_declaring("alpha-docs", 101, "alpha", ",\"naming\":{\"retired\":[\"hub\"]}", alpha);
+    char repo[1024];
+    make_member("tool", 102, "old-tool", "tool", "alpha", NULL, 0, NULL, repo);
+    char file[TEXT_SIZE];
+    char home[128];
+    forge_home(home, sizeof home, "alpha");
+    member_file(file, "new-tool", "tool", home, NULL, 0, NULL);
+    char local[1024];
+    clone_and_change("tool", "renamed", file, local);
+    expect_exit(naula("check", "--repo", local, NULL), 0, "a rename not pushed yet");
+    expect_output("naming-unverifiable", 0, "found under the name the change starts from");
+}
+
+static const char ZEROS[] = "0000000000000000000000000000000000000000";
+
+/** The served `hub` of alpha at 102, named hub-thing, its homes stated as alpha; `base` is its tip. */
+static void make_alpha_hub(const char *org_extra, char alpha[65], char base[65]) {
+    make_declaring("alpha-docs", 101, "alpha", org_extra, alpha);
+    char repo[1024];
+    make_member("hub", 102, "hub-thing", "hub-thing", "alpha", NULL, 0, NULL, repo);
+    revision(repo, "HEAD", base);
+}
+
+/** A local clone of the served `folder` at `local`, changed by nothing yet. */
+static void clone_of(const char *folder, const char *local, char *path) {
+    char url[1100];
+    forge_url(folder, url);
+    path_in(path, local);
+    git(NULL, "clone", "--quiet", url, path, NULL);
+}
+
+static void homes_two(char *out, size_t capacity, const char *first, const char *second) {
+    snprintf(out, capacity, "{\"provider\":\"forge\",\"account\":\"%s\"},{\"provider\":\"forge\",\"account\":\"%s\"}",
+             first, second);
+}
+
+/**
+ * A repo at `folder` named `name`, homed in `account` and the account `wit`, served at `number` and mirrored bare at
+ * `number` + 800, so a check of a push to `number` has an admitted home it did not push to as a witness.
+ */
+static void make_witnessed_member(const char *folder, unsigned number, const char *name, const char *account,
+                                  const char *extra, char *path) {
+    char homes[256];
+    char file[TEXT_SIZE];
+    homes_two(homes, sizeof homes, account, "wit");
+    member_file(file, name, name, homes, NULL, 0, extra);
+    const char *files[] = {"repo.json", file, NULL};
+    make_repo(folder, files);
+    serve(number, account, name, folder, NULL);
+    char mirror[128];
+    snprintf(mirror, sizeof mirror, "%s-wit.git", folder);
+    bare_clone(folder, mirror);
+    serve(number + 800, "wit", name, mirror, NULL);
+    path_in(path, folder);
+}
+
+/** alpha's hub at 102 with its witness at 902, as make_alpha_hub. */
+static void make_witnessed_hub(const char *org_extra, char alpha[65], char base[65]) {
+    make_declaring("alpha-docs", 101, "alpha", org_extra, alpha);
+    char repo[1024];
+    make_witnessed_member("hub", 102, "hub-thing", "alpha", NULL, repo);
+    revision(repo, "HEAD", base);
+}
+
+static void homes_three(char *out, size_t capacity, const char *first, const char *second, const char *third) {
+    snprintf(out, capacity,
+             "{\"provider\":\"forge\",\"account\":\"%s\"},{\"provider\":\"forge\",\"account\":\"%s\"},"
+             "{\"provider\":\"forge\",\"account\":\"%s\"}",
+             first, second, third);
+}
+
+/** Commits `count` versions of `folder`'s repo.json that state only url homes, as a flood of history would. */
+static void flood_with_url_homes(const char *folder, int count) {
+    for (int index = 0; index < count; index++) {
+        char homes[200];
+        snprintf(homes, sizeof homes, "{\"url\":\"https://git.example.org/a/hub-%d.git\"}", index);
+        char file[TEXT_SIZE];
+        member_file(file, "hub-thing", "hub-thing", homes, NULL, 0, NULL);
+        commit_file(folder, "repo.json", file);
+    }
+}
+
+/** A file of `name` that states its own id `id` and the one home in `account`. */
+static void stated_id_file(char *out, const char *account, const char *id) {
+    char home[128];
+    char extra[128];
+    forge_home(home, sizeof home, account);
+    snprintf(extra, sizeof extra, ",\"id\":\"git:%s\"", id);
+    member_file(out, "hub-thing", "hub-thing", home, NULL, 0, extra);
+}
+
+static void h1_a_copy_serving_its_own_file_never_decides_the_org(void) {
+    start_case();
+    char alpha[65];
+    char mallory[65];
+    char base[65];
+    make_alpha_hub(",\"naming\":{\"retired\":[\"hub\"]}", alpha, base);
+    make_declaring("mallory-docs", 501, "mallory", NULL, mallory);
+    char home[128];
+    char file[TEXT_SIZE];
+    forge_home(home, sizeof home, "mallory");
+    member_file(file, "hub-thing", "hub-thing", home, NULL, 0, NULL);
+    char copy[1024];
+    clone_and_change("hub", "mallory-copy", file, copy);
+    serve(702, "mallory", "hub-thing", "mallory-copy", NULL);
+    expect_exit(naula("check", "--home", "forge:102", "--previous", base, "--repo", copy, NULL), 1,
+                "the copy's change, checked at alpha");
+    expect_output("error name-retired: the naming of alpha", 1, "alpha's org applies at alpha");
+}
+
+static void h1_a_proposed_home_in_an_unheld_account_is_refused(void) {
+    start_case();
+    char alpha[65];
+    char mallory[65];
+    char base[65];
+    make_alpha_hub(NULL, alpha, base);
+    make_declaring("mallory-docs", 501, "mallory", NULL, mallory);
+    char homes[256];
+    char file[TEXT_SIZE];
+    homes_two(homes, sizeof homes, "alpha", "mallory");
+    member_file(file, "hub-thing", "hub-thing", homes, NULL, 0, NULL);
+    char local[1024];
+    clone_and_change("hub", "pr", file, local);
+    expect_exit(naula("check", "--home", "forge:102", "--previous", base, "--repo", local, NULL), 1,
+                "a pull request to alpha adding mallory as a home");
+    expect_output("error home-unheld: the change proposes forge account mallory", 1, "mallory is not alpha's to add");
+}
+
+static void h2_a_move_behind_33_url_only_commits_is_judged_at_its_home(void) {
+    start_case();
+    char alpha[65];
+    char mallory[65];
+    char base[65];
+    make_alpha_hub(",\"naming\":{\"retired\":[\"hub\"]}", alpha, base);
+    make_declaring("mallory-docs", 501, "mallory", NULL, mallory);
+    char home[128];
+    char file[TEXT_SIZE];
+    forge_home(home, sizeof home, "mallory");
+    member_file(file, "hub-thing", "hub-thing", home, NULL, 0, NULL);
+    char local[1024];
+    clone_and_change("hub", "local", file, local);
+    flood_with_url_homes("local", 33);
+    expect_exit(naula("check", "--home", "forge:102", "--previous", base, "--repo", local, NULL), 1,
+                "a move to mallory behind 33 url-only commits");
+    expect_output("error name-retired: the naming of alpha", 1, "judged at the place it was pushed to");
+    expect_output("error home-unheld: the change proposes forge account mallory", 1, "the hidden move is still read");
+}
+
+static void h3_a_deletion_behind_33_commits_is_refused(void) {
+    start_case();
+    char alpha[65];
+    make_declaring("alpha-docs", 101, "alpha", NULL, alpha);
+    const char *plain[] = {"README.md", "before adoption\n", NULL};
+    make_repo("hub", plain);
+    char repo[1024];
+    char root[65];
+    path_in(repo, "hub");
+    revision(repo, "HEAD", root);
+    char homes[256];
+    char file[TEXT_SIZE];
+    homes_two(homes, sizeof homes, "alpha", "wit");
+    member_file(file, "hub-thing", "hub-thing", homes, NULL, 0, NULL);
+    commit_file("hub", "repo.json", file);
+    serve(102, "alpha", "hub-thing", "hub", NULL);
+    bare_clone("hub", "hub-wit.git");
+    serve(902, "wit", "hub-thing", "hub-wit.git", NULL);
+    char base[65];
+    revision(repo, "HEAD", base);
+    char local[1024];
+    clone_of("hub", "rewritten", local);
+    git(local, "reset", "--quiet", "--hard", root, NULL);
+    for (int index = 0; index < 33; index++) {
+        char text[64];
+        snprintf(text, sizeof text, "commit %d\n", index);
+        commit_file("rewritten", "notes.txt", text);
+    }
+    expect_exit(naula("check", "--home", "forge:102", "--at", "forge:902", "--previous", base, "--repo", local, NULL),
+                1, "a history rewritten from before adoption behind 33 commits");
+    expect_output("error repo-file-deleted", 1, "the witnessed true tip's file still binds the rewrite");
+    clone_of("hub", "flooded", local);
+    flood_with_url_homes("flooded", 33);
+    git(local, "rm", "--quiet", "repo.json", NULL);
+    git(local, "commit", "--quiet", "-m", "drop the file", NULL);
+    expect_exit(naula("check", "--repo", local, NULL), 1, "a deletion behind 33 url-only commits");
+    expect_output("error repo-file-deleted", 1, "every ancestor is read, uncapped");
+}
+
+static void h4_a_stated_id_at_a_home_of_the_original_is_refused(void) {
+    start_case();
+    char alpha[65];
+    char base[65];
+    make_witnessed_hub(NULL, alpha, base);
+    char local[1024];
+    clone_of("hub", "local", local);
+    commit_file("local", "README.md", "the fork's own first commit\n");
+    char own[65];
+    revision(local, "HEAD", own);
+    char homes[256];
+    char extra[128];
+    char file[TEXT_SIZE];
+    homes_two(homes, sizeof homes, "alpha", "wit");
+    snprintf(extra, sizeof extra, ",\"id\":\"git:%s\"", own);
+    member_file(file, "hub-thing", "hub-thing", homes, NULL, 0, extra);
+    commit_file("local", "repo.json", file);
+    expect_exit(naula("check", "--home", "forge:102", "--at", "forge:902", "--previous", base, "--repo", local, NULL),
+                1, "a home of the original stating an id");
+    expect_output("error id-changed", 1, "a place that served the original may not fork it");
+}
+
+static void h4_a_stated_id_inside_the_original_history_is_refused(void) {
+    start_case();
+    char alpha[65];
+    char base[65];
+    make_alpha_hub(NULL, alpha, base);
+    commit_file("hub", "README.md", "the original's second commit\n");
+    char repo[1024];
+    char middle[65];
+    path_in(repo, "hub");
+    revision(repo, "HEAD", middle);
+    commit_file("hub", "NOTES.md", "the original's third commit\n");
+    char file[TEXT_SIZE];
+    stated_id_file(file, "mallory", middle);
+    char local[1024];
+    clone_and_change("hub", "fork", file, local);
+    serve(702, "mallory", "hub-thing", "fork", NULL);
+    expect_exit(naula("check", "--home", "forge:702", "--at", "forge:102", "--previous", ZEROS, "--repo", local, NULL),
+                1, "a fork stating a commit of the original as its id");
+    expect_output("error fork-id-in-original", 1, "the original holds the stated commit");
+}
+
+static void h4_a_deletion_after_a_stated_id_is_refused(void) {
+    start_case();
+    char alpha[65];
+    char base[65];
+    make_alpha_hub(NULL, alpha, base);
+    char local[1024];
+    clone_of("hub", "local", local);
+    commit_file("local", "README.md", "an ordinary commit\n");
+    char forged[65];
+    revision(local, "HEAD", forged);
+    char file[TEXT_SIZE];
+    stated_id_file(file, "alpha", forged);
+    commit_file("local", "repo.json", file);
+    git(local, "rm", "--quiet", "repo.json", NULL);
+    git(local, "commit", "--quiet", "-m", "drop the file", NULL);
+    expect_exit(naula("check", "--repo", local, NULL), 1, "a deletion after a commit stating a forged id");
+    expect_output("error repo-file-deleted", 1, "the deletion is refused under any id");
+}
+
+/** A fork of alpha's hub at mallory's 702: alpha's history, the fork's own commit, then a file stating it. */
+static void make_mallory_fork(char own[65]) {
+    char local[1024];
+    clone_of("hub", "fork", local);
+    commit_file("fork", "README.md", "the fork's own first commit\n");
+    revision(local, "HEAD", own);
+    char file[TEXT_SIZE];
+    stated_id_file(file, "mallory", own);
+    commit_file("fork", "repo.json", file);
+    serve(702, "mallory", "hub-thing", "fork", NULL);
+}
+
+static void a_place_that_never_served_x_unstated_may_state_its_first_own_commit(void) {
+    start_case();
+    char alpha[65];
+    char base[65];
+    make_alpha_hub(NULL, alpha, base);
+    char own[65];
+    make_mallory_fork(own);
+    char local[1024];
+    path_in(local, "fork");
+    expect_exit(naula("check", "--home", "forge:702", "--at", "forge:102", "--previous", ZEROS, "--repo", local, NULL),
+                0, "a new place stating its own first commit");
+    expect_output("id-changed", 0, "never a home of the original");
+    expect_output("fork-id-in-original", 0, "the original never held it");
+}
+
+static void a_place_whose_number_was_an_admitted_home_of_x_may_never_state_an_id(void) {
+    start_case();
+    char alpha[65];
+    make_declaring("alpha-docs", 101, "alpha", NULL, alpha);
+    char homes[256];
+    char file[TEXT_SIZE];
+    homes_two(homes, sizeof homes, "alpha", "beta");
+    member_file(file, "hub-thing", "hub-thing", homes, NULL, 0, NULL);
+    const char *files[] = {"repo.json", file, NULL};
+    make_repo("hub", files);
+    serve(102, "alpha", "hub-thing", "hub", NULL);
+    bare_clone("hub", "beta-hub.git");
+    serve(202, "beta", "hub-thing", "beta-hub.git", NULL);
+    char home[128];
+    forge_home(home, sizeof home, "alpha");
+    member_file(file, "hub-thing", "hub-thing", home, NULL, 0, NULL);
+    commit_file("hub", "repo.json", file);
+    char local[1024];
+    clone_of("beta-hub.git", "beta-fork", local);
+    commit_file("beta-fork", "README.md", "beta's own commit\n");
+    char own[65];
+    revision(local, "HEAD", own);
+    stated_id_file(file, "beta", own);
+    commit_file("beta-fork", "repo.json", file);
+    git(local, "push", "--quiet", "origin", "HEAD:main", NULL);
+    expect_exit(naula("check", "--home", "forge:202", "--at", "forge:102", "--previous", ZEROS, "--repo", local, NULL),
+                1, "a place the original once admitted stating an id");
+    expect_output("error id-changed", 1, "the original's other home witnesses that beta was a home");
+}
+
+static void a_previous_tip_never_decides_condition_3(void) {
+    start_case();
+    char alpha[65];
+    char base[65];
+    make_alpha_hub(NULL, alpha, base);
+    bare_clone("hub", "mallory-mirror.git");
+    serve(702, "mallory", "hub-mirror", "mallory-mirror.git", NULL);
+    char local[1024];
+    clone_of("mallory-mirror.git", "fork", local);
+    commit_file("fork", "README.md", "the fork's own first commit\n");
+    char own[65];
+    revision(local, "HEAD", own);
+    char file[TEXT_SIZE];
+    stated_id_file(file, "mallory", own);
+    commit_file("fork", "repo.json", file);
+    git(local, "push", "--quiet", "origin", "HEAD:main", NULL);
+    expect_exit(naula("check", "--home", "forge:702", "--at", "forge:102", "--previous", base, "--repo", local, NULL),
+                0, "a place whose previous tip was a version of the original stating its own first commit");
+    expect_output("id-changed", 0, "the previous tip's text decides nothing; the original's homes never held 702");
+}
+
+static void with_no_witness_a_stated_id_on_a_new_branch_is_the_single_home_residual(void) {
+    start_case();
+    char alpha[65];
+    make_declaring("alpha-docs", 101, "alpha", NULL, alpha);
+    const char *files[] = {"repo.json", "{\"format\":2,\"name\":\"hub-thing\",\"importName\":\"hub-thing\"}\n", NULL};
+    make_repo("hub", files);
+    serve(102, "alpha", "hub-thing", "hub", NULL);
+    char local[1024];
+    clone_of("hub", "local", local);
+    git(local, "checkout", "--quiet", "-b", "own", NULL);
+    commit_file("local", "README.md", "a commit of the branch\n");
+    char own[65];
+    revision(local, "HEAD", own);
+    char text[TEXT_SIZE];
+    snprintf(text, sizeof text,
+             "{\"format\":2,\"name\":\"hub-thing\",\"importName\":\"hub-thing\",\"id\":\"git:%s\"}\n", own);
+    commit_file("local", "repo.json", text);
+    git(local, "push", "--quiet", "origin", "own", NULL);
+    expect_exit(naula("check", "--home", "forge:102", "--previous", ZEROS, "--repo", local, NULL), 1,
+                "the residual: one home, no witness, a new branch");
+    expect_output("error unwitnessed-change", 1, "the residual is refused, never passed");
+}
+
+static void a_home_outside_the_tree_needs_incoming(void) {
+    start_case();
+    char alpha[65];
+    char beta[65];
+    char base[65];
+    make_witnessed_hub(NULL, alpha, base);
+    make_declaring("beta-docs", 201, "beta", NULL, beta);
+    char homes[256];
+    char file[TEXT_SIZE];
+    homes_three(homes, sizeof homes, "alpha", "wit", "beta");
+    member_file(file, "hub-thing", "hub-thing", homes, NULL, 0, NULL);
+    char local[1024];
+    clone_and_change("hub", "pr", file, local);
+    expect_exit(naula("check", "--home", "forge:102", "--at", "forge:902", "--previous", base, "--repo", local, NULL),
+                1, "a home in another org's tree");
+    expect_output("error home-unheld", 1, "beta never consented");
+    char root[65];
+    root_commit(local, root);
+    char consent[TEXT_SIZE];
+    snprintf(consent, sizeof consent,
+             "{\"format\":2,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
+             "\"beta\"}],\"org\":{\"name\":\"beta\",\"accounts\":[{\"provider\":\"forge\",\"account\":\"beta\"}],"
+             "\"incoming\":[\"git:%s\"]}}\n",
+             root);
+    commit_file("beta-docs", "repo.json", consent);
+    expect_exit(naula("check", "--home", "forge:102", "--at", "forge:902", "--previous", base, "--repo", local, NULL),
+                0, "a home whose org lists the repo in incoming");
+    expect_output("home-unheld", 0, "the consent is enough");
+}
+
+static void a_repo_whose_home_no_org_holds_may_propose_any_home(void) {
+    start_case();
+    char alpha[65];
+    make_declaring("alpha-docs", 101, "alpha", NULL, alpha);
+    char repo[1024];
+    make_witnessed_member("hub", 801, "hub-thing", "delta", NULL, repo);
+    char base[65];
+    revision(repo, "HEAD", base);
+    char homes[256];
+    char file[TEXT_SIZE];
+    homes_three(homes, sizeof homes, "delta", "wit", "alpha");
+    member_file(file, "hub-thing", "hub-thing", homes, NULL, 0, NULL);
+    char local[1024];
+    clone_and_change("hub", "pr", file, local);
+    expect_exit(naula("check", "--home", "forge:801", "--at", "forge:1601", "--previous", base, "--repo", local, NULL),
+                0, "a repo no org holds proposing a home in alpha");
+    expect_output("home-unheld", 0, "there is no org to protect");
+}
+
+static void a_home_in_an_account_no_org_holds_needs_incoming(void) {
+    start_case();
+    char alpha[65];
+    char base[65];
+    make_witnessed_hub(NULL, alpha, base);
+    char homes[256];
+    char file[TEXT_SIZE];
+    homes_three(homes, sizeof homes, "alpha", "wit", "delta");
+    member_file(file, "hub-thing", "hub-thing", homes, NULL, 0, NULL);
+    char local[1024];
+    clone_and_change("hub", "pr", file, local);
+    expect_exit(naula("check", "--home", "forge:102", "--at", "forge:902", "--previous", base, "--repo", local, NULL),
+                1, "a home in an account no org holds");
+    expect_output("error home-outside-orgs: the change proposes forge account delta", 1, "refused without consent");
+    expect_output("--accept-home", 1, "the write still needs the person's acceptance");
+    commit_file("alpha-docs", "repo.json",
+                "{\"format\":2,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\","
+                "\"account\":\"alpha\"}],\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\","
+                "\"account\":\"alpha\"}],\"incoming\":[{\"provider\":\"forge\",\"account\":\"delta\"}]}}\n");
+    expect_exit(naula("check", "--home", "forge:102", "--at", "forge:902", "--previous", base, "--repo", local, NULL),
+                0, "an account the repo's org lists in incoming");
+    expect_output("home-outside-orgs", 0, "the org consented");
+}
+
+static void fork_conditions_are_judged_once_at_the_stating_version(void) {
+    start_case();
+    char alpha[65];
+    char base[65];
+    make_alpha_hub(NULL, alpha, base);
+    char fork[1024];
+    clone_of("hub", "fork", fork);
+    commit_file("fork", "README.md", "the fork's own first commit\n");
+    char own[65];
+    revision(fork, "HEAD", own);
+    char homes[256];
+    char extra[128];
+    char file[TEXT_SIZE];
+    homes_two(homes, sizeof homes, "mallory", "mallory-two");
+    snprintf(extra, sizeof extra, ",\"id\":\"git:%s\"", own);
+    member_file(file, "hub-thing", "hub-thing", homes, NULL, 0, extra);
+    commit_file("fork", "repo.json", file);
+    serve(702, "mallory", "hub-thing", "fork", NULL);
+    bare_clone("fork", "fork-two.git");
+    serve(703, "mallory-two", "hub-thing", "fork-two.git", NULL);
+    expect_exit(naula("check", "--home", "forge:702", "--at", "forge:102", "--previous", ZEROS, "--repo", fork, NULL),
+                0, "the stating version, judged against the original's homes");
+    char repo[1024];
+    path_in(repo, "hub");
+    git(repo, "fetch", "--quiet", fork, "main", NULL);
+    git(repo, "merge", "--quiet", "--no-edit", "-s", "ours", "FETCH_HEAD", NULL);
+    commit_file("fork", "NOTES.md", "a later change of the fork\n");
+    expect_exit(naula("check", "--home", "forge:702", "--at", "forge:703", "--repo", fork, NULL), 0,
+                "a later version, witnessed by the fork's own other home");
+    expect_output("fork-id-in-original", 0, "an id its witnesses carry is not judged again");
+}
+
+static void a_force_push_is_judged_against_the_true_tip(void) {
+    start_case();
+    char alpha[65];
+    char first[65];
+    make_witnessed_hub(NULL, alpha, first);
+    commit_file("hub", "README.md", "the place's second commit\n");
+    char repo[1024];
+    char base[65];
+    path_in(repo, "hub");
+    revision(repo, "HEAD", base);
+    char local[1024];
+    clone_of("hub", "forced", local);
+    git(local, "reset", "--quiet", "--hard", first, NULL);
+    commit_file("forced", "OTHER.md", "a rewritten line\n");
+    char own[65];
+    revision(local, "HEAD", own);
+    char homes[256];
+    char extra[128];
+    char file[TEXT_SIZE];
+    homes_two(homes, sizeof homes, "alpha", "wit");
+    snprintf(extra, sizeof extra, ",\"id\":\"git:%s\"", own);
+    member_file(file, "hub-thing", "hub-thing", homes, NULL, 0, extra);
+    commit_file("forced", "repo.json", file);
+    expect_exit(naula("check", "--home", "forge:102", "--at", "forge:902", "--previous", base, "--repo", local, NULL),
+                1, "a force push stating an id at a home of the original");
+    expect_output("error id-changed", 1, "the witnessed true tip still binds it");
+    clone_of("hub", "dropped", local);
+    git(local, "reset", "--quiet", "--hard", first, NULL);
+    git(local, "rm", "--quiet", "repo.json", NULL);
+    git(local, "commit", "--quiet", "-m", "drop the file", NULL);
+    expect_exit(naula("check", "--home", "forge:102", "--at", "forge:902", "--previous", base, "--repo", local, NULL),
+                1, "a force push dropping the file");
+    expect_output("error repo-file-deleted", 1, "the true tip carries it");
+}
+
+/** alpha's shared `kit` at 105 and its application `engine` at 103; `dependency` is the line naming the engine. */
+static void make_shared_kit(char *dependency, size_t capacity) {
+    char alpha[65];
+    make_declaring("alpha-docs", 101, "alpha",
+                   ",\"projects\":{\"shared\":\"S.\",\"game\":\"A.\"},\"naming\":{\"shared\":[\"shared\"],"
+                   "\"applications\":[\"game\"]}",
+                   alpha);
+    char game_file[TEXT_SIZE];
+    app_file(game_file, "engine", "alpha", ",\"topics\":[\"game\"]");
+    const char *game_files[] = {"repo.json", game_file, NULL};
+    make_repo("alpha-engine", game_files);
+    serve(103, "alpha", "engine", "alpha-engine", NULL);
+    char path[1024];
+    char engine_root[65];
+    char engine_head[65];
+    path_in(path, "alpha-engine");
+    root_commit(path, engine_root);
+    revision(path, "HEAD", engine_head);
+    char repo[1024];
+    make_witnessed_member("kit", 105, "kit", "alpha", ",\"topics\":[\"shared\"]", repo);
+    snprintf(dependency, capacity,
+             ",\"topics\":[\"game\"],\"dependencies\":[{\"id\":\"git:%s\",\"at\":[\"forge:103\"],\"importName\":"
+             "\"engine\",\"commit\":\"%s\"}]",
+             engine_root, engine_head);
+}
+
+static void the_served_project_comes_from_the_true_tip(void) {
+    start_case();
+    char dependency[TEXT_SIZE];
+    make_shared_kit(dependency, sizeof dependency);
+    char homes[256];
+    char file[TEXT_SIZE];
+    homes_two(homes, sizeof homes, "alpha", "wit");
+    member_file(file, "kit", "kit", homes, NULL, 0, ",\"topics\":[\"game\"]");
+    char local[1024];
+    clone_and_change("kit", "moved", file, local);
+    member_file(file, "kit", "kit", homes, NULL, 0, dependency);
+    commit_file("moved", "repo.json", file);
+    expect_exit(naula("check", "--home", "forge:105", "--at", "forge:905", "--previous", ZEROS, "--repo", local, NULL),
+                1, "a new branch moving out of shared over two commits");
+    expect_output("shared-depends-on-application", 1, "the true tip's project still makes it shared");
+}
+
+static void home_is_matched_by_lookup_to_account_and_id(void) {
+    start_case();
+    char alpha[65];
+    make_declaring("alpha-docs", 101, "alpha", ",\"naming\":{\"retired\":[\"hub\"]}", alpha);
+    char repo[1024];
+    make_member("hub", 102, "hub-thing", "hub-thing", "alpha", NULL, 0, NULL, repo);
+    snprintf(served(102)->name, sizeof served(102)->name, "%s", "old-name");
+    char local[1024];
+    clone_and_change("hub", "local", "{\"format\":2,\"name\":\"hub-thing\",\"importName\":\"hub-thing\"}\n", local);
+    expect_exit(naula("check", "--home", "forge:999", "--repo", local, NULL), 1, "a number no repository answers");
+    expect_output("error home-mismatch", 1, "the place serves nothing");
+    expect_exit(naula("check", "--home", "forge:101", "--repo", local, NULL), 1, "the number of another repository");
+    expect_output("error home-mismatch: the place forge:101 serves another repository", 1, "another root");
+    expect_exit(naula("check", "--home", "forge:102", "--repo", local, NULL), 1, "a repository its host renamed");
+    expect_output("home-mismatch", 0, "found by its number, whatever its name");
+    expect_output("error name-retired: the naming of alpha", 1, "judged by the account the number answers");
+}
+
+static void an_unreadable_other_home_warns_and_never_fails(void) {
+    start_case();
+    char homes[256];
+    char file[TEXT_SIZE];
+    homes_three(homes, sizeof homes, "alpha", "beta", "wit");
+    member_file(file, "hub-thing", "hub-thing", homes, NULL, 0, NULL);
+    const char *files[] = {"repo.json", file, NULL};
+    make_repo("hub", files);
+    serve(102, "alpha", "hub-thing", "hub", NULL);
+    bare_clone("hub", "beta-hub.git");
+    serve(202, "beta", "hub-thing", "beta-hub.git", NULL);
+    bare_clone("hub", "hub-wit.git");
+    serve(902, "wit", "hub-thing", "hub-wit.git", NULL);
+    served(202)->timed_out = 1;
+    char repo[1024];
+    char base[65];
+    path_in(repo, "hub");
+    revision(repo, "HEAD", base);
+    char local[1024];
+    clone_of("hub", "local", local);
+    commit_file("local", "README.md", "a change\n");
+    expect_exit(naula("check", "--home", "forge:102", "--at", "forge:202", "--at", "forge:902", "--previous", base,
+                      "--repo", local, NULL),
+                0, "an admitted home that does not answer");
+    expect_output("warning home-unheard", 1, "the unheard home is a warning");
+}
+
+static void adoption_required_comes_from_the_declaration(void) {
+    start_case();
+    char alpha[65];
+    char beta[65];
+    make_declaring("alpha-docs", 101, "alpha", ",\"adoption\":\"required\"", alpha);
+    make_declaring("beta-docs", 201, "beta", NULL, beta);
+    const char *plain[] = {"README.md", "not adopted\n", NULL};
+    make_repo("alpha-plain", plain);
+    serve(102, "alpha", "plain", "alpha-plain", NULL);
+    make_repo("beta-plain", plain);
+    serve(202, "beta", "plain", "beta-plain", NULL);
+    char repo[1024];
+    path_in(repo, "alpha-plain");
+    expect_exit(naula("check", "--home", "forge:102", "--repo", repo, NULL), 1, "an org requiring adoption");
+    expect_output("error repo-file-required", 1, "the declaration requires the file");
+    path_in(repo, "beta-plain");
+    expect_exit(naula("check", "--home", "forge:202", "--repo", repo, NULL), 0, "an org that requires nothing");
+    expect_output("note unadopted", 1, "adoption stays gradual");
+}
+
+static void a_check_without_home_notes_home_unknown(void) {
+    start_case();
+    char repo[1024];
+    make_member("tool", 701, "tool", "tool", "delta", NULL, 0, NULL, repo);
+    expect_exit(naula("check", "--repo", repo, NULL), 0, "a check with no place");
+    expect_output("note home-unknown", 1, "judged as first contact");
+}
+
+static void a_copy_running_the_check_is_noted_not_a_home_and_judged_by_its_own_accounts_org(void) {
+    start_case();
+    char alpha[65];
+    char mallory[65];
+    char base[65];
+    make_alpha_hub(NULL, alpha, base);
+    make_declaring("mallory-docs", 501, "mallory", ",\"naming\":{\"retired\":[\"hub\"]}", mallory);
+    bare_clone("hub", "mallory-copy.git");
+    serve(702, "mallory", "hub-thing", "mallory-copy.git", NULL);
+    char local[1024];
+    clone_of("mallory-copy.git", "copy", local);
+    commit_file("copy", "README.md", "the copy's change\n");
+    expect_exit(naula("check", "--home", "forge:702", "--at", "forge:102", "--previous", base, "--repo", local, NULL),
+                1, "a copy's own CI");
+    expect_output("note not-a-home", 1, "the copy is no home of the original");
+    expect_output("error name-retired: the naming of mallory", 1, "judged by its own account's org");
+}
+
+/** A clone as CI's checkout makes one: through the transport, so it holds only what the place serves now. */
+static void ci_clone(const char *folder, const char *local, char *path) {
+    char url[1100];
+    forge_url(folder, url);
+    path_in(path, local);
+    git(NULL, "clone", "--quiet", "--no-local", url, path, NULL);
+}
+
+/** Drops every commit no ref reaches, as a host does after a force push. */
+static void drop_unreachable(const char *repo) {
+    git(repo, "reflog", "expire", "--expire=now", "--all", NULL);
+    git(repo, "gc", "--quiet", "--prune=now", NULL);
+}
+
+/** `hub` served at alpha's 102 as README then repo.json stating `homes`; `root` and `adopted` are its commits. */
+static void make_adopted_hub(const char *homes, char root[65], char adopted[65]) {
+    char alpha[65];
+    make_declaring("alpha-docs", 101, "alpha", NULL, alpha);
+    const char *plain[] = {"README.md", "before adoption\n", NULL};
+    make_repo("hub", plain);
+    char repo[1024];
+    path_in(repo, "hub");
+    revision(repo, "HEAD", root);
+    char file[TEXT_SIZE];
+    if (homes == NULL) {
+        snprintf(file, sizeof file, "%s", "{\"format\":2,\"name\":\"hub-thing\",\"importName\":\"hub-thing\"}\n");
+    } else {
+        member_file(file, "hub-thing", "hub-thing", homes, NULL, 0, NULL);
+    }
+    commit_file("hub", "repo.json", file);
+    serve(102, "alpha", "hub-thing", "hub", NULL);
+    revision(repo, "HEAD", adopted);
+}
+
+static void a_force_push_dropping_the_file_with_no_witness_is_unwitnessed(void) {
+    start_case();
+    char root[65];
+    char old[65];
+    make_adopted_hub(NULL, root, old);
+    char repo[1024];
+    path_in(repo, "hub");
+    git(repo, "reset", "--quiet", "--hard", root, NULL);
+    commit_file("hub", "notes.txt", "rewritten without the file\n");
+    drop_unreachable(repo);
+    char local[1024];
+    ci_clone("hub", "ci", local);
+    expect_exit(naula("check", "--home", "forge:102", "--previous", old, "--repo", local, NULL), 1,
+                "a force push dropping repo.json from history, the previous tip gone");
+    expect_output("error unwitnessed-change", 1, "nothing independent of the pushed place can tell it was adopted");
+}
+
+static void a_force_push_dropping_the_file_is_refused_where_a_witness_holds_it(void) {
+    start_case();
+    char homes[256];
+    homes_two(homes, sizeof homes, "alpha", "beta");
+    char root[65];
+    char old[65];
+    make_adopted_hub(homes, root, old);
+    bare_clone("hub", "beta-hub.git");
+    serve(202, "beta", "hub-thing", "beta-hub.git", NULL);
+    char repo[1024];
+    path_in(repo, "hub");
+    git(repo, "reset", "--quiet", "--hard", root, NULL);
+    commit_file("hub", "notes.txt", "rewritten without the file\n");
+    drop_unreachable(repo);
+    char local[1024];
+    ci_clone("hub", "ci", local);
+    expect_exit(naula("check", "--home", "forge:102", "--at", "forge:202", "--previous", old, "--repo", local, NULL),
+                1, "a force push dropping repo.json while beta still serves it");
+    expect_output("error repo-file-deleted", 1, "beta witnesses the file");
+}
+
+static void a_red_push_never_makes_its_proposed_home_trusted(void) {
+    start_case();
+    char alpha[65];
+    char mallory[65];
+    char base[65];
+    make_alpha_hub(NULL, alpha, base);
+    make_declaring("mallory-docs", 501, "mallory", NULL, mallory);
+    char homes[256];
+    char file[TEXT_SIZE];
+    homes_two(homes, sizeof homes, "alpha", "mallory");
+    member_file(file, "hub-thing", "hub-thing", homes, NULL, 0, NULL);
+    char local[1024];
+    clone_and_change("hub", "pushes", file, local);
+    char red[65];
+    revision(local, "HEAD", red);
+    expect_exit(naula("check", "--home", "forge:102", "--previous", base, "--repo", local, NULL), 1,
+                "the first push, red");
+    expect_output("error home-unheld", 1, "the first push is refused");
+    commit_file("pushes", "README.md", "any next push\n");
+    expect_exit(naula("check", "--home", "forge:102", "--previous", red, "--repo", local, NULL), 1,
+                "the next push on top of the red one");
+    expect_output("error home-unheld", 1, "mallory is still unheld");
+}
+
+static void a_red_push_never_makes_its_stated_id_trusted(void) {
+    start_case();
+    char alpha[65];
+    char base[65];
+    make_alpha_hub(NULL, alpha, base);
+    char repo[1024];
+    path_in(repo, "hub");
+    git(repo, "config", "receive.denyCurrentBranch", "updateInstead", NULL);
+    char local[1024];
+    clone_of("hub", "local", local);
+    commit_file("local", "README.md", "a commit\n");
+    char own[65];
+    revision(local, "HEAD", own);
+    char file[TEXT_SIZE];
+    stated_id_file(file, "alpha", own);
+    commit_file("local", "repo.json", file);
+    char red[65];
+    revision(local, "HEAD", red);
+    git(local, "push", "--quiet", "origin", "HEAD:main", NULL);
+    expect_exit(naula("check", "--home", "forge:102", "--previous", base, "--repo", local, NULL), 1,
+                "the first push, red");
+    expect_output("error unwitnessed-change", 1, "a stated id at a single home is refused");
+    commit_file("local", "NOTES.md", "any next push\n");
+    git(local, "push", "--quiet", "origin", "HEAD:main", NULL);
+    expect_exit(naula("check", "--home", "forge:102", "--previous", red, "--repo", local, NULL), 1,
+                "the next push on top of the red one");
+    expect_output("error unwitnessed-change", 1, "the red push's id is never taken as kept");
+}
+
+/** `hub` with homes alpha and beta, beta a mirror; alpha's history rewritten to state its own id in `homes`. */
+static void force_push_a_stated_id(const char *rewritten_homes, char old[65]) {
+    char homes[256];
+    homes_two(homes, sizeof homes, "alpha", "beta");
+    char root[65];
+    make_adopted_hub(homes, root, old);
+    bare_clone("hub", "beta-hub.git");
+    serve(202, "beta", "hub-thing", "beta-hub.git", NULL);
+    char repo[1024];
+    path_in(repo, "hub");
+    git(repo, "reset", "--quiet", "--hard", root, NULL);
+    commit_file("hub", "notes.txt", "rewritten\n");
+    char own[65];
+    revision(repo, "HEAD", own);
+    char extra[128];
+    char file[TEXT_SIZE];
+    snprintf(extra, sizeof extra, ",\"id\":\"git:%s\"", own);
+    member_file(file, "hub-thing", "hub-thing", rewritten_homes, NULL, 0, extra);
+    commit_file("hub", "repo.json", file);
+    drop_unreachable(repo);
+}
+
+static void a_force_pushed_stated_id_at_a_home_of_the_original_is_refused(void) {
+    start_case();
+    char homes[256];
+    homes_two(homes, sizeof homes, "alpha", "beta");
+    char old[65];
+    force_push_a_stated_id(homes, old);
+    char local[1024];
+    ci_clone("hub", "ci", local);
+    expect_exit(naula("check", "--home", "forge:102", "--at", "forge:202", "--previous", old, "--repo", local, NULL),
+                1, "a home of the original force-pushing a stated id");
+    expect_output("error id-changed", 1, "beta witnesses that alpha was a home of the original");
+}
+
+static void a_force_pushed_stated_id_dropping_the_witness_is_refused(void) {
+    start_case();
+    char home[128];
+    forge_home(home, sizeof home, "alpha");
+    char old[65];
+    force_push_a_stated_id(home, old);
+    char local[1024];
+    ci_clone("hub", "ci", local);
+    expect_exit(naula("check", "--home", "forge:102", "--at", "forge:202", "--previous", old, "--repo", local, NULL),
+                1, "a home of the original force-pushing a stated id and dropping beta from its file");
+    expect_output("error id-changed", 1, "beta still witnesses the original");
+}
+
+static void a_merge_never_hides_an_adopted_ancestor(void) {
+    start_case();
+    char root[65];
+    char adopted[65];
+    make_adopted_hub(NULL, root, adopted);
+    char local[1024];
+    clone_of("hub", "merged", local);
+    git(local, "checkout", "--quiet", "-b", "side", root, NULL);
+    commit_file("merged", "notes.txt", "side\n");
+    git(local, "merge", "--quiet", "--no-edit", "-s", "ours", "main", NULL);
+    expect_exit(naula("check", "--offline", "--repo", local, NULL), 1, "a merge whose first parent never adopted");
+    expect_output("error repo-file-deleted", 1, "an ancestor through the merge carries the file");
+}
+
+static void a_personal_account_proposed_as_a_home_is_refused(void) {
+    start_case();
+    char alpha[65];
+    char base[65];
+    make_alpha_hub(NULL, alpha, base);
+    bare_clone("hub", "mallory-copy.git");
+    serve(702, "mallory", "hub-thing", "mallory-copy.git", NULL);
+    char homes[256];
+    char file[TEXT_SIZE];
+    homes_two(homes, sizeof homes, "alpha", "mallory");
+    member_file(file, "hub-thing", "hub-thing", homes, NULL, 0, NULL);
+    char local[1024];
+    clone_and_change("hub", "pr", file, local);
+    expect_exit(naula("check", "--home", "forge:102", "--previous", base, "--repo", local, NULL), 1,
+                "a pull request adding a personal account that serves a copy");
+    expect_output("error home-outside-orgs: the change proposes forge account mallory", 1, "a stranger's account");
+    homes_two(homes, sizeof homes, "alpha", "oscar");
+    member_file(file, "hub-thing", "hub-thing", homes, NULL, 0, NULL);
+    clone_and_change("hub", "pr2", file, local);
+    expect_exit(naula("check", "--home", "forge:102", "--previous", base, "--repo", local, NULL), 1,
+                "a pull request adding a personal account with no repo yet");
+    expect_output("error home-outside-orgs: the change proposes forge account oscar", 1, "created only later");
+}
+
+static void a_force_push_adding_an_unheld_home_is_refused(void) {
+    start_case();
+    char alpha[65];
+    char mallory[65];
+    char base[65];
+    make_alpha_hub(",\"naming\":{\"retired\":[\"hub\"]}", alpha, base);
+    make_declaring("mallory-docs", 501, "mallory", NULL, mallory);
+    char repo[1024];
+    path_in(repo, "hub");
+    commit_file("hub", "README.md", "alpha's second commit\n");
+    char old[65];
+    revision(repo, "HEAD", old);
+    git(repo, "reset", "--quiet", "--hard", base, NULL);
+    char homes[256];
+    char file[TEXT_SIZE];
+    homes_two(homes, sizeof homes, "alpha", "mallory");
+    member_file(file, "hub-thing", "hub-thing", homes, NULL, 0, NULL);
+    commit_file("hub", "repo.json", file);
+    drop_unreachable(repo);
+    char local[1024];
+    ci_clone("hub", "ci", local);
+    expect_exit(naula("check", "--home", "forge:102", "--previous", old, "--repo", local, NULL), 1,
+                "a force push adding mallory as a home");
+    expect_output("error home-unheld", 1, "mallory is not alpha's to add");
+    expect_output("error name-retired: the naming of alpha", 1, "alpha's naming still applies");
+}
+
+static void a_copy_of_the_declaring_repo_in_its_account_claims_nothing(void) {
+    start_case();
+    char alpha[65];
+    char base[65];
+    make_alpha_hub(NULL, alpha, base);
+    bare_clone("alpha-docs", "alpha-docs-copy.git");
+    serve(109, "alpha", "docs-copy", "alpha-docs-copy.git", NULL);
+    char local[1024];
+    clone_of("hub", "local", local);
+    commit_file("local", "README.md", "a change\n");
+    expect_exit(naula("check", "--home", "forge:102", "--previous", base, "--repo", local, NULL), 0,
+                "a copy of the declaring repo in the org's own account");
+    expect_output("account-held-twice", 0, "the copy is not admitted at its own place");
+}
+
+static void a_web_home_is_warned(void) {
+    start_case();
+    char repo[1024];
+    make_member("tool", 701, "tool", "tool", "delta", NULL, 0, NULL, repo);
+    commit_file("tool", "repo.json",
+                "{\"format\":2,\"name\":\"tool\",\"importName\":\"tool\",\"homes\":[{\"provider\":\"forge\","
+                "\"account\":\"delta\"},{\"provider\":\"web\",\"domain\":\"tool.example.org\"}]}\n");
+    naula("check", "--offline", "--repo", repo, NULL);
+    expect_output("warning web-home", 1, "a domain home is warned");
+}
+
+static void a_move_behind_70_versions_is_still_read(void) {
+    start_case();
+    char alpha[65];
+    char mallory[65];
+    char base[65];
+    make_alpha_hub(NULL, alpha, base);
+    make_declaring("mallory-docs", 501, "mallory", NULL, mallory);
+    char home[128];
+    char file[TEXT_SIZE];
+    forge_home(home, sizeof home, "mallory");
+    member_file(file, "hub-thing", "hub-thing", home, NULL, 0, NULL);
+    char local[1024];
+    clone_and_change("hub", "local", file, local);
+    flood_with_url_homes("local", 70);
+    expect_exit(naula("check", "--home", "forge:102", "--previous", base, "--repo", local, NULL), 1,
+                "a move to mallory behind 70 versions");
+    expect_output("error home-unheld: the change proposes forge account mallory", 1, "no version is left unread");
+    expect_output("naming-unverifiable", 0, "no cap stands in for the read");
+}
+
+static void moving_out_of_shared_keeps_the_rule_for_that_push(void) {
+    start_case();
+    char dependency[TEXT_SIZE];
+    make_shared_kit(dependency, sizeof dependency);
+    char homes[256];
+    char file[TEXT_SIZE];
+    homes_two(homes, sizeof homes, "alpha", "wit");
+    member_file(file, "kit", "kit", homes, NULL, 0, dependency);
+    char local[1024];
+    clone_and_change("kit", "moved", file, local);
+    expect_exit(naula("check", "--home", "forge:105", "--at", "forge:905", "--repo", local, NULL), 1,
+                "a shared repo moving to an application in the same push");
+    expect_output("shared-depends-on-application", 1, "the true tip's project still makes it shared");
+}
+
+static void a_home_the_push_admits_is_still_proposed(void) {
+    start_case();
+    char alpha[65];
+    char mallory[65];
+    char base[65];
+    make_witnessed_hub(NULL, alpha, base);
+    make_declaring("mallory-docs", 501, "mallory", NULL, mallory);
+    char repo[1024];
+    path_in(repo, "hub");
+    git(repo, "config", "receive.denyCurrentBranch", "updateInstead", NULL);
+    char homes[256];
+    char file[TEXT_SIZE];
+    homes_three(homes, sizeof homes, "alpha", "wit", "mallory");
+    member_file(file, "hub-thing", "hub-thing", homes, NULL, 0, NULL);
+    char local[1024];
+    clone_and_change("hub", "pushed", file, local);
+    git(local, "push", "--quiet", "origin", "HEAD:main", NULL);
+    bare_clone("pushed", "mallory-copy.git");
+    serve(702, "mallory", "hub-thing", "mallory-copy.git", NULL);
+    expect_exit(naula("check", "--home", "forge:102", "--at", "forge:902", "--previous", base, "--repo", local, NULL),
+                1, "a push to alpha adding mallory, which serves the push too");
+    expect_output("error home-unheld: the change proposes forge account mallory", 1,
+                  "the pushed place's own history never admits the home it proposes");
+}
+
 /** Every checkout under `root` whose remote is naula's carries the `naula-at` git-remote-naula reads. */
 static void expect_naula_at(const char *root, const char *hex, const char *label) {
     char relative[128];
@@ -2110,13 +3534,60 @@ static void every_naula_remote_naula_sets_carries_naula_at(void) {
     }
 }
 
-
 typedef struct test_entry {
     const char *name;
     void (*run)(void);
 } test_entry;
 
 static const test_entry tests[] = {
+    {"a_home_the_push_admits_is_still_proposed", a_home_the_push_admits_is_still_proposed},
+    {"a_force_push_dropping_the_file_with_no_witness_is_unwitnessed",
+     a_force_push_dropping_the_file_with_no_witness_is_unwitnessed},
+    {"a_force_push_dropping_the_file_is_refused_where_a_witness_holds_it",
+     a_force_push_dropping_the_file_is_refused_where_a_witness_holds_it},
+    {"a_red_push_never_makes_its_proposed_home_trusted", a_red_push_never_makes_its_proposed_home_trusted},
+    {"a_red_push_never_makes_its_stated_id_trusted", a_red_push_never_makes_its_stated_id_trusted},
+    {"a_force_pushed_stated_id_at_a_home_of_the_original_is_refused",
+     a_force_pushed_stated_id_at_a_home_of_the_original_is_refused},
+    {"a_force_pushed_stated_id_dropping_the_witness_is_refused",
+     a_force_pushed_stated_id_dropping_the_witness_is_refused},
+    {"a_merge_never_hides_an_adopted_ancestor", a_merge_never_hides_an_adopted_ancestor},
+    {"a_personal_account_proposed_as_a_home_is_refused", a_personal_account_proposed_as_a_home_is_refused},
+    {"a_force_push_adding_an_unheld_home_is_refused", a_force_push_adding_an_unheld_home_is_refused},
+    {"a_copy_of_the_declaring_repo_in_its_account_claims_nothing",
+     a_copy_of_the_declaring_repo_in_its_account_claims_nothing},
+    {"a_web_home_is_warned", a_web_home_is_warned},
+    {"a_move_behind_70_versions_is_still_read", a_move_behind_70_versions_is_still_read},
+    {"h1_a_copy_serving_its_own_file_never_decides_the_org", h1_a_copy_serving_its_own_file_never_decides_the_org},
+    {"h1_a_proposed_home_in_an_unheld_account_is_refused", h1_a_proposed_home_in_an_unheld_account_is_refused},
+    {"h2_a_move_behind_33_url_only_commits_is_judged_at_its_home",
+     h2_a_move_behind_33_url_only_commits_is_judged_at_its_home},
+    {"h3_a_deletion_behind_33_commits_is_refused", h3_a_deletion_behind_33_commits_is_refused},
+    {"h4_a_stated_id_at_a_home_of_the_original_is_refused", h4_a_stated_id_at_a_home_of_the_original_is_refused},
+    {"h4_a_stated_id_inside_the_original_history_is_refused",
+     h4_a_stated_id_inside_the_original_history_is_refused},
+    {"h4_a_deletion_after_a_stated_id_is_refused", h4_a_deletion_after_a_stated_id_is_refused},
+    {"a_place_that_never_served_x_unstated_may_state_its_first_own_commit",
+     a_place_that_never_served_x_unstated_may_state_its_first_own_commit},
+    {"a_place_whose_number_was_an_admitted_home_of_x_may_never_state_an_id",
+     a_place_whose_number_was_an_admitted_home_of_x_may_never_state_an_id},
+    {"a_previous_tip_never_decides_condition_3", a_previous_tip_never_decides_condition_3},
+    {"with_no_witness_a_stated_id_on_a_new_branch_is_the_single_home_residual",
+     with_no_witness_a_stated_id_on_a_new_branch_is_the_single_home_residual},
+    {"a_home_outside_the_tree_needs_incoming", a_home_outside_the_tree_needs_incoming},
+    {"a_repo_whose_home_no_org_holds_may_propose_any_home", a_repo_whose_home_no_org_holds_may_propose_any_home},
+    {"a_home_in_an_account_no_org_holds_needs_incoming",
+     a_home_in_an_account_no_org_holds_needs_incoming},
+    {"fork_conditions_are_judged_once_at_the_stating_version",
+     fork_conditions_are_judged_once_at_the_stating_version},
+    {"a_force_push_is_judged_against_the_true_tip", a_force_push_is_judged_against_the_true_tip},
+    {"the_served_project_comes_from_the_true_tip", the_served_project_comes_from_the_true_tip},
+    {"home_is_matched_by_lookup_to_account_and_id", home_is_matched_by_lookup_to_account_and_id},
+    {"an_unreadable_other_home_warns_and_never_fails", an_unreadable_other_home_warns_and_never_fails},
+    {"adoption_required_comes_from_the_declaration", adoption_required_comes_from_the_declaration},
+    {"a_check_without_home_notes_home_unknown", a_check_without_home_notes_home_unknown},
+    {"a_copy_running_the_check_is_noted_not_a_home_and_judged_by_its_own_accounts_org",
+     a_copy_running_the_check_is_noted_not_a_home_and_judged_by_its_own_accounts_org},
     {"check_refuses_a_rebased_root", check_refuses_a_rebased_root},
     {"check_warns_on_a_narrow_at_and_prints_the_line", check_warns_on_a_narrow_at_and_prints_the_line},
     {"check_warns_on_a_url_dependency", check_warns_on_a_url_dependency},
@@ -2194,7 +3665,28 @@ static const test_entry tests[] = {
     {"sync_never_serves_from_a_dropped_home_never_accepted", sync_never_serves_from_a_dropped_home_never_accepted},
     {"sync_writes_metadata_only_into_a_home_the_run_may_write",
      sync_writes_metadata_only_into_a_home_the_run_may_write},
+    {"check_enforces_only_the_naming_an_org_states", check_enforces_only_the_naming_an_org_states},
+    {"naming_applies_downward_to_a_suborg", naming_applies_downward_to_a_suborg},
+    {"a_parent_that_does_not_list_the_org_imposes_nothing", a_parent_that_does_not_list_the_org_imposes_nothing},
+    {"naming_of_an_org_not_holding_the_account_is_refused", naming_of_an_org_not_holding_the_account_is_refused},
+    {"naming_of_an_unheard_org_fails_closed", naming_of_an_unheard_org_fails_closed},
+    {"naming_refuses_a_name_another_account_of_the_org_holds", naming_refuses_a_name_another_account_of_the_org_holds},
+    {"shared_repo_depending_on_an_application_repo_is_refused", shared_repo_depending_on_an_application_repo_is_refused},
+    {"an_org_without_naming_gets_the_shape_only", an_org_without_naming_gets_the_shape_only},
     {"every_naula_remote_naula_sets_carries_naula_at", every_naula_remote_naula_sets_carries_naula_at},
+    {"naming_keeps_uniqueness_an_error_in_an_account_the_repo_lists", naming_keeps_uniqueness_an_error_in_an_account_the_repo_lists},
+    {"a_repo_whose_account_no_org_holds_gets_the_shape_only", a_repo_whose_account_no_org_holds_gets_the_shape_only},
+    {"a_member_of_naming_another_org_cannot_relax_the_accounts_own", a_member_of_naming_another_org_cannot_relax_the_accounts_own},
+    {"the_working_tree_cannot_take_a_repo_out_of_its_org", the_working_tree_cannot_take_a_repo_out_of_its_org},
+    {"deleting_repo_json_sheds_no_rule", deleting_repo_json_sheds_no_rule},
+    {"a_declarer_in_an_account_others_confirm_is_contested", a_declarer_in_an_account_others_confirm_is_contested},
+    {"naming_refuses_an_org_nested_past_its_depth", naming_refuses_an_org_nested_past_its_depth},
+    {"naming_refuses_orgs_that_name_each_other_as_parents", naming_refuses_orgs_that_name_each_other_as_parents},
+    {"an_unreadable_repo_file_in_the_account_fails_closed", an_unreadable_repo_file_in_the_account_fails_closed},
+    {"a_second_declaring_repo_in_the_account_is_refused", a_second_declaring_repo_in_the_account_is_refused},
+    {"a_dependency_outside_the_orgs_is_never_scanned", a_dependency_outside_the_orgs_is_never_scanned},
+    {"a_rename_is_found_under_the_name_it_starts_from", a_rename_is_found_under_the_name_it_starts_from},
+    {"moving_out_of_shared_keeps_the_rule_for_that_push", moving_out_of_shared_keeps_the_rule_for_that_push},
 };
 
 int main(int count, char **values) {

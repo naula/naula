@@ -3,7 +3,7 @@
 #include <string.h>
 
 #include "cJSON.h"
-#include "check_internal.h"
+#include "check_run.h"
 #include "cli.h"
 #include "naula/git.h"
 #include "naula/home.h"
@@ -58,7 +58,7 @@ void check_findings_release(check_findings *findings) {
     findings->count = 0;
 }
 
-static void add_refusal(check_findings *findings, naula_status status, const naula_refusal *refusal) {
+void check_add_refusal(check_findings *findings, naula_status status, const naula_refusal *refusal) {
     if (status == NAULA_OUT_OF_MEMORY) {
         findings->out_of_memory = 1;
         return;
@@ -67,25 +67,14 @@ static void add_refusal(check_findings *findings, naula_status status, const nau
               refusal->detail);
 }
 
-typedef struct check_run {
-    const cli_arguments *arguments;
-    char *repository;
-    naula_repo_file file;
-    int has_file;
-    char own_id[80];
-    check_findings findings;
-} check_run;
+void check_out_of_memory(check_findings *findings, naula_status status) {
+    findings->out_of_memory = findings->out_of_memory || status == NAULA_OUT_OF_MEMORY;
+}
 
 typedef enum repo_match { MATCH_UNHEARD = 0, MATCH_THIS_REPO = 1, MATCH_OTHER_REPO = 2 } repo_match;
 
-static int is_unheard(naula_status status) {
+int check_is_unheard(naula_status status) {
     return status == NAULA_TIMED_OUT || status == NAULA_UNREACHABLE;
-}
-
-/** CI's `before` for a branch that did not exist yet: forty or sixty-four zeros, meaning there is no previous tip. */
-static int names_no_commit(const char *commit) {
-    size_t length = strlen(commit);
-    return (length == 40 || length == 64) && strspn(commit, "0") == length;
 }
 
 /**
@@ -120,8 +109,7 @@ static naula_status read_repo_file(check_run *run) {
     naula_status status = cli_read_file(path, &bytes, &length, &refusal);
     naula_memory_release(path);
     if (status == NAULA_NOT_FOUND) {
-        check_add(&run->findings, CHECK_NOTE, "unadopted", "run naula adopt in the repo when it is ready",
-                  "the repo has no repo.json, so it is placed from its host alone");
+        run->no_file = 1;
         return NAULA_OK;
     }
     if (status == NAULA_OK) {
@@ -131,64 +119,9 @@ static naula_status read_repo_file(check_run *run) {
     }
     naula_memory_release(bytes);
     if (status != NAULA_OK) {
-        add_refusal(&run->findings, status, &refusal);
+        check_add_refusal(&run->findings, status, &refusal);
     }
     return status == NAULA_OUT_OF_MEMORY ? status : NAULA_OK;
-}
-
-/** The stated id at `commit`, NULL when its repo.json states none or it has no format 2 repo.json there. */
-static char *stated_id_at(const char *repository, const char *commit) {
-    char *object = cli_format("%s:repo.json", commit);
-    if (object == NULL) {
-        return NULL;
-    }
-    const char *arguments[] = {"cat-file", "blob", object, NULL};
-    naula_run_result result;
-    naula_refusal refusal = cli_fresh_refusal();
-    naula_status status = naula_git_run(repository, arguments, NULL, 0, &result, &refusal);
-    naula_memory_release(object);
-    if (status != NAULA_OK) {
-        return NULL;
-    }
-    char *stated = NULL;
-    if (result.exit_code == 0) {
-        naula_repo_file file;
-        memset(&file, 0, sizeof file);
-        file.size = sizeof file;
-        if (naula_repo_file_parse((const uint8_t *)result.output, result.output_length, &file, &refusal) == NAULA_OK &&
-            file.id != NULL) {
-            stated = naula_memory_duplicate_text(file.id);
-        }
-        naula_repo_file_release(&file);
-    }
-    naula_run_result_release(&result);
-    return stated;
-}
-
-/** The stated id must be a first-parent commit that is not the root, and the id must be the one at `--previous`. */
-static void check_identity(check_run *run) {
-    naula_id id;
-    naula_refusal refusal = cli_fresh_refusal();
-    naula_status status = naula_git_repository_id(run->repository, "HEAD", run->file.id, &id, &refusal);
-    if (status != NAULA_OK) {
-        add_refusal(&run->findings, status, &refusal);
-        return;
-    }
-    if (id.kind == NAULA_ID_GIT) {
-        snprintf(run->own_id, sizeof run->own_id, "git:%s", id.commit);
-    }
-    naula_id_release(&id);
-    if (run->arguments->previous == NULL || names_no_commit(run->arguments->previous)) {
-        return;
-    }
-    char *previous_stated = stated_id_at(run->repository, run->arguments->previous);
-    refusal = cli_fresh_refusal();
-    status = naula_git_check_id_kept(run->repository, run->arguments->previous, previous_stated, "HEAD",
-                                     run->file.id, &refusal);
-    naula_memory_release(previous_stated);
-    if (status != NAULA_OK) {
-        add_refusal(&run->findings, status, &refusal);
-    }
 }
 
 static void check_url_forms(check_run *run) {
@@ -196,6 +129,11 @@ static void check_url_forms(check_run *run) {
         if (run->file.homes[index].kind == NAULA_HOME_URL) {
             check_add(&run->findings, CHECK_WARNING, "url-home", "name the home by provider and account",
                       "homes[%zu] is the url %s, which a rename cannot follow", index, run->file.homes[index].url);
+        } else if (run->file.homes[index].kind == NAULA_HOME_WEB) {
+            check_add(&run->findings, CHECK_WARNING, "web-home", "keep a provider home beside the domain",
+                      "homes[%zu] is the domain %s: whoever holds the domain speaks for the repo, and a lapsed domain "
+                      "can be registered by someone else",
+                      index, run->file.homes[index].domain);
         }
     }
     for (size_t index = 0; index < run->file.dependency_count; index++) {
@@ -272,9 +210,13 @@ static void weigh_resolution(check_run *run, size_t index, const naula_resolutio
 }
 
 static void check_dependencies(check_run *run, cli_context *context) {
+    int placing = check_naming_needs_dependencies(&run->naming);
     for (size_t index = 0; index < run->file.dependency_count; index++) {
         const naula_dependency *dependency = &run->file.dependencies[index];
         if (dependency->reference.id == NULL) {
+            if (placing) {
+                check_naming_dependency(context, &run->naming, dependency, index, NAULA_REFUSED, NULL, &run->findings);
+            }
             continue;
         }
         naula_resolution resolution;
@@ -292,6 +234,9 @@ static void check_dependencies(check_run *run, cli_context *context) {
             check_add(&run->findings, CHECK_ERROR, "dependency-unresolved", refusal.fix,
                       "dependencies[%zu] (%s): %s: %s", index, dependency->import_name, refusal.code, refusal.detail);
         }
+        if (placing) {
+            check_naming_dependency(context, &run->naming, dependency, index, status, &resolution, &run->findings);
+        }
         naula_resolution_release(&resolution);
     }
 }
@@ -305,7 +250,7 @@ static repo_match compare_unadopted(check_run *run, cli_context *context, const 
     naula_refusal refusal = cli_fresh_refusal();
     naula_status status = cli_history_lookup(context->history, place, &repository, &refusal);
     if (status != NAULA_OK) {
-        return is_unheard(status) ? MATCH_UNHEARD : MATCH_OTHER_REPO;
+        return check_is_unheard(status) ? MATCH_UNHEARD : MATCH_OTHER_REPO;
     }
     naula_id id;
     char *branch = NULL;
@@ -332,7 +277,7 @@ static repo_match compare_unadopted(check_run *run, cli_context *context, const 
         status = cli_history_id(context->history, repository.clone_url, repository.default_branch, run->file.id, &id,
                                 &branch, &refusal);
     }
-    repo_match match = is_unheard(status) || status == NAULA_NOT_FOUND ? MATCH_UNHEARD : MATCH_OTHER_REPO;
+    repo_match match = check_is_unheard(status) || status == NAULA_NOT_FOUND ? MATCH_UNHEARD : MATCH_OTHER_REPO;
     if (status == NAULA_OK && !adopted) {
         char text[80];
         snprintf(text, sizeof text, "git:%s", id.commit);
@@ -375,7 +320,7 @@ static repo_match is_this_repo(check_run *run, cli_context *context, const naula
     if (ours) {
         return MATCH_THIS_REPO;
     }
-    return is_unheard(status) ? MATCH_UNHEARD : compare_unadopted(run, context, &place);
+    return check_is_unheard(status) ? MATCH_UNHEARD : compare_unadopted(run, context, &place);
 }
 
 static void check_name_free(check_run *run, cli_context *context) {
@@ -410,16 +355,147 @@ static void check_name_free(check_run *run, cli_context *context) {
     }
 }
 
-static void check_homes(check_run *run) {
+static void check_unique_in(check_run *run, cli_context *context, const check_naming_level *level,
+                            const check_account *account) {
+    naula_refusal refusal = cli_fresh_refusal();
+    const naula_provider *provider = naula_providers_find(context->providers, account->provider, &refusal);
+    uint64_t number = 0;
+    naula_status status =
+        provider == NULL
+            ? NAULA_REFUSED
+            : provider->find(provider->context, account->host, account->account, run->file.name,
+                             cli_credentials_token(context->credentials, account->provider, account->host), &number,
+                             &refusal);
+    repo_match match = MATCH_THIS_REPO;
+    if (status == NAULA_OK && number != 0) {
+        naula_home home = {sizeof home, NAULA_HOME_PROVIDER, (char *)account->provider, (char *)account->host,
+                           (char *)account->account, NULL, NULL};
+        match = is_this_repo(run, context, &home, number);
+    }
+    if (status != NAULA_OK || match == MATCH_UNHEARD) {
+        check_add(&run->findings, CHECK_ERROR, "naming-unverifiable", "run the check again once the org's homes answer",
+                  "the naming of %s: whether %s account %s holds another repository named %s is unknown",
+                  level->org->name, account->provider, account->account, run->file.name);
+    } else if (match == MATCH_OTHER_REPO) {
+        check_add(&run->findings, CHECK_ERROR, "name-not-unique", "choose a name no other repo of the org holds",
+                  "the naming of %s: %s account %s already holds a repository named %s (number %llu), and a name is "
+                  "unique within the org",
+                  level->org->name, account->provider, account->account, run->file.name,
+                  (unsigned long long)number);
+    }
+}
+
+/** A name the org's `unique` reaches, its own homes' accounts included: a mirror there is this repo. */
+static void check_unique(check_run *run, cli_context *context) {
+    for (size_t index = 0; index < run->naming.count; index++) {
+        const check_naming_level *level = &run->naming.levels[index];
+        const naula_naming *naming = naula_org_naming(level->org);
+        if (naming == NULL || !naming->unique) {
+            continue;
+        }
+        check_account accounts[ACCOUNT_LIMIT];
+        int overflowed = 0;
+        size_t count = check_naming_unique_accounts(level, accounts, ACCOUNT_LIMIT, &overflowed);
+        if (overflowed) {
+            check_add(&run->findings, CHECK_ERROR, "naming-unverifiable", "list fewer accounts in the org",
+                      "the naming of %s: its org lists more than %d accounts, so whether the name is unique is unknown",
+                      level->org->name, ACCOUNT_LIMIT);
+        }
+        for (size_t account = 0; account < count; account++) {
+            check_unique_in(run, context, level, &accounts[account]);
+        }
+    }
+}
+
+static void check_homes(check_run *run, cli_context *context) {
+    if (run->has_home) {
+        check_look_up_home(run, context);
+    }
+    check_find_truth(run, context);
+    check_collect_proposals(run);
+    check_read_orgs(run, context);
+    if (run->no_file) {
+        check_missing_file(run);
+        return;
+    }
+    check_identity(run, context);
+    if (run->naming.complete) {
+        check_naming_name(&run->naming, &run->file, &run->findings);
+    }
+    check_dependencies(run, context);
+    check_name_free(run, context);
+    check_unique(run, context);
+}
+
+static void check_offline(check_run *run) {
+    check_add(&run->findings, CHECK_NOTE, "naming-unread", NULL,
+              "offline: the org holding the repo's account was not read, so its naming was not checked");
+    if (run->no_file) {
+        if (check_git_ever_adopted(run->repository, "HEAD")) {
+            check_add(&run->findings, CHECK_ERROR, "repo-file-deleted", "keep the repo's repo.json",
+                      "the change has no repo.json, and its history carries one, so deleting it would shed every rule");
+        } else {
+            check_add(&run->findings, CHECK_NOTE, "unadopted", "run naula adopt in the repo when it is ready",
+                      "the repo has no repo.json, so it is placed from its host alone");
+        }
+        return;
+    }
+    check_identity(run, NULL);
+    check_add(&run->findings, CHECK_NOTE, "offline", NULL,
+              "offline: no dependency was resolved and no home was asked whether it holds the name");
+}
+
+static void read_own_root(check_run *run) {
+    naula_refusal refusal = cli_fresh_refusal();
+    naula_status status = naula_git_first_parent_root(run->repository, "HEAD", run->root, &refusal);
+    if (status != NAULA_OK) {
+        check_add_refusal(&run->findings, status, &refusal);
+        run->root[0] = '\0';
+        return;
+    }
+    snprintf(run->root_id, sizeof run->root_id, "git:%s", run->root);
+    const char *own = run->has_file && run->file.id != NULL ? run->file.id : run->root_id;
+    snprintf(run->own_id, sizeof run->own_id, "%s", own);
+}
+
+static void check_text(check_run *run) {
+    check_url_forms(run);
+    const char *accounts[ACCOUNT_LIMIT];
+    size_t account_count = collect_accounts(&run->file, accounts);
+    naula_refusal refusal = cli_fresh_refusal();
+    naula_status status = check_tracked_files(run->repository, accounts, account_count, &run->findings, &refusal);
+    if (status != NAULA_OK) {
+        check_add_refusal(&run->findings, status, &refusal);
+    }
+}
+
+static void run_checks(check_run *run) {
+    if (read_repo_file(run) != NAULA_OK || (!run->has_file && !run->no_file)) {
+        return;
+    }
+    if (run->has_file) {
+        check_text(run);
+    }
+    if (is_shallow(run)) {
+        return;
+    }
+    read_own_root(run);
+    if (run->root[0] == '\0') {
+        return;
+    }
+    check_find_places(run);
+    if (run->arguments->offline) {
+        check_offline(run);
+        return;
+    }
     cli_context context;
     naula_refusal refusal = cli_fresh_refusal();
     naula_status status = cli_context_open(run->arguments, &context, &refusal);
     if (status != NAULA_OK) {
-        add_refusal(&run->findings, status, &refusal);
+        check_add_refusal(&run->findings, status, &refusal);
         return;
     }
-    check_dependencies(run, &context);
-    check_name_free(run, &context);
+    check_homes(run, &context);
     for (size_t index = 0; index < context.question_count; index++) {
         check_add(&run->findings, CHECK_WARNING, "needs-acceptance", NULL, "%s", context.questions[index]);
     }
@@ -484,60 +560,63 @@ static int print_json(const check_findings *findings) {
     return 1;
 }
 
-static void run_checks(check_run *run) {
-    if (read_repo_file(run) != NAULA_OK || !run->has_file) {
-        return;
+
+static void release_run(check_run *run) {
+    check_findings_release(&run->findings);
+    check_naming_chain_release(&run->naming);
+    if (run->has_truth || run->truth.size != 0) {
+        naula_resolution_release(&run->truth);
     }
-    if (!is_shallow(run)) {
-        check_identity(run);
+    if (run->has_home) {
+        naula_place_release(&run->home);
     }
-    check_url_forms(run);
-    const char *accounts[ACCOUNT_LIMIT];
-    size_t account_count = collect_accounts(&run->file, accounts);
-    naula_refusal refusal = cli_fresh_refusal();
-    naula_status status = check_tracked_files(run->repository, accounts, account_count, &run->findings, &refusal);
-    if (status != NAULA_OK) {
-        add_refusal(&run->findings, status, &refusal);
+    if (run->home_repository.size != 0) {
+        naula_repository_release(&run->home_repository);
     }
-    if (run->arguments->offline) {
-        check_add(&run->findings, CHECK_NOTE, "offline", NULL,
-                  "offline: no dependency was resolved and no home was asked whether it holds the name");
+    check_run_release_places(run);
+    naula_repo_file_release(&run->file);
+    naula_memory_release(run->repository);
+}
+
+static int finish(check_run *run) {
+    if (run->findings.out_of_memory) {
+        naula_refusal refusal = cli_fresh_refusal();
+        return cli_refused(NAULA_OUT_OF_MEMORY, &refusal);
+    }
+    int printed = 1;
+    if (run->arguments->json) {
+        printed = print_json(&run->findings);
     } else {
-        check_homes(run);
+        print_text(&run->findings);
     }
+    return !printed || error_count(&run->findings) > 0 ? CLI_REFUSED : CLI_DONE;
 }
 
 int cli_command_check(int count, char **values) {
     cli_arguments arguments;
     if (!cli_parse_arguments("check", count, values,
-                             CLI_ALLOW_REPO | CLI_ALLOW_PREVIOUS | CLI_ALLOW_JSON | CLI_ALLOW_OFFLINE | CLI_ALLOW_ACCEPT, 0,
-                             0, &arguments)) {
+                             CLI_ALLOW_REPO | CLI_ALLOW_PREVIOUS | CLI_ALLOW_HOME | CLI_ALLOW_AT | CLI_ALLOW_JSON |
+                                 CLI_ALLOW_OFFLINE | CLI_ALLOW_ACCEPT,
+                             0, 0, &arguments)) {
         return CLI_USAGE;
     }
-    check_run run;
-    memset(&run, 0, sizeof run);
-    run.arguments = &arguments;
-    run.repository = cli_absolute_path(arguments.repo == NULL ? "." : arguments.repo);
-    if (run.repository == NULL) {
-        naula_refusal refusal = cli_fresh_refusal();
+    check_run *run = naula_memory_allocate(sizeof *run);
+    naula_refusal refusal = cli_fresh_refusal();
+    if (run == NULL) {
         return cli_refused(NAULA_OUT_OF_MEMORY, &refusal);
     }
-    run_checks(&run);
-    int exit_code = CLI_DONE;
-    if (run.findings.out_of_memory) {
-        naula_refusal refusal = cli_fresh_refusal();
+    memset(run, 0, sizeof *run);
+    run->arguments = &arguments;
+    run->file.size = sizeof run->file;
+    run->repository = cli_absolute_path(arguments.repo == NULL ? "." : arguments.repo);
+    int exit_code = CLI_REFUSED;
+    if (run->repository == NULL) {
         exit_code = cli_refused(NAULA_OUT_OF_MEMORY, &refusal);
     } else {
-        int printed = 1;
-        if (arguments.json) {
-            printed = print_json(&run.findings);
-        } else {
-            print_text(&run.findings);
-        }
-        exit_code = !printed || error_count(&run.findings) > 0 ? CLI_REFUSED : CLI_DONE;
+        run_checks(run);
+        exit_code = finish(run);
     }
-    check_findings_release(&run.findings);
-    naula_repo_file_release(&run.file);
-    naula_memory_release(run.repository);
+    release_run(run);
+    naula_memory_release(run);
     return exit_code;
 }

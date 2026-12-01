@@ -40,6 +40,7 @@
 #define ORG_REFERENCE REPO_FILE_ORG_REFERENCE
 #define ORG_MEMBERSHIP REPO_FILE_ORG_MEMBERSHIP
 #define SUBORG REPO_FILE_SUBORG
+#define NAMING REPO_FILE_NAMING
 #define DEFINITION "/definitions/"
 
 #define VALUE(location, expected) {location, REPO_FILE_RULE_VALUE, expected, NULL}
@@ -115,6 +116,10 @@ const repo_file_rule REPO_FILE_RULES[] = {
     MEMBER_OF(ORG "/properties/rules", "relativePath"),
     MEMBER_OF(ORG "/properties/projects", "projects"),
     MEMBER_OF(ORG "/properties/suborgs", "suborgs"),
+    MEMBER_OF(ORG "/properties/naming", "naming"),
+    MEMBER(ORG "/properties/adoption"),
+    VALUE(ORG "/properties/adoption/enum", "[\"required\"]"),
+    MEMBER_OF(ORG "/properties/incoming", "incoming"),
     MEMBER(ORG "/properties/hold"),
     VALUE(ORG "/properties/hold/type", "array"),
     REFERENCE(ORG "/properties/hold/items", "orgReference"),
@@ -253,6 +258,48 @@ const repo_file_rule REPO_FILE_RULES[] = {
     MEMBER_OF(SUBORG "/properties/rules", "relativePath"),
     MEMBER_OF(SUBORG "/properties/projects", "projects"),
     MEMBER_OF(SUBORG "/properties/suborgs", "suborgs"),
+    MEMBER_OF(SUBORG "/properties/naming", "naming"),
+    MEMBER(SUBORG "/properties/adoption"),
+    VALUE(SUBORG "/properties/adoption/enum", "[\"required\"]"),
+    MEMBER_OF(SUBORG "/properties/incoming", "incoming"),
+
+    VALUE(NAMING "/type", "object"),
+    VALUE(NAMING "/additionalProperties", "false"),
+    MEMBER(NAMING "/properties/lowercaseWords"),
+    VALUE(NAMING "/properties/lowercaseWords/type", "boolean"),
+    MEMBER_OF(NAMING "/properties/roles", "roles"),
+    MEMBER_OF(NAMING "/properties/abbreviations", "nameWords"),
+    MEMBER_OF(NAMING "/properties/abbreviationEndings", "nameWords"),
+    MEMBER_OF(NAMING "/properties/retired", "nameWords"),
+    MEMBER_OF(NAMING "/properties/retiredPrefixes", "namePrefixes"),
+    MEMBER_OF(NAMING "/properties/sharedNames", "nameWords"),
+    MEMBER(NAMING "/properties/unique"),
+    VALUE(NAMING "/properties/unique/type", "boolean"),
+    MEMBER_OF(NAMING "/properties/shared", "parts"),
+    MEMBER_OF(NAMING "/properties/applications", "parts"),
+    VALUE(DEFINITION "nameWord/type", "string"),
+    PATTERN(DEFINITION "nameWord/pattern", "^[a-z0-9]{1," TEXT_OF(REPO_FILE_NAME_LENGTH_LIMIT) "}$",
+            repo_file_is_name_word),
+    VALUE(DEFINITION "nameWords/type", "array"),
+    VALUE(DEFINITION "nameWords/uniqueItems", "true"),
+    REFERENCE(DEFINITION "nameWords/items", "nameWord"),
+    VALUE(DEFINITION "namePrefix/type", "string"),
+    PATTERN(DEFINITION "namePrefix/pattern", "^(?=[a-z0-9])[a-z0-9._-]{1," TEXT_OF(REPO_FILE_NAME_LENGTH_LIMIT) "}$",
+            repo_file_is_name_prefix),
+    VALUE(DEFINITION "namePrefixes/type", "array"),
+    VALUE(DEFINITION "namePrefixes/uniqueItems", "true"),
+    REFERENCE(DEFINITION "namePrefixes/items", "namePrefix"),
+    VALUE(DEFINITION "roles/type", "object"),
+    REFERENCE(DEFINITION "roles/propertyNames", "topic"),
+    REFERENCE(DEFINITION "roles/additionalProperties", "nameWord"),
+    VALUE(DEFINITION "parts/type", "array"),
+    VALUE(DEFINITION "parts/uniqueItems", "true"),
+    REFERENCE(DEFINITION "parts/items", "importName"),
+    VALUE(DEFINITION "incoming/type", "array"),
+    VALUE(DEFINITION "incoming/minItems", "1"),
+    VALUE(DEFINITION "incoming/uniqueItems", "true"),
+    REFERENCE(DEFINITION "incoming/items/oneOf/0", "orgReferenceId"),
+    REFERENCE(DEFINITION "incoming/items/oneOf/1", "providerHome"),
 };
 
 const size_t REPO_FILE_RULE_COUNT = sizeof REPO_FILE_RULES / sizeof REPO_FILE_RULES[0];

@@ -3,7 +3,9 @@
 
 #include <stddef.h>
 
+#include "cli.h"
 #include "naula/repo_file.h"
+#include "naula/resolve.h"
 #include "naula/status.h"
 
 typedef enum check_level { CHECK_ERROR = 1, CHECK_WARNING = 2, CHECK_NOTE = 3 } check_level;
@@ -41,5 +43,142 @@ void check_findings_release(check_findings *findings);
  */
 naula_status check_tracked_files(const char *repository, const char *const *accounts, size_t account_count,
                                  check_findings *findings, naula_refusal *refusal);
+
+/** A provider account, its texts borrowed from the file or resolution it was read from. */
+typedef struct check_account {
+    const char *provider;
+    const char *host;
+    const char *account;
+} check_account;
+
+int check_same_account(const check_account *left, const check_account *right);
+
+#define CHECK_ACCOUNT_LIMIT 16
+
+/** A set of accounts, each once. */
+typedef struct check_accounts {
+    check_account items[CHECK_ACCOUNT_LIMIT];
+    size_t count;
+    int overflowed;
+} check_accounts;
+
+void check_accounts_add(check_accounts *accounts, check_account account);
+int check_accounts_hold(const check_accounts *accounts, const check_account *account);
+
+/** The provider accounts of the homes admitted at a resolution's true tip, as their hosts answered them. */
+void check_accounts_of_resolution(const naula_resolution *resolution, check_accounts *accounts);
+
+/**
+ * One org whose `naming` applies to the repo checked. `org` is the org, or the `suborgs` entry, and `declaring` the
+ * declaration of the repo that declares it, read at that repo's true tip; `declaring_accounts` are the accounts that
+ * repo is an admitted home in there (spec 8.2). `part` is what the repo is to this org: its project when the repo is
+ * in it, the org below on the way up, NULL for none; `part_ambiguous` when two topics name projects; `served_part` the
+ * project the base version's topics name.
+ */
+typedef struct check_naming_level {
+    const naula_org_declaration *org;
+    const naula_org_declaration *declaring;
+    check_accounts declaring_accounts;
+    char declaring_id[80];
+    const char *part;
+    int part_ambiguous;
+    const char *served_part;
+} check_naming_level;
+
+#define CHECK_NAMING_DEPTH 8
+#define CHECK_NAMING_LEVEL_LIMIT 32
+#define CHECK_NAMING_RESOLUTION_LIMIT 64
+
+/** The levels one account's org climbs through, its own org first; empty when no org holds the account. */
+typedef struct check_account_orgs {
+    size_t path[CHECK_NAMING_DEPTH];
+    size_t length;
+} check_account_orgs;
+
+/**
+ * The orgs whose naming applies, each once however many accounts reach it; it owns the resolutions the levels point
+ * into. `complete` is 0 once a level could not be read or trusted.
+ */
+typedef struct check_naming_chain {
+    check_naming_level levels[CHECK_NAMING_LEVEL_LIMIT];
+    size_t count;
+    naula_resolution resolutions[CHECK_NAMING_RESOLUTION_LIMIT];
+    size_t resolution_count;
+    int complete;
+} check_naming_chain;
+
+void check_naming_chain_start(check_naming_chain *chain);
+
+/**
+ * Adds the orgs holding `account` (spec 8.2): the org whose declaring repo is an admitted home there at its true tip,
+ * unless repos there confirm another org; else, for an org's extra account, the one org its repos' `memberOf` confirm
+ * where that org lists the account; then each parent that agrees to hold the org below it (it lists it in `suborgs`
+ * with an account the org's declaring repo lives in, owns that account, or as a top org holds it in `hold`). Every repo
+ * of the account is read from its own home. `stated_member_of`, the checked repo's own, may only add a confirmation
+ * and is an error naming another org than the one declaring the account. `topics` place the repo in a project of its
+ * own org, `served_topics` (NULL for none) as well, so a move out of shared is checked once more. `orgs`, NULL when
+ * not wanted, receives the levels the account climbs. Each cause of an org that could not be read or trusted is an
+ * error in `findings`.
+ */
+naula_status check_naming_add_account(cli_context *context, check_naming_chain *chain, const check_account *account,
+                                      const naula_reference *stated_member_of, const naula_metadata *topics,
+                                      const naula_metadata *served_topics, check_account_orgs *orgs,
+                                      check_findings *findings);
+void check_naming_chain_release(check_naming_chain *chain);
+
+/** Whether a level of `orgs` lists `account` as one of its accounts or one of its `suborgs` entries' accounts. */
+int check_naming_lists_account(const check_naming_chain *chain, const check_account_orgs *orgs,
+                               const check_account *account);
+
+/** Every rule a level of `chain` states about the name alone: its words, its role, the names kept for shared. */
+void check_naming_name(const check_naming_chain *chain, const naula_repo_file *file, check_findings *findings);
+
+/**
+ * The accounts a level's `unique` reaches: its own, its `suborgs` entries', and its declaring repo's; `overflowed` when
+ * more than `capacity` were listed, which leaves the rest unchecked.
+ */
+size_t check_naming_unique_accounts(const check_naming_level *level, check_account *accounts, size_t capacity,
+                                    int *overflowed);
+
+/** Whether a level makes the repo shared and states applications, so its dependencies must be placed. */
+int check_naming_needs_dependencies(const check_naming_chain *chain);
+
+/**
+ * Refuses a dependency of a shared repo that some level of `chain` places in one of its applications, and one that
+ * cannot be placed: a `url` dependency, one whose resolution answered `status` other than NAULA_OK or not CURRENT,
+ * and one whose project or sub-org is ambiguous or whose own org could not be read. The dependency is placed by every
+ * account its admitted homes sit in.
+ */
+void check_naming_dependency(cli_context *context, const check_naming_chain *chain, const naula_dependency *dependency,
+                             size_t index, naula_status status, const naula_resolution *resolution,
+                             check_findings *findings);
+
+/** Whether the clone holds `commit` as a commit. */
+int check_git_has_commit(const char *repository, const char *commit);
+
+/** Whether `ancestor` is `descendant` or one of its ancestors, merges included. */
+int check_git_is_ancestor(const char *repository, const char *ancestor, const char *descendant);
+
+/** The repo.json at `commit`, format 2, into `file`; 0 when that commit holds none or one naula cannot read. */
+int check_git_file_at(const char *repository, const char *commit, naula_repo_file *file);
+
+/**
+ * The commits `range` reaches that change repo.json, newest first, one per line, read to the root and never capped;
+ * `first_parent` keeps to the first-parent line. Released with naula_memory_release; NULL when git failed.
+ */
+char *check_git_versions(const char *repository, const char *range, int first_parent);
+
+/** Whether a commit `tip` reaches, merges included, carries a format 2 repo.json, read to the root. */
+int check_git_ever_adopted(const char *repository, const char *tip);
+
+/** Fetches `branch` of the clone url `url` into the clone without touching any of its refs, answering its tip. */
+naula_status check_git_fetch_branch(const char *repository, const char *url, const char *branch, char tip[65],
+                                    naula_refusal *refusal);
+
+/** Every `naula-at` place the clone's origin remote keeps, one per line, NULL for none. */
+char *check_git_naula_at(const char *repository);
+
+/** Calls `each` for every whole commit in the newline-separated `commits`, stopping when it answers 0. */
+void check_each_commit(const char *commits, int (*each)(void *context, const char *commit), void *context);
 
 #endif

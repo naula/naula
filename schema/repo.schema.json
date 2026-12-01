@@ -228,6 +228,9 @@
         "rules": { "$ref": "#/definitions/relativePath" },
         "projects": { "$ref": "#/definitions/projects" },
         "suborgs": { "$ref": "#/definitions/suborgs" },
+        "naming": { "$ref": "#/definitions/naming" },
+        "adoption": { "description": "required: a missing repo.json is an error for every repo the org holds.", "enum": ["required"] },
+        "incoming": { "$ref": "#/definitions/incoming" },
         "hold": {
           "description": "Only in the top org, which has no parent.",
           "type": "array",
@@ -238,7 +241,7 @@
       "then": { "type": "object", "properties": { "hold": { "not": {} } } }
     },
     "orgMembership": {
-      "description": "Confirms that the account this repo's primary home sits in belongs to the org the referenced repo declares; such a repo declares no org of its own.",
+      "description": "Confirms that the accounts this repo's homes sit in belong to the org the referenced repo declares; such a repo declares no org of its own.",
       "type": "object",
       "additionalProperties": false,
       "required": ["memberOf"],
@@ -271,8 +274,65 @@
         "accounts": { "$ref": "#/definitions/accounts" },
         "rules": { "$ref": "#/definitions/relativePath" },
         "projects": { "$ref": "#/definitions/projects" },
-        "suborgs": { "$ref": "#/definitions/suborgs" }
+        "suborgs": { "$ref": "#/definitions/suborgs" },
+        "naming": { "$ref": "#/definitions/naming" },
+        "adoption": { "description": "required: a missing repo.json is an error for every repo the org holds.", "enum": ["required"] },
+        "incoming": { "$ref": "#/definitions/incoming" }
       }
+    },
+    "naming": {
+      "description": "The org's naming and dependency policy, which naula check enforces on the org's repos and on every org below it; a member left out is not enforced.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "lowercaseWords": { "type": "boolean" },
+        "roles": { "$ref": "#/definitions/roles" },
+        "abbreviations": { "$ref": "#/definitions/nameWords" },
+        "abbreviationEndings": { "$ref": "#/definitions/nameWords" },
+        "retired": { "$ref": "#/definitions/nameWords" },
+        "retiredPrefixes": { "$ref": "#/definitions/namePrefixes" },
+        "sharedNames": { "$ref": "#/definitions/nameWords" },
+        "unique": { "type": "boolean" },
+        "shared": { "$ref": "#/definitions/parts" },
+        "applications": { "$ref": "#/definitions/parts" }
+      }
+    },
+    "nameWord": {
+      "type": "string",
+      "pattern": "^[a-z0-9]{1,100}$"
+    },
+    "nameWords": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "$ref": "#/definitions/nameWord" }
+    },
+    "namePrefix": {
+      "type": "string",
+      "pattern": "^(?=[a-z0-9])[a-z0-9._-]{1,100}$"
+    },
+    "namePrefixes": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "$ref": "#/definitions/namePrefix" }
+    },
+    "roles": {
+      "description": "A topic, and the word a name carrying that topic must end in.",
+      "type": "object",
+      "propertyNames": { "$ref": "#/definitions/topic" },
+      "additionalProperties": { "$ref": "#/definitions/nameWord" }
+    },
+    "parts": {
+      "description": "Projects of the org, or sub-orgs below it.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "$ref": "#/definitions/importName" }
+    },
+    "incoming": {
+      "description": "Ids of repos of another org's tree this org agrees to receive as homes in its accounts, and accounts no org holds that its repos may name as homes.",
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "oneOf": [{ "$ref": "#/definitions/orgReferenceId" }, { "$ref": "#/definitions/providerHome" }] }
     }
   }
 }

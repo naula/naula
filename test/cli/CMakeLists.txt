@@ -73,7 +73,59 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         sync_pushes_into_a_held_accounts_home_without_acceptance transfer_refuses_a_source_never_accepted
         sync_never_serves_from_a_dropped_home_never_accepted sync_never_accepts_a_home_it_only_found
         sync_writes_metadata_only_into_a_home_the_run_may_write
-        every_naula_remote_naula_sets_carries_naula_at)
+        check_enforces_only_the_naming_an_org_states naming_applies_downward_to_a_suborg
+        a_parent_that_does_not_list_the_org_imposes_nothing naming_of_an_org_not_holding_the_account_is_refused
+        naming_of_an_unheard_org_fails_closed naming_refuses_a_name_another_account_of_the_org_holds
+        shared_repo_depending_on_an_application_repo_is_refused an_org_without_naming_gets_the_shape_only
+        every_naula_remote_naula_sets_carries_naula_at
+        naming_keeps_uniqueness_an_error_in_an_account_the_repo_lists
+        a_repo_whose_account_no_org_holds_gets_the_shape_only
+        a_member_of_naming_another_org_cannot_relax_the_accounts_own
+        the_working_tree_cannot_take_a_repo_out_of_its_org
+        deleting_repo_json_sheds_no_rule
+        a_declarer_in_an_account_others_confirm_is_contested
+        naming_refuses_an_org_nested_past_its_depth
+        naming_refuses_orgs_that_name_each_other_as_parents
+        an_unreadable_repo_file_in_the_account_fails_closed
+        a_second_declaring_repo_in_the_account_is_refused
+        a_dependency_outside_the_orgs_is_never_scanned
+        a_rename_is_found_under_the_name_it_starts_from
+        a_home_the_push_admits_is_still_proposed
+        a_force_push_dropping_the_file_with_no_witness_is_unwitnessed
+        a_force_push_dropping_the_file_is_refused_where_a_witness_holds_it
+        a_red_push_never_makes_its_proposed_home_trusted
+        a_red_push_never_makes_its_stated_id_trusted
+        a_force_pushed_stated_id_at_a_home_of_the_original_is_refused
+        a_force_pushed_stated_id_dropping_the_witness_is_refused
+        a_merge_never_hides_an_adopted_ancestor
+        a_personal_account_proposed_as_a_home_is_refused
+        a_force_push_adding_an_unheld_home_is_refused
+        a_copy_of_the_declaring_repo_in_its_account_claims_nothing
+        a_web_home_is_warned
+        a_move_behind_70_versions_is_still_read
+        h1_a_copy_serving_its_own_file_never_decides_the_org
+        h1_a_proposed_home_in_an_unheld_account_is_refused
+        h2_a_move_behind_33_url_only_commits_is_judged_at_its_home
+        h3_a_deletion_behind_33_commits_is_refused
+        h4_a_stated_id_at_a_home_of_the_original_is_refused
+        h4_a_stated_id_inside_the_original_history_is_refused
+        h4_a_deletion_after_a_stated_id_is_refused
+        a_place_that_never_served_x_unstated_may_state_its_first_own_commit
+        a_place_whose_number_was_an_admitted_home_of_x_may_never_state_an_id
+        a_previous_tip_never_decides_condition_3
+        with_no_witness_a_stated_id_on_a_new_branch_is_the_single_home_residual
+        a_home_outside_the_tree_needs_incoming
+        a_repo_whose_home_no_org_holds_may_propose_any_home
+        a_home_in_an_account_no_org_holds_needs_incoming
+        fork_conditions_are_judged_once_at_the_stating_version
+        a_force_push_is_judged_against_the_true_tip
+        the_served_project_comes_from_the_true_tip
+        home_is_matched_by_lookup_to_account_and_id
+        an_unreadable_other_home_warns_and_never_fails
+        adoption_required_comes_from_the_declaration
+        a_check_without_home_notes_home_unknown
+        a_copy_running_the_check_is_noted_not_a_home_and_judged_by_its_own_accounts_org
+        moving_out_of_shared_keeps_the_rule_for_that_push)
     add_test(NAME cli/${name} COMMAND cli_test ${name})
     set_tests_properties(cli/${name} PROPERTIES TIMEOUT 300 ENVIRONMENT "${NAULA_CLI_ENVIRONMENT}")
 endforeach()
