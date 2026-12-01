@@ -11,7 +11,8 @@ static const char *state_name(uint32_t state) {
 }
 
 static void print_text(const char *id, const naula_resolution *resolution) {
-    printf("id %s\nstate %s\ntip %s\n", id, state_name(resolution->state), resolution->true_tip);
+    printf("id %s\nstate %s\nstart %s\ntip %s\n", id, state_name(resolution->state),
+           naula_trust_start_text(resolution->trust_start), resolution->true_tip);
     for (size_t index = 0; index < resolution->home_count; index++) {
         char *text = naula_place_text(&resolution->homes[index]);
         printf("home %s\n", text == NULL ? "(home)" : text);
@@ -61,7 +62,8 @@ static int print_json(const char *id, const naula_resolution *resolution, const 
     cJSON *homes = cJSON_CreateArray();
     int made = root != NULL && homes != NULL && cJSON_AddStringToObject(root, "id", id) != NULL;
     if (made && refusal == NULL) {
-        made = cJSON_AddStringToObject(root, "state", state_name(resolution->state)) != NULL;
+        made = cJSON_AddStringToObject(root, "state", state_name(resolution->state)) != NULL &&
+               cJSON_AddStringToObject(root, "start", naula_trust_start_text(resolution->trust_start)) != NULL;
         for (size_t index = 0; made && index < resolution->home_count; index++) {
             made = add_place(homes, &resolution->homes[index]);
         }

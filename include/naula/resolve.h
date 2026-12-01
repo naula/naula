@@ -26,6 +26,19 @@ extern "C" {
 typedef enum naula_resolution_state { NAULA_CURRENT = 1, NAULA_STALE = 2 } naula_resolution_state;
 
 /**
+ * Where an answer's trust started (spec 5.4): this `at`'s own cache record, the newest true tip of its lineage, the
+ * `trusted` commit the caller passed, or first contact, the tip the first home of `at` that answered serves. A STALE
+ * answer is its record's. NAULA_START_NONE is a refused answer's.
+ */
+typedef enum naula_trust_start {
+    NAULA_START_NONE = 0,
+    NAULA_START_RECORD = 1,
+    NAULA_START_LINEAGE = 2,
+    NAULA_START_TRUSTED = 3,
+    NAULA_START_FIRST_CONTACT = 4
+} naula_trust_start;
+
+/**
  * What custody found for one home. `admitted` is 1 for a home admitted at the true tip, whose `code` is `admitted`,
  * `rename-pending` or `move-pending` (warnings) while it serves the true tip, `stale` while it serves an ancestor of
  * it, `homes-diverged` while it and another admitted home serve tips neither of which holds the other,
@@ -49,7 +62,8 @@ typedef struct naula_verdict {
  * and `repositories[i]` is what the provider answered for `homes[i]`, empty for a web home, one not heard, or a STALE
  * answer. `file` is the repo.json at the true tip, empty for a STALE answer. `cache_problem` is empty, or says why the
  * cache was ignored or could not be written, naming a record by its path below the cache folder
- * (`identities/<hex>-<anchor>.json`); neither stops an answer. A refused answer keeps its verdicts and has no homes;
+ * (`identities/<hex>-<anchor>.json`); neither stops an answer. `trust_start` is a naula_trust_start, set when `size`
+ * covers it. A refused answer keeps its verdicts and has no homes;
  * an answer of NAULA_OUT_OF_MEMORY leaves the resolution empty. The caller sets `size`, and the resolver every nested
  * one. First shape ends at `cache_problem`.
  */
@@ -64,6 +78,7 @@ typedef struct naula_resolution {
     naula_verdict *verdicts;
     size_t verdict_count;
     char cache_problem[256];
+    uint32_t trust_start;
 } naula_resolution;
 
 /**
@@ -97,6 +112,9 @@ naula_status naula_resolve(naula_session *session, const naula_reference *refere
                            naula_resolution *resolution, naula_refusal *refusal);
 
 void naula_resolution_release(naula_resolution *resolution);
+
+/** The spec's word for `start`: `record`, `lineage`, `trusted` or `first-contact`, and `none` for anything else. */
+const char *naula_trust_start_text(uint32_t start);
 
 #ifdef __cplusplus
 }

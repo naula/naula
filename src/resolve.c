@@ -17,6 +17,27 @@ static int covers_resolution(const naula_resolution *resolution) {
     return resolution->size >= offsetof(naula_resolution, cache_problem) + sizeof resolution->cache_problem;
 }
 
+static void set_trust_start(naula_resolution *resolution, naula_trust_start start) {
+    if (resolution->size >= offsetof(naula_resolution, trust_start) + sizeof resolution->trust_start) {
+        resolution->trust_start = start;
+    }
+}
+
+const char *naula_trust_start_text(uint32_t start) {
+    switch (start) {
+    case NAULA_START_RECORD:
+        return "record";
+    case NAULA_START_LINEAGE:
+        return "lineage";
+    case NAULA_START_TRUSTED:
+        return "trusted";
+    case NAULA_START_FIRST_CONTACT:
+        return "first-contact";
+    default:
+        return "none";
+    }
+}
+
 static int covers_reference(const naula_reference *reference) {
     return reference->size >= offsetof(naula_reference, at_count) + sizeof reference->at_count;
 }
@@ -414,6 +435,7 @@ static naula_status answer_stale(const resolver *subject, naula_resolution *reso
     }
     snprintf(resolution->true_tip, sizeof resolution->true_tip, "%s", cache->tip);
     resolution->state = NAULA_STALE;
+    set_trust_start(resolution, NAULA_START_RECORD);
     return collect_verdicts(subject, resolution);
 }
 
@@ -489,6 +511,7 @@ static naula_status answer(resolver *subject, naula_resolution *resolution, naul
         take_file(subject, resolution);
         snprintf(resolution->true_tip, sizeof resolution->true_tip, "%s", subject->true_tip);
         resolution->state = NAULA_CURRENT;
+        set_trust_start(resolution, subject->start);
     }
     return status;
 }

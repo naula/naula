@@ -79,9 +79,9 @@ static void start_resolution(naula_resolution *resolution) {
     resolution->size = sizeof *resolution;
 }
 
-/** Resolves `id` from up to two places of `at`, the second NULL for one. */
-static naula_status resolve_from(naula_session *session, const char *id, const char *first, const char *second,
-                                 naula_resolution *resolution, naula_refusal *refusal) {
+/** Resolves `id` from up to two places of `at`, the second NULL for one, starting at `trusted` when it is set. */
+static naula_status resolve_trusting(naula_session *session, const char *id, const char *first, const char *second,
+                                     const char *trusted, naula_resolution *resolution, naula_refusal *refusal) {
     naula_place places[2];
     const char *texts[2] = {first, second};
     size_t count = 0;
@@ -99,11 +99,16 @@ static naula_status resolve_from(naula_session *session, const char *id, const c
     reference.at_count = count;
     start_resolution(resolution);
     *refusal = fresh_refusal();
-    naula_status status = naula_resolve(session, &reference, NULL, resolution, refusal);
+    naula_status status = naula_resolve(session, &reference, trusted, resolution, refusal);
     for (size_t index = 0; index < count; index++) {
         naula_place_release(&places[index]);
     }
     return status;
+}
+
+static naula_status resolve_from(naula_session *session, const char *id, const char *first, const char *second,
+                                 naula_resolution *resolution, naula_refusal *refusal) {
+    return resolve_trusting(session, id, first, second, NULL, resolution, refusal);
 }
 
 static naula_status resolve_once(const char *cache, const char *id, const char *first, const char *second,
@@ -1541,6 +1546,57 @@ static void out_of_memory_is_answered_at_every_allocation(void) {
     }
 }
 
+static void expect_start(const char *label, naula_status status, const naula_resolution *resolution,
+                         naula_trust_start expected) {
+    if (status != NAULA_OK || resolution->trust_start != (uint32_t)expected) {
+        fprintf(stderr, "%s: answered %d, trust started at %s, expected %s\n", label, (int)status,
+                naula_trust_start_text(resolution->trust_start), naula_trust_start_text(expected));
+        check_failures++;
+    }
+}
+
+static void says_where_trust_started(void) {
+    char cache[512];
+    naula_resolution resolution;
+    naula_refusal refusal;
+    fake_cache_folder("trust-start", cache, sizeof cache);
+    fake_forge_reset();
+    const char *genuine = fake_repo_file("lib", HOME("alpha") "," HOME("gamma"), NULL);
+    fake_repo *alpha = serve(NULL, 10, "alpha", "lib", genuine);
+    serve(NULL, 30, "gamma", "lib", genuine);
+
+    naula_status status = resolve_once(cache, ID, "forge:10", NULL, &resolution, &refusal);
+    expect_start("an at with no record and no lineage", status, &resolution, NAULA_START_FIRST_CONTACT);
+    naula_resolution_release(&resolution);
+
+    status = resolve_once(cache, ID, "forge:10", NULL, &resolution, &refusal);
+    expect_start("an at with its own record", status, &resolution, NAULA_START_RECORD);
+    naula_resolution_release(&resolution);
+
+    status = resolve_once(cache, ID, "forge:10", "forge:30", &resolution, &refusal);
+    expect_start("an edited at with a record to grow from", status, &resolution, NAULA_START_LINEAGE);
+    naula_resolution_release(&resolution);
+
+    naula_session *offline = open_session(cache, 1);
+    status = resolve_from(offline, ID, "forge:10", NULL, &resolution, &refusal);
+    CHECK(resolution.state == NAULA_STALE);
+    expect_start("a stale answer from the record", status, &resolution, NAULA_START_RECORD);
+    naula_resolution_release(&resolution);
+    naula_session_close(offline);
+
+    naula_session *session = open_session(NULL, 0);
+    status = resolve_trusting(session, ID, "forge:10", NULL, alpha->development, &resolution, &refusal);
+    expect_start("a trusted commit a home holds", status, &resolution, NAULA_START_TRUSTED);
+    naula_resolution_release(&resolution);
+    status = resolve_trusting(session, ID, "forge:10", NULL, X256, &resolution, &refusal);
+    expect_start("a trusted commit no home holds", status, &resolution, NAULA_START_FIRST_CONTACT);
+    naula_resolution_release(&resolution);
+    naula_session_close(session);
+
+    check_text(naula_trust_start_text(NAULA_START_NONE), "none", "no start");
+    check_text(naula_trust_start_text(NAULA_START_FIRST_CONTACT), "first-contact", "the spec's word");
+}
+
 int main(void) {
     naula_json_use_allocator();
     naula_fetch_allow_plain_http(1);
@@ -1572,6 +1628,7 @@ int main(void) {
     a_dead_at_starts_from_the_new_home_the_record_keeps();
     places_naming_one_home_share_one_record();
     an_edited_at_keeps_its_lineage();
+    says_where_trust_started();
     a_first_contact_elsewhere_never_accepts_a_number_here(0);
     a_first_contact_elsewhere_never_accepts_a_number_here(1);
     a_copys_homes_never_evict_what_protects_an_edited_at();

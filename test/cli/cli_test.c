@@ -1336,7 +1336,7 @@ static void two_homes_extended_while_each_was_down_diverge_and_resolve_prints_th
     expect_output(before, 1, "the true tip stays at their base");
 }
 
-/** `naula resolve --json` names the true tip as `tip` and marks each home `admitted`. */
+/** `naula resolve --json` names the true tip as `tip`, where trust started as `start`, and marks each home `admitted`. */
 static void resolve_prints_tip_and_admitted_as_json(void) {
     start_case();
     char root[1024];
@@ -1355,6 +1355,11 @@ static void resolve_prints_tip_and_admitted_as_json(void) {
     expect_output(wanted, 1, "the true tip under tip");
     expect_output("\"admitted\":true", 1, "each admitted home");
     expect_output("\"primary\"", 0, "no primary");
+    expect_output("\"start\":\"record\"", 1, "the app's at was resolved before, so trust starts at its record");
+    expect_exit(naula("resolve", id, "--at", "forge:502", NULL), 0, "resolve from the mirror alone");
+    expect_output("start first-contact\n", 1, "no record of the mirror's at, and none it grew from");
+    expect_exit(naula("resolve", id, "--at", "forge:501", "--at", "forge:502", NULL), 0, "resolve from both");
+    expect_output("start lineage\n", 1, "an at that grew from the app's record starts at its lineage");
 }
 
 static void rename_is_refused_before_push_when_a_home_has_the_name(void) {
