@@ -459,5 +459,48 @@
       "xgit:",
       ""
     ]
+  },
+  "/definitions/nameWord": {
+    "accept": [
+      "hub",
+      "libs",
+      "ctl",
+      "0",
+      "v2",
+      "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ],
+    "refuse": [
+      "",
+      "Hub",
+      "core-",
+      "a-b",
+      "a.b",
+      "a_b",
+      "caf\u00e9",
+      "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "a b"
+    ]
+  },
+  "/definitions/namePrefix": {
+    "accept": [
+      "core-",
+      "core",
+      "a",
+      "0x",
+      "basekit.",
+      "a_b",
+      "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ],
+    "refuse": [
+      "",
+      "-core",
+      "Core-",
+      ".x",
+      "_x",
+      "a b",
+      "a/b",
+      "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "caf\u00e9"
+    ]
   }
 }

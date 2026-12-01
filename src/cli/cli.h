@@ -29,6 +29,8 @@
 #define CLI_ALLOW_ACCEPT (1u << 6)
 #define CLI_ALLOW_PROJECT (1u << 7)
 #define CLI_ALLOW_FORK_ID (1u << 8)
+#define CLI_ALLOW_HOME (1u << 9)
+#define CLI_ALLOW_REF (1u << 10)
 
 /** A command's words after its name. Every option value points into the process's own arguments. */
 typedef struct cli_arguments {
@@ -39,6 +41,8 @@ typedef struct cli_arguments {
     const char *root;
     const char *repo;
     const char *previous;
+    const char *home;
+    const char *ref;
     const char *project;
     const char *fork_id;
     const char *accept_rewrite[CLI_LIST_LIMIT];

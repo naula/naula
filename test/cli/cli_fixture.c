@@ -184,12 +184,12 @@ void write_forge(void) {
         const forge_repo *repo = &here.repos[index];
         length += (size_t)snprintf(text + length, sizeof text - length,
                                    "%s{\"number\":%u,\"account\":\"%s\",\"name\":\"%s\",\"path\":\"%s\",\"archived\":%s,"
-                                   "\"timed_out\":%s,\"refuse_rename\":%s,\"topics_shown_for_reads\":%u,"
+                                   "\"timed_out\":%s,\"contents_forbidden\":%s,\"refuse_rename\":%s,\"topics_shown_for_reads\":%u,"
                                    "\"fork_parent\":%u,\"topics\":[%s]}",
                                    index == 0 ? "" : ",", repo->number, repo->account, repo->name, repo->path,
                                    repo->archived ? "true" : "false", repo->timed_out ? "true" : "false",
-                                   repo->refuse_rename ? "true" : "false", repo->topics_shown_for_reads,
-                                   repo->fork_parent, repo->topics);
+                                   repo->contents_forbidden ? "true" : "false", repo->refuse_rename ? "true" : "false",
+                                   repo->topics_shown_for_reads, repo->fork_parent, repo->topics);
     }
     snprintf(text + length, sizeof text - length, "],\"log\":%s}", here.log[0] == '\0' ? "[]" : here.log);
     char path[1024];

@@ -2177,5 +2177,942 @@
       ],
       "org": {}
     }
+  },
+  {
+    "name": "an org's naming, every member",
+    "accepted": true,
+    "document": {
+      "format": 2,
+      "name": "docs",
+      "importName": "docs",
+      "homes": [
+        {
+          "provider": "github",
+          "account": "x"
+        }
+      ],
+      "org": {
+        "name": "x",
+        "accounts": [
+          {
+            "provider": "github",
+            "account": "x"
+          }
+        ],
+        "naming": {
+          "lowercaseWords": true,
+          "roles": {
+            "loader": "loader"
+          },
+          "abbreviations": [
+            "libs"
+          ],
+          "abbreviationEndings": [
+            "ctl"
+          ],
+          "retired": [
+            "hub"
+          ],
+          "retiredPrefixes": [
+            "core-"
+          ],
+          "sharedNames": [
+            "docs"
+          ],
+          "unique": true,
+          "shared": [
+            "shared"
+          ],
+          "applications": [
+            "platform"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "an empty naming",
+    "accepted": true,
+    "document": {
+      "format": 2,
+      "name": "docs",
+      "importName": "docs",
+      "homes": [
+        {
+          "provider": "github",
+          "account": "x"
+        }
+      ],
+      "org": {
+        "name": "x",
+        "accounts": [
+          {
+            "provider": "github",
+            "account": "x"
+          }
+        ],
+        "naming": {}
+      }
+    }
+  },
+  {
+    "name": "a sub-org's naming",
+    "accepted": true,
+    "document": {
+      "format": 2,
+      "name": "docs",
+      "importName": "docs",
+      "homes": [
+        {
+          "provider": "github",
+          "account": "x"
+        }
+      ],
+      "org": {
+        "name": "x",
+        "accounts": [
+          {
+            "provider": "github",
+            "account": "x"
+          }
+        ],
+        "suborgs": {
+          "y": {
+            "naming": {
+              "unique": false
+            }
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "naming with a member it does not know",
+    "accepted": false,
+    "document": {
+      "format": 2,
+      "name": "docs",
+      "importName": "docs",
+      "homes": [
+        {
+          "provider": "github",
+          "account": "x"
+        }
+      ],
+      "org": {
+        "name": "x",
+        "accounts": [
+          {
+            "provider": "github",
+            "account": "x"
+          }
+        ],
+        "naming": {
+          "roleWords": [
+            "loader"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "lowercaseWords as text",
+    "accepted": false,
+    "document": {
+      "format": 2,
+      "name": "docs",
+      "importName": "docs",
+      "homes": [
+        {
+          "provider": "github",
+          "account": "x"
+        }
+      ],
+      "org": {
+        "name": "x",
+        "accounts": [
+          {
+            "provider": "github",
+            "account": "x"
+          }
+        ],
+        "naming": {
+          "lowercaseWords": "true"
+        }
+      }
+    }
+  },
+  {
+    "name": "unique as a number",
+    "accepted": false,
+    "document": {
+      "format": 2,
+      "name": "docs",
+      "importName": "docs",
+      "homes": [
+        {
+          "provider": "github",
+          "account": "x"
+        }
+      ],
+      "org": {
+        "name": "x",
+        "accounts": [
+          {
+            "provider": "github",
+            "account": "x"
+          }
+        ],
+        "naming": {
+          "unique": 1
+        }
+      }
+    }
+  },
+  {
+    "name": "an abbreviation listed twice",
+    "accepted": false,
+    "document": {
+      "format": 2,
+      "name": "docs",
+      "importName": "docs",
+      "homes": [
+        {
+          "provider": "github",
+          "account": "x"
+        }
+      ],
+      "org": {
+        "name": "x",
+        "accounts": [
+          {
+            "provider": "github",
+            "account": "x"
+          }
+        ],
+        "naming": {
+          "abbreviations": [
+            "libs",
+            "libs"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "an abbreviation with a hyphen",
+    "accepted": false,
+    "document": {
+      "format": 2,
+      "name": "docs",
+      "importName": "docs",
+      "homes": [
+        {
+          "provider": "github",
+          "account": "x"
+        }
+      ],
+      "org": {
+        "name": "x",
+        "accounts": [
+          {
+            "provider": "github",
+            "account": "x"
+          }
+        ],
+        "naming": {
+          "abbreviations": [
+            "lib-s"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "a retired word in capitals",
+    "accepted": false,
+    "document": {
+      "format": 2,
+      "name": "docs",
+      "importName": "docs",
+      "homes": [
+        {
+          "provider": "github",
+          "account": "x"
+        }
+      ],
+      "org": {
+        "name": "x",
+        "accounts": [
+          {
+            "provider": "github",
+            "account": "x"
+          }
+        ],
+        "naming": {
+          "retired": [
+            "Hub"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "a retired prefix starting with a hyphen",
+    "accepted": false,
+    "document": {
+      "format": 2,
+      "name": "docs",
+      "importName": "docs",
+      "homes": [
+        {
+          "provider": "github",
+          "account": "x"
+        }
+      ],
+      "org": {
+        "name": "x",
+        "accounts": [
+          {
+            "provider": "github",
+            "account": "x"
+          }
+        ],
+        "naming": {
+          "retiredPrefixes": [
+            "-core"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "abbreviations as one text",
+    "accepted": false,
+    "document": {
+      "format": 2,
+      "name": "docs",
+      "importName": "docs",
+      "homes": [
+        {
+          "provider": "github",
+          "account": "x"
+        }
+      ],
+      "org": {
+        "name": "x",
+        "accounts": [
+          {
+            "provider": "github",
+            "account": "x"
+          }
+        ],
+        "naming": {
+          "abbreviations": "libs"
+        }
+      }
+    }
+  },
+  {
+    "name": "a role whose topic is no topic",
+    "accepted": false,
+    "document": {
+      "format": 2,
+      "name": "docs",
+      "importName": "docs",
+      "homes": [
+        {
+          "provider": "github",
+          "account": "x"
+        }
+      ],
+      "org": {
+        "name": "x",
+        "accounts": [
+          {
+            "provider": "github",
+            "account": "x"
+          }
+        ],
+        "naming": {
+          "roles": {
+            "Loader": "loader"
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "a role ending in two words",
+    "accepted": false,
+    "document": {
+      "format": 2,
+      "name": "docs",
+      "importName": "docs",
+      "homes": [
+        {
+          "provider": "github",
+          "account": "x"
+        }
+      ],
+      "org": {
+        "name": "x",
+        "accounts": [
+          {
+            "provider": "github",
+            "account": "x"
+          }
+        ],
+        "naming": {
+          "roles": {
+            "loader": "code-loader"
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "a shared part out of shape",
+    "accepted": false,
+    "document": {
+      "format": 2,
+      "name": "docs",
+      "importName": "docs",
+      "homes": [
+        {
+          "provider": "github",
+          "account": "x"
+        }
+      ],
+      "org": {
+        "name": "x",
+        "accounts": [
+          {
+            "provider": "github",
+            "account": "x"
+          }
+        ],
+        "naming": {
+          "shared": [
+            "Shared"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "an application part listed twice",
+    "accepted": false,
+    "document": {
+      "format": 2,
+      "name": "docs",
+      "importName": "docs",
+      "homes": [
+        {
+          "provider": "github",
+          "account": "x"
+        }
+      ],
+      "org": {
+        "name": "x",
+        "accounts": [
+          {
+            "provider": "github",
+            "account": "x"
+          }
+        ],
+        "naming": {
+          "applications": [
+            "platform",
+            "platform"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "naming as a list",
+    "accepted": false,
+    "document": {
+      "format": 2,
+      "name": "docs",
+      "importName": "docs",
+      "homes": [
+        {
+          "provider": "github",
+          "account": "x"
+        }
+      ],
+      "org": {
+        "name": "x",
+        "accounts": [
+          {
+            "provider": "github",
+            "account": "x"
+          }
+        ],
+        "naming": [
+          "libs"
+        ]
+      }
+    }
+  },
+  {
+    "name": "a sub-org naming with a member it does not know",
+    "accepted": false,
+    "document": {
+      "format": 2,
+      "name": "docs",
+      "importName": "docs",
+      "homes": [
+        {
+          "provider": "github",
+          "account": "x"
+        }
+      ],
+      "org": {
+        "name": "x",
+        "accounts": [
+          {
+            "provider": "github",
+            "account": "x"
+          }
+        ],
+        "suborgs": {
+          "y": {
+            "naming": {
+              "words": true
+            }
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "an org requiring adoption and receiving repos",
+    "accepted": true,
+    "document": {
+      "format": 2,
+      "name": "docs",
+      "importName": "docs",
+      "homes": [
+        {
+          "provider": "github",
+          "account": "x"
+        }
+      ],
+      "org": {
+        "name": "x",
+        "accounts": [
+          {
+            "provider": "github",
+            "account": "x"
+          }
+        ],
+        "adoption": "required",
+        "incoming": [
+          "git:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "git:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        ]
+      }
+    }
+  },
+  {
+    "name": "a sub-org requiring adoption and receiving a repo",
+    "accepted": true,
+    "document": {
+      "format": 2,
+      "name": "docs",
+      "importName": "docs",
+      "homes": [
+        {
+          "provider": "github",
+          "account": "x"
+        }
+      ],
+      "org": {
+        "name": "x",
+        "accounts": [
+          {
+            "provider": "github",
+            "account": "x"
+          }
+        ],
+        "suborgs": {
+          "y": {
+            "adoption": "required",
+            "incoming": [
+              "git:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            ]
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "adoption other than required",
+    "accepted": false,
+    "document": {
+      "format": 2,
+      "name": "docs",
+      "importName": "docs",
+      "homes": [
+        {
+          "provider": "github",
+          "account": "x"
+        }
+      ],
+      "org": {
+        "name": "x",
+        "accounts": [
+          {
+            "provider": "github",
+            "account": "x"
+          }
+        ],
+        "adoption": "optional"
+      }
+    }
+  },
+  {
+    "name": "adoption as true",
+    "accepted": false,
+    "document": {
+      "format": 2,
+      "name": "docs",
+      "importName": "docs",
+      "homes": [
+        {
+          "provider": "github",
+          "account": "x"
+        }
+      ],
+      "org": {
+        "name": "x",
+        "accounts": [
+          {
+            "provider": "github",
+            "account": "x"
+          }
+        ],
+        "adoption": true
+      }
+    }
+  },
+  {
+    "name": "incoming empty",
+    "accepted": false,
+    "document": {
+      "format": 2,
+      "name": "docs",
+      "importName": "docs",
+      "homes": [
+        {
+          "provider": "github",
+          "account": "x"
+        }
+      ],
+      "org": {
+        "name": "x",
+        "accounts": [
+          {
+            "provider": "github",
+            "account": "x"
+          }
+        ],
+        "incoming": []
+      }
+    }
+  },
+  {
+    "name": "incoming repeating an id",
+    "accepted": false,
+    "document": {
+      "format": 2,
+      "name": "docs",
+      "importName": "docs",
+      "homes": [
+        {
+          "provider": "github",
+          "account": "x"
+        }
+      ],
+      "org": {
+        "name": "x",
+        "accounts": [
+          {
+            "provider": "github",
+            "account": "x"
+          }
+        ],
+        "incoming": [
+          "git:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "git:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        ]
+      }
+    }
+  },
+  {
+    "name": "incoming naming a path inside a repo",
+    "accepted": false,
+    "document": {
+      "format": 2,
+      "name": "docs",
+      "importName": "docs",
+      "homes": [
+        {
+          "provider": "github",
+          "account": "x"
+        }
+      ],
+      "org": {
+        "name": "x",
+        "accounts": [
+          {
+            "provider": "github",
+            "account": "x"
+          }
+        ],
+        "incoming": [
+          "git:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/sub"
+        ]
+      }
+    }
+  },
+  {
+    "name": "incoming naming a local id",
+    "accepted": false,
+    "document": {
+      "format": 2,
+      "name": "docs",
+      "importName": "docs",
+      "homes": [
+        {
+          "provider": "github",
+          "account": "x"
+        }
+      ],
+      "org": {
+        "name": "x",
+        "accounts": [
+          {
+            "provider": "github",
+            "account": "x"
+          }
+        ],
+        "incoming": [
+          "local:x"
+        ]
+      }
+    }
+  },
+  {
+    "name": "incoming as one id",
+    "accepted": false,
+    "document": {
+      "format": 2,
+      "name": "docs",
+      "importName": "docs",
+      "homes": [
+        {
+          "provider": "github",
+          "account": "x"
+        }
+      ],
+      "org": {
+        "name": "x",
+        "accounts": [
+          {
+            "provider": "github",
+            "account": "x"
+          }
+        ],
+        "incoming": "git:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    }
+  },
+  {
+    "name": "incoming naming an id and an account no org holds",
+    "accepted": true,
+    "document": {
+      "format": 2,
+      "name": "docs",
+      "importName": "docs",
+      "homes": [
+        {
+          "provider": "github",
+          "account": "x"
+        }
+      ],
+      "org": {
+        "name": "x",
+        "accounts": [
+          {
+            "provider": "github",
+            "account": "x"
+          }
+        ],
+        "incoming": [
+          "git:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          {
+            "provider": "github",
+            "account": "y"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "incoming naming an account on a host",
+    "accepted": true,
+    "document": {
+      "format": 2,
+      "name": "docs",
+      "importName": "docs",
+      "homes": [
+        {
+          "provider": "github",
+          "account": "x"
+        }
+      ],
+      "org": {
+        "name": "x",
+        "accounts": [
+          {
+            "provider": "github",
+            "account": "x"
+          }
+        ],
+        "incoming": [
+          {
+            "provider": "forgejo",
+            "host": "codeberg.org",
+            "account": "y"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "incoming naming an account twice",
+    "accepted": false,
+    "document": {
+      "format": 2,
+      "name": "docs",
+      "importName": "docs",
+      "homes": [
+        {
+          "provider": "github",
+          "account": "x"
+        }
+      ],
+      "org": {
+        "name": "x",
+        "accounts": [
+          {
+            "provider": "github",
+            "account": "x"
+          }
+        ],
+        "incoming": [
+          {
+            "provider": "github",
+            "account": "y"
+          },
+          {
+            "provider": "github",
+            "account": "y"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "incoming naming a provider without an account",
+    "accepted": false,
+    "document": {
+      "format": 2,
+      "name": "docs",
+      "importName": "docs",
+      "homes": [
+        {
+          "provider": "github",
+          "account": "x"
+        }
+      ],
+      "org": {
+        "name": "x",
+        "accounts": [
+          {
+            "provider": "github",
+            "account": "x"
+          }
+        ],
+        "incoming": [
+          {
+            "provider": "github"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "incoming naming a domain",
+    "accepted": false,
+    "document": {
+      "format": 2,
+      "name": "docs",
+      "importName": "docs",
+      "homes": [
+        {
+          "provider": "github",
+          "account": "x"
+        }
+      ],
+      "org": {
+        "name": "x",
+        "accounts": [
+          {
+            "provider": "github",
+            "account": "x"
+          }
+        ],
+        "incoming": [
+          {
+            "provider": "web",
+            "domain": "x.org"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "incoming naming a url",
+    "accepted": false,
+    "document": {
+      "format": 2,
+      "name": "docs",
+      "importName": "docs",
+      "homes": [
+        {
+          "provider": "github",
+          "account": "x"
+        }
+      ],
+      "org": {
+        "name": "x",
+        "accounts": [
+          {
+            "provider": "github",
+            "account": "x"
+          }
+        ],
+        "incoming": [
+          {
+            "url": "https://x.org/a.git"
+          }
+        ]
+      }
+    }
   }
 ]

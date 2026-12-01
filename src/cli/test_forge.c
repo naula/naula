@@ -12,7 +12,7 @@
 /**
  * A provider named `forge` whose repositories a test describes in the JSON file `NAULA_TEST_FORGE`: `{ "repos": [
  * { "number", "account", "name", "path", "default_branch"?, "archived"?, "fork_parent"?, "gone"?, "topics"?,
- * "timed_out"?, "refuse_rename"?, "topics_shown_for_reads"? } ], "log"?: [] }`, each served from the local git repository at `path`. Every write
+ * "timed_out"?, "contents_forbidden"?, "refuse_rename"?, "topics_shown_for_reads"? } ], "log"?: [] }`, each served from the local git repository at `path`. Every write
  * it takes is applied to the file and appended to `log`, and a repo it creates is a bare repository beside the file.
  * It lets a test drive the naula program end to end with no host, and exists only in a test build.
  */
@@ -135,6 +135,9 @@ static naula_status forge_read_file(void *context, const char *host, uint64_t nu
     const cJSON *repo = by_number(number, refusal, &status);
     if (repo == NULL) {
         return status;
+    }
+    if (flag_of(repo, "contents_forbidden")) {
+        return refuse(refusal, NAULA_REFUSED, "forbidden_or_rate_limited", "forbidden");
     }
     char *object = cli_format("%s:%s", ref == NULL ? "HEAD" : ref, path);
     if (object == NULL) {

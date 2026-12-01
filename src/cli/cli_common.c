@@ -18,7 +18,8 @@ static const char usage_text[] =
     "  sync [<org>]                         bring hosts to each repo.json, clone, relink\n"
     "  clone <home | id --at <place>...>    clone a repo into its repos/<12 hex> folder\n"
     "  resolve <id> --at <place>...         print the homes that speak for an id\n"
-    "  check [--repo <dir>] [--previous <commit>]   the gate a repo passes before it is pushed\n"
+    "  check [--repo <dir>] [--home <place>] [--ref <ref>] [--previous <commit>]   the gate a change passes,\n"
+    "                                       judged against the tip the place had before the push\n"
     "  siblings [--repo <dir>]              clone every dependency at its commit into siblings/\n"
     "  new <org> <name> [--project <p>]     create a repo with its file, every home and its link\n"
     "  adopt [--repo <dir>] [--fork-id <hex>]   write repo.json format 2 for a repo in place\n"
@@ -74,6 +75,8 @@ static const option_spec value_options[] = {
     {"--root", CLI_ALLOW_ROOT},
     {"--repo", CLI_ALLOW_REPO},
     {"--previous", CLI_ALLOW_PREVIOUS},
+    {"--home", CLI_ALLOW_HOME},
+    {"--ref", CLI_ALLOW_REF},
     {"--accept-rewrite", CLI_ALLOW_ACCEPT},
     {"--accept-home", CLI_ALLOW_ACCEPT},
     {"--project", CLI_ALLOW_PROJECT},
@@ -110,6 +113,10 @@ static int take_value(const char *command, const char *name, const char *value, 
         arguments->repo = value;
     } else if (strcmp(name, "--previous") == 0) {
         arguments->previous = value;
+    } else if (strcmp(name, "--home") == 0) {
+        arguments->home = value;
+    } else if (strcmp(name, "--ref") == 0) {
+        arguments->ref = value;
     } else if (strcmp(name, "--project") == 0) {
         arguments->project = value;
     } else if (strcmp(name, "--fork-id") == 0) {

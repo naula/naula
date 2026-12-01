@@ -4,6 +4,7 @@
 #include "naula/id.h"
 #include "naula/memory.h"
 #include "repo_file_internal.h"
+#include "repo_file_naming.h"
 #include "repo_file_rules.h"
 
 static const char *const REFERENCE_FIX =
@@ -279,6 +280,91 @@ static naula_status read_suborgs(const cJSON *suborgs, const member_path *path, 
     return status;
 }
 
+static naula_status read_adoption(const cJSON *adoption, const member_path *path, naula_org_declaration *org,
+                                  naula_refusal *refusal) {
+    if (!cJSON_IsString(adoption) || adoption->valuestring == NULL || strcmp(adoption->valuestring, "required") != 0) {
+        return repo_file_refuse(refusal, path, "write \"adoption\": \"required\", or leave adoption out",
+                                "is not \"required\"");
+    }
+    org->adoption_required = 1;
+    return NAULA_OK;
+}
+
+static int is_listed_earlier(const cJSON *list, const cJSON *item) {
+    for (const cJSON *earlier = list->child; earlier != item; earlier = earlier->next) {
+        if (strcmp(earlier->valuestring, item->valuestring) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static const char *const INCOMING_FIX =
+    "list the ids (git:<hex>) of the repos this org agrees to receive, and the accounts "
+    "({ \"provider\", \"account\" }) no org holds that its repos may name, each once";
+
+static int is_same_account(const naula_home *left, const naula_home *right) {
+    return strcmp(left->provider, right->provider) == 0 && strcmp(left->account, right->account) == 0 &&
+           ((left->host == NULL && right->host == NULL) ||
+            (left->host != NULL && right->host != NULL && strcmp(left->host, right->host) == 0));
+}
+
+static naula_status read_incoming_id(const cJSON *incoming, const cJSON *item, const member_path *path,
+                                     naula_org_declaration *org, naula_refusal *refusal) {
+    if (item->valuestring == NULL || !repo_file_is_org_reference_id(item->valuestring)) {
+        return repo_file_refuse(refusal, path, INCOMING_FIX, "is not a repo's id");
+    }
+    if (is_listed_earlier(incoming, item)) {
+        return repo_file_refuse(refusal, path, INCOMING_FIX, "repeats an entry listed before it");
+    }
+    org->incoming[org->incoming_count] = naula_memory_duplicate_text(item->valuestring);
+    return org->incoming[org->incoming_count++] == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+}
+
+static naula_status read_incoming_account(const cJSON *item, const member_path *path, naula_org_declaration *org,
+                                          naula_refusal *refusal) {
+    naula_home *account = &org->incoming_accounts[org->incoming_account_count++];
+    naula_status status = read_account(item, path, account, refusal);
+    if (status == NAULA_OK && account->account == NULL) {
+        return repo_file_refuse(refusal, path, INCOMING_FIX, "names no account");
+    }
+    for (size_t index = 0; status == NAULA_OK && index + 1 < org->incoming_account_count; index++) {
+        if (is_same_account(&org->incoming_accounts[index], account)) {
+            return repo_file_refuse(refusal, path, INCOMING_FIX, "repeats an entry listed before it");
+        }
+    }
+    return status;
+}
+
+static naula_status read_incoming(const cJSON *incoming, const member_path *path, naula_org_declaration *org,
+                                  naula_refusal *refusal) {
+    if (!cJSON_IsArray(incoming)) {
+        return repo_file_refuse(refusal, path, INCOMING_FIX, "is not a list");
+    }
+    size_t count = (size_t)cJSON_GetArraySize(incoming);
+    if (count == 0) {
+        return repo_file_refuse(refusal, path, INCOMING_FIX, "is empty; leave incoming out instead");
+    }
+    org->incoming = repo_file_allocate_array(count, sizeof *org->incoming);
+    org->incoming_accounts = repo_file_allocate_array(count, sizeof *org->incoming_accounts);
+    if (org->incoming == NULL || org->incoming_accounts == NULL) {
+        return NAULA_OUT_OF_MEMORY;
+    }
+    size_t index = 0;
+    naula_status status = NAULA_OK;
+    for (const cJSON *item = incoming->child; item != NULL && status == NAULA_OK; item = item->next, index++) {
+        member_path item_path = member_path_index(path, index);
+        if (cJSON_IsString(item)) {
+            status = read_incoming_id(incoming, item, &item_path, org, refusal);
+        } else if (cJSON_IsObject(item)) {
+            status = read_incoming_account(item, &item_path, org, refusal);
+        } else {
+            status = repo_file_refuse(refusal, &item_path, INCOMING_FIX, "is neither a repo's id nor an account");
+        }
+    }
+    return status;
+}
+
 typedef naula_status (*org_member_reader)(const cJSON *member, const member_path *path, naula_org_declaration *org,
                                           naula_refusal *refusal);
 
@@ -330,6 +416,15 @@ naula_status repo_file_read_org(const cJSON *json, const member_path *path, cons
     }
     if (status == NAULA_OK) {
         status = read_optional(json, path, "suborgs", read_suborgs, org, refusal);
+    }
+    if (status == NAULA_OK) {
+        status = read_optional(json, path, "naming", repo_file_read_naming, org, refusal);
+    }
+    if (status == NAULA_OK) {
+        status = read_optional(json, path, "adoption", read_adoption, org, refusal);
+    }
+    if (status == NAULA_OK) {
+        status = read_optional(json, path, "incoming", read_incoming, org, refusal);
     }
     if (status == NAULA_OK) {
         status = read_optional(json, path, "hold", read_hold, org, refusal);

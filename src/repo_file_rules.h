@@ -74,6 +74,7 @@ extern const size_t REPO_FILE_RULE_COUNT;
 #define REPO_FILE_ORG_MEMBERSHIP "/definitions/orgMembership"
 #define REPO_FILE_ORG_REFERENCE "/definitions/orgReference"
 #define REPO_FILE_SUBORG "/definitions/suborg"
+#define REPO_FILE_NAMING "/definitions/naming"
 
 /** Whether the object at `object_location` (empty for the file itself) names `name` under its `properties`. */
 int repo_file_rules_allow_member(const char *object_location, const char *name);

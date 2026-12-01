@@ -27,6 +27,46 @@
       "shared": "What any spisor application uses.",
       "platform": "The Java server side."
     },
+    "naming": {
+      "lowercaseWords": true,
+      "roles": {
+        "loader": "loader",
+        "reference": "stub"
+      },
+      "abbreviations": [
+        "libs",
+        "ctl"
+      ],
+      "abbreviationEndings": [
+        "ctl"
+      ],
+      "retired": [
+        "hub"
+      ],
+      "retiredPrefixes": [
+        "core-"
+      ],
+      "sharedNames": [
+        "docs",
+        "library"
+      ],
+      "unique": true,
+      "shared": [
+        "shared"
+      ],
+      "applications": [
+        "platform",
+        "forebay"
+      ]
+    },
+    "adoption": "required",
+    "incoming": [
+      "git:149922759dd0000000000000000000000000000a",
+      {
+        "provider": "github",
+        "account": "personal"
+      }
+    ],
     "suborgs": {
       "forebay": {
         "accounts": [
@@ -38,6 +78,10 @@
         "rules": "forebay/CLAUDE.md",
         "projects": {
           "apps": "The client applications."
+        },
+        "naming": {
+          "retired": [],
+          "unique": false
         }
       }
     }
