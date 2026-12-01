@@ -142,41 +142,139 @@ static void judge_replaced(check_run *run, const char *previous) {
               previous, run->base[0] != '\0' ? "their merge base" : "no merge base, since they share none");
 }
 
-/** The tip of the place's working branch fetched into `tip`: `development` where it exists, else its default. */
-static int fetch_working_branch(check_run *run, char tip[65]) {
-    const naula_repository *place = &run->home_repository;
-    const char *branches[] = {"development", place->default_branch};
-    for (size_t index = 0; index < 2; index++) {
-        naula_refusal refusal = cli_fresh_refusal();
-        if (branches[index] != NULL &&
-            check_git_fetch_branch(run->repository, place->clone_url, branches[index], tip, &refusal) == NAULA_OK) {
+#define SERVED_BRANCH_LIMIT 256
+
+/** A branch the place serves and its tip, as `git ls-remote` answered them. */
+typedef struct served_branch {
+    char name[256];
+    char tip[65];
+} served_branch;
+
+/** The branch `--ref` names, `refs/heads/` dropped; NULL when the pushed ref is unknown. */
+static const char *pushed_branch(const check_run *run) {
+    const char *ref = run->arguments->ref;
+    if (ref == NULL) {
+        return NULL;
+    }
+    return strncmp(ref, "refs/heads/", 11) == 0 ? ref + 11 : ref;
+}
+
+/** Every branch the place serves but the pushed one, into `branches`; -1 when the place's branches cannot be read. */
+static int read_other_branches(check_run *run, served_branch *branches) {
+    char *served = check_git_served_branches(run->repository, run->home_repository.clone_url);
+    if (served == NULL) {
+        return -1;
+    }
+    const char *pushed = pushed_branch(run);
+    int count = 0;
+    for (const char *line = served; *line != '\0' && count < SERVED_BRANCH_LIMIT;) {
+        size_t length = strcspn(line, "\r\n");
+        const char *tab = memchr(line, '\t', length);
+        size_t tip_length = tab == NULL ? 0 : (size_t)(tab - line);
+        const char *ref = tab == NULL ? NULL : tab + 1;
+        size_t ref_length = tab == NULL ? 0 : length - tip_length - 1;
+        if ((tip_length == 40 || tip_length == 64) && ref_length > 11 && strncmp(ref, "refs/heads/", 11) == 0 &&
+            ref_length - 11 < sizeof branches[count].name) {
+            served_branch *branch = &branches[count];
+            snprintf(branch->tip, sizeof branch->tip, "%.*s", (int)tip_length, line);
+            snprintf(branch->name, sizeof branch->name, "%.*s", (int)(ref_length - 11), ref + 11);
+            count += pushed == NULL || strcmp(branch->name, pushed) != 0;
+        }
+        line += length;
+        line += strspn(line, "\r\n");
+    }
+    naula_memory_release(served);
+    return count;
+}
+
+/** Whether the clone holds `branch`'s tip, fetching it from the place when it does not. */
+static int holds_branch(check_run *run, const served_branch *branch) {
+    if (check_git_has_commit(run->repository, branch->tip)) {
+        return 1;
+    }
+    char fetched[65];
+    naula_refusal refusal = cli_fresh_refusal();
+    return check_git_fetch_branch(run->repository, run->home_repository.clone_url, branch->name, fetched,
+                                  &refusal) == NAULA_OK &&
+           check_git_has_commit(run->repository, branch->tip);
+}
+
+/** The base where the change's tip is a commit another branch of the place already serves: nothing new is pushed. */
+static int base_already_served(check_run *run, const served_branch *branches, int count) {
+    for (int index = 0; index < count; index++) {
+        char base[65];
+        if (holds_branch(run, &branches[index]) &&
+            check_git_is_ancestor(run->repository, "HEAD", branches[index].tip) &&
+            check_git_merge_base(run->repository, branches[index].tip, "HEAD", base)) {
+            take_base(run, base);
+            check_add(&run->findings, CHECK_NOTE, "base-reconstructed", NULL,
+                      "no previous tip was held and the place already serves the change's tip on %s, so nothing new "
+                      "is pushed",
+                      branches[index].name);
             return 1;
         }
     }
     return 0;
 }
 
+static int names_branch(const char *name, const char *wanted) {
+    return wanted != NULL && strcmp(name, wanted) == 0;
+}
+
+/** The base where the change meets another branch: the working branch first, `development` else the default. */
+static int base_from_a_branch(check_run *run, const served_branch *branches, int count) {
+    const char *order[] = {"development", run->home_repository.default_branch, NULL};
+    for (size_t pass = 0; pass < 3; pass++) {
+        for (int index = 0; index < count; index++) {
+            const served_branch *branch = &branches[index];
+            int wanted = pass == 2 ? !names_branch(branch->name, order[0]) && !names_branch(branch->name, order[1])
+                                   : names_branch(branch->name, order[pass]);
+            char base[65];
+            if (wanted && holds_branch(run, branch) &&
+                check_git_merge_base(run->repository, branch->tip, "HEAD", base)) {
+                take_base(run, base);
+                check_add(&run->findings, CHECK_NOTE, "base-reconstructed", NULL,
+                          "no previous tip was held, so the base is %s, where the change meets %s on the place", base,
+                          branch->name);
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
 /**
- * With no previous tip to hold (`--previous` all zeros, absent or gone), the base is where the change meets the
- * place's working branch. Where that is the change's own tip, as on the first push to a new repository, there is no
- * base and the change is judged as a first version.
+ * With no previous tip to hold (`--previous` all zeros or absent, or a named tip that cannot be held), the base comes
+ * from the branches the place serves other than the pushed one (`--ref`): the change's own tip where one of them
+ * already holds it, else where the change meets the working branch, else another branch. Only a place serving no
+ * branch but the pushed one, as on the first push to a new repository, makes the change a first version.
  */
 static void reconstruct_base(check_run *run, cli_context *context) {
-    char tip[65];
-    char base[65];
-    int fetched = context != NULL && run->home_known && run->home_repository.clone_url != NULL &&
-                  fetch_working_branch(run, tip);
-    if (fetched && check_git_merge_base(run->repository, tip, "HEAD", base) &&
-        !check_git_is_ancestor(run->repository, "HEAD", base)) {
-        take_base(run, base);
-        check_add(&run->findings, CHECK_NOTE, "base-reconstructed", NULL,
-                  "no previous tip was held, so the base is %s, where the change meets the branch the place serves",
-                  base);
+    if (context == NULL || !run->home_known || run->home_repository.clone_url == NULL) {
+        check_add(&run->findings, CHECK_NOTE, "first-version", NULL,
+                  "no previous tip was held and no place was read, so the change is judged as a first version");
         return;
     }
-    check_add(&run->findings, CHECK_NOTE, "first-version", NULL,
-              "no previous tip was held and the change meets no branch of the place before its own tip, so it is "
-              "judged as a first version");
+    served_branch *branches = naula_memory_allocate(SERVED_BRANCH_LIMIT * sizeof *branches);
+    if (branches == NULL) {
+        run->findings.out_of_memory = 1;
+        return;
+    }
+    int count = read_other_branches(run, branches);
+    if (count < 0) {
+        check_add(&run->findings, CHECK_WARNING, "base-unread", NULL,
+                  "no previous tip was held and the branches the place serves could not be read, so the change is "
+                  "judged as a first version");
+    } else if (count == 0) {
+        check_add(&run->findings, CHECK_NOTE, "first-version", NULL,
+                  "no previous tip was held and the place serves no branch but the pushed one, so the change is "
+                  "judged as a first version");
+    } else if (!base_already_served(run, branches, count) && !base_from_a_branch(run, branches, count)) {
+        check_add(&run->findings, CHECK_NOTE, "first-version", NULL,
+                  "no previous tip was held and the change shares no history with any other branch of the place, so "
+                  "it is judged as a first version");
+    }
+    naula_memory_release(branches);
 }
 
 void check_find_base(check_run *run, cli_context *context) {
@@ -430,10 +528,17 @@ static void add_base_accounts(const naula_repo_file *file, check_accounts *accou
     }
 }
 
+/** Whether the place the change was pushed to is no home its base states: a copy, judged by its own org alone. */
+static int is_a_copy(const check_run *run) {
+    check_account home = {run->home.provider, run->home.host, run->home_repository.account};
+    return run->home_known && run->has_base_file && !run->has_replaced_file && run->base_file.home_count > 0 &&
+           !states_account(&run->base_file, &home);
+}
+
 /**
  * The orgs whose naming applies (spec 8.2, 12.3 step 3): those holding the account of `--home`, of every home the
- * base or the replaced tip states, and of every home the change proposes. The change's text can add an org, never
- * remove one. With no place known every account is read as strictly as the place's would be.
+ * base or the replaced tip states (none for a copy), and of every home the change proposes. The change's text can add
+ * an org, never remove one. With no place known every account is read as strictly as the place's would be.
  */
 void check_read_orgs(check_run *run, cli_context *context) {
     org_reading reading = {run->has_file ? run->file.member_of : NULL, run->has_file ? &run->file.metadata : NULL,
@@ -455,7 +560,8 @@ void check_read_orgs(check_run *run, cli_context *context) {
     if (run->has_replaced_file) {
         add_base_accounts(&run->replaced_file, &stated);
     }
-    for (size_t index = 0; index < stated.count; index++) {
+    int copy = is_a_copy(run);
+    for (size_t index = 0; !copy && index < stated.count; index++) {
         if (check_is_home_account(run, &stated.items[index])) {
             continue;
         }
@@ -478,13 +584,10 @@ void check_read_orgs(check_run *run, cli_context *context) {
         check_add(&run->findings, CHECK_NOTE, "org-unheld", NULL,
                   "no account of the repo is known, so no org's naming was read and only the name's shape is checked");
     }
-    if (run->home_known && run->has_base_file && !run->has_replaced_file) {
-        check_account home = {run->home.provider, run->home.host, run->home_repository.account};
-        if (run->base_file.home_count > 0 && !states_account(&run->base_file, &home)) {
-            check_add(&run->findings, CHECK_NOTE, "not-a-home", NULL,
-                      "the place the change was pushed to is not a home its base states, so it is a copy and is "
-                      "judged by its own account's org");
-        }
+    if (copy) {
+        check_add(&run->findings, CHECK_NOTE, "not-a-home", NULL,
+                  "the place the change was pushed to is not a home its base states, so it is a copy and is judged "
+                  "by its own account's org alone");
     }
 }
 

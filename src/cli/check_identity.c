@@ -110,8 +110,11 @@ static void fork_unverifiable(check_run *run, const char *why) {
               "whether the original holds the stated id %s could not be judged: %s", run->file.id, why);
 }
 
-/** The places of the original's newest version's homes, the pushed place left out, into `places`. */
-static size_t original_places(original_versions *versions, naula_place *places, size_t capacity) {
+/**
+ * The places of the original's newest version's homes, the pushed place left out, into `places`; `unread` counts
+ * the listed homes whose number could not be read.
+ */
+static size_t original_places(original_versions *versions, naula_place *places, size_t capacity, size_t *unread) {
     size_t count = 0;
     const naula_repo_file *newest = &versions->newest;
     for (size_t index = 0; index < newest->home_count && count < capacity; index++) {
@@ -120,6 +123,7 @@ static size_t original_places(original_versions *versions, naula_place *places, 
             continue;
         }
         uint64_t number = number_of(versions, home, newest->name);
+        *unread += number == 0;
         if (number != 0 && !is_home_number(versions->run, home, number)) {
             memset(&places[count], 0, sizeof places[count]);
             places[count].size = sizeof places[count];
@@ -166,7 +170,12 @@ static int original_holds(check_run *run, cli_context *context, const naula_reso
 static void judge_against_the_original(original_versions *versions) {
     check_run *run = versions->run;
     naula_place places[16];
-    size_t count = versions->has_newest ? original_places(versions, places, 16) : 0;
+    size_t unread = 0;
+    size_t count = versions->has_newest ? original_places(versions, places, 16, &unread) : 0;
+    if (count == 0 && unread > 0) {
+        fork_unverifiable(run, "the number of a home the original lists could not be read");
+        return;
+    }
     if (count == 0) {
         check_add(&run->findings, CHECK_NOTE, "fork-unwitnessed", NULL,
                   "no home of the original but the place the change was pushed to is listed, so whether the original "
@@ -186,7 +195,11 @@ static void judge_against_the_original(original_versions *versions) {
         }
         return;
     }
-    if (original_holds(run, versions->context, &resolution, run->file.id + 4) == 1) {
+    int held = original_holds(run, versions->context, &resolution, run->file.id + 4);
+    if (held == 0 && unread > 0) {
+        fork_unverifiable(run, "the number of a home the original lists could not be read");
+    }
+    if (held == 1) {
         check_add(&run->findings, CHECK_ERROR, "fork-id-in-original",
                   "state the fork's own first commit on its first-parent line, one the original does not hold",
                   "the stated id %s is a commit the original holds at its true tip", run->file.id);

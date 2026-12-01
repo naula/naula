@@ -92,6 +92,11 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         a_rename_is_found_under_the_name_it_starts_from
         a_home_the_push_admits_is_still_proposed
         an_ordinary_push_with_a_home_in_another_org_passes
+        a_new_branch_at_the_working_tip_proposes_nothing
+        a_new_branch_at_the_working_tip_with_an_unheard_other_home_passes
+        a_new_branch_with_a_commit_meets_the_working_branch
+        a_copy_reads_only_its_own_org
+        an_unreadable_home_of_the_original_is_unverifiable
         a_force_push_whose_previous_tip_is_gone_is_warned
         a_force_push_dropping_the_file_is_refused_when_the_previous_tip_is_fetched
         a_red_push_proposing_a_home_becomes_the_next_push_base

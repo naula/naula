@@ -178,6 +178,9 @@ int check_git_merge_base(const char *repository, const char *left, const char *r
 naula_status check_git_fetch_commit(const char *repository, const char *url, const char *commit,
                                     naula_refusal *refusal);
 
+/** `git ls-remote --heads` of the clone url `url`, one `<commit>\t<ref>` per line; NULL when git failed. */
+char *check_git_served_branches(const char *repository, const char *url);
+
 /** Fetches `branch` of the clone url `url` into the clone without touching any of its refs, answering its tip. */
 naula_status check_git_fetch_branch(const char *repository, const char *url, const char *branch, char tip[65],
                                     naula_refusal *refusal);

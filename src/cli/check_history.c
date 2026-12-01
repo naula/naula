@@ -146,6 +146,18 @@ naula_status check_git_fetch_commit(const char *repository, const char *url, con
     return status;
 }
 
+char *check_git_served_branches(const char *repository, const char *url) {
+    const char *arguments[] = {"ls-remote", "--heads", "--", url, NULL};
+    naula_run_result result;
+    if (!run_git(repository, arguments, &result)) {
+        return NULL;
+    }
+    char *branches = result.output;
+    result.output = NULL;
+    naula_run_result_release(&result);
+    return branches;
+}
+
 naula_status check_git_fetch_branch(const char *repository, const char *url, const char *branch, char tip[65],
                                     naula_refusal *refusal) {
     char *refspec = cli_format("refs/heads/%s", branch);

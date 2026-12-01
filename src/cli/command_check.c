@@ -587,8 +587,8 @@ static int finish(check_run *run) {
 int cli_command_check(int count, char **values) {
     cli_arguments arguments;
     if (!cli_parse_arguments("check", count, values,
-                             CLI_ALLOW_REPO | CLI_ALLOW_PREVIOUS | CLI_ALLOW_HOME | CLI_ALLOW_JSON | CLI_ALLOW_OFFLINE |
-                                 CLI_ALLOW_ACCEPT,
+                             CLI_ALLOW_REPO | CLI_ALLOW_PREVIOUS | CLI_ALLOW_HOME | CLI_ALLOW_REF | CLI_ALLOW_JSON |
+                                 CLI_ALLOW_OFFLINE | CLI_ALLOW_ACCEPT,
                              0, 0, &arguments)) {
         return CLI_USAGE;
     }
