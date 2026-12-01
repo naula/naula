@@ -124,6 +124,28 @@ int check_git_ever_adopted(const char *repository, const char *tip) {
     return search.found[0] != '\0';
 }
 
+int check_git_merge_base(const char *repository, const char *left, const char *right, char base[65]) {
+    const char *arguments[] = {"merge-base", "--end-of-options", left, right, NULL};
+    naula_run_result result;
+    if (!run_git(repository, arguments, &result)) {
+        return 0;
+    }
+    int read = read_commit_line(result.output, base);
+    naula_run_result_release(&result);
+    return read;
+}
+
+naula_status check_git_fetch_commit(const char *repository, const char *url, const char *commit,
+                                    naula_refusal *refusal) {
+    const char *fetch[] = {"fetch", "--quiet", "--no-tags", "--end-of-options", url, commit, NULL};
+    naula_run_result result;
+    naula_status status = cli_git(repository, fetch, &result, refusal);
+    if (status == NAULA_OK) {
+        naula_run_result_release(&result);
+    }
+    return status;
+}
+
 naula_status check_git_fetch_branch(const char *repository, const char *url, const char *branch, char tip[65],
                                     naula_refusal *refusal) {
     char *refspec = cli_format("refs/heads/%s", branch);

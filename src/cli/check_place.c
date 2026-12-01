@@ -8,8 +8,6 @@
 static const char *const UNREAD_FIX = "run the check again once the place answers";
 static const char *const HOME_FIX =
     "pass --home as the place the change was pushed to, github:${{ github.repository_id }} in CI";
-static const char *const WITNESS_FIX = "name another admitted home with --at, or keep a second home that serves the "
-                                       "repo, so a place independent of the push can witness it";
 
 /** CI's `before` for a branch that did not exist yet: forty or sixty-four zeros, meaning there is no previous tip. */
 static int names_no_commit(const char *commit) {
@@ -17,61 +15,13 @@ static int names_no_commit(const char *commit) {
     return (length == 40 || length == 64) && strspn(commit, "0") == length;
 }
 
-static int same_place(const naula_place *left, const naula_place *right) {
-    return left->kind == NAULA_HOME_PROVIDER && right->kind == NAULA_HOME_PROVIDER && left->number == right->number &&
-           left->provider != NULL && right->provider != NULL && strcmp(left->provider, right->provider) == 0 &&
-           ((left->host == NULL && right->host == NULL) ||
-            (left->host != NULL && right->host != NULL && strcmp(left->host, right->host) == 0));
+int check_is_home_account(const check_run *run, const check_account *account) {
+    check_account home = {run->home.provider, run->home.host, run->home_repository.account};
+    return run->home_known && check_same_account(&home, account);
 }
 
-int check_is_home(const check_run *run, const naula_place *place) {
-    return run->has_home && same_place(place, &run->home);
-}
-
-int check_add_place(place_list *places, const naula_place *place) {
-    for (size_t index = 0; index < places->count; index++) {
-        if (same_place(&places->items[index], place)) {
-            return 1;
-        }
-    }
-    if (places->count == places->capacity) {
-        size_t capacity = places->capacity == 0 ? 8 : places->capacity * 2;
-        naula_place *grown = naula_memory_allocate(capacity * sizeof *grown);
-        if (grown == NULL) {
-            return 0;
-        }
-        if (places->count > 0) {
-            memcpy(grown, places->items, places->count * sizeof *grown);
-        }
-        naula_memory_release(places->items);
-        places->items = grown;
-        places->capacity = capacity;
-    }
-    places->items[places->count++] = *place;
-    return 1;
-}
-
-void check_place_list_release(place_list *places, int owned) {
-    for (size_t index = 0; owned && index < places->count; index++) {
-        naula_place_release(&places->items[index]);
-    }
-    naula_memory_release(places->items);
-    memset(places, 0, sizeof *places);
-}
-
-void check_unwitnessed(check_run *run, const char *what) {
-    if (run->unwitnessed_reported) {
-        return;
-    }
-    run->unwitnessed_reported = 1;
-    check_add(&run->findings, CHECK_ERROR, "unwitnessed-change", WITNESS_FIX,
-              "the change %s, and no admitted home but the place it was pushed to answered, so nothing independent "
-              "of the push can judge it",
-              what);
-}
-
-/** Parses `text` as a numbered provider place into `places`, owning its texts; 0 for text that names none. */
-static int add_parsed_place(check_run *run, const char *text, naula_place *parsed) {
+/** Parses `text` as a numbered provider place into `parsed`, owning its texts; 0 for text that names none. */
+static int parse_place(check_run *run, const char *text, naula_place *parsed) {
     memset(parsed, 0, sizeof *parsed);
     parsed->size = sizeof *parsed;
     naula_refusal refusal = cli_fresh_refusal();
@@ -87,50 +37,15 @@ static int add_parsed_place(check_run *run, const char *text, naula_place *parse
     return 1;
 }
 
-static void add_known(check_run *run, const char *text) {
-    naula_place parsed;
-    if (!add_parsed_place(run, text, &parsed)) {
-        return;
-    }
-    size_t before = run->known.count;
-    if (!check_add_place(&run->known, &parsed)) {
-        run->findings.out_of_memory = 1;
-    }
-    if (run->known.count == before) {
-        naula_place_release(&parsed);
-    }
-}
-
-static void read_home(check_run *run, const char *text) {
-    run->has_home = add_parsed_place(run, text, &run->home);
-    if (!run->has_home) {
-        check_add(&run->findings, CHECK_ERROR, "home-mismatch", HOME_FIX,
-                  "the place %s names no provider repository by its number", text);
-    }
-}
-
-/**
- * The place the change was pushed to: `--home`, else the first place the clone's `naula-at` keeps; and the places
- * known beside it: every `naula-at` place and every `--at`.
- */
+/** The place the change was pushed to: `--home`, else the first place the clone's `naula-at` keeps. */
 void check_find_places(check_run *run) {
     char *kept = check_git_naula_at(run->repository);
     char first[256] = "";
-    for (const char *line = kept; line != NULL && *line != '\0';) {
-        size_t length = strcspn(line, "\r\n");
-        char text[256];
-        snprintf(text, sizeof text, "%.*s", (int)(length < 255 ? length : 255), line);
-        if (first[0] == '\0') {
-            snprintf(first, sizeof first, "%s", text);
-        }
-        add_known(run, text);
-        line += length;
-        line += strspn(line, "\r\n");
+    if (kept != NULL) {
+        size_t length = strcspn(kept, "\r\n");
+        snprintf(first, sizeof first, "%.*s", (int)(length < 255 ? length : 255), kept);
     }
     naula_memory_release(kept);
-    for (size_t index = 0; index < run->arguments->at_count; index++) {
-        add_known(run, run->arguments->at[index]);
-    }
     const char *home = run->arguments->home != NULL ? run->arguments->home : first[0] != '\0' ? first : NULL;
     if (home == NULL) {
         check_add(&run->findings, CHECK_NOTE, "home-unknown", HOME_FIX,
@@ -138,7 +53,11 @@ void check_find_places(check_run *run) {
                   "its file states are read for naming only and nothing is judged as a step of a home's custody");
         return;
     }
-    read_home(run, home);
+    run->has_home = parse_place(run, home, &run->home);
+    if (!run->has_home) {
+        check_add(&run->findings, CHECK_ERROR, "home-mismatch", HOME_FIX,
+                  "the place %s names no provider repository by its number", home);
+    }
 }
 
 /**
@@ -192,108 +111,96 @@ uint64_t check_find_number(cli_context *context, const naula_home *home, const c
     return number;
 }
 
-static naula_status resolve_from(check_run *run, cli_context *context, const place_list *witnesses, const char *id,
-                                 naula_refusal *refusal) {
-    naula_reference reference = {sizeof reference, (char *)id, NULL, witnesses->items, witnesses->count};
-    return cli_resolve(context, &reference, &run->truth, refusal);
+static void take_base(check_run *run, const char *commit) {
+    snprintf(run->base, sizeof run->base, "%s", commit);
+    run->has_base_file = check_git_file_at(run->repository, commit, &run->base_file);
 }
 
-static void report_unheard(check_run *run) {
-    for (size_t index = 0; index < run->truth.verdict_count; index++) {
-        const naula_verdict *verdict = &run->truth.verdicts[index];
-        if (check_is_home(run, &verdict->home)) {
-            continue;
-        }
-        if (strcmp(verdict->code, "home-unheard") == 0) {
-            char *text = naula_place_text(&verdict->home);
-            check_add(&run->findings, CHECK_WARNING, "home-unheard", NULL,
-                      "the admitted home %s could not be heard, and custody went on without it: %s",
-                      text == NULL ? "(unnamed)" : text, verdict->detail);
-            naula_memory_release(text);
-        } else if (verdict->admitted) {
-            run->witnessed = 1;
-        }
+/** Fetches `previous` from the place when the clone lacks it, as CI's checkout lacks a tip a force push replaced. */
+static int hold_previous(check_run *run, cli_context *context, const char *previous) {
+    if (check_git_has_commit(run->repository, previous)) {
+        return 1;
     }
+    if (context == NULL || !run->home_known || run->home_repository.clone_url == NULL) {
+        return 0;
+    }
+    naula_refusal refusal = cli_fresh_refusal();
+    return check_git_fetch_commit(run->repository, run->home_repository.clone_url, previous, &refusal) == NAULA_OK &&
+           check_git_has_commit(run->repository, previous);
 }
 
-/** Fetches the witnessed true tip into the clone, so the change's new commits are those it does not reach. */
-static void hold_true_tip(check_run *run) {
-    const naula_repository *serving = cli_serving_repository(&run->truth);
-    const char *branches[] = {"development", serving == NULL ? NULL : serving->default_branch};
-    for (size_t index = 0; serving != NULL && index < 2 && !run->tip_held; index++) {
-        char tip[65];
+/** A held `--previous` the tip does not fast-forward from: their merge base is the base, and the tip stays binding. */
+static void judge_replaced(check_run *run, const char *previous) {
+    snprintf(run->replaced, sizeof run->replaced, "%s", previous);
+    run->has_replaced_file = check_git_file_at(run->repository, previous, &run->replaced_file);
+    char base[65];
+    if (check_git_merge_base(run->repository, previous, "HEAD", base)) {
+        take_base(run, base);
+    }
+    check_add(&run->findings, CHECK_WARNING, "history-replaced", NULL,
+              "the change does not fast-forward from the previous tip %s, so it is judged against that tip and %s",
+              previous, run->base[0] != '\0' ? "their merge base" : "no merge base, since they share none");
+}
+
+/** The tip of the place's working branch fetched into `tip`: `development` where it exists, else its default. */
+static int fetch_working_branch(check_run *run, char tip[65]) {
+    const naula_repository *place = &run->home_repository;
+    const char *branches[] = {"development", place->default_branch};
+    for (size_t index = 0; index < 2; index++) {
         naula_refusal refusal = cli_fresh_refusal();
         if (branches[index] != NULL &&
-            check_git_fetch_branch(run->repository, serving->clone_url, branches[index], tip, &refusal) == NAULA_OK) {
-            run->tip_held = check_git_has_commit(run->repository, run->truth.true_tip);
+            check_git_fetch_branch(run->repository, place->clone_url, branches[index], tip, &refusal) == NAULA_OK) {
+            return 1;
         }
     }
-    if (!run->tip_held) {
-        run->witnessed = 0;
-        check_add(&run->findings, CHECK_NOTE, "true-tip-unheld", NULL,
-                  "the true tip %s could not be fetched from a witness, so it is not taken as a base",
-                  run->truth.true_tip);
-    }
+    return 0;
 }
 
 /**
- * The independent base (spec 12.3, rev of the review): custody from every known place except `--home`, whose own
- * history is silenced, so nothing the push brought decides what it is judged against.
+ * With no previous tip to hold (`--previous` all zeros, absent or gone), the base is where the change meets the
+ * place's working branch. Where that is the change's own tip, as on the first push to a new repository, there is no
+ * base and the change is judged as a first version.
  */
-void check_find_truth(check_run *run, cli_context *context) {
-    place_list witnesses;
-    memset(&witnesses, 0, sizeof witnesses);
-    for (size_t index = 0; index < run->known.count; index++) {
-        if (!check_is_home(run, &run->known.items[index]) && !check_add_place(&witnesses, &run->known.items[index])) {
-            run->findings.out_of_memory = 1;
-        }
-    }
-    if (witnesses.count > 0) {
-        cli_history_silence(context->history, run->has_home ? &run->home : NULL);
-        naula_refusal refusal = cli_fresh_refusal();
-        naula_status status = resolve_from(run, context, &witnesses, run->own_id, &refusal);
-        if (status != NAULA_OK && !check_is_unheard(status) && status != NAULA_OUT_OF_MEMORY &&
-            strcmp(run->own_id, run->root_id) != 0) {
-            naula_resolution_release(&run->truth);
-            refusal = cli_fresh_refusal();
-            status = resolve_from(run, context, &witnesses, run->root_id, &refusal);
-        }
-        cli_history_silence(context->history, NULL);
-        check_out_of_memory(&run->findings, status);
-        if (check_is_unheard(status)) {
-            check_add(&run->findings, CHECK_WARNING, "home-unheard", NULL,
-                      "no known place but the pushed one could be heard: %s", refusal.detail);
-        } else if (status != NAULA_OK && status != NAULA_OUT_OF_MEMORY) {
-            check_add_refusal(&run->findings, status, &refusal);
-        }
-        run->has_truth = status == NAULA_OK && run->truth.state == NAULA_CURRENT;
-    }
-    check_place_list_release(&witnesses, 0);
-    if (!run->has_truth) {
+static void reconstruct_base(check_run *run, cli_context *context) {
+    char tip[65];
+    char base[65];
+    int fetched = context != NULL && run->home_known && run->home_repository.clone_url != NULL &&
+                  fetch_working_branch(run, tip);
+    if (fetched && check_git_merge_base(run->repository, tip, "HEAD", base) &&
+        !check_git_is_ancestor(run->repository, "HEAD", base)) {
+        take_base(run, base);
+        check_add(&run->findings, CHECK_NOTE, "base-reconstructed", NULL,
+                  "no previous tip was held, so the base is %s, where the change meets the branch the place serves",
+                  base);
         return;
     }
-    for (size_t index = 0; index < run->truth.home_count; index++) {
-        run->home_admitted = run->home_admitted || check_is_home(run, &run->truth.homes[index]);
-    }
-    report_unheard(run);
-    if (run->witnessed) {
-        hold_true_tip(run);
-    }
-    if (run->home_known && !run->home_admitted) {
-        check_add(&run->findings, CHECK_NOTE, "not-a-home", NULL,
-                  "the place the change was pushed to is not admitted at the true tip its other homes serve, so it is "
-                  "a copy and is judged by its own account's org");
-    }
+    check_add(&run->findings, CHECK_NOTE, "first-version", NULL,
+              "no previous tip was held and the change meets no branch of the place before its own tip, so it is "
+              "judged as a first version");
 }
 
-/** The commits the change adds: those the held true tip does not reach, else those after a held `--previous`. */
-static void find_new_range(check_run *run) {
+void check_find_base(check_run *run, cli_context *context) {
     const char *previous = run->arguments->previous;
-    if (run->tip_held) {
-        run->new_range = cli_format("%s..HEAD", run->truth.true_tip);
-    } else if (previous != NULL && !names_no_commit(previous) && check_git_has_commit(run->repository, previous) &&
-               check_git_is_ancestor(run->repository, previous, "HEAD")) {
-        run->new_range = cli_format("%s..HEAD", previous);
+    int held = 0;
+    if (previous != NULL && !names_no_commit(previous)) {
+        held = hold_previous(run, context, previous);
+        if (held && check_git_is_ancestor(run->repository, previous, "HEAD")) {
+            take_base(run, previous);
+        } else if (held) {
+            judge_replaced(run, previous);
+        } else {
+            check_add(&run->findings, CHECK_WARNING, "previous-unheld", NULL,
+                      "the previous tip %s is neither in the clone nor served by the place, so the change is judged "
+                      "without it",
+                      previous);
+        }
+    }
+    if (!held) {
+        reconstruct_base(run, context);
+    }
+    if (run->base[0] != '\0') {
+        run->new_range = cli_format("%s..HEAD", run->base);
+        run->findings.out_of_memory = run->findings.out_of_memory || run->new_range == NULL;
     }
 }
 
@@ -338,35 +245,28 @@ static int add_proposal(proposal_list *proposals, check_account account) {
     return 1;
 }
 
-/**
- * Whether `account` is one the independent base already has: admitted at the true tip, or stated by its file, which
- * is how an admitted home that could not be heard is still known by its account; with no base, the pushed place's.
- */
-static int is_admitted_account(const check_run *run, const check_account *account) {
-    if (run->witnessed) {
-        check_accounts admitted;
-        memset(&admitted, 0, sizeof admitted);
-        check_accounts_of_resolution(&run->truth, &admitted);
-        for (size_t index = 0; index < run->truth.file.home_count; index++) {
-            const naula_home *home = &run->truth.file.homes[index];
-            if (home->kind == NAULA_HOME_PROVIDER) {
-                check_account stated = {home->provider, home->host, home->account};
-                if (check_same_account(&stated, account)) {
-                    return 1;
-                }
-            }
+static int states_account(const naula_repo_file *file, const check_account *account) {
+    for (size_t index = 0; index < file->home_count; index++) {
+        const naula_home *home = &file->homes[index];
+        check_account stated = {home->provider, home->host, home->account};
+        if (home->kind == NAULA_HOME_PROVIDER && check_same_account(&stated, account)) {
+            return 1;
         }
-        return check_accounts_hold(&admitted, account);
     }
-    check_account home = {run->home.provider, run->home.host, run->home_repository.account};
-    return run->home_known && check_same_account(&home, account);
+    return 0;
+}
+
+/** Whether `account` is one the change starts from: the pushed place's, or a home the base or replaced tip states. */
+static int is_base_account(const check_run *run, const check_account *account) {
+    return check_is_home_account(run, account) || (run->has_base_file && states_account(&run->base_file, account)) ||
+           (run->has_replaced_file && states_account(&run->replaced_file, account));
 }
 
 static void propose_from(check_run *run, const naula_repo_file *file) {
     for (size_t index = 0; index < file->home_count; index++) {
         const naula_home *home = &file->homes[index];
         check_account account = {home->provider, home->host, home->account};
-        if (home->kind == NAULA_HOME_PROVIDER && !is_admitted_account(run, &account) &&
+        if (home->kind == NAULA_HOME_PROVIDER && !is_base_account(run, &account) &&
             !add_proposal(&run->proposed, account)) {
             run->findings.out_of_memory = 1;
         }
@@ -388,11 +288,10 @@ static int propose_from_version(void *context, const char *commit) {
 }
 
 /**
- * The homes the change proposes: every provider home its tip or any version it adds states that the independent base
- * does not admit, read through every new version, merges included, never capped.
+ * The homes the change proposes: every provider home its tip or any version it adds states that the base does not,
+ * read through every new version, merges included, never capped.
  */
 void check_collect_proposals(check_run *run) {
-    find_new_range(run);
     if (run->has_file) {
         propose_from(run, &run->file);
     }
@@ -400,9 +299,6 @@ void check_collect_proposals(check_run *run) {
         char *commits = check_git_versions(run->repository, run->new_range, 0);
         check_each_commit(commits, propose_from_version, run);
         naula_memory_release(commits);
-    }
-    if (run->home_known && !run->witnessed && run->proposed.count > 0) {
-        check_unwitnessed(run, "proposes a home");
     }
 }
 
@@ -474,38 +370,107 @@ static void judge_proposal(check_run *run, const check_account *account, const c
     }
 }
 
+typedef struct org_reading {
+    const naula_reference *member_of;
+    const naula_metadata *topics;
+    const naula_metadata *served;
+} org_reading;
+
+/** Copies `finding` into `findings` at `level`, its texts duplicated. */
+static void copy_finding(check_findings *findings, const check_finding *finding) {
+    check_add(findings, finding->level, finding->code, finding->fix, "%s", finding->detail);
+    if (finding->line != NULL) {
+        check_attach_line(findings, naula_memory_duplicate_text(finding->line));
+    }
+}
+
 /**
- * The orgs whose naming applies (spec 8.2, 12.3 step 3): those holding the account of `--home`, of every home
- * admitted at the independent true tip, and of every home the change proposes. The change's text can add an org,
- * never remove one.
+ * The org of a home the base states in another account than the pushed place's. What cannot be read or trusted
+ * there is the warning `home-unheard` and never fails the check: the gate catches honest mistakes, and an ordinary
+ * push must pass whatever another account's org answers (spec 12.3).
+ */
+static void read_other_account(check_run *run, cli_context *context, const check_account *account,
+                               const org_reading *reading) {
+    check_findings *scratch = naula_memory_allocate(sizeof *scratch);
+    if (scratch == NULL) {
+        run->findings.out_of_memory = 1;
+        return;
+    }
+    memset(scratch, 0, sizeof *scratch);
+    int complete = run->naming.complete;
+    check_naming_add_account(context, &run->naming, account, reading->member_of, reading->topics, reading->served,
+                             NULL, scratch);
+    const check_finding *first_error = NULL;
+    for (size_t index = 0; index < scratch->count; index++) {
+        if (scratch->items[index].level != CHECK_ERROR) {
+            copy_finding(&run->findings, &scratch->items[index]);
+        } else if (first_error == NULL) {
+            first_error = &scratch->items[index];
+        }
+    }
+    if (first_error != NULL) {
+        run->naming.complete = complete;
+        check_add(&run->findings, CHECK_WARNING, "home-unheard", NULL,
+                  "the org holding %s account %s, a home the base states, could not be read or trusted, so its naming "
+                  "applies only as far as it was read: %s: %s",
+                  account->provider, account->account, first_error->code, first_error->detail);
+    }
+    run->findings.out_of_memory = run->findings.out_of_memory || scratch->out_of_memory;
+    check_findings_release(scratch);
+    naula_memory_release(scratch);
+}
+
+static void add_base_accounts(const naula_repo_file *file, check_accounts *accounts) {
+    for (size_t index = 0; index < file->home_count; index++) {
+        const naula_home *home = &file->homes[index];
+        if (home->kind == NAULA_HOME_PROVIDER) {
+            check_account account = {home->provider, home->host, home->account};
+            check_accounts_add(accounts, account);
+        }
+    }
+}
+
+/**
+ * The orgs whose naming applies (spec 8.2, 12.3 step 3): those holding the account of `--home`, of every home the
+ * base or the replaced tip states, and of every home the change proposes. The change's text can add an org, never
+ * remove one. With no place known every account is read as strictly as the place's would be.
  */
 void check_read_orgs(check_run *run, cli_context *context) {
-    const naula_metadata *topics = run->has_file ? &run->file.metadata : NULL;
-    const naula_metadata *served = run->has_truth ? &run->truth.file.metadata : NULL;
-    const naula_reference *member_of = run->has_file ? run->file.member_of : NULL;
+    org_reading reading = {run->has_file ? run->file.member_of : NULL, run->has_file ? &run->file.metadata : NULL,
+                           run->has_base_file ? &run->base_file.metadata : NULL};
     check_naming_chain_start(&run->naming);
     size_t read = 0;
     if (run->home_known) {
         check_account account = {run->home.provider, run->home.host, run->home_repository.account};
-        check_naming_add_account(context, &run->naming, &account, member_of, topics, served, &run->home_orgs,
-                                 &run->findings);
+        check_naming_add_account(context, &run->naming, &account, reading.member_of, reading.topics, reading.served,
+                                 &run->home_orgs, &run->findings);
         run->home_orgs_read = 1;
         read++;
     }
-    check_accounts admitted;
-    memset(&admitted, 0, sizeof admitted);
-    if (run->has_truth) {
-        check_accounts_of_resolution(&run->truth, &admitted);
+    check_accounts stated;
+    memset(&stated, 0, sizeof stated);
+    if (run->has_base_file) {
+        add_base_accounts(&run->base_file, &stated);
     }
-    for (size_t index = 0; index < admitted.count; index++) {
-        check_naming_add_account(context, &run->naming, &admitted.items[index], member_of, topics, served, NULL,
-                                 &run->findings);
+    if (run->has_replaced_file) {
+        add_base_accounts(&run->replaced_file, &stated);
+    }
+    for (size_t index = 0; index < stated.count; index++) {
+        if (check_is_home_account(run, &stated.items[index])) {
+            continue;
+        }
+        if (run->home_known) {
+            read_other_account(run, context, &stated.items[index], &reading);
+        } else {
+            check_naming_add_account(context, &run->naming, &stated.items[index], reading.member_of, reading.topics,
+                                     reading.served, NULL, &run->findings);
+        }
         read++;
     }
     for (size_t index = 0; index < run->proposed.count; index++) {
         check_account_orgs orgs;
-        check_naming_add_account(context, &run->naming, &run->proposed.items[index], member_of, topics, served,
-                                 &orgs, &run->findings);
+        check_naming_add_account(context, &run->naming, &run->proposed.items[index], reading.member_of,
+                                 reading.topics, reading.served, &orgs, &run->findings);
         judge_proposal(run, &run->proposed.items[index], &orgs);
         read++;
     }
@@ -513,34 +478,29 @@ void check_read_orgs(check_run *run, cli_context *context) {
         check_add(&run->findings, CHECK_NOTE, "org-unheld", NULL,
                   "no account of the repo is known, so no org's naming was read and only the name's shape is checked");
     }
+    if (run->home_known && run->has_base_file && !run->has_replaced_file) {
+        check_account home = {run->home.provider, run->home.host, run->home_repository.account};
+        if (run->base_file.home_count > 0 && !states_account(&run->base_file, &home)) {
+            check_add(&run->findings, CHECK_NOTE, "not-a-home", NULL,
+                      "the place the change was pushed to is not a home its base states, so it is a copy and is "
+                      "judged by its own account's org");
+        }
+    }
 }
 
-/** Whether `--previous` names a tip the change does not extend: a force push, or one the clone no longer holds. */
-static int replaces_previous(const check_run *run) {
-    const char *previous = run->arguments->previous;
-    return previous != NULL && !names_no_commit(previous) &&
-           (!check_git_has_commit(run->repository, previous) ||
-            !check_git_is_ancestor(run->repository, previous, "HEAD"));
-}
-
-/**
- * A deletion of repo.json under any id: refused where the change's history or the independent true tip carries one.
- * Without an independent base, a change that replaces the previous tip could have dropped one nothing can see.
- */
+/** A deletion of repo.json under any id: refused where the base, the replaced tip or any ancestor carries one. */
 void check_missing_file(check_run *run) {
     const char *why = NULL;
-    if (run->has_truth && run->truth.file.name != NULL) {
-        why = "the true tip its other homes serve carries one";
+    if (run->has_base_file) {
+        why = "its base carries one";
+    } else if (run->replaced[0] != '\0' && check_git_ever_adopted(run->repository, run->replaced)) {
+        why = "the previous tip it replaces carries one";
     } else if (check_git_ever_adopted(run->repository, "HEAD")) {
         why = "a commit the change reaches carries one";
     }
     if (why != NULL) {
         check_add(&run->findings, CHECK_ERROR, "repo-file-deleted", "keep the repo's repo.json",
                   "the change has no repo.json, and %s, so deleting it would shed every rule", why);
-        return;
-    }
-    if (run->home_known && !run->witnessed && replaces_previous(run)) {
-        check_unwitnessed(run, "replaces the previous tip and carries no repo.json");
         return;
     }
     for (size_t index = 0; index < run->naming.count; index++) {
@@ -555,12 +515,17 @@ void check_missing_file(check_run *run) {
               "the repo has no repo.json, so it is placed from its host alone");
 }
 
-void check_run_release_places(check_run *run) {
+void check_run_release_base(check_run *run) {
     for (size_t index = 0; index < run->versions.count; index++) {
         naula_repo_file_release(&run->versions.files[index]);
     }
     naula_memory_release(run->versions.files);
     naula_memory_release(run->proposed.items);
     naula_memory_release(run->new_range);
-    check_place_list_release(&run->known, 1);
+    if (run->has_base_file) {
+        naula_repo_file_release(&run->base_file);
+    }
+    if (run->has_replaced_file) {
+        naula_repo_file_release(&run->replaced_file);
+    }
 }

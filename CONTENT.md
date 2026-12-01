@@ -106,36 +106,43 @@ A C library and command line that lays out, identifies and renames git repos fro
   serving the true tip. `retire` archives an old home only once it is confirmed in that run (a slow one is `home-unheard`),
   is not the last admitted home, serves the file the true tip carries (`listing-not-pushed`), and every dependent under the root
   reaches another home by its `at`.
-- **`check [--repo <dir>] [--home <place>] [--at <place>]... [--previous <commit>]`** judges a change against a base
-  the change cannot write. `--home` is the place it was pushed to (`github:${{ github.repository_id }}` in CI; locally
-  the first place of the clone's `naula-at`, else the note `home-unknown`, and the homes the file states are then read
-  for naming only), matched by its number to an account and to a repository serving the change's root
-  (`home-mismatch` otherwise). The base is the true tip custody resolves from the known places, every `naula-at`
-  place and every `--at`, with `--home` silenced: the pushed place's own history is never read as a witness of its
-  own change, and the base is never taken from it. `--previous` only marks which commits are new where no true tip is
-  held; its text decides nothing. A place not admitted at the true tip is a copy (`not-a-home`, a note), and an
-  admitted home that cannot be read is `home-unheard`, a warning. **With no admitted home but `--home` answering, a
-  single-home repo among them, there is no independent base, and a change that proposes a home, states an id or
-  replaces the previous tip without a `repo.json` fails closed (`unwitnessed-change`); one that touches none of
-  those passes.** It refuses a shallow checkout (`fetch-depth: 0`) and fails as `too-many-findings` past 255
-  findings. The orgs whose `naming` applies are those holding the account of `--home`, of every admitted home, and of
-  every home the change or any version it adds proposes (a home the true tip neither admits nor states), read to the
-  root with `--full-history`: the change can add an org and never remove one. An org holds an account through its
-  declaring repo where that place itself is admitted at the repo's true tip (a mirror of it beside it is the same
-  declarer), else through the `memberOf` of the account's repos, then each parent that agrees
-  (`parent-not-listing` otherwise); a level it cannot read or trust fails the check (`naming-unverifiable`,
-  `member-of-contested`, `member-of-unlisted`, `account-held-twice`), and an account no org holds gets the name's
-  shape only (`org-unheld`). A proposed home in another org's tree is `home-unheld` unless that org lists the repo's
-  id in `incoming`; one in an account no org holds is `home-outside-orgs` unless the repo's org lists that account
-  in `incoming`, and naula writes there only with `--accept-home`. Deleting `repo.json` is `repo-file-deleted`
-  wherever the true tip or any commit the change reaches carries one, under any id; a missing file is
-  `repo-file-required` when an org declares `"adoption": "required"`, else `unadopted`. The root must be the true
-  tip's and an id the true tip states must be kept (`id-changed`); an id it does not state is judged on every run it
-  is new: on the first-parent line and not the root, held by no witness of the original at its true tip
-  (`fork-id-in-original`), and pushed to a place that never was an admitted home there (`id-changed`), an answer that
-  cannot be read failing closed (`fork-unverifiable`). A `url` home or dependency is warned (`url-home`,
-  `url-dependency`) and so is a `web` home (`web-home`). A home that holds the name is this repo when the id confirms
-  there (`name-taken`, or the warning `name-unverifiable`), and `--offline` reads no org (`naming-unread`).
+- **`check [--repo <dir>] [--home <place>] [--previous <commit>]`** catches honest mistakes in a change before it
+  lands. **It is not a security boundary against the repo's own pusher:** it runs from a workflow in the pushed repo,
+  so whoever can push can also change what it is given or drop it; custody on the reading side (`resolve`, the helper
+  and `siblings`) is the boundary. `--home` is the place the change was pushed to (`github:${{
+  github.repository_id }}` in CI; locally the first place of the clone's `naula-at`, else the note `home-unknown`, and
+  the homes the file states are then read for naming only), matched by its number to an account and to a repository
+  serving the change's root (`home-mismatch` otherwise). The change is judged against a **base**: `--previous` (CI's
+  `before`, or a pull request's base commit) when the clone holds it, fetching it from the place by its id when the
+  checkout lacks it, and the tip fast-forwards from it. When the tip does not (a force push) it says so
+  (`history-replaced`, a warning) and judges the change against their merge base and the replaced tip both. With no
+  previous tip to hold (all zeros, absent, or gone from the place: `previous-unheld`, a warning) the base is where
+  the change meets the place's working branch (`base-reconstructed`, a note); where that is the change's own tip, as on
+  a first push to a new repository, there is none and the change is a first version (`first-version`, a note). **A
+  push that failed the check still becomes the next push's base**, since the place took it: a home it proposed or an
+  id it stated is then the base's and is not judged again. It refuses a shallow checkout (`fetch-depth: 0`) and fails
+  as `too-many-findings` past 255 findings. The orgs whose `naming` applies are those holding the account of
+  `--home`, of every home the base states, and of every home the change or any version it adds proposes (a home the
+  base does not state), read to the root with `--full-history`: the change can add an org and never remove one. An
+  org holds an account through its declaring repo where that place itself is admitted at the repo's true tip (a
+  mirror of it beside it is the same declarer), else through the `memberOf` of the account's repos, then each parent
+  that agrees (`parent-not-listing` otherwise); a level it cannot read or trust fails the check (`naming-unverifiable`,
+  `member-of-contested`, `member-of-unlisted`, `account-held-twice`) for the place's own account and for a proposed
+  home, and is the warning `home-unheard` for a home the base states in another account, so an ordinary push of a repo
+  homed in several orgs passes whatever another org answers. An account no org holds gets the name's shape only
+  (`org-unheld`), and a place its base does not list as a home is a copy (`not-a-home`, a note). A proposed home in
+  another org's tree is `home-unheld` unless that org lists the repo's id in `incoming`; one in an account no org holds
+  is `home-outside-orgs` unless the repo's org lists that account in `incoming`, and naula writes there only with
+  `--accept-home`. Deleting `repo.json` is `repo-file-deleted` wherever the base, the replaced tip or any commit the
+  change reaches carries one, under any id; a missing file is `repo-file-required` when an org declares
+  `"adoption": "required"`, else `unadopted`. The root must be the base's and the replaced tip's, and an id either
+  states must be kept (`id-changed`); an id neither states is new and judged once: on the first-parent line and not
+  the root, pushed to a place no version of the original lists as a home (`id-changed`), and not held by the homes the
+  original's newest version lists (`fork-id-in-original`; an answer that cannot be read is the warning
+  `fork-unverifiable`, and an original listing no other home is the note `fork-unwitnessed`). A `url` home or
+  dependency is warned (`url-home`, `url-dependency`) and so is a `web` home (`web-home`). A home that holds the name
+  is this repo when the id confirms there (`name-taken`, or the warning `name-unverifiable`), and `--offline` reads no
+  org (`naming-unread`).
 - **The remote helper** (`git-remote-naula`, `src/helper`): git runs it for a remote written `naula::git:<hex>`, the
   form `clone` and `sync` give every checkout, keeping beside it the `at` the repo was resolved with as the remote's
   `naula-at` (a repo placed from its host alone, unadopted or archived, keeps its host's url, since the helper

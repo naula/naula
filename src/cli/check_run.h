@@ -7,13 +7,6 @@
 #include "check_internal.h"
 #include "cli.h"
 
-/** Places to resolve from. A list built by check_add_place owns nothing; check_add_parsed_place owns its texts. */
-typedef struct place_list {
-    naula_place *items;
-    size_t count;
-    size_t capacity;
-} place_list;
-
 /** The versions the change adds, kept while the homes they propose are borrowed from them. */
 typedef struct version_list {
     naula_repo_file *files;
@@ -29,11 +22,11 @@ typedef struct proposal_list {
 } proposal_list;
 
 /**
- * One run of the gate (spec 12.3). `home` is the place the change was pushed to; `known` the places the clone and
- * the caller name (its `naula-at`, `--at`). The independent base is `truth`: custody resolved from every known place
- * but `home`, whose own history is never read as a witness of its own change. `witnessed` is set when an admitted
- * home other than `home` answered; without one there is no independent base (`unwitnessed-change`). `--previous`
- * only marks which commits are new where no true tip is held; its text decides nothing.
+ * One run of the gate (spec 12.3), which catches honest mistakes and is no boundary against the repo's own pusher:
+ * custody on the reading side is. `home` is the place the change was pushed to. `base` is the commit the change is
+ * judged against: a held `--previous` the tip fast-forwards from, else their merge base with the replaced tip kept
+ * in `replaced`, else the merge base with the place's working branch; empty when there is none, which judges the
+ * change as a first version. Each `*_file` is that commit's format 2 repo.json when it carries one.
  */
 typedef struct check_run {
     const cli_arguments *arguments;
@@ -48,19 +41,18 @@ typedef struct check_run {
     int has_home;
     naula_repository home_repository;
     int home_known;
-    place_list known;
-    naula_resolution truth;
-    int has_truth;
-    int witnessed;
-    int home_admitted;
-    int tip_held;
+    char base[65];
+    naula_repo_file base_file;
+    int has_base_file;
+    char replaced[65];
+    naula_repo_file replaced_file;
+    int has_replaced_file;
     char *new_range;
     version_list versions;
     proposal_list proposed;
     check_naming_chain naming;
     check_account_orgs home_orgs;
     int home_orgs_read;
-    int unwitnessed_reported;
     check_findings findings;
 } check_run;
 
@@ -68,26 +60,20 @@ void check_add_refusal(check_findings *findings, naula_status status, const naul
 void check_out_of_memory(check_findings *findings, naula_status status);
 int check_is_unheard(naula_status status);
 
-/** Whether `place` is the place the change was pushed to. */
-int check_is_home(const check_run *run, const naula_place *place);
-
-/** Adds `place` unless its number is listed, its texts borrowed; 0 when memory ran out. */
-int check_add_place(place_list *places, const naula_place *place);
-void check_place_list_release(place_list *places, int owned);
-
 /** The number `home`'s provider answers for its account and `name`, 0 for none or no answer. */
 uint64_t check_find_number(cli_context *context, const naula_home *home, const char *name);
 
-/** The error `unwitnessed-change`, once a run, naming what needed an independent base. */
-void check_unwitnessed(check_run *run, const char *what);
+/** Whether `account` is the account of the place the change was pushed to. */
+int check_is_home_account(const check_run *run, const check_account *account);
 
 void check_find_places(check_run *run);
 void check_look_up_home(check_run *run, cli_context *context);
-void check_find_truth(check_run *run, cli_context *context);
+/** The base and the replaced tip; `context` NULL holds only what the clone already has. */
+void check_find_base(check_run *run, cli_context *context);
 void check_collect_proposals(check_run *run);
 void check_read_orgs(check_run *run, cli_context *context);
 void check_missing_file(check_run *run);
-void check_run_release_places(check_run *run);
+void check_run_release_base(check_run *run);
 
 /** The id rules of spec 12.3 step 5; `context` NULL judges only what the clone's own history can. */
 void check_identity(check_run *run, cli_context *context);

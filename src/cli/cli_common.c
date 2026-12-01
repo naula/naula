@@ -18,7 +18,7 @@ static const char usage_text[] =
     "  sync [<org>]                         bring hosts to each repo.json, clone, relink\n"
     "  clone <home | id --at <place>...>    clone a repo into its repos/<12 hex> folder\n"
     "  resolve <id> --at <place>...         print the homes that speak for an id\n"
-    "  check [--repo <dir>] [--home <place>] [--at <place>]... [--previous <commit>]   the gate a change passes,\n"
+    "  check [--repo <dir>] [--home <place>] [--previous <commit>]   the gate a change passes,\n"
     "                                       judged against the true tip the other homes serve\n"
     "  siblings [--repo <dir>]              clone every dependency at its commit into siblings/\n"
     "  new <org> <name> [--project <p>]     create a repo with its file, every home and its link\n"

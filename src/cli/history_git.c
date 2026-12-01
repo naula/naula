@@ -35,8 +35,6 @@ struct cli_history {
     size_t count;
     uint64_t time_limit;
     uint64_t byte_limit;
-    naula_place silenced;
-    int has_silenced;
 };
 
 /** What one fetch may add to the scratch repo's packs, measured while git runs and again once it is done. */
@@ -369,24 +367,11 @@ static naula_status refuse_missing(const char *ref, naula_refusal *refusal) {
  * one of its own branches reaches, never one only another home's fetch brought into the scratch repo; refused
  * `missing_commit_or_ref` for neither.
  */
-static int is_silenced(const cli_history *history, const naula_place *place) {
-    const naula_place *silenced = &history->silenced;
-    return history->has_silenced && place->number == silenced->number && place->provider != NULL &&
-           strcmp(place->provider, silenced->provider) == 0 &&
-           ((place->host == NULL && silenced->host == NULL) ||
-            (place->host != NULL && silenced->host != NULL && strcmp(place->host, silenced->host) == 0));
-}
-
 static naula_status home_revision(cli_history *history, const naula_place *place, const char *ref,
                                   fetched_home **home, char **revision, naula_refusal *refusal) {
     *revision = NULL;
     if (place->kind != NAULA_HOME_PROVIDER || place->number == 0) {
         return refuse_unreadable(place, refusal);
-    }
-    if (is_silenced(history, place)) {
-        naula_refuse(refusal, "home-silenced", "judge the change from the other homes",
-                     "the place the change was pushed to is never read as a witness of its own change");
-        return NAULA_TIMED_OUT;
     }
     int is_commit = repo_file_is_commit(ref);
     if (!is_commit && !is_safe_branch(ref)) {
@@ -590,27 +575,6 @@ naula_status cli_history_check_commit(cli_history *history, const char *url, con
     return status;
 }
 
-naula_status cli_history_versions(cli_history *history, const naula_place *place, const char *tip, char **commits,
-                                  naula_refusal *refusal) {
-    fetched_home *home = NULL;
-    char *revision = NULL;
-    *commits = NULL;
-    naula_status status = home_revision(history, place, tip, &home, &revision, refusal);
-    if (status != NAULA_OK) {
-        return status;
-    }
-    const char *arguments[] = {"log", "--first-parent", "--format=%H", revision, "--", "repo.json", NULL};
-    naula_run_result result;
-    status = cli_git(history->scratch[home->format], arguments, &result, refusal);
-    naula_memory_release(revision);
-    if (status == NAULA_OK) {
-        *commits = result.output;
-        result.output = NULL;
-        naula_run_result_release(&result);
-    }
-    return status;
-}
-
 naula_status cli_history_open(const char *cache_directory, naula_providers *providers, cli_credentials *credentials,
                               cli_history **opened, naula_refusal *refusal) {
     cli_history *history = naula_memory_allocate(sizeof *history);
@@ -645,13 +609,6 @@ naula_status cli_history_open(const char *cache_directory, naula_providers *prov
 
 const naula_history *cli_history_reader(cli_history *history) {
     return &history->reader;
-}
-
-void cli_history_silence(cli_history *history, const naula_place *place) {
-    history->has_silenced = place != NULL;
-    if (place != NULL) {
-        history->silenced = *place;
-    }
 }
 
 void cli_history_forget_fetches(cli_history *history) {

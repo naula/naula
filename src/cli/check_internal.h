@@ -171,6 +171,13 @@ char *check_git_versions(const char *repository, const char *range, int first_pa
 /** Whether a commit `tip` reaches, merges included, carries a format 2 repo.json, read to the root. */
 int check_git_ever_adopted(const char *repository, const char *tip);
 
+/** The best common ancestor of `left` and `right` into `base`; 0 when they share none. */
+int check_git_merge_base(const char *repository, const char *left, const char *right, char base[65]);
+
+/** Fetches the whole commit `commit` from the clone url `url` into the clone without touching any of its refs. */
+naula_status check_git_fetch_commit(const char *repository, const char *url, const char *commit,
+                                    naula_refusal *refusal);
+
 /** Fetches `branch` of the clone url `url` into the clone without touching any of its refs, answering its tip. */
 naula_status check_git_fetch_branch(const char *repository, const char *url, const char *branch, char tip[65],
                                     naula_refusal *refusal);

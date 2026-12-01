@@ -129,12 +129,6 @@ naula_status cli_history_open(const char *cache_directory, naula_providers *prov
 const naula_history *cli_history_reader(cli_history *history);
 void cli_history_close(cli_history *history);
 
-/**
- * Answers every read of `place` as timed out until it is called again with NULL, so custody never takes that place's
- * own history as a witness; the place's texts are borrowed and must outlive the silence.
- */
-void cli_history_silence(cli_history *history, const naula_place *place);
-
 /** Forgets every fetch of this run, so a home that took a push since is read again. */
 void cli_history_forget_fetches(cli_history *history);
 
@@ -151,14 +145,6 @@ naula_status cli_history_id(cli_history *history, const char *url, const char *d
  */
 naula_status cli_history_check_commit(cli_history *history, const char *url, const char *commit, const char *id_text,
                                       naula_refusal *refusal);
-
-/**
- * The commits on `tip`'s first-parent line that change repo.json, newest first, one whole commit per line, read to
- * the root on `place`'s fetched history; `tip` is a commit one of its branches holds. Release with
- * naula_memory_release.
- */
-naula_status cli_history_versions(cli_history *history, const naula_place *place, const char *tip, char **commits,
-                                  naula_refusal *refusal);
 
 /** What the provider answers for `place`, its clone url checked. Release with naula_repository_release. */
 naula_status cli_history_lookup(cli_history *history, const naula_place *place, naula_repository *repository,

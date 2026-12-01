@@ -91,12 +91,13 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         a_dependency_outside_the_orgs_is_never_scanned
         a_rename_is_found_under_the_name_it_starts_from
         a_home_the_push_admits_is_still_proposed
-        a_force_push_dropping_the_file_with_no_witness_is_unwitnessed
-        a_force_push_dropping_the_file_is_refused_where_a_witness_holds_it
-        a_red_push_never_makes_its_proposed_home_trusted
-        a_red_push_never_makes_its_stated_id_trusted
+        an_ordinary_push_with_a_home_in_another_org_passes
+        a_force_push_whose_previous_tip_is_gone_is_warned
+        a_force_push_dropping_the_file_is_refused_when_the_previous_tip_is_fetched
+        a_red_push_proposing_a_home_becomes_the_next_push_base
+        a_red_push_stating_an_id_becomes_the_next_push_base
         a_force_pushed_stated_id_at_a_home_of_the_original_is_refused
-        a_force_pushed_stated_id_dropping_the_witness_is_refused
+        a_force_pushed_stated_id_dropping_the_other_home_is_refused
         a_merge_never_hides_an_adopted_ancestor
         a_personal_account_proposed_as_a_home_is_refused
         a_force_push_adding_an_unheld_home_is_refused
@@ -112,14 +113,14 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         h4_a_deletion_after_a_stated_id_is_refused
         a_place_that_never_served_x_unstated_may_state_its_first_own_commit
         a_place_whose_number_was_an_admitted_home_of_x_may_never_state_an_id
-        a_previous_tip_never_decides_condition_3
+        a_mirror_never_listed_as_a_home_may_state_its_first_own_commit
         with_no_witness_a_stated_id_on_a_new_branch_is_the_single_home_residual
         a_home_outside_the_tree_needs_incoming
         a_repo_whose_home_no_org_holds_may_propose_any_home
         a_home_in_an_account_no_org_holds_needs_incoming
         fork_conditions_are_judged_once_at_the_stating_version
-        a_force_push_is_judged_against_the_true_tip
-        the_served_project_comes_from_the_true_tip
+        a_force_push_is_judged_against_base_and_merge_base
+        an_all_zero_previous_falls_back_to_the_merge_base
         home_is_matched_by_lookup_to_account_and_id
         an_unreadable_other_home_warns_and_never_fails
         adoption_required_comes_from_the_declaration
@@ -147,6 +148,8 @@ function(naula_expect_exit name expected)
     set_tests_properties(cli/${name} PROPERTIES TIMEOUT 60 ENVIRONMENT "${NAULA_CLI_ENVIRONMENT}")
 endfunction()
 
+naula_expect_exit(check_takes_no_at 2 ARGUMENTS check --at forge:1 --repo ${CMAKE_CURRENT_BINARY_DIR}
+    HAS "--at")
 naula_expect_exit(an_old_git_is_refused_with_the_fix 1 ARGUMENTS check --repo ${CMAKE_CURRENT_BINARY_DIR}
     SEARCH_PATH $<TARGET_FILE_DIR:fake_old_git> HAS "git-too-old" HAS_ALSO "fix: install git 2.24 or newer")
 naula_expect_exit(no_command_is_a_usage_error 2)

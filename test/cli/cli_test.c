@@ -2558,10 +2558,10 @@ static void homes_two(char *out, size_t capacity, const char *first, const char 
 
 /**
  * A repo at `folder` named `name`, homed in `account` and the account `wit`, served at `number` and mirrored bare at
- * `number` + 800, so a check of a push to `number` has an admitted home it did not push to as a witness.
+ * `number` + 800: a repo with a second home in another account.
  */
-static void make_witnessed_member(const char *folder, unsigned number, const char *name, const char *account,
-                                  const char *extra, char *path) {
+static void make_mirrored_member(const char *folder, unsigned number, const char *name, const char *account,
+                                 const char *extra, char *path) {
     char homes[256];
     char file[TEXT_SIZE];
     homes_two(homes, sizeof homes, account, "wit");
@@ -2576,11 +2576,11 @@ static void make_witnessed_member(const char *folder, unsigned number, const cha
     path_in(path, folder);
 }
 
-/** alpha's hub at 102 with its witness at 902, as make_alpha_hub. */
-static void make_witnessed_hub(const char *org_extra, char alpha[65], char base[65]) {
+/** alpha's hub at 102 with its mirror at 902, as make_alpha_hub. */
+static void make_mirrored_hub(const char *org_extra, char alpha[65], char base[65]) {
     make_declaring("alpha-docs", 101, "alpha", org_extra, alpha);
     char repo[1024];
-    make_witnessed_member("hub", 102, "hub-thing", "alpha", NULL, repo);
+    make_mirrored_member("hub", 102, "hub-thing", "alpha", NULL, repo);
     revision(repo, "HEAD", base);
 }
 
@@ -2696,7 +2696,7 @@ static void h3_a_deletion_behind_33_commits_is_refused(void) {
         snprintf(text, sizeof text, "commit %d\n", index);
         commit_file("rewritten", "notes.txt", text);
     }
-    expect_exit(naula("check", "--home", "forge:102", "--at", "forge:902", "--previous", base, "--repo", local, NULL),
+    expect_exit(naula("check", "--home", "forge:102", "--previous", base, "--repo", local, NULL),
                 1, "a history rewritten from before adoption behind 33 commits");
     expect_output("error repo-file-deleted", 1, "the witnessed true tip's file still binds the rewrite");
     clone_of("hub", "flooded", local);
@@ -2711,7 +2711,7 @@ static void h4_a_stated_id_at_a_home_of_the_original_is_refused(void) {
     start_case();
     char alpha[65];
     char base[65];
-    make_witnessed_hub(NULL, alpha, base);
+    make_mirrored_hub(NULL, alpha, base);
     char local[1024];
     clone_of("hub", "local", local);
     commit_file("local", "README.md", "the fork's own first commit\n");
@@ -2724,7 +2724,7 @@ static void h4_a_stated_id_at_a_home_of_the_original_is_refused(void) {
     snprintf(extra, sizeof extra, ",\"id\":\"git:%s\"", own);
     member_file(file, "hub-thing", "hub-thing", homes, NULL, 0, extra);
     commit_file("local", "repo.json", file);
-    expect_exit(naula("check", "--home", "forge:102", "--at", "forge:902", "--previous", base, "--repo", local, NULL),
+    expect_exit(naula("check", "--home", "forge:102", "--previous", base, "--repo", local, NULL),
                 1, "a home of the original stating an id");
     expect_output("error id-changed", 1, "a place that served the original may not fork it");
 }
@@ -2745,7 +2745,7 @@ static void h4_a_stated_id_inside_the_original_history_is_refused(void) {
     char local[1024];
     clone_and_change("hub", "fork", file, local);
     serve(702, "mallory", "hub-thing", "fork", NULL);
-    expect_exit(naula("check", "--home", "forge:702", "--at", "forge:102", "--previous", ZEROS, "--repo", local, NULL),
+    expect_exit(naula("check", "--home", "forge:702", "--previous", ZEROS, "--repo", local, NULL),
                 1, "a fork stating a commit of the original as its id");
     expect_output("error fork-id-in-original", 1, "the original holds the stated commit");
 }
@@ -2790,7 +2790,7 @@ static void a_place_that_never_served_x_unstated_may_state_its_first_own_commit(
     make_mallory_fork(own);
     char local[1024];
     path_in(local, "fork");
-    expect_exit(naula("check", "--home", "forge:702", "--at", "forge:102", "--previous", ZEROS, "--repo", local, NULL),
+    expect_exit(naula("check", "--home", "forge:702", "--previous", ZEROS, "--repo", local, NULL),
                 0, "a new place stating its own first commit");
     expect_output("id-changed", 0, "never a home of the original");
     expect_output("fork-id-in-original", 0, "the original never held it");
@@ -2821,12 +2821,12 @@ static void a_place_whose_number_was_an_admitted_home_of_x_may_never_state_an_id
     stated_id_file(file, "beta", own);
     commit_file("beta-fork", "repo.json", file);
     git(local, "push", "--quiet", "origin", "HEAD:main", NULL);
-    expect_exit(naula("check", "--home", "forge:202", "--at", "forge:102", "--previous", ZEROS, "--repo", local, NULL),
+    expect_exit(naula("check", "--home", "forge:202", "--previous", ZEROS, "--repo", local, NULL),
                 1, "a place the original once admitted stating an id");
     expect_output("error id-changed", 1, "the original's other home witnesses that beta was a home");
 }
 
-static void a_previous_tip_never_decides_condition_3(void) {
+static void a_mirror_never_listed_as_a_home_may_state_its_first_own_commit(void) {
     start_case();
     char alpha[65];
     char base[65];
@@ -2842,9 +2842,9 @@ static void a_previous_tip_never_decides_condition_3(void) {
     stated_id_file(file, "mallory", own);
     commit_file("fork", "repo.json", file);
     git(local, "push", "--quiet", "origin", "HEAD:main", NULL);
-    expect_exit(naula("check", "--home", "forge:702", "--at", "forge:102", "--previous", base, "--repo", local, NULL),
+    expect_exit(naula("check", "--home", "forge:702", "--previous", base, "--repo", local, NULL),
                 0, "a place whose previous tip was a version of the original stating its own first commit");
-    expect_output("id-changed", 0, "the previous tip's text decides nothing; the original's homes never held 702");
+    expect_output("id-changed", 0, "no version of the original lists 702 as a home");
 }
 
 static void with_no_witness_a_stated_id_on_a_new_branch_is_the_single_home_residual(void) {
@@ -2865,9 +2865,9 @@ static void with_no_witness_a_stated_id_on_a_new_branch_is_the_single_home_resid
              "{\"format\":2,\"name\":\"hub-thing\",\"importName\":\"hub-thing\",\"id\":\"git:%s\"}\n", own);
     commit_file("local", "repo.json", text);
     git(local, "push", "--quiet", "origin", "own", NULL);
-    expect_exit(naula("check", "--home", "forge:102", "--previous", ZEROS, "--repo", local, NULL), 1,
-                "the residual: one home, no witness, a new branch");
-    expect_output("error unwitnessed-change", 1, "the residual is refused, never passed");
+    expect_exit(naula("check", "--home", "forge:102", "--previous", ZEROS, "--repo", local, NULL), 0,
+                "the residual: one home, no other listed, a new branch");
+    expect_output("note fork-unwitnessed", 1, "the residual is stated, never judged");
 }
 
 static void a_home_outside_the_tree_needs_incoming(void) {
@@ -2875,7 +2875,7 @@ static void a_home_outside_the_tree_needs_incoming(void) {
     char alpha[65];
     char beta[65];
     char base[65];
-    make_witnessed_hub(NULL, alpha, base);
+    make_mirrored_hub(NULL, alpha, base);
     make_declaring("beta-docs", 201, "beta", NULL, beta);
     char homes[256];
     char file[TEXT_SIZE];
@@ -2883,7 +2883,7 @@ static void a_home_outside_the_tree_needs_incoming(void) {
     member_file(file, "hub-thing", "hub-thing", homes, NULL, 0, NULL);
     char local[1024];
     clone_and_change("hub", "pr", file, local);
-    expect_exit(naula("check", "--home", "forge:102", "--at", "forge:902", "--previous", base, "--repo", local, NULL),
+    expect_exit(naula("check", "--home", "forge:102", "--previous", base, "--repo", local, NULL),
                 1, "a home in another org's tree");
     expect_output("error home-unheld", 1, "beta never consented");
     char root[65];
@@ -2895,7 +2895,7 @@ static void a_home_outside_the_tree_needs_incoming(void) {
              "\"incoming\":[\"git:%s\"]}}\n",
              root);
     commit_file("beta-docs", "repo.json", consent);
-    expect_exit(naula("check", "--home", "forge:102", "--at", "forge:902", "--previous", base, "--repo", local, NULL),
+    expect_exit(naula("check", "--home", "forge:102", "--previous", base, "--repo", local, NULL),
                 0, "a home whose org lists the repo in incoming");
     expect_output("home-unheld", 0, "the consent is enough");
 }
@@ -2905,7 +2905,7 @@ static void a_repo_whose_home_no_org_holds_may_propose_any_home(void) {
     char alpha[65];
     make_declaring("alpha-docs", 101, "alpha", NULL, alpha);
     char repo[1024];
-    make_witnessed_member("hub", 801, "hub-thing", "delta", NULL, repo);
+    make_mirrored_member("hub", 801, "hub-thing", "delta", NULL, repo);
     char base[65];
     revision(repo, "HEAD", base);
     char homes[256];
@@ -2914,7 +2914,7 @@ static void a_repo_whose_home_no_org_holds_may_propose_any_home(void) {
     member_file(file, "hub-thing", "hub-thing", homes, NULL, 0, NULL);
     char local[1024];
     clone_and_change("hub", "pr", file, local);
-    expect_exit(naula("check", "--home", "forge:801", "--at", "forge:1601", "--previous", base, "--repo", local, NULL),
+    expect_exit(naula("check", "--home", "forge:801", "--previous", base, "--repo", local, NULL),
                 0, "a repo no org holds proposing a home in alpha");
     expect_output("home-unheld", 0, "there is no org to protect");
 }
@@ -2923,14 +2923,14 @@ static void a_home_in_an_account_no_org_holds_needs_incoming(void) {
     start_case();
     char alpha[65];
     char base[65];
-    make_witnessed_hub(NULL, alpha, base);
+    make_mirrored_hub(NULL, alpha, base);
     char homes[256];
     char file[TEXT_SIZE];
     homes_three(homes, sizeof homes, "alpha", "wit", "delta");
     member_file(file, "hub-thing", "hub-thing", homes, NULL, 0, NULL);
     char local[1024];
     clone_and_change("hub", "pr", file, local);
-    expect_exit(naula("check", "--home", "forge:102", "--at", "forge:902", "--previous", base, "--repo", local, NULL),
+    expect_exit(naula("check", "--home", "forge:102", "--previous", base, "--repo", local, NULL),
                 1, "a home in an account no org holds");
     expect_output("error home-outside-orgs: the change proposes forge account delta", 1, "refused without consent");
     expect_output("--accept-home", 1, "the write still needs the person's acceptance");
@@ -2938,7 +2938,7 @@ static void a_home_in_an_account_no_org_holds_needs_incoming(void) {
                 "{\"format\":2,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\","
                 "\"account\":\"alpha\"}],\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\","
                 "\"account\":\"alpha\"}],\"incoming\":[{\"provider\":\"forge\",\"account\":\"delta\"}]}}\n");
-    expect_exit(naula("check", "--home", "forge:102", "--at", "forge:902", "--previous", base, "--repo", local, NULL),
+    expect_exit(naula("check", "--home", "forge:102", "--previous", base, "--repo", local, NULL),
                 0, "an account the repo's org lists in incoming");
     expect_output("home-outside-orgs", 0, "the org consented");
 }
@@ -2961,25 +2961,25 @@ static void fork_conditions_are_judged_once_at_the_stating_version(void) {
     member_file(file, "hub-thing", "hub-thing", homes, NULL, 0, extra);
     commit_file("fork", "repo.json", file);
     serve(702, "mallory", "hub-thing", "fork", NULL);
-    bare_clone("fork", "fork-two.git");
-    serve(703, "mallory-two", "hub-thing", "fork-two.git", NULL);
-    expect_exit(naula("check", "--home", "forge:702", "--at", "forge:102", "--previous", ZEROS, "--repo", fork, NULL),
+    char stating[65];
+    revision(fork, "HEAD", stating);
+    expect_exit(naula("check", "--home", "forge:702", "--previous", ZEROS, "--repo", fork, NULL),
                 0, "the stating version, judged against the original's homes");
     char repo[1024];
     path_in(repo, "hub");
     git(repo, "fetch", "--quiet", fork, "main", NULL);
     git(repo, "merge", "--quiet", "--no-edit", "-s", "ours", "FETCH_HEAD", NULL);
     commit_file("fork", "NOTES.md", "a later change of the fork\n");
-    expect_exit(naula("check", "--home", "forge:702", "--at", "forge:703", "--repo", fork, NULL), 0,
-                "a later version, witnessed by the fork's own other home");
-    expect_output("fork-id-in-original", 0, "an id its witnesses carry is not judged again");
+    expect_exit(naula("check", "--home", "forge:702", "--previous", stating, "--repo", fork, NULL), 0,
+                "a later push on top of the stating version");
+    expect_output("fork-id-in-original", 0, "an id its base states is not judged again");
 }
 
-static void a_force_push_is_judged_against_the_true_tip(void) {
+static void a_force_push_is_judged_against_base_and_merge_base(void) {
     start_case();
     char alpha[65];
     char first[65];
-    make_witnessed_hub(NULL, alpha, first);
+    make_mirrored_hub(NULL, alpha, first);
     commit_file("hub", "README.md", "the place's second commit\n");
     char repo[1024];
     char base[65];
@@ -2998,16 +2998,17 @@ static void a_force_push_is_judged_against_the_true_tip(void) {
     snprintf(extra, sizeof extra, ",\"id\":\"git:%s\"", own);
     member_file(file, "hub-thing", "hub-thing", homes, NULL, 0, extra);
     commit_file("forced", "repo.json", file);
-    expect_exit(naula("check", "--home", "forge:102", "--at", "forge:902", "--previous", base, "--repo", local, NULL),
+    expect_exit(naula("check", "--home", "forge:102", "--previous", base, "--repo", local, NULL),
                 1, "a force push stating an id at a home of the original");
-    expect_output("error id-changed", 1, "the witnessed true tip still binds it");
+    expect_output("warning history-replaced", 1, "the force push is said");
+    expect_output("error id-changed", 1, "the merge base's version lists alpha, so alpha was a home");
     clone_of("hub", "dropped", local);
     git(local, "reset", "--quiet", "--hard", first, NULL);
     git(local, "rm", "--quiet", "repo.json", NULL);
     git(local, "commit", "--quiet", "-m", "drop the file", NULL);
-    expect_exit(naula("check", "--home", "forge:102", "--at", "forge:902", "--previous", base, "--repo", local, NULL),
+    expect_exit(naula("check", "--home", "forge:102", "--previous", base, "--repo", local, NULL),
                 1, "a force push dropping the file");
-    expect_output("error repo-file-deleted", 1, "the true tip carries it");
+    expect_output("error repo-file-deleted", 1, "the previous tip and the merge base carry it");
 }
 
 /** alpha's shared `kit` at 105 and its application `engine` at 103; `dependency` is the line naming the engine. */
@@ -3029,14 +3030,14 @@ static void make_shared_kit(char *dependency, size_t capacity) {
     root_commit(path, engine_root);
     revision(path, "HEAD", engine_head);
     char repo[1024];
-    make_witnessed_member("kit", 105, "kit", "alpha", ",\"topics\":[\"shared\"]", repo);
+    make_mirrored_member("kit", 105, "kit", "alpha", ",\"topics\":[\"shared\"]", repo);
     snprintf(dependency, capacity,
              ",\"topics\":[\"game\"],\"dependencies\":[{\"id\":\"git:%s\",\"at\":[\"forge:103\"],\"importName\":"
              "\"engine\",\"commit\":\"%s\"}]",
              engine_root, engine_head);
 }
 
-static void the_served_project_comes_from_the_true_tip(void) {
+static void an_all_zero_previous_falls_back_to_the_merge_base(void) {
     start_case();
     char dependency[TEXT_SIZE];
     make_shared_kit(dependency, sizeof dependency);
@@ -3048,9 +3049,10 @@ static void the_served_project_comes_from_the_true_tip(void) {
     clone_and_change("kit", "moved", file, local);
     member_file(file, "kit", "kit", homes, NULL, 0, dependency);
     commit_file("moved", "repo.json", file);
-    expect_exit(naula("check", "--home", "forge:105", "--at", "forge:905", "--previous", ZEROS, "--repo", local, NULL),
+    expect_exit(naula("check", "--home", "forge:105", "--previous", ZEROS, "--repo", local, NULL),
                 1, "a new branch moving out of shared over two commits");
-    expect_output("shared-depends-on-application", 1, "the true tip's project still makes it shared");
+    expect_output("note base-reconstructed", 1, "the base is where the branch meets the place's");
+    expect_output("shared-depends-on-application", 1, "the base's project still makes it shared");
 }
 
 static void home_is_matched_by_lookup_to_account_and_id(void) {
@@ -3092,10 +3094,10 @@ static void an_unreadable_other_home_warns_and_never_fails(void) {
     char local[1024];
     clone_of("hub", "local", local);
     commit_file("local", "README.md", "a change\n");
-    expect_exit(naula("check", "--home", "forge:102", "--at", "forge:202", "--at", "forge:902", "--previous", base,
-                      "--repo", local, NULL),
+    expect_exit(naula("check", "--home", "forge:102", "--previous", base, "--repo", local, NULL),
                 0, "an admitted home that does not answer");
     expect_output("warning home-unheard", 1, "the unheard home is a warning");
+    expect_output("error ", 0, "nothing another account answers fails the push");
 }
 
 static void adoption_required_comes_from_the_declaration(void) {
@@ -3138,7 +3140,7 @@ static void a_copy_running_the_check_is_noted_not_a_home_and_judged_by_its_own_a
     char local[1024];
     clone_of("mallory-copy.git", "copy", local);
     commit_file("copy", "README.md", "the copy's change\n");
-    expect_exit(naula("check", "--home", "forge:702", "--at", "forge:102", "--previous", base, "--repo", local, NULL),
+    expect_exit(naula("check", "--home", "forge:702", "--previous", base, "--repo", local, NULL),
                 1, "a copy's own CI");
     expect_output("note not-a-home", 1, "the copy is no home of the original");
     expect_output("error name-retired: the naming of mallory", 1, "judged by its own account's org");
@@ -3150,6 +3152,11 @@ static void ci_clone(const char *folder, const char *local, char *path) {
     forge_url(folder, url);
     path_in(path, local);
     git(NULL, "clone", "--quiet", "--no-local", url, path, NULL);
+}
+
+/** Keeps `commit` in the served `repo` under a ref no clone fetches, as a host keeps a force-pushed tip by id. */
+static void keep_by_id(const char *repo, const char *commit) {
+    git(repo, "update-ref", "refs/kept/previous", commit, NULL);
 }
 
 /** Drops every commit no ref reaches, as a host does after a force push. */
@@ -3178,7 +3185,7 @@ static void make_adopted_hub(const char *homes, char root[65], char adopted[65])
     revision(repo, "HEAD", adopted);
 }
 
-static void a_force_push_dropping_the_file_with_no_witness_is_unwitnessed(void) {
+static void a_force_push_whose_previous_tip_is_gone_is_warned(void) {
     start_case();
     char root[65];
     char old[65];
@@ -3190,33 +3197,31 @@ static void a_force_push_dropping_the_file_with_no_witness_is_unwitnessed(void) 
     drop_unreachable(repo);
     char local[1024];
     ci_clone("hub", "ci", local);
-    expect_exit(naula("check", "--home", "forge:102", "--previous", old, "--repo", local, NULL), 1,
-                "a force push dropping repo.json from history, the previous tip gone");
-    expect_output("error unwitnessed-change", 1, "nothing independent of the pushed place can tell it was adopted");
+    expect_exit(naula("check", "--home", "forge:102", "--previous", old, "--repo", local, NULL), 0,
+                "a force push dropping repo.json from history, the previous tip gone from the place");
+    expect_output("warning previous-unheld", 1, "the residual is said");
+    expect_output("note first-version", 1, "judged as a first version");
 }
 
-static void a_force_push_dropping_the_file_is_refused_where_a_witness_holds_it(void) {
+static void a_force_push_dropping_the_file_is_refused_when_the_previous_tip_is_fetched(void) {
     start_case();
-    char homes[256];
-    homes_two(homes, sizeof homes, "alpha", "beta");
     char root[65];
     char old[65];
-    make_adopted_hub(homes, root, old);
-    bare_clone("hub", "beta-hub.git");
-    serve(202, "beta", "hub-thing", "beta-hub.git", NULL);
+    make_adopted_hub(NULL, root, old);
     char repo[1024];
     path_in(repo, "hub");
     git(repo, "reset", "--quiet", "--hard", root, NULL);
     commit_file("hub", "notes.txt", "rewritten without the file\n");
-    drop_unreachable(repo);
+    keep_by_id(repo, old);
     char local[1024];
     ci_clone("hub", "ci", local);
-    expect_exit(naula("check", "--home", "forge:102", "--at", "forge:202", "--previous", old, "--repo", local, NULL),
-                1, "a force push dropping repo.json while beta still serves it");
-    expect_output("error repo-file-deleted", 1, "beta witnesses the file");
+    expect_exit(naula("check", "--home", "forge:102", "--previous", old, "--repo", local, NULL), 1,
+                "a force push dropping repo.json, the previous tip fetched from the place by its id");
+    expect_output("warning history-replaced", 1, "the force push is said");
+    expect_output("error repo-file-deleted", 1, "the previous tip carries the file");
 }
 
-static void a_red_push_never_makes_its_proposed_home_trusted(void) {
+static void a_red_push_proposing_a_home_becomes_the_next_push_base(void) {
     start_case();
     char alpha[65];
     char mallory[65];
@@ -3235,12 +3240,12 @@ static void a_red_push_never_makes_its_proposed_home_trusted(void) {
                 "the first push, red");
     expect_output("error home-unheld", 1, "the first push is refused");
     commit_file("pushes", "README.md", "any next push\n");
-    expect_exit(naula("check", "--home", "forge:102", "--previous", red, "--repo", local, NULL), 1,
+    expect_exit(naula("check", "--home", "forge:102", "--previous", red, "--repo", local, NULL), 0,
                 "the next push on top of the red one");
-    expect_output("error home-unheld", 1, "mallory is still unheld");
+    expect_output("home-unheld", 0, "the residual: the red push is the next push's base");
 }
 
-static void a_red_push_never_makes_its_stated_id_trusted(void) {
+static void a_red_push_stating_an_id_becomes_the_next_push_base(void) {
     start_case();
     char alpha[65];
     char base[65];
@@ -3261,12 +3266,12 @@ static void a_red_push_never_makes_its_stated_id_trusted(void) {
     git(local, "push", "--quiet", "origin", "HEAD:main", NULL);
     expect_exit(naula("check", "--home", "forge:102", "--previous", base, "--repo", local, NULL), 1,
                 "the first push, red");
-    expect_output("error unwitnessed-change", 1, "a stated id at a single home is refused");
+    expect_output("error id-changed", 1, "a home of the original may not state an id");
     commit_file("local", "NOTES.md", "any next push\n");
     git(local, "push", "--quiet", "origin", "HEAD:main", NULL);
-    expect_exit(naula("check", "--home", "forge:102", "--previous", red, "--repo", local, NULL), 1,
+    expect_exit(naula("check", "--home", "forge:102", "--previous", red, "--repo", local, NULL), 0,
                 "the next push on top of the red one");
-    expect_output("error unwitnessed-change", 1, "the red push's id is never taken as kept");
+    expect_output("id-changed", 0, "the residual: the red push's id is kept from its base");
 }
 
 /** `hub` with homes alpha and beta, beta a mirror; alpha's history rewritten to state its own id in `homes`. */
@@ -3288,7 +3293,7 @@ static void force_push_a_stated_id(const char *rewritten_homes, char old[65]) {
     snprintf(extra, sizeof extra, ",\"id\":\"git:%s\"", own);
     member_file(file, "hub-thing", "hub-thing", rewritten_homes, NULL, 0, extra);
     commit_file("hub", "repo.json", file);
-    drop_unreachable(repo);
+    keep_by_id(repo, old);
 }
 
 static void a_force_pushed_stated_id_at_a_home_of_the_original_is_refused(void) {
@@ -3299,12 +3304,12 @@ static void a_force_pushed_stated_id_at_a_home_of_the_original_is_refused(void) 
     force_push_a_stated_id(homes, old);
     char local[1024];
     ci_clone("hub", "ci", local);
-    expect_exit(naula("check", "--home", "forge:102", "--at", "forge:202", "--previous", old, "--repo", local, NULL),
+    expect_exit(naula("check", "--home", "forge:102", "--previous", old, "--repo", local, NULL),
                 1, "a home of the original force-pushing a stated id");
-    expect_output("error id-changed", 1, "beta witnesses that alpha was a home of the original");
+    expect_output("error id-changed", 1, "the previous tip lists alpha as a home of the original");
 }
 
-static void a_force_pushed_stated_id_dropping_the_witness_is_refused(void) {
+static void a_force_pushed_stated_id_dropping_the_other_home_is_refused(void) {
     start_case();
     char home[128];
     forge_home(home, sizeof home, "alpha");
@@ -3312,9 +3317,9 @@ static void a_force_pushed_stated_id_dropping_the_witness_is_refused(void) {
     force_push_a_stated_id(home, old);
     char local[1024];
     ci_clone("hub", "ci", local);
-    expect_exit(naula("check", "--home", "forge:102", "--at", "forge:202", "--previous", old, "--repo", local, NULL),
+    expect_exit(naula("check", "--home", "forge:102", "--previous", old, "--repo", local, NULL),
                 1, "a home of the original force-pushing a stated id and dropping beta from its file");
-    expect_output("error id-changed", 1, "beta still witnesses the original");
+    expect_output("error id-changed", 1, "the previous tip still lists alpha");
 }
 
 static void a_merge_never_hides_an_adopted_ancestor(void) {
@@ -3438,9 +3443,9 @@ static void moving_out_of_shared_keeps_the_rule_for_that_push(void) {
     member_file(file, "kit", "kit", homes, NULL, 0, dependency);
     char local[1024];
     clone_and_change("kit", "moved", file, local);
-    expect_exit(naula("check", "--home", "forge:105", "--at", "forge:905", "--repo", local, NULL), 1,
+    expect_exit(naula("check", "--home", "forge:105", "--repo", local, NULL), 1,
                 "a shared repo moving to an application in the same push");
-    expect_output("shared-depends-on-application", 1, "the true tip's project still makes it shared");
+    expect_output("shared-depends-on-application", 1, "the base's project still makes it shared");
 }
 
 static void a_home_the_push_admits_is_still_proposed(void) {
@@ -3448,7 +3453,7 @@ static void a_home_the_push_admits_is_still_proposed(void) {
     char alpha[65];
     char mallory[65];
     char base[65];
-    make_witnessed_hub(NULL, alpha, base);
+    make_mirrored_hub(NULL, alpha, base);
     make_declaring("mallory-docs", 501, "mallory", NULL, mallory);
     char repo[1024];
     path_in(repo, "hub");
@@ -3462,10 +3467,47 @@ static void a_home_the_push_admits_is_still_proposed(void) {
     git(local, "push", "--quiet", "origin", "HEAD:main", NULL);
     bare_clone("pushed", "mallory-copy.git");
     serve(702, "mallory", "hub-thing", "mallory-copy.git", NULL);
-    expect_exit(naula("check", "--home", "forge:102", "--at", "forge:902", "--previous", base, "--repo", local, NULL),
+    expect_exit(naula("check", "--home", "forge:102", "--previous", base, "--repo", local, NULL),
                 1, "a push to alpha adding mallory, which serves the push too");
     expect_output("error home-unheld: the change proposes forge account mallory", 1,
                   "the pushed place's own history never admits the home it proposes");
+}
+
+static void an_ordinary_push_with_a_home_in_another_org_passes(void) {
+    start_case();
+    char alpha[65];
+    char beta[65];
+    make_declaring("alpha-docs", 101, "alpha", NULL, alpha);
+    char incoming[TEXT_SIZE];
+    make_declaring("beta-docs", 201, "beta", NULL, beta);
+    char homes[256];
+    char file[TEXT_SIZE];
+    homes_two(homes, sizeof homes, "alpha", "beta");
+    member_file(file, "hub-thing", "hub-thing", homes, alpha, 101, NULL);
+    const char *files[] = {"repo.json", file, NULL};
+    make_repo("hub", files);
+    serve(102, "alpha", "hub-thing", "hub", NULL);
+    bare_clone("hub", "beta-hub.git");
+    serve(202, "beta", "hub-thing", "beta-hub.git", NULL);
+    char repo[1024];
+    char root[65];
+    char base[65];
+    path_in(repo, "hub");
+    root_commit(repo, root);
+    revision(repo, "HEAD", base);
+    snprintf(incoming, sizeof incoming,
+             "{\"format\":2,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
+             "\"beta\"}],\"org\":{\"name\":\"beta\",\"accounts\":[{\"provider\":\"forge\",\"account\":\"beta\"}],"
+             "\"incoming\":[\"git:%s\"]}}\n",
+             root);
+    commit_file("beta-docs", "repo.json", incoming);
+    char local[1024];
+    clone_of("hub", "local", local);
+    commit_file("local", "README.md", "an ordinary change\n");
+    expect_exit(naula("check", "--home", "forge:102", "--previous", base, "--repo", local, NULL), 0,
+                "an ordinary push of a repo homed in two orgs, no caller naming any other place");
+    expect_output("warning home-unheard: the org holding forge account beta", 1, "beta's answer is a warning");
+    expect_output("error ", 0, "nothing another org answers fails the push");
 }
 
 /** Every checkout under `root` whose remote is naula's carries the `naula-at` git-remote-naula reads. */
@@ -3541,16 +3583,17 @@ typedef struct test_entry {
 
 static const test_entry tests[] = {
     {"a_home_the_push_admits_is_still_proposed", a_home_the_push_admits_is_still_proposed},
-    {"a_force_push_dropping_the_file_with_no_witness_is_unwitnessed",
-     a_force_push_dropping_the_file_with_no_witness_is_unwitnessed},
-    {"a_force_push_dropping_the_file_is_refused_where_a_witness_holds_it",
-     a_force_push_dropping_the_file_is_refused_where_a_witness_holds_it},
-    {"a_red_push_never_makes_its_proposed_home_trusted", a_red_push_never_makes_its_proposed_home_trusted},
-    {"a_red_push_never_makes_its_stated_id_trusted", a_red_push_never_makes_its_stated_id_trusted},
+    {"an_ordinary_push_with_a_home_in_another_org_passes", an_ordinary_push_with_a_home_in_another_org_passes},
+    {"a_force_push_whose_previous_tip_is_gone_is_warned", a_force_push_whose_previous_tip_is_gone_is_warned},
+    {"a_force_push_dropping_the_file_is_refused_when_the_previous_tip_is_fetched",
+     a_force_push_dropping_the_file_is_refused_when_the_previous_tip_is_fetched},
+    {"a_red_push_proposing_a_home_becomes_the_next_push_base",
+     a_red_push_proposing_a_home_becomes_the_next_push_base},
+    {"a_red_push_stating_an_id_becomes_the_next_push_base", a_red_push_stating_an_id_becomes_the_next_push_base},
     {"a_force_pushed_stated_id_at_a_home_of_the_original_is_refused",
      a_force_pushed_stated_id_at_a_home_of_the_original_is_refused},
-    {"a_force_pushed_stated_id_dropping_the_witness_is_refused",
-     a_force_pushed_stated_id_dropping_the_witness_is_refused},
+    {"a_force_pushed_stated_id_dropping_the_other_home_is_refused",
+     a_force_pushed_stated_id_dropping_the_other_home_is_refused},
     {"a_merge_never_hides_an_adopted_ancestor", a_merge_never_hides_an_adopted_ancestor},
     {"a_personal_account_proposed_as_a_home_is_refused", a_personal_account_proposed_as_a_home_is_refused},
     {"a_force_push_adding_an_unheld_home_is_refused", a_force_push_adding_an_unheld_home_is_refused},
@@ -3571,7 +3614,8 @@ static const test_entry tests[] = {
      a_place_that_never_served_x_unstated_may_state_its_first_own_commit},
     {"a_place_whose_number_was_an_admitted_home_of_x_may_never_state_an_id",
      a_place_whose_number_was_an_admitted_home_of_x_may_never_state_an_id},
-    {"a_previous_tip_never_decides_condition_3", a_previous_tip_never_decides_condition_3},
+    {"a_mirror_never_listed_as_a_home_may_state_its_first_own_commit",
+     a_mirror_never_listed_as_a_home_may_state_its_first_own_commit},
     {"with_no_witness_a_stated_id_on_a_new_branch_is_the_single_home_residual",
      with_no_witness_a_stated_id_on_a_new_branch_is_the_single_home_residual},
     {"a_home_outside_the_tree_needs_incoming", a_home_outside_the_tree_needs_incoming},
@@ -3580,8 +3624,8 @@ static const test_entry tests[] = {
      a_home_in_an_account_no_org_holds_needs_incoming},
     {"fork_conditions_are_judged_once_at_the_stating_version",
      fork_conditions_are_judged_once_at_the_stating_version},
-    {"a_force_push_is_judged_against_the_true_tip", a_force_push_is_judged_against_the_true_tip},
-    {"the_served_project_comes_from_the_true_tip", the_served_project_comes_from_the_true_tip},
+    {"a_force_push_is_judged_against_base_and_merge_base", a_force_push_is_judged_against_base_and_merge_base},
+    {"an_all_zero_previous_falls_back_to_the_merge_base", an_all_zero_previous_falls_back_to_the_merge_base},
     {"home_is_matched_by_lookup_to_account_and_id", home_is_matched_by_lookup_to_account_and_id},
     {"an_unreadable_other_home_warns_and_never_fails", an_unreadable_other_home_warns_and_never_fails},
     {"adoption_required_comes_from_the_declaration", adoption_required_comes_from_the_declaration},

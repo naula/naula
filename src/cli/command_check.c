@@ -411,7 +411,7 @@ static void check_homes(check_run *run, cli_context *context) {
     if (run->has_home) {
         check_look_up_home(run, context);
     }
-    check_find_truth(run, context);
+    check_find_base(run, context);
     check_collect_proposals(run);
     check_read_orgs(run, context);
     if (run->no_file) {
@@ -430,14 +430,9 @@ static void check_homes(check_run *run, cli_context *context) {
 static void check_offline(check_run *run) {
     check_add(&run->findings, CHECK_NOTE, "naming-unread", NULL,
               "offline: the org holding the repo's account was not read, so its naming was not checked");
+    check_find_base(run, NULL);
     if (run->no_file) {
-        if (check_git_ever_adopted(run->repository, "HEAD")) {
-            check_add(&run->findings, CHECK_ERROR, "repo-file-deleted", "keep the repo's repo.json",
-                      "the change has no repo.json, and its history carries one, so deleting it would shed every rule");
-        } else {
-            check_add(&run->findings, CHECK_NOTE, "unadopted", "run naula adopt in the repo when it is ready",
-                      "the repo has no repo.json, so it is placed from its host alone");
-        }
+        check_missing_file(run);
         return;
     }
     check_identity(run, NULL);
@@ -564,16 +559,13 @@ static int print_json(const check_findings *findings) {
 static void release_run(check_run *run) {
     check_findings_release(&run->findings);
     check_naming_chain_release(&run->naming);
-    if (run->has_truth || run->truth.size != 0) {
-        naula_resolution_release(&run->truth);
-    }
     if (run->has_home) {
         naula_place_release(&run->home);
     }
     if (run->home_repository.size != 0) {
         naula_repository_release(&run->home_repository);
     }
-    check_run_release_places(run);
+    check_run_release_base(run);
     naula_repo_file_release(&run->file);
     naula_memory_release(run->repository);
 }
@@ -595,8 +587,8 @@ static int finish(check_run *run) {
 int cli_command_check(int count, char **values) {
     cli_arguments arguments;
     if (!cli_parse_arguments("check", count, values,
-                             CLI_ALLOW_REPO | CLI_ALLOW_PREVIOUS | CLI_ALLOW_HOME | CLI_ALLOW_AT | CLI_ALLOW_JSON |
-                                 CLI_ALLOW_OFFLINE | CLI_ALLOW_ACCEPT,
+                             CLI_ALLOW_REPO | CLI_ALLOW_PREVIOUS | CLI_ALLOW_HOME | CLI_ALLOW_JSON | CLI_ALLOW_OFFLINE |
+                                 CLI_ALLOW_ACCEPT,
                              0, 0, &arguments)) {
         return CLI_USAGE;
     }
