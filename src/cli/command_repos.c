@@ -16,7 +16,7 @@ typedef struct repos_account {
     int held;
     int visibility_unknown;
     char code[64];
-    char detail[512];
+    char detail[1024];
 } repos_account;
 
 /** One repo one account listed, before repos are merged by id; `id` is NULL for one whose history was not read. */
