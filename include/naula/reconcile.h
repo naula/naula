@@ -22,7 +22,13 @@ extern "C" {
  * `<provider>[@<host>]:<account>`: a home is written to (created, pushed to, renamed, transferred into or out of, or
  * given metadata), and a hinted home serves the file, only under an account held, accepted for this run or kept as
  * accepted. `say` receives one line for every change made and every home left alone with a reason, `context` beside
- * it. First shape ends at `accepted_home_count`.
+ * it. With `dry_run` the session's providers become rehearsals of themselves (naula_providers_rehearse) for the rest
+ * of its life, and the run goes exactly as a real one against them: each write is said as `would <the line the real
+ * run says once the host took it>`, and nothing is sent to a host and no push is made. The session's identity cache
+ * keeps what the rehearsal answers, as a real run's keeps what the hosts answer, so a caller gives a dry run's
+ * session a scratch copy of its cache (naula sync --dry-run does); the home hints are not written. A dry run's metadata
+ * line names the members planned, of which a host may keep fewer; a real run's names those the host took.
+ * First shape ends at `accepted_home_count`.
  */
 typedef struct naula_reconcile_options {
     uint32_t size;
@@ -34,6 +40,7 @@ typedef struct naula_reconcile_options {
     size_t held_account_count;
     const char *const *accepted_homes;
     size_t accepted_home_count;
+    int dry_run;
 } naula_reconcile_options;
 
 /**
@@ -51,9 +58,10 @@ typedef struct naula_reconcile_report {
  * Brings every home of the repo checked out at `repository` to the repo.json at its true tip (spec 5.3, 7), never to
  * the local file: custody starts from the first home of the local file found on its host holding the repo's id (the
  * checkout's first-parent root, or the fork id it states) and reaches the true tip, which a home serving it hands
- * over. In order, each step comparing before it changes anything: rename every home; transfer a home whose account
- * changed; create a home that does not exist and push every branch and tag to it; push to every other home, which
- * catches up a stale one; write the metadata the file states. The caller relinks.
+ * over. Every write is planned before any is sent, from what the hosts show: rename a home whose name differs;
+ * transfer a home whose account changed; create a home that does not exist and push every branch and tag to it; push
+ * to every other home lacking a branch or tag the serving home has, which catches up a stale one; write the metadata
+ * members a home shows otherwise. The run then sends exactly the planned writes, in that order. The caller relinks.
  *
  * A home is this repo's only when custody admits it at the true tip, so a copy holding the id can neither take writes
  * nor steer them (`not-admitted`). Refused before anything is sent: `home-unheard` (a home could not be heard, so

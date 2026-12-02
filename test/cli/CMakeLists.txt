@@ -69,7 +69,10 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         reconcile_refuses_a_home_no_held_org_owns reconcile_creates_in_a_held_account_without_acceptance
         sync_of_an_org_reconciles_only_its_repos adopt_refuses_to_invent_an_org adopt_takes_the_home_and_the_name_from_the_remote
         a_literal_names_a_repo_the_org_holds
+        a_format_one_repo_in_the_account_claims_nothing
+        sync_says_the_metadata_members_the_host_took
         new_takes_visibility_and_resources_from_the_org
+        sync_dry_run_writes_nothing_and_says_what_the_real_run_does
         adopt_derives_the_id_of_a_dependency_still_on_format_one
         sync_never_serves_from_a_hint_the_checkout_never_listed
         sync_pushes_into_a_home_outside_the_root_only_once_accepted

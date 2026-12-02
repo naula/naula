@@ -302,27 +302,42 @@ static naula_status record_at(const sync_repo *repo, const char *checkout, naula
     return status;
 }
 
-static naula_status clone_one(const char *root, sync_repo *repo, const char *checkout, naula_refusal *refusal) {
+static const char *clone_url_of(const sync_repo *repo) {
     const naula_repository *serving = repo->resolved ? cli_serving_repository(&repo->resolution) : NULL;
-    const char *url = serving != NULL ? serving->clone_url : repo->clone_url;
-    if (!cli_clone_url_is_allowed(url)) {
+    return serving != NULL ? serving->clone_url : repo->clone_url;
+}
+
+/** What refuses a clone before anything is written, judged alike by a dry run and a real one. */
+static naula_status check_clone(const char *root, const sync_repo *repo, const char *checkout, int *naula_remote,
+                                naula_refusal *refusal) {
+    if (!cli_clone_url_is_allowed(clone_url_of(repo))) {
         naula_refuse(refusal, "clone-url-refused", "ask the host for an https clone url", "%s has no clone url naula uses",
                      repo->layout.name);
         return NAULA_REFUSED;
     }
     char *parent = parent_of(checkout);
-    char *remote = cli_format("naula::git:%s", repo->layout.id.commit);
     size_t root_length = strlen(root);
-    naula_status status = parent == NULL || remote == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+    naula_status status = parent == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
     if (status == NAULA_OK && (strncmp(parent, root, root_length) != 0 || parent[root_length] != '/')) {
         naula_refuse(refusal, "path-outside-root", "lay the repo out below the root", "%s is not below the root %s",
                      parent, root);
         status = NAULA_REFUSED;
     }
+    naula_memory_release(parent);
+    return status == NAULA_OK ? choose_remote(repo, naula_remote, refusal) : status;
+}
+
+static naula_status clone_one(const char *root, sync_repo *repo, const char *checkout, naula_refusal *refusal) {
+    const char *url = clone_url_of(repo);
     int naula_remote = 0;
-    if (status == NAULA_OK) {
-        status = choose_remote(repo, &naula_remote, refusal);
+    naula_status status = check_clone(root, repo, checkout, &naula_remote, refusal);
+    if (status != NAULA_OK) {
+        return status;
     }
+    char *parent = parent_of(checkout);
+    char *remote = cli_format("naula::git:%s", repo->layout.id.commit);
+    size_t root_length = strlen(root);
+    status = parent == NULL || remote == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
     if (status == NAULA_OK) {
         status = cli_make_folders_below(root, parent + root_length + 1, refusal);
     }
@@ -366,7 +381,12 @@ static naula_status clone_missing(const sync_request *request, sync_model *model
         char *checkout = planned_checkout(plan, &repo->layout.id);
         naula_status status = NAULA_OK;
         if (checkout != NULL && may_clone_at(request, model->orgs[0].declaration, checkout)) {
-            status = clone_one(request->root, repo, checkout, refusal);
+            int naula_remote = 0;
+            status = request->dry_run ? check_clone(request->root, repo, checkout, &naula_remote, refusal)
+                                      : clone_one(request->root, repo, checkout, refusal);
+            if (status == NAULA_OK && request->dry_run) {
+                printf("would clone %s %s\n", repo->layout.name, checkout);
+            }
             if (status == NAULA_OK) {
                 repo->layout.current_path = checkout;
                 repo->layout.clean_and_pushed = 1;
@@ -382,18 +402,31 @@ static naula_status clone_missing(const sync_request *request, sync_model *model
     return NAULA_OK;
 }
 
+/**
+ * One line for each step that changes the disk, said once it is applied, or with `would ` before it by a dry run,
+ * which applies nothing. A report step is printed before the plan runs.
+ */
 static void report_applied(void *context, const naula_layout_step *step, naula_status status) {
-    (void)context;
+    const char *prefix = *(const int *)context ? "would " : "";
     if (status != NAULA_OK) {
         printf("stopped at %s\n", step->path == NULL ? "(step)" : step->path);
+    } else if (step->kind == NAULA_MAKE_FOLDER) {
+        printf("%sfolder %s\n", prefix, step->path);
+    } else if (step->kind == NAULA_WRITE_FILE) {
+        printf("%sfile %s\n", prefix, step->path);
+    } else if (step->kind == NAULA_MAKE_LINK) {
+        printf("%slink %s -> %s\n", prefix, step->path, step->target);
     } else if (step->kind == NAULA_MOVE_CHECKOUT) {
-        printf("move %s -> %s\n", step->path, step->target);
+        printf("%smove %s -> %s\n", prefix, step->path, step->target);
     } else if (step->kind == NAULA_REMOVE_LINK) {
-        printf("unlink %s\n", step->path);
+        printf("%sunlink %s\n", prefix, step->path);
     } else if (step->kind == NAULA_REMOVE_CLONE) {
-        printf("remove %s\n", step->path);
+        printf("%sremove %s\n", prefix, step->path);
     }
 }
+
+static const int applying_for_real = 0;
+static const int applying_dry = 1;
 
 /** Claude Code's memory banks: `NAULA_MEMORY_BANKS`, else `~/.claude/projects` where it exists, else none. */
 static char *memory_banks(void) {
@@ -424,7 +457,9 @@ static naula_status apply(const sync_request *request, const naula_layout_plan *
     options.size = sizeof options;
     options.root = request->root;
     options.memory_banks = banks;
+    options.dry_run = request->dry_run;
     options.report = report_applied;
+    options.context = (void *)(request->dry_run ? &applying_dry : &applying_for_real);
     naula_status status = naula_layout_apply(plan, &options, refusal);
     naula_memory_release(banks);
     return status;
@@ -439,7 +474,13 @@ static naula_status resume_unfinished(const sync_request *request, naula_refusal
     if (status == NAULA_NOT_FOUND) {
         return NAULA_OK;
     }
-    if (status == NAULA_OK) {
+    if (status == NAULA_OK && request->dry_run) {
+        naula_refuse(refusal, "journal-unfinished", "run naula sync to finish it, then ask for a dry run",
+                     "the journal %s records a run that stopped partway, and a dry run cannot say what finishing it "
+                     "changes",
+                     journal);
+        status = NAULA_REFUSED;
+    } else if (status == NAULA_OK) {
         printf("resume %s\n", journal);
         char *banks = memory_banks();
         naula_apply_options options;
@@ -448,6 +489,7 @@ static naula_status resume_unfinished(const sync_request *request, naula_refusal
         options.root = request->root;
         options.memory_banks = banks;
         options.report = report_applied;
+        options.context = (void *)&applying_for_real;
         status = naula_journal_resume(journal, &options, refusal);
         naula_memory_release(banks);
     }
@@ -564,14 +606,14 @@ static naula_status lay_out(cli_context *context, sync_request *request, sync_mo
         naula_layout_plan_release(&plan);
         return status;
     }
-    if (!*held) {
+    if (!*held && !request->dry_run) {
         status = cli_make_folders(request->root, refusal);
         if (status == NAULA_OK) {
             status = naula_root_hold(request->root, refusal);
         }
         *held = status == NAULA_OK;
     }
-    if (status == NAULA_OK && request->write_root_file) {
+    if (status == NAULA_OK && request->write_root_file && !request->dry_run) {
         status = naula_root_file_write(request->root, &request->root_file, refusal);
     }
     int cloned = 0;
@@ -599,7 +641,7 @@ static naula_status lay_out(cli_context *context, sync_request *request, sync_mo
 naula_status sync_run(cli_context *context, sync_request *request, naula_refusal *refusal) {
     int held = request->root_held;
     naula_status status = NAULA_OK;
-    if (!held && cli_is_folder(request->root)) {
+    if (!held && !request->dry_run && cli_is_folder(request->root)) {
         status = naula_root_hold(request->root, refusal);
         held = status == NAULA_OK;
     }

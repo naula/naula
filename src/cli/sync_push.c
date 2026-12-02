@@ -63,13 +63,14 @@ naula_status cli_reconcile(cli_context *context, const char *repository, const n
     naula_reconcile_options options;
     memset(&options, 0, sizeof options);
     options.size = sizeof options;
-    options.cache_directory = context->cache_directory;
+    options.cache_directory = cli_identity_cache(context);
     options.url_is_allowed = cli_clone_url_is_allowed;
     options.say = print_line;
     options.held_accounts = held;
     options.held_account_count = held_count;
     options.accepted_homes = context->arguments->accept_home;
     options.accepted_home_count = context->arguments->accept_home_count;
+    options.dry_run = context->arguments->dry_run;
     cli_history_forget_fetches(context->history);
     memset(report, 0, sizeof *report);
     report->size = sizeof *report;

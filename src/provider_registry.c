@@ -3,11 +3,13 @@
 
 #include "naula/memory.h"
 #include "naula/provider.h"
+#include "provider_rehearsal_internal.h"
 
 struct naula_providers {
     naula_provider **entries;
     size_t count;
     size_t capacity;
+    void **rehearsals;
 };
 
 static int covers_first_shape(const naula_provider *provider) {
@@ -67,6 +69,11 @@ naula_status naula_providers_register(naula_providers *providers, const naula_pr
                      "the provider is smaller than its first shape or names no word");
         return NAULA_REFUSED;
     }
+    if (providers->rehearsals != NULL) {
+        naula_refuse(refusal, "providers-rehearsed", "register every provider before the registry is rehearsed",
+                     "the registry is a dry run's rehearsal, and a provider added now would send its writes");
+        return NAULA_REFUSED;
+    }
     if (entry_for(providers, provider->word) != NULL) {
         naula_refuse(refusal, "provider_word_taken", "register one provider per word, or name another word",
                      "a provider for %s is already registered", provider->word);
@@ -120,7 +127,34 @@ void naula_providers_close(naula_providers *providers) {
     }
     for (size_t index = 0; index < providers->count; index++) {
         naula_memory_release(providers->entries[index]);
+        if (providers->rehearsals != NULL) {
+            naula_rehearsal_release(providers->rehearsals[index]);
+        }
     }
+    naula_memory_release(providers->rehearsals);
     naula_memory_release(providers->entries);
     naula_memory_release(providers);
+}
+
+naula_status naula_providers_rehearse(naula_providers *providers) {
+    if (providers->rehearsals != NULL) {
+        return NAULA_OK;
+    }
+    void **rehearsals = naula_memory_allocate((providers->count + 1) * sizeof *rehearsals);
+    if (rehearsals == NULL) {
+        return NAULA_OUT_OF_MEMORY;
+    }
+    memset(rehearsals, 0, (providers->count + 1) * sizeof *rehearsals);
+    for (size_t index = 0; index < providers->count; index++) {
+        naula_status status = naula_rehearsal_wrap(providers->entries[index], &rehearsals[index]);
+        if (status != NAULA_OK) {
+            for (size_t wrapped = 0; wrapped < index; wrapped++) {
+                naula_rehearsal_unwrap(providers->entries[wrapped], rehearsals[wrapped]);
+            }
+            naula_memory_release(rehearsals);
+            return status;
+        }
+    }
+    providers->rehearsals = rehearsals;
+    return NAULA_OK;
 }

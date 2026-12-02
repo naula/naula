@@ -168,6 +168,15 @@ const naula_provider *naula_providers_find(const naula_providers *providers, con
 
 void naula_providers_close(naula_providers *providers);
 
+/**
+ * Makes every registered provider a rehearsal of itself, for a dry run: reads go to the host, and no write is sent.
+ * Each write answers as the host would and is kept, and every later read answers as the host would after it: a
+ * transferred repo is looked up and listed under its new account, a renamed one under its new name, a created one
+ * under a number far above any a host gives, with nothing in it to read, and written metadata is taken as kept.
+ * A provider registered afterwards is refused, `providers-rehearsed`.
+ */
+naula_status naula_providers_rehearse(naula_providers *providers);
+
 /** GitHub and GitHub Enterprise: host NULL or github.com is api.github.com, another host is https://<host>/api/v3. */
 const naula_provider *naula_provider_github(void);
 

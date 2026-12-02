@@ -23,6 +23,7 @@ typedef struct sync_request {
     int root_held;
     int reconcile;
     int relink_only;
+    int dry_run;
     const char *relink_org;
     char **rules_files;
     char **rules_contents;
