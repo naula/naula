@@ -1301,7 +1301,7 @@ static naula_place place(uint64_t number) {
 }
 
 /** A root file holding `extra` orgs, read into a struct of the first shape, is answered within it. */
-static void expect_first_shape_read_within(const char *root) {
+static void expect_first_shape_read_within(const char *folder) {
     size_t first = offsetof(naula_root_file, extra_count) + sizeof ((naula_root_file *)0)->extra_count;
     size_t guard = sizeof(naula_root_file) - first + 64;
     unsigned char *block = malloc(first + guard);
@@ -1313,7 +1313,7 @@ static void expect_first_shape_read_within(const char *root) {
     memset(block + first, 0xAB, guard);
     naula_root_file *file = (naula_root_file *)block;
     file->size = (uint32_t)first;
-    CHECK(naula_root_file_read(root, file, &refusal) == NAULA_OK);
+    CHECK(naula_root_file_read(folder, file, &refusal) == NAULA_OK);
     CHECK(file->size == first && file->extra_count == 2);
     naula_root_file_release(file);
     size_t written = 0;
