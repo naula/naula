@@ -1671,6 +1671,60 @@ static void adopt_proposes_the_fork_exception_on_a_shared_root(void) {
     expect_text(text, wanted, 1, "the stated id");
 }
 
+/** A format 1 file naming no hosts: the home comes from the remote and the name from that home's host. */
+static void adopt_takes_the_home_and_the_name_from_the_remote(void) {
+    start_case();
+    const char *files[] = {"repo.json", "{\"format\":1,\"importName\":\"solo\"}\n", NULL};
+    make_repo("solo", files);
+    serve(701, "alpha", "solo", "solo", NULL);
+    char url[1100];
+    char local[1024];
+    forge_url("solo", url);
+    path_in(local, "solo-local");
+    git(NULL, "clone", "--quiet", url, local, NULL);
+    expect_exit(naula("adopt", "--repo", local, NULL), 0, "adopt a file naming no hosts");
+    char path[1100];
+    char text[TEXT_SIZE];
+    snprintf(path, sizeof path, "%s/repo.json", local);
+    read_text(path, text, sizeof text);
+    expect_text(text, "\"format\": 2", 1, "format 2");
+    expect_text(text, "\"name\": \"solo\"", 1, "the name from the host");
+    expect_text(text, "\"account\": \"alpha\"", 1, "the home from the remote");
+}
+
+/** A dependency whose home still serves format 1 states no id, so its id is its history's root. */
+static void adopt_derives_the_id_of_a_dependency_still_on_format_one(void) {
+    start_case();
+    const char *lib_files[] = {"repo.json", "{\"format\":1,\"importName\":\"lib\"}\n", NULL};
+    make_repo("lib", lib_files);
+    serve(401, "alpha", "lib", "lib", NULL);
+    char lib[1024];
+    char lib_root[65];
+    path_in(lib, "lib");
+    root_commit(lib, lib_root);
+    char file[TEXT_SIZE];
+    snprintf(file, sizeof file,
+             "{\"format\":1,\"importName\":\"app\",\"hosts\":[\"forge:alpha\"],\"dependencies\":["
+             "{\"id\":\"forge:401\",\"importName\":\"lib\",\"commit\":\"%s\"}]}\n",
+             lib_root);
+    const char *app_files[] = {"repo.json", file, NULL};
+    make_repo("app", app_files);
+    serve(501, "alpha", "app", "app", NULL);
+    char url[1100];
+    char local[1024];
+    forge_url("app", url);
+    path_in(local, "app-local");
+    git(NULL, "clone", "--quiet", url, local, NULL);
+    expect_exit(naula("adopt", "--repo", local, NULL), 0, "adopt beside a format 1 dependency");
+    char path[1100];
+    char text[TEXT_SIZE * 2];
+    char wanted[200];
+    snprintf(path, sizeof path, "%s/repo.json", local);
+    read_text(path, text, sizeof text);
+    snprintf(wanted, sizeof wanted, "\"id\": \"git:%s\"", lib_root);
+    expect_text(text, wanted, 1, "the dependency's id from its history");
+}
+
 static void adopt_drops_claims_and_place(void) {
     start_case();
     char local[1024];
@@ -1701,6 +1755,7 @@ static void new_creates_every_home_and_the_link(void) {
     const forge_repo *mirror = find_served(901);
     CHECK(first != NULL && mirror != NULL);
     if (first != NULL && mirror != NULL) {
+        CHECK(first->is_private);
         char main_tip[65];
         char development[65];
         char mirrored[65];
@@ -1713,6 +1768,37 @@ static void new_creates_every_home_and_the_link(void) {
     }
     expect_exit(naula("new", "alpha", "widget", "--root", root, NULL), 1, "the name is taken now");
     expect_output("name-taken", 1, "a second new refuses");
+}
+
+/** The org states public and marks `kit` a resource repo: kit is public on main alone, widget public on both. */
+static void new_takes_visibility_and_resources_from_the_org(void) {
+    start_case();
+    char file[TEXT_SIZE];
+    homes_file(file, "docs", "alpha", NULL,
+               ",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\",\"account\":\"alpha\"}],"
+               "\"rules\":\"RULES.md\",\"visibility\":\"public\",\"resources\":[\"kit\"]}");
+    const char *files[] = {"repo.json", file, "RULES.md", "alpha rules\n", NULL};
+    make_repo("alpha-docs", files);
+    serve(101, "alpha", "docs", "alpha-docs", NULL);
+    char root[1024];
+    init_root(root);
+    expect_exit(naula("new", "alpha", "kit", "--root", root, NULL), 0, "a resource repo");
+    expect_exit(naula("new", "alpha", "widget", "--root", root, NULL), 0, "a repo developed against");
+    read_forge();
+    const forge_repo *kit = find_served(900);
+    const forge_repo *widget = find_served(901);
+    CHECK(kit != NULL && widget != NULL);
+    if (kit != NULL && widget != NULL) {
+        CHECK(!kit->is_private);
+        CHECK(!widget->is_private);
+        char tip[65];
+        revision(kit->path, "refs/heads/main", tip);
+        CHECK(tip[0] != '\0');
+        revision(kit->path, "refs/heads/development", tip);
+        check_text(tip, "", "a resource repo has no development branch");
+        revision(widget->path, "refs/heads/development", tip);
+        CHECK(tip[0] != '\0');
+    }
 }
 
 static void add_writes_id_at_importname_and_commit(void) {
@@ -3943,7 +4029,10 @@ static const test_entry tests[] = {
     {"adopt_is_idempotent", adopt_is_idempotent},
     {"adopt_proposes_the_fork_exception_on_a_shared_root", adopt_proposes_the_fork_exception_on_a_shared_root},
     {"adopt_drops_claims_and_place", adopt_drops_claims_and_place},
+    {"adopt_takes_the_home_and_the_name_from_the_remote", adopt_takes_the_home_and_the_name_from_the_remote},
+    {"adopt_derives_the_id_of_a_dependency_still_on_format_one", adopt_derives_the_id_of_a_dependency_still_on_format_one},
     {"new_creates_every_home_and_the_link", new_creates_every_home_and_the_link},
+    {"new_takes_visibility_and_resources_from_the_org", new_takes_visibility_and_resources_from_the_org},
     {"add_writes_id_at_importname_and_commit", add_writes_id_at_importname_and_commit},
     {"reconcile_refuses_a_home_no_held_org_owns", reconcile_refuses_a_home_no_held_org_owns},
     {"reconcile_creates_in_a_held_account_without_acceptance", reconcile_creates_in_a_held_account_without_acceptance},

@@ -1,4 +1,5 @@
 #include <stdarg.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -306,14 +307,30 @@ static naula_status make_bare(const char *path, naula_refusal *refusal) {
     return status;
 }
 
+/** The caller-sized shape every real provider refuses below, so a caller that never sized its metadata fails here too. */
+static int is_sized_metadata(const naula_metadata *metadata) {
+    return metadata == NULL || metadata->size >= offsetof(naula_metadata, present) + sizeof metadata->present;
+}
+
+/** Private unless the metadata's settings say public, as every provider's `create` sends it. */
+static int creates_private(const naula_metadata *metadata) {
+    if (metadata == NULL || !(metadata->present & NAULA_METADATA_SETTINGS)) {
+        return 1;
+    }
+    const cJSON *visibility = cJSON_GetObjectItemCaseSensitive(metadata->settings, "visibility");
+    return !(cJSON_IsString(visibility) && strcmp(visibility->valuestring, "public") == 0);
+}
+
 static naula_status forge_create(void *context, const char *host, const char *account, const char *name,
                                  const naula_metadata *metadata, const char *token, uint64_t *number,
                                  naula_refusal *refusal) {
     (void)context;
     (void)host;
-    (void)metadata;
     (void)token;
     *number = 0;
+    if (!is_sized_metadata(metadata)) {
+        return refuse(refusal, NAULA_REFUSED, "invalid_request", "the metadata's size is below its first shape");
+    }
     if (name_is_taken(account, name)) {
         return refuse(refusal, NAULA_REFUSED, "name_taken", "the name is taken");
     }
@@ -334,7 +351,8 @@ static naula_status forge_create(void *context, const char *host, const char *ac
          set_member(repo, "number", cJSON_CreateNumber((double)next)) != NAULA_OK ||
          set_member(repo, "account", cJSON_CreateString(account)) != NAULA_OK ||
          set_member(repo, "name", cJSON_CreateString(name)) != NAULA_OK ||
-         set_member(repo, "path", cJSON_CreateString(path)) != NAULA_OK)) {
+         set_member(repo, "path", cJSON_CreateString(path)) != NAULA_OK ||
+         set_member(repo, "private", cJSON_CreateBool(creates_private(metadata))) != NAULA_OK)) {
         status = NAULA_OUT_OF_MEMORY;
     }
     naula_memory_release(path);
@@ -444,6 +462,9 @@ static naula_status forge_write_metadata(void *context, const char *host, uint64
     (void)host;
     (void)token;
     *applied = 0;
+    if (!is_sized_metadata(wanted)) {
+        return refuse(refusal, NAULA_REFUSED, "invalid_request", "the metadata's size is below its first shape");
+    }
     naula_status status = NAULA_OK;
     cJSON *repo = writable(number, refusal, &status);
     if (repo == NULL || !(wanted->present & NAULA_METADATA_TOPICS)) {

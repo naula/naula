@@ -119,6 +119,9 @@ const repo_file_rule REPO_FILE_RULES[] = {
     MEMBER_OF(ORG "/properties/naming", "naming"),
     MEMBER(ORG "/properties/adoption"),
     VALUE(ORG "/properties/adoption/enum", "[\"required\"]"),
+    MEMBER(ORG "/properties/visibility"),
+    VALUE(ORG "/properties/visibility/enum", REPO_FILE_VISIBILITIES(ENUM_FIRST, ENUM_NEXT) "]"),
+    MEMBER_OF(ORG "/properties/resources", "resources"),
     MEMBER_OF(ORG "/properties/incoming", "incoming"),
     MEMBER(ORG "/properties/hold"),
     VALUE(ORG "/properties/hold/type", "array"),
@@ -261,6 +264,9 @@ const repo_file_rule REPO_FILE_RULES[] = {
     MEMBER_OF(SUBORG "/properties/naming", "naming"),
     MEMBER(SUBORG "/properties/adoption"),
     VALUE(SUBORG "/properties/adoption/enum", "[\"required\"]"),
+    MEMBER(SUBORG "/properties/visibility"),
+    VALUE(SUBORG "/properties/visibility/enum", REPO_FILE_VISIBILITIES(ENUM_FIRST, ENUM_NEXT) "]"),
+    MEMBER_OF(SUBORG "/properties/resources", "resources"),
     MEMBER_OF(SUBORG "/properties/incoming", "incoming"),
 
     VALUE(NAMING "/type", "object"),
@@ -300,6 +306,10 @@ const repo_file_rule REPO_FILE_RULES[] = {
     VALUE(DEFINITION "incoming/uniqueItems", "true"),
     REFERENCE(DEFINITION "incoming/items/oneOf/0", "orgReferenceId"),
     REFERENCE(DEFINITION "incoming/items/oneOf/1", "providerHome"),
+    VALUE(DEFINITION "resources/type", "array"),
+    VALUE(DEFINITION "resources/minItems", "1"),
+    VALUE(DEFINITION "resources/uniqueItems", "true"),
+    REFERENCE(DEFINITION "resources/items", "importName"),
 };
 
 const size_t REPO_FILE_RULE_COUNT = sizeof REPO_FILE_RULES / sizeof REPO_FILE_RULES[0];

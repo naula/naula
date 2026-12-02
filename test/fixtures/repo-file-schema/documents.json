@@ -2800,6 +2800,197 @@
     }
   },
   {
+    "name": "an org stating its visibility and its resource repos",
+    "accepted": true,
+    "document": {
+      "format": 2,
+      "name": "a",
+      "importName": "a",
+      "homes": [
+        {
+          "provider": "github",
+          "account": "x"
+        }
+      ],
+      "org": {
+        "name": "x",
+        "accounts": [
+          {
+            "provider": "github",
+            "account": "x"
+          }
+        ],
+        "visibility": "public",
+        "resources": [
+          "workflows",
+          "kit"
+        ]
+      }
+    }
+  },
+  {
+    "name": "a sub-org stating its visibility and a resource repo",
+    "accepted": true,
+    "document": {
+      "format": 2,
+      "name": "a",
+      "importName": "a",
+      "homes": [
+        {
+          "provider": "github",
+          "account": "x"
+        }
+      ],
+      "org": {
+        "name": "x",
+        "accounts": [
+          {
+            "provider": "github",
+            "account": "x"
+          }
+        ],
+        "suborgs": {
+          "y": {
+            "visibility": "private",
+            "resources": [
+              "kit"
+            ]
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "visibility other than public or private",
+    "accepted": false,
+    "document": {
+      "format": 2,
+      "name": "a",
+      "importName": "a",
+      "homes": [
+        {
+          "provider": "github",
+          "account": "x"
+        }
+      ],
+      "org": {
+        "name": "x",
+        "accounts": [
+          {
+            "provider": "github",
+            "account": "x"
+          }
+        ],
+        "visibility": "internal"
+      }
+    }
+  },
+  {
+    "name": "visibility as true",
+    "accepted": false,
+    "document": {
+      "format": 2,
+      "name": "a",
+      "importName": "a",
+      "homes": [
+        {
+          "provider": "github",
+          "account": "x"
+        }
+      ],
+      "org": {
+        "name": "x",
+        "accounts": [
+          {
+            "provider": "github",
+            "account": "x"
+          }
+        ],
+        "visibility": true
+      }
+    }
+  },
+  {
+    "name": "resources empty",
+    "accepted": false,
+    "document": {
+      "format": 2,
+      "name": "a",
+      "importName": "a",
+      "homes": [
+        {
+          "provider": "github",
+          "account": "x"
+        }
+      ],
+      "org": {
+        "name": "x",
+        "accounts": [
+          {
+            "provider": "github",
+            "account": "x"
+          }
+        ],
+        "resources": []
+      }
+    }
+  },
+  {
+    "name": "resources naming a repo twice",
+    "accepted": false,
+    "document": {
+      "format": 2,
+      "name": "a",
+      "importName": "a",
+      "homes": [
+        {
+          "provider": "github",
+          "account": "x"
+        }
+      ],
+      "org": {
+        "name": "x",
+        "accounts": [
+          {
+            "provider": "github",
+            "account": "x"
+          }
+        ],
+        "resources": [
+          "kit",
+          "kit"
+        ]
+      }
+    }
+  },
+  {
+    "name": "resources naming no repo",
+    "accepted": false,
+    "document": {
+      "format": 2,
+      "name": "a",
+      "importName": "a",
+      "homes": [
+        {
+          "provider": "github",
+          "account": "x"
+        }
+      ],
+      "org": {
+        "name": "x",
+        "accounts": [
+          {
+            "provider": "github",
+            "account": "x"
+          }
+        ],
+        "resources": [
+          "a/b"
+        ]
+      }
+    }
+  },
+  {
     "name": "incoming empty",
     "accepted": false,
     "document": {

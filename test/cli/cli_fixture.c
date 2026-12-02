@@ -252,6 +252,7 @@ void read_forge(void) {
                  cJSON_GetObjectItemCaseSensitive(repo, "account")->valuestring);
         snprintf(known->name, sizeof known->name, "%s", cJSON_GetObjectItemCaseSensitive(repo, "name")->valuestring);
         known->archived = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(repo, "archived"));
+        known->is_private = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(repo, "private"));
         const cJSON *topics = cJSON_GetObjectItemCaseSensitive(repo, "topics");
         char *text = topics == NULL ? NULL : cJSON_PrintUnformatted(topics);
         if (text != NULL && strlen(text) >= 2) {

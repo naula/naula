@@ -400,6 +400,16 @@ static void write_org(text_builder *builder, int level, const naula_org_declarat
     write_projects(&object, org);
     write_naming(&object, naula_org_naming(org));
     write_text_member(&object, "adoption", naula_org_adoption_required(org) ? "required" : NULL);
+    int visibility = naula_org_visibility(org);
+    write_text_member(&object, "visibility",
+                      visibility == NAULA_ORG_VISIBILITY_PUBLIC    ? "public"
+                      : visibility == NAULA_ORG_VISIBILITY_PRIVATE ? "private"
+                                                                   : NULL);
+    size_t resource_count = 0;
+    char *const *resources = naula_org_resources(org, &resource_count);
+    if (resource_count > 0) {
+        write_text_list(&object, "resources", resources, resource_count);
+    }
     write_incoming(&object, org);
     write_suborgs(&object, org);
     write_hold(&object, org);
