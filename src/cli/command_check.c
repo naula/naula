@@ -328,6 +328,13 @@ static repo_match is_this_repo(check_run *run, cli_context *context, const naula
     return check_is_unheard(status) ? MATCH_UNHEARD : compare_unadopted(run, context, &place);
 }
 
+/** The repository the change was pushed to holds it, whatever id its other branches give. */
+static int is_pushed_place(const check_run *run, const naula_home *home, uint64_t number) {
+    return run->home_known && run->home.number == number && strcmp(run->home.provider, home->provider) == 0 &&
+           ((run->home.host == NULL && home->host == NULL) ||
+            (run->home.host != NULL && home->host != NULL && strcmp(run->home.host, home->host) == 0));
+}
+
 static void check_name_free(check_run *run, cli_context *context) {
     size_t home_count = 0;
     const naula_home *homes = check_homes_of(run, &home_count);
@@ -345,7 +352,9 @@ static void check_name_free(check_run *run, cli_context *context) {
                                                                 cli_credentials_token(context->credentials,
                                                                                       home->provider, home->host),
                                                                 &number, &refusal);
-        repo_match match = status == NAULA_OK && number != 0 ? is_this_repo(run, context, home, number) : MATCH_THIS_REPO;
+        repo_match match = status != NAULA_OK || number == 0 || is_pushed_place(run, home, number)
+                               ? MATCH_THIS_REPO
+                               : is_this_repo(run, context, home, number);
         if (status != NAULA_OK) {
             check_add(&run->findings, CHECK_WARNING, "name-unverifiable", "run the check again once the home answers",
                       "whether homes[%zu] already holds the name %s is unknown: %s: %s", index, run->file.name,

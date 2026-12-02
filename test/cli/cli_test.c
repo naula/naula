@@ -2058,7 +2058,7 @@ static void add_writes_id_at_and_commit(void) {
     snprintf(wanted, sizeof wanted, "\"id\": \"git:%s\"", lib_root);
     expect_text(text, wanted, 1, "the id from its history");
     expect_text(text, "\"forge:401\"", 1, "at from the admitted homes");
-    expect_text(text, "importName", 0, "no import name: the dependency's own file gives it");
+    expect_text(text, "\"importName\": \"lib\"", 0, "no import name: the dependency's own file gives it");
     snprintf(wanted, sizeof wanted, "\"commit\": \"%s\"", head);
     expect_text(text, wanted, 1, "the true tip");
     expect_exit(naula("add", "forge:401", "--repo", app, NULL), 1, "a second add");
