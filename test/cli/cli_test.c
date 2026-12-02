@@ -2587,6 +2587,20 @@ static void an_unreadable_repo_file_in_the_account_fails_closed(void) {
     expect_output("error naming-unverifiable: the repo.json of docs", 1, "forbidden is unreadable, never no file");
 }
 
+/** A repo of the account still on format 1 declares no org and confirms none, so the check reads past it. */
+static void a_format_one_repo_in_the_account_claims_nothing(void) {
+    start_case();
+    char alpha[65];
+    make_declaring("alpha-docs", 101, "alpha", NULL, alpha);
+    char repo[1024];
+    make_member("tool", 102, "alpha-tool", "alpha-tool", "alpha", NULL, 0, NULL, repo);
+    const char *old_files[] = {"repo.json", "{\"format\":1,\"importName\":\"old\"}\n", NULL};
+    make_repo("alpha-old", old_files);
+    serve(103, "alpha", "old", "alpha-old", NULL);
+    expect_exit(naula("check", "--repo", repo, NULL), 0, "an account holding a repo on format 1");
+    expect_output("naming-unverifiable", 0, "a format 1 file is no unreadable one");
+}
+
 static void a_second_declaring_repo_in_the_account_is_refused(void) {
     start_case();
     char alpha[65];
@@ -4097,6 +4111,7 @@ static const test_entry tests[] = {
     {"naming_refuses_an_org_nested_past_its_depth", naming_refuses_an_org_nested_past_its_depth},
     {"naming_refuses_orgs_that_name_each_other_as_parents", naming_refuses_orgs_that_name_each_other_as_parents},
     {"an_unreadable_repo_file_in_the_account_fails_closed", an_unreadable_repo_file_in_the_account_fails_closed},
+    {"a_format_one_repo_in_the_account_claims_nothing", a_format_one_repo_in_the_account_claims_nothing},
     {"a_second_declaring_repo_in_the_account_is_refused", a_second_declaring_repo_in_the_account_is_refused},
     {"a_dependency_outside_the_orgs_is_never_scanned", a_dependency_outside_the_orgs_is_never_scanned},
     {"a_rename_is_found_under_the_name_it_starts_from", a_rename_is_found_under_the_name_it_starts_from},

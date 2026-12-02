@@ -394,6 +394,7 @@ static naula_status add_declaring(account_claims *claims, const check_account *a
 }
 
 /** The repo.json a listed repo serves on its working branch, `development` where that holds one, else its default. */
+/** A file still on format 1 states no org, so it is read as declaring and confirming nothing, never as unreadable. */
 static naula_status read_listed(cli_context *context, const naula_place *place, const char *default_branch,
                                 naula_repo_file *file, int *found, naula_refusal *refusal) {
     uint8_t *bytes = NULL;
@@ -410,7 +411,8 @@ static naula_status read_listed(cli_context *context, const naula_place *place, 
         naula_refusal parsed = cli_fresh_refusal();
         status = naula_repo_file_parse(bytes, length, file, &parsed);
         *found = status == NAULA_OK;
-        status = status == NAULA_OUT_OF_MEMORY ? status : *found ? NAULA_OK : NAULA_MALFORMED;
+        int format_one = status != NAULA_OK && strcmp(parsed.code, "repo-file-format-one") == 0;
+        status = status == NAULA_OUT_OF_MEMORY ? status : *found || format_one ? NAULA_OK : NAULA_MALFORMED;
     }
     naula_memory_release(bytes);
     return status;
