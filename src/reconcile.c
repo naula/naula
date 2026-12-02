@@ -776,12 +776,16 @@ static naula_status try_hinted_serving(reconciler *subject, const home_hint *hin
                                                                                                   : NAULA_OK;
 }
 
+static int file_lists(const naula_repo_file *file, const char *word, const char *host, const char *account);
+
 /**
  * A place of the checkout's own `remote.origin.naula-at`, the `at` naula cloned it with, taken as the serving home
- * once it holds the id: the reader's own trust anchor, which finds a repo whose every `homes` version names only an
- * account it has not moved into yet (spec 7.2).
+ * once it holds the id under an account the local file no longer states and a run may write to: the reader's own
+ * trust anchor, which finds a repo whose every `homes` version names only an account it has not moved into yet
+ * (spec 7.2). A place under an account the file still states is found by the file's homes or not at all.
  */
-static naula_status try_at_serving(reconciler *subject, int *located, naula_refusal *refusal) {
+static naula_status try_at_serving(reconciler *subject, const naula_repo_file *local, int *located,
+                                   naula_refusal *refusal) {
     *located = 0;
     const char *list[] = {"config", "--get-all", "remote.origin.naula-at", NULL};
     char *output = NULL;
@@ -807,7 +811,10 @@ static naula_status try_at_serving(reconciler *subject, int *located, naula_refu
         if (provider != NULL) {
             status = examine(subject, provider, place.provider, place.host, place.number, &subject->serving, &ours,
                              refusal);
-            if (status == NAULA_NOT_FOUND || (status == NAULA_OK && !ours)) {
+            const char *account = status == NAULA_OK && ours ? subject->serving.repository.account : NULL;
+            int moving_away = account != NULL && !file_lists(local, place.provider, place.host, account) &&
+                              account_is_allowed(subject, place.provider, place.host, account);
+            if (status == NAULA_NOT_FOUND || (status == NAULA_OK && !moving_away)) {
                 release_found(&subject->serving);
                 status = NAULA_OK;
             } else if (status != NAULA_OK) {
@@ -847,7 +854,7 @@ static naula_status find_serving(reconciler *subject, const naula_repo_file *loc
         }
     }
     if (status == NAULA_OK && !located) {
-        status = try_at_serving(subject, &located, refusal);
+        status = try_at_serving(subject, local, &located, refusal);
     }
     size_t unproven = 0;
     for (size_t index = 0; status == NAULA_OK && !located && index < subject->hint_count; index++) {
