@@ -592,15 +592,30 @@ naula_status naula_custody_know_walked(resolver *subject, size_t home) {
 /**
  * Whether the publisher is admitted in the set the version gives: named by it, or paired by its move against the
  * previous set. A version may move its publisher only, so a home that serves a version naming an empty account never
- * moves another home there.
+ * moves another home there. The trial pairs on the side: every home's pending move is put back as it was, so a
+ * version the judge refuses leaves no move behind.
  */
 static naula_status moves_only_itself(resolver *subject, const char *version, size_t publisher, int *names,
                                       naula_refusal *refusal) {
+    size_t before = subject->count;
+    char **kept = naula_memory_allocate((before + 1) * sizeof *kept);
+    if (kept == NULL) {
+        return NAULA_OUT_OF_MEMORY;
+    }
+    for (size_t index = 0; index < before; index++) {
+        kept[index] = at(subject, index)->pending_account;
+        at(subject, index)->pending_account = NULL;
+    }
     admitted_set set;
     char stated[NAULA_COMMIT_SIZE];
     naula_status status = naula_custody_set_at(subject, version, publisher, &set, stated, refusal);
     *names = status == NAULA_OK && naula_custody_is_member(&set, publisher);
     naula_custody_release_set(&set);
+    clear_pending(subject);
+    for (size_t index = 0; index < before; index++) {
+        at(subject, index)->pending_account = kept[index];
+    }
+    naula_memory_release(kept);
     return status;
 }
 

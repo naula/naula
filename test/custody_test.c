@@ -710,6 +710,9 @@ static void an_admitted_home_moves_only_itself(void) {
     CHECK(resolve_at(cache, "forge:1", NULL, &resolution, &refusal) == NAULA_OK);
     CHECK(tip_is(&resolution, first));
     CHECK(verdict_is(&resolution, 2, "copy-of", 0));
+    CHECK(verdict_is(&resolution, 1, "admitted", 1));
+    const naula_verdict *alpha_verdict = verdict_for(&resolution, 1);
+    CHECK(alpha_verdict != NULL && alpha_verdict->moves_to[0] == 0);
     naula_resolution_release(&resolution);
 }
 
