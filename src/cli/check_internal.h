@@ -39,10 +39,12 @@ void check_findings_release(check_findings *findings);
 
 /**
  * Reads the repo's tracked files for the two rules a file's text can break: a relative path that climbs out of the
- * repo, and an `owner/repo` of one of `accounts` outside the places that must name one.
+ * repo, and an `owner/name` of one of `accounts` outside the places that must name one, where `name` is one of
+ * `names`, the repos the org holds, and no `/` follows it.
  */
 naula_status check_tracked_files(const char *repository, const char *const *accounts, size_t account_count,
-                                 check_findings *findings, naula_refusal *refusal);
+                                 const char *const *names, size_t name_count, check_findings *findings,
+                                 naula_refusal *refusal);
 
 /** A provider account, its texts borrowed from the file or resolution it was read from. */
 typedef struct check_account {

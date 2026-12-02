@@ -222,7 +222,28 @@ static int source_line_climbs(const char *line, size_t length, size_t depth) {
     return 0;
 }
 
-static int matches_account(const char *text, size_t length, size_t at, const char *account, size_t *end) {
+static int is_held_name(const char *name, size_t length, const char *const *names, size_t name_count) {
+    for (size_t index = 0; index < name_count; index++) {
+        if (strlen(names[index]) != length) {
+            continue;
+        }
+        size_t same = 0;
+        while (same < length && tolower((unsigned char)names[index][same]) == tolower((unsigned char)name[same])) {
+            same++;
+        }
+        if (same == length) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/**
+ * `account/name` at `at`, where `name` is one of `names`, the repos the account's org holds, and nothing but the end of
+ * the word follows it: `account/name/...` is a path through a folder, and a name no repo has is a file or a folder.
+ */
+static int matches_account(const char *text, size_t length, size_t at, const char *account, size_t *end,
+                           const char *const *names, size_t name_count) {
     size_t account_length = strlen(account);
     if (at + account_length + 1 >= length || (at > 0 && (is_word_or_dot(text[at - 1]) || text[at - 1] == '-'))) {
         return 0;
@@ -240,16 +261,22 @@ static int matches_account(const char *text, size_t length, size_t at, const cha
     while (cursor < length && (is_word_or_dot(text[cursor]) || text[cursor] == '-')) {
         cursor++;
     }
+    int continues = cursor < length && text[cursor] == '/';
+    while (cursor > name_start && text[cursor - 1] == '.') {
+        cursor--;
+    }
     *end = cursor;
-    return cursor > name_start && isalnum((unsigned char)text[name_start]);
+    return cursor > name_start && isalnum((unsigned char)text[name_start]) && !continues &&
+           is_held_name(text + name_start, cursor - name_start, names, name_count);
 }
 
 /** The first `account/name` in the line, its text copied out; NULL when the line names none. */
-static char *literal_in(const char *line, size_t length, const char *const *accounts, size_t account_count) {
+static char *literal_in(const char *line, size_t length, const char *const *accounts, size_t account_count,
+                        const char *const *names, size_t name_count) {
     for (size_t at = 0; at < length; at++) {
         for (size_t index = 0; index < account_count; index++) {
             size_t end = 0;
-            if (matches_account(line, length, at, accounts[index], &end)) {
+            if (matches_account(line, length, at, accounts[index], &end, names, name_count)) {
                 return cli_format("%.*s", (int)(end - at), line + at);
             }
         }
@@ -280,6 +307,8 @@ typedef struct file_scan {
     int literals;
     const char *const *accounts;
     size_t account_count;
+    const char *const *names;
+    size_t name_count;
     check_findings *findings;
 } file_scan;
 
@@ -291,7 +320,7 @@ static void scan_line(file_scan *scan, const char *line, size_t length, size_t n
         scan->climbs = 0;
     }
     if (scan->literals && !(is_workflow(scan->path) && is_uses_line(line, length))) {
-        char *literal = literal_in(line, length, scan->accounts, scan->account_count);
+        char *literal = literal_in(line, length, scan->accounts, scan->account_count, scan->names, scan->name_count);
         if (literal != NULL) {
             check_add(scan->findings, CHECK_ERROR, "owner-repo-literal",
                       "name the repo by its id in repo.json, never by owner and name",
@@ -337,7 +366,8 @@ static naula_status scan_file(const char *repository, file_scan *scan) {
 }
 
 naula_status check_tracked_files(const char *repository, const char *const *accounts, size_t account_count,
-                                 check_findings *findings, naula_refusal *refusal) {
+                                 const char *const *names, size_t name_count, check_findings *findings,
+                                 naula_refusal *refusal) {
     const char *arguments[] = {"ls-files", "-z", NULL};
     naula_run_result result;
     naula_status status = cli_git(repository, arguments, &result, refusal);
@@ -353,9 +383,11 @@ naula_status check_tracked_files(const char *repository, const char *const *acco
         scan.source = is_source_file(path);
         scan.climbs = is_build_file(path) || scan.source;
         scan.depth = depth_of(path);
-        scan.literals = account_count > 0 && strcmp(path, "repo.json") != 0 && !is_record(path);
+        scan.literals = account_count > 0 && name_count > 0 && strcmp(path, "repo.json") != 0 && !is_record(path);
         scan.accounts = accounts;
         scan.account_count = account_count;
+        scan.names = names;
+        scan.name_count = name_count;
         scan.findings = findings;
         if (scan.climbs || scan.literals) {
             status = scan_file(repository, &scan);
