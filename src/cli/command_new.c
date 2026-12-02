@@ -350,6 +350,7 @@ int cli_command_new(int count, char **values) {
     run.arguments = &arguments;
     run.declaring.size = sizeof run.declaring;
     run.file.size = sizeof run.file;
+    repo_file_start(&run.file);
     naula_refusal refusal = cli_fresh_refusal();
     naula_status status = sync_open_root(&arguments, &run.context, &run.request, &refusal);
     if (status != NAULA_OK) {
