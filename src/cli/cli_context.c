@@ -1,4 +1,5 @@
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "cli.h"
@@ -133,10 +134,54 @@ static naula_status copy_files(const char *from, const char *to, naula_refusal *
  * hosts answer is kept for the rest of the run, as a real run keeps what the hosts answer, and never reaches the
  * cache a later run reads. The fetched history is shared: it holds commits, which no rehearsed write changes.
  */
+/** The process a scratch folder `<process>-<UTC stamp>[-<n>]` belongs to; 0 for a name of another form. */
+static unsigned long owner_of(const char *name) {
+    char *end = NULL;
+    unsigned long process = strtoul(name, &end, 10);
+    return end != name && *end == '-' ? process : 0;
+}
+
+/** Removes every scratch folder whose process is gone, a crashed dry run's included, so none is ever read again. */
+static void sweep_rehearsals(const char *rehearsals) {
+    char **names = NULL;
+    size_t count = 0;
+    unsigned long error = 0;
+    if (!cli_is_folder(rehearsals) || disk_names(rehearsals, &names, &count, &error) != NAULA_OK) {
+        return;
+    }
+    for (size_t index = 0; index < count; index++) {
+        unsigned long owner = owner_of(names[index]);
+        if (owner == 0 || !disk_process_is_alive(owner)) {
+            disk_removal_refusal reason = DISK_REMOVAL_REFUSED;
+            disk_tree_remove(rehearsals, names[index], &reason, &error);
+        }
+    }
+    disk_names_release(names, count);
+}
+
+/** A folder no other run has used: the process, the time and, while one of those names exists, a count. */
+static char *fresh_rehearsal_folder(const char *rehearsals) {
+    char stamp[17];
+    disk_utc_stamp(stamp);
+    for (unsigned attempt = 0; attempt < 1000; attempt++) {
+        char name[96];
+        snprintf(name, sizeof name, attempt == 0 ? "%lu-%s" : "%lu-%s-%u", disk_process_id(), stamp, attempt);
+        char *folder = cli_join(rehearsals, name);
+        if (folder == NULL || !cli_is_folder(folder)) {
+            return folder;
+        }
+        naula_memory_release(folder);
+    }
+    return NULL;
+}
+
 static naula_status open_rehearsal_cache(cli_context *context, naula_refusal *refusal) {
-    char name[64];
-    snprintf(name, sizeof name, "rehearsals/%lu", disk_process_id());
-    context->rehearsal_directory = cli_join(context->cache_directory, name);
+    char *rehearsals = cli_join(context->cache_directory, "rehearsals");
+    if (rehearsals != NULL) {
+        sweep_rehearsals(rehearsals);
+        context->rehearsal_directory = fresh_rehearsal_folder(rehearsals);
+    }
+    naula_memory_release(rehearsals);
     naula_status status = context->rehearsal_directory == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
     for (size_t index = 0; status == NAULA_OK && index < sizeof rehearsed_folders / sizeof rehearsed_folders[0];
          index++) {

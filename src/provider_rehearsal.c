@@ -370,6 +370,12 @@ void naula_rehearsal_release(void *owned) {
     naula_memory_release(subject);
 }
 
+void naula_rehearsal_unwrap(naula_provider *entry, void *owned) {
+    rehearsal *subject = owned;
+    *entry = subject->real;
+    naula_rehearsal_release(owned);
+}
+
 naula_status naula_rehearsal_wrap(naula_provider *entry, void **owned) {
     rehearsal *subject = naula_memory_allocate(sizeof *subject);
     if (subject == NULL) {

@@ -641,7 +641,7 @@ static naula_status lay_out(cli_context *context, sync_request *request, sync_mo
 naula_status sync_run(cli_context *context, sync_request *request, naula_refusal *refusal) {
     int held = request->root_held;
     naula_status status = NAULA_OK;
-    if (!held && cli_is_folder(request->root)) {
+    if (!held && !request->dry_run && cli_is_folder(request->root)) {
         status = naula_root_hold(request->root, refusal);
         held = status == NAULA_OK;
     }

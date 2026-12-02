@@ -7,4 +7,7 @@
 naula_status naula_rehearsal_wrap(naula_provider *entry, void **owned);
 void naula_rehearsal_release(void *owned);
 
+/** Gives the registry's copy back the provider it rehearsed and releases `owned`. */
+void naula_rehearsal_unwrap(naula_provider *entry, void *owned);
+
 #endif
