@@ -70,6 +70,7 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         sync_of_an_org_reconciles_only_its_repos adopt_refuses_to_invent_an_org adopt_takes_the_home_and_the_name_from_the_remote
         a_literal_names_a_repo_the_org_holds
         a_format_one_repo_in_the_account_claims_nothing
+        a_repo_adopting_and_moving_in_one_version_resolves_and_transfers
         sync_says_the_metadata_members_the_host_took
         new_takes_visibility_and_resources_from_the_org
         sync_dry_run_writes_nothing_and_says_what_the_real_run_does

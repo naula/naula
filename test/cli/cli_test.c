@@ -1429,6 +1429,42 @@ static void rename_is_refused_for_a_reusable_workflow_repo(void) {
     CHECK(log_holds("rename 501 shared-workflows") == 0);
 }
 
+/**
+ * naula's own shape end to end: `legacy` in alpha was on format 1, and the version adopting format 2 names only beta,
+ * where it has no repo yet. Resolve notes `move-pending`, sync clones it and then transfers it, and resolve then
+ * admits it under beta.
+ */
+static void a_repo_adopting_and_moving_in_one_version_resolves_and_transfers(void) {
+    start_case();
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    char root[1024];
+    make_orgs(alpha, beta_app, gamma);
+    init_root(root);
+    expect_exit(naula("hold", "forge:201", "--root", root, NULL), 0, "hold beta");
+    const char *old_files[] = {"repo.json", "{\"format\":1,\"importName\":\"legacy\"}\n", NULL};
+    make_repo("alpha-legacy", old_files);
+    serve(150, "alpha", "legacy", "alpha-legacy", NULL);
+    char file[TEXT_SIZE];
+    app_file(file, "legacy", "beta", NULL);
+    commit_file("alpha-legacy", "repo.json", file);
+    char legacy[1024];
+    char legacy_root[65];
+    char id[80];
+    path_in(legacy, "alpha-legacy");
+    root_commit(legacy, legacy_root);
+    snprintf(id, sizeof id, "git:%s", legacy_root);
+    expect_exit(naula("resolve", id, "--at", "forge:150", NULL), 0, "the adopting version resolves");
+    expect_output("move-pending", 1, "the home it moves from stays admitted");
+    expect_exit(naula("sync", "--root", root, "--accept-home", "forge:beta", NULL), 0, "the first sync clones it");
+    expect_exit(naula("sync", "--root", root, "--accept-home", "forge:beta", NULL), 0, "the next sync moves it");
+    expect_output("transfer forge:150 from alpha to beta", 1, "the transfer");
+    check_text(served(150)->account, "beta", "the host holds it under beta");
+    expect_exit(naula("resolve", id, "--at", "forge:150", NULL), 0, "resolved after the move");
+    expect_output("move-pending", 0, "the move has landed");
+}
+
 static void transfer_moves_the_checkout_only_across_orgs(void) {
     start_case();
     char alpha[65];
@@ -4228,6 +4264,7 @@ static const test_entry tests[] = {
      two_homes_extended_while_each_was_down_diverge_and_resolve_prints_the_merge},
     {"rename_is_refused_before_push_when_a_home_has_the_name", rename_is_refused_before_push_when_a_home_has_the_name},
     {"rename_is_refused_for_a_reusable_workflow_repo", rename_is_refused_for_a_reusable_workflow_repo},
+    {"a_repo_adopting_and_moving_in_one_version_resolves_and_transfers", a_repo_adopting_and_moving_in_one_version_resolves_and_transfers},
     {"transfer_moves_the_checkout_only_across_orgs", transfer_moves_the_checkout_only_across_orgs},
     {"sync_dry_run_writes_nothing_and_says_what_the_real_run_does", sync_dry_run_writes_nothing_and_says_what_the_real_run_does},
     {"sync_says_the_metadata_members_the_host_took", sync_says_the_metadata_members_the_host_took},

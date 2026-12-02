@@ -376,7 +376,37 @@ static void clear_pending(resolver *subject) {
 static naula_status set_on_line(resolver *subject, const char *version, size_t holder, admitted_set *set,
                                 char stated[NAULA_COMMIT_SIZE], unsigned depth, naula_refusal *refusal);
 
-/** The set a version stating `homes` gives, at `commit`; a pending move pairs against the previous version's set. */
+/**
+ * The homes the reader reached through its own `at`, heard and holding the id, by number: what a first `homes`
+ * version's move pairs against when no earlier version states any (spec 7.2). Never a home known from a cache, from
+ * a home's own file or from a version, so the pairing trusts nothing first contact did not; and only one, since with
+ * two nothing says which of them the move is.
+ */
+static naula_status set_from_at(resolver *subject, admitted_set *set) {
+    for (size_t index = 0; index < subject->count; index++) {
+        candidate *home = at(subject, index);
+        if (!home->from_at || home->place.kind != NAULA_HOME_PROVIDER || home->place.number == 0) {
+            continue;
+        }
+        naula_status status = naula_resolver_read_home(subject, index);
+        int holds_id = 0;
+        if (status == NAULA_OK && home->reach == REACH_HEARD) {
+            status = naula_resolver_holds_id(subject, index, &holds_id);
+        }
+        if (status == NAULA_OK && holds_id) {
+            status = set_add(set, index);
+        }
+        if (status != NAULA_OK) {
+            return status;
+        }
+    }
+    return NAULA_OK;
+}
+
+/**
+ * The set a version stating `homes` gives, at `commit`; a pending move pairs against the previous version's set, or,
+ * where no earlier version on the line states `homes`, against the homes the reader's own `at` reached.
+ */
 static naula_status set_from_version(resolver *subject, const naula_repo_file *file, const char *commit, size_t holder,
                                      admitted_set *set, unsigned depth, naula_refusal *refusal) {
     set->stated = 1;
@@ -396,6 +426,12 @@ static naula_status set_from_version(resolver *subject, const naula_repo_file *f
     if (status == NAULA_OK && pending && earlier[0] != '\0') {
         char ignored[NAULA_COMMIT_SIZE];
         status = set_on_line(subject, earlier, holder, &previous, ignored, depth + 1, refusal);
+    } else if (status == NAULA_OK && pending) {
+        status = set_from_at(subject, &previous);
+        if (previous.count > 1) {
+            naula_custody_release_set(&previous);
+            memset(&previous, 0, sizeof previous);
+        }
     }
     clear_pending(subject);
     for (size_t entry = 0; status == NAULA_OK && entry < file->home_count; entry++) {
