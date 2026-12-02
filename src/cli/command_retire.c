@@ -146,7 +146,7 @@ static naula_status refuse_while_a_dependent_lacks(retirement *run, const char *
             if (id_matches(dependency->reference.id, run->id_text) && !reaches_another_home(run, &dependency->reference)) {
                 if (lacking++ == 0) {
                     snprintf(first, sizeof first, "%s, dependencies[%zu] (%s)", model.checkouts[index].path, entry,
-                             dependency->import_name);
+                             cli_dependency_label(dependency));
                 }
                 fprintf(stderr, "naula: dependent %s dependencies[%zu] reaches %s only through the home to retire\n",
                         model.checkouts[index].path, entry, run->id_text);

@@ -4,6 +4,7 @@
 #include <stddef.h>
 
 #include "cli.h"
+#include "naula/org.h"
 #include "naula/repo_file.h"
 #include "naula/resolve.h"
 #include "naula/status.h"
@@ -154,6 +155,19 @@ int check_naming_needs_dependencies(const check_naming_chain *chain);
 void check_naming_dependency(cli_context *context, const check_naming_chain *chain, const naula_dependency *dependency,
                              size_t index, naula_status status, const naula_resolution *resolution,
                              check_findings *findings);
+
+/**
+ * The orgs holding one account, its own first, as `naula check` reads them (spec 8.2): found from the hosts, never from
+ * a repo's own text. `chain` holds no level when no org holds the account or one could not be read or trusted.
+ */
+typedef struct cli_org_chain {
+    check_naming_chain *naming;
+    const naula_org_declaration *levels[CHECK_NAMING_DEPTH];
+    naula_org_chain chain;
+} cli_org_chain;
+
+naula_status cli_org_of_account(cli_context *context, const naula_home *account, cli_org_chain *out);
+void cli_org_chain_release(cli_org_chain *out);
 
 /** Whether the clone holds `commit` as a commit. */
 int check_git_has_commit(const char *repository, const char *commit);

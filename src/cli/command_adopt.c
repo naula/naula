@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "check_internal.h"
 #include "cli.h"
 #include "naula/git.h"
 #include "naula/memory.h"
@@ -238,7 +239,7 @@ static naula_status convert_dependency(adoption *run, naula_dependency *dependen
     } else if (status != NAULA_OUT_OF_MEMORY) {
         naula_refusal heard = *refusal;
         naula_refuse(refusal, "dependency-unconverted", "fix the dependency's id or commit by hand, then run again",
-                     "the dependency %s (%s) cannot become an id: %s: %s", dependency->import_name, reference->id,
+                     "the dependency at %s (%s) cannot become an id: %s: %s", dependency->path, reference->id,
                      heard.code, heard.detail);
     }
     naula_repository_release(&repository);
@@ -406,6 +407,94 @@ static naula_status take_fork_id(adoption *run, naula_refusal *refusal) {
     return status;
 }
 
+/** The import name a dependency's own repo.json gives at its pinned commit, NULL where it gives none. */
+static char *import_name_at_commit(adoption *run, const naula_dependency *dependency, naula_status *status,
+                                   naula_refusal *refusal) {
+    *status = NAULA_OK;
+    if (dependency->reference.at_count == 0) {
+        return NULL;
+    }
+    uint8_t *bytes = NULL;
+    size_t length = 0;
+    naula_status read = cli_read_home_file(&run->context, &dependency->reference.at[0], dependency->commit, &bytes,
+                                           &length, refusal);
+    if (read != NAULA_OK) {
+        *status = read == NAULA_NOT_FOUND || read == NAULA_REFUSED ? NAULA_OK : read;
+        return NULL;
+    }
+    naula_repo_file file;
+    memset(&file, 0, sizeof file);
+    file.size = sizeof file;
+    naula_refusal parsed = cli_fresh_refusal();
+    char *name = NULL;
+    naula_status parse = naula_repo_file_parse(bytes, length, &file, &parsed);
+    naula_memory_release(bytes);
+    if (parse == NAULA_OK) {
+        name = naula_memory_duplicate_text(naula_repo_file_import_name(&file));
+        *status = name == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+        naula_repo_file_release(&file);
+    } else if (parse == NAULA_OUT_OF_MEMORY) {
+        *status = parse;
+    }
+    return name;
+}
+
+/**
+ * A `path` that is `siblings/<importName>` of the dependency's own file at its commit says nothing that file does not,
+ * so it is dropped; a pin whose file gives no import name keeps it, since nothing else names where it goes.
+ */
+static naula_status leave_out_derivable_paths(adoption *run, naula_refusal *refusal) {
+    for (size_t index = 0; index < run->file.dependency_count; index++) {
+        naula_dependency *dependency = &run->file.dependencies[index];
+        naula_status status = NAULA_OK;
+        char *name = dependency->path == NULL ? NULL : import_name_at_commit(run, dependency, &status, refusal);
+        char *default_path = name == NULL ? NULL : cli_format("siblings/%s", name);
+        if (default_path != NULL && strcmp(default_path, dependency->path) == 0) {
+            naula_memory_release(dependency->path);
+            dependency->path = NULL;
+        }
+        status = status == NAULA_OK && name != NULL && default_path == NULL ? NAULA_OUT_OF_MEMORY : status;
+        naula_memory_release(default_path);
+        naula_memory_release(name);
+        if (status != NAULA_OK) {
+            return status;
+        }
+    }
+    return NAULA_OK;
+}
+
+/** Homes exactly as the org holding the first home's account places them are left out (spec 4.1, 8.2.1). */
+static naula_status leave_out_derivable_homes(adoption *run) {
+    if (run->file.home_count == 0 || run->file.homes[0].kind != NAULA_HOME_PROVIDER) {
+        return NAULA_OK;
+    }
+    cli_org_chain orgs;
+    naula_status status = cli_org_of_account(&run->context, &run->file.homes[0], &orgs);
+    naula_home *derived = NULL;
+    size_t derived_count = 0;
+    naula_refusal ignored = cli_fresh_refusal();
+    if (status == NAULA_OK && orgs.chain.level_count > 0 &&
+        naula_homes_derive(&orgs.chain, run->file.name, &derived, &derived_count, &ignored) == NAULA_OK &&
+        naula_homes_equal(run->file.homes, run->file.home_count, derived, derived_count)) {
+        naula_homes_release(run->file.homes, run->file.home_count);
+        run->file.homes = NULL;
+        run->file.home_count = 0;
+    }
+    naula_homes_release(derived, derived_count);
+    cli_org_chain_release(&orgs);
+    return status;
+}
+
+/** What format 2 derives is not written: an import name equal to the name, derivable homes, a default path. */
+static naula_status leave_out_derivable(adoption *run, naula_refusal *refusal) {
+    if (run->file.import_name != NULL && run->file.name != NULL && strcmp(run->file.import_name, run->file.name) == 0) {
+        naula_memory_release(run->file.import_name);
+        run->file.import_name = NULL;
+    }
+    naula_status status = leave_out_derivable_paths(run, refusal);
+    return status == NAULA_OK ? leave_out_derivable_homes(run) : status;
+}
+
 static naula_status convert(adoption *run, naula_refusal *refusal) {
     naula_status status = cli_context_open(run->arguments, &run->context, refusal);
     run->context_open = status == NAULA_OK;
@@ -425,6 +514,9 @@ static naula_status convert(adoption *run, naula_refusal *refusal) {
         if (status == NAULA_OK) {
             status = refuse_a_shared_root(run, refusal);
         }
+    }
+    if (status == NAULA_OK) {
+        status = leave_out_derivable(run, refusal);
     }
     run->file.format = 2;
     return status;

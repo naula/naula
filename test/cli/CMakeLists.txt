@@ -65,7 +65,7 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         planned_move_creates_the_new_home_and_pushes_every_ref retire_refuses_while_a_dependent_lacks_the_new_home
         retire_refuses_while_the_old_home_times_out retire_archives_only_after_the_listing_commit_is_pushed
         adopt_keeps_paths_and_repeats adopt_is_idempotent adopt_proposes_the_fork_exception_on_a_shared_root
-        adopt_drops_claims_and_place new_creates_every_home_and_the_link add_writes_id_at_importname_and_commit
+        adopt_drops_claims_and_place new_creates_every_home_and_the_link add_writes_id_at_and_commit
         reconcile_refuses_a_home_no_held_org_owns reconcile_creates_in_a_held_account_without_acceptance
         sync_of_an_org_reconciles_only_its_repos adopt_refuses_to_invent_an_org adopt_takes_the_home_and_the_name_from_the_remote
         a_literal_names_a_repo_the_org_holds
@@ -138,6 +138,15 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         adoption_required_comes_from_the_declaration
         a_check_without_home_notes_home_unknown
         a_copy_running_the_check_is_noted_not_a_home_and_judged_by_its_own_accounts_org
+        confirms_a_home_derived_from_its_org
+        refuses_a_derived_home_whose_account_org_does_not_place_it
+        rename_with_a_defaulted_import_name_is_refused_with_the_line
+        check_notes_derivable_homes
+        homes_derivable_is_never_noted_on_a_list_that_drops_a_home
+        siblings_reads_import_name_from_the_dependency_at_its_commit
+        an_entry_without_path_for_such_a_pin_is_refused
+        adopt_leaves_out_what_is_derivable
+        adopt_writes_path_for_a_pin_whose_file_gives_no_import_name
         moving_out_of_shared_keeps_the_rule_for_that_push
         repos_merges_an_orgs_repos_by_id_across_its_accounts
         repos_leaves_out_an_account_the_org_does_not_hold

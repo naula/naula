@@ -14,7 +14,10 @@ static const char *const HOMES_FIX =
     "\"domain\" } or { \"url\" }; a local: repo has none";
 static const char *const ID_FIX =
     "leave id out, or state git:<hex> of the fork's first own commit, or local:<name> for a repo with no home";
-static const char *const DEPENDENCY_FIX = "give each dependency an id with at, or a url, then importName and commit";
+static const char *const DEPENDENCY_FIX = "give each dependency an id with at, or a url, then commit";
+static const char *const DEPENDENCY_IMPORT_NAME_FIX =
+    "drop importName: naula reads it from the dependency's own repo.json at commit; write path where the dependency "
+    "sits elsewhere than siblings/<importName> or its file at commit gives none";
 static const char *const REGISTRY_FIX =
     "name the npm scope and the maven group, for example \"@spisor\" and \"com.spisor\"";
 
@@ -144,16 +147,13 @@ static naula_status read_registries(const cJSON *object, naula_repo_file *file, 
 static naula_status read_dependency(const cJSON *json, const member_path *path, naula_dependency *dependency,
                                     naula_refusal *refusal) {
     dependency->size = sizeof *dependency;
+    if (cJSON_IsObject(json) && cJSON_GetObjectItemCaseSensitive(json, "importName") != NULL) {
+        member_path import_path = member_path_child(path, "importName");
+        return repo_file_refuse(refusal, &import_path, DEPENDENCY_IMPORT_NAME_FIX, "is not a member here");
+    }
     naula_status status = repo_file_check_schema_members(json, path, REPO_FILE_DEPENDENCY, refusal);
     if (status == NAULA_OK) {
         status = repo_file_read_reference(json, path, &dependency->reference, refusal);
-    }
-    if (status == NAULA_OK) {
-        status = repo_file_require(json, path, "importName", DEPENDENCY_FIX, refusal);
-    }
-    if (status == NAULA_OK) {
-        status = repo_file_read_text(json, path, "importName", repo_file_is_import_name, IMPORT_NAME_FIX,
-                                     &dependency->import_name, refusal);
     }
     if (status == NAULA_OK) {
         status = repo_file_require(json, path, "commit", DEPENDENCY_FIX, refusal);
@@ -260,9 +260,6 @@ static naula_status read_names(const cJSON *object, naula_repo_file *file, naula
         status = repo_file_read_text(object, &root, "name", repo_file_is_repo_name, NAME_FIX, &file->name, refusal);
     }
     if (status == NAULA_OK) {
-        status = repo_file_require(object, &root, "importName", IMPORT_NAME_FIX, refusal);
-    }
-    if (status == NAULA_OK) {
         status = repo_file_read_text(object, &root, "importName", repo_file_is_import_name, IMPORT_NAME_FIX,
                                      &file->import_name, refusal);
     }
@@ -334,6 +331,10 @@ naula_status naula_repo_file_parse(const uint8_t *bytes, size_t length, naula_re
         naula_repo_file_release(file);
     }
     return status;
+}
+
+const char *naula_repo_file_import_name(const naula_repo_file *file) {
+    return file->import_name != NULL ? file->import_name : file->name;
 }
 
 int repo_file_is_own_id(const char *text) {

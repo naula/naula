@@ -36,6 +36,8 @@ static const fixture_verdict FIXTURE_VERDICTS[] = {
     {"valid-top-org", 1},  {"org-without-rules", 1}, {"url-dependency", 1}, {"valid-without-homes", 1},
     {"forge-id", 0},       {"string-home", 0},    {"place-present", 0},  {"claims-present", 0},
     {"valid-member-of", 1}, {"member-of-beside-members", 0}, {"member-of-local", 0},
+    {"derived-homes", 1},  {"derived-import-name", 1}, {"dependency-without-import-name", 1},
+    {"org-registries", 1}, {"rules-in-another-repo", 1}, {"org-account-defaulted", 1},
 };
 
 typedef struct walk {

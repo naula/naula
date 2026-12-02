@@ -66,12 +66,15 @@ A C library and command line that lays out, identifies and renames git repos fro
   refusal after that point can leave `.naula.json` written and clones already in `repos/`, which the next run finds and
   keeps, and a journal the next run resumes; it never leaves a half-made link or move. `release` holds the lock for the
   whole command, and also removes the released org's `CLAUDE.md` while its bytes are exactly what naula's plan writes
-  there, read and removed through one walk from the root; one someone edited is left and named.
+  there, read and removed through one walk from the root; one someone edited is left and named. An org's `CLAUDE.md`
+  imports its rules through the link of the repo holding them: its declaring repo, or the repo `rules` names, which
+  counts only when it is homed in an account the org holds (`rules-repo-foreign` otherwise, and no `CLAUDE.md`).
 - **`siblings`** resolves every dependency and checks that a branch of a home serving its true tip holds its commit before the first
   clone, so a refused dependency clones nothing; a clone that then fails (a disk error, a folder git will not clone
   into) leaves the siblings already cloned. A link or reparse point anywhere in `siblings/<path>` below the repo, the
   `siblings` folder included, is refused, asked again right before each clone. Two paths that differ only in case are
-  one path.
+  one path. A dependency stating no `path` goes to `siblings/<importName>`, read from its own `repo.json` at the pinned
+  commit; one whose commit carries no format 2 file, or that is named by url, needs `path` (`import-name-unknown`).
 - **Reconciliation** (`naula/reconcile.h`, in `naula_git`): `naula sync` first brings the hosts of every adopted
   checkout under the root (`naula sync <org>`: of that org's folder alone) to the `repo.json` at the tip of the working branch of the home that serves it, never to
   the local file. Every write is planned before any is sent, from what the hosts show: rename an admitted home whose
@@ -100,7 +103,7 @@ A C library and command line that lays out, identifies and renames git repos fro
   a run may write to (`serving-unproven` otherwise). A host's refusal is reported and the sync answers `reconcile-incomplete` after laying
   out.
 - **`new`, `adopt`, `add`, `retire`**: `new <org> <name> [--project p]` gives the repo the homes of its org's declaring
-  repo, creates only in an account one of that repo's confirmed homes is under or one `--accept-home` names
+  repo (those its file states, else those its org's placements give it), creates only in an account one of that repo's confirmed homes is under or one `--accept-home` names
   (`home-unaccepted`), refuses a name any of them holds before creating anything, makes the first commit (the `repo.json` alone, its
   hash the id) without a working tree, creates and fills every home, and clones and links it. A home is created
   as the org's `visibility` says (the repo's own `settings.visibility` first, private when neither states one), with
@@ -109,10 +112,14 @@ A C library and command line that lays out, identifies and renames git repos fro
   by account, each forge-number dependency as `{ id, at }` with the id derived from that repo's own history and its
   commit checked there, `claims` and `place` dropped, paths kept; format 1 `projects` are refused (`org-undeclared`)
   until the `org` member is written by hand, since adopt never invents an org; a file already in format 2 is only rewritten
-  canonically, so a second run changes no byte. A first-parent root another repo of its host account shares is
+  canonically, so a second run changes no byte. What format 2 derives is left out: an `importName` equal to `name`,
+  `homes` exactly as the org holding the first home's account places it, and a dependency `path` that is
+  `siblings/<importName>` of the dependency's own file at its commit; a pin whose file there gives no import name keeps
+  the path its format 1 `importName` gave. A first-parent root another repo of its host account shares is
   refused (`root-shared`) with the proposed `--fork-id`, since which repo takes its own identity is a person's call.
-  `add` writes `{ id, at, importName, commit }`, `at` from every confirmed home and the commit from the working branch of a home
-  serving the true tip. `retire` archives an old home only once it is confirmed in that run (a slow one is `home-unheard`),
+  `add` writes `{ id, at, commit }`, `at` from every confirmed home and the commit from the working branch of a home
+  serving the true tip, whose own file gives the import name; a dependency by url gets `path`, `siblings/<the url's last
+  segment>`. `retire` archives an old home only once it is confirmed in that run (a slow one is `home-unheard`),
   is not the last admitted home, serves the file the true tip carries (`listing-not-pushed`), and every dependent under the root
   reaches another home by its `at`.
 - **`repos <org | org home> [--root <folder>] [--json]`** reads and lists, writing nothing but naula's cache. The org is
@@ -165,7 +172,11 @@ A C library and command line that lays out, identifies and renames git repos fro
   warning `fork-unverifiable`, and an original listing no other home is the note `fork-unwitnessed`); with no place
   known or `--offline`, only the first. A `url` home or dependency is warned (`url-home`, `url-dependency`) and so is a
   `web` home (`web-home`). A home that holds the name is this repo when the id confirms there (`name-taken`, or the
-  warning `name-unverifiable`), and `--offline` reads no org (`naming-unread`).
+  warning `name-unverifiable`), and `--offline` reads no org (`naming-unread`). A file stating no `homes` is confirmed only
+  where the org holding `--home`'s account, found from its host and never from the file, places its repos there
+  (`home-not-placed`, `homes-underivable`); stated homes that are exactly those are the note `homes-derivable` with the
+  line to delete, unless a version in the checkout's history states a home the list drops. A rename that would change
+  the import name, `name` where `importName` is left out, is `import-name-would-change`, with the line that keeps it.
 - **The remote helper** (`git-remote-naula`, `src/helper`): git runs it for a remote written `naula::git:<hex>`, the
   form `clone` and `sync` give every checkout, keeping beside it the `at` the repo was resolved with as the remote's
   `naula-at` (a repo placed from its host alone, unadopted or archived, keeps its host's url, since the helper

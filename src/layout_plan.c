@@ -296,6 +296,40 @@ static const char *rules_path(const naula_layout_input *input, const layout_plac
     return holder->repo->current_path == NULL ? NULL : holder->checkout;
 }
 
+static int is_homed_in_org(const layout_tree *tree, const layout_org *org, const naula_layout_repo *repo) {
+    size_t own = (size_t)(org - tree->orgs);
+    for (size_t index = 0; index < repo->home_count; index++) {
+        if (repo->homes[index].kind == NAULA_HOME_PROVIDER &&
+            layout_tree_account_owner(tree, &repo->homes[index]) == own) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/**
+ * The repo holding the org's rules file: its declaring repo, or the repo `rules` names, which counts only when it is
+ * homed in an account the org itself holds, so an org never imports another org's file as its rules (spec 8.2). NULL
+ * with `foreign` set for a named repo homed elsewhere.
+ */
+static const naula_id *rules_repository(const layout_tree *tree, const layout_org *org, int *foreign) {
+    *foreign = 0;
+    const naula_reference *named = naula_org_rules_repo(org->declaration);
+    if (named == NULL) {
+        return org->rules_repository;
+    }
+    for (size_t index = 0; index < tree->repo_count; index++) {
+        const naula_layout_repo *repo = &tree->repos[index];
+        int names = named->id != NULL ? layout_reference_names(named, &repo->id, NULL)
+                                      : layout_reference_names_repo(named, repo);
+        if (names && is_homed_in_org(tree, org, repo)) {
+            return &repo->id;
+        }
+        *foreign = *foreign || names;
+    }
+    return NULL;
+}
+
 static naula_status emit_rules_file(const naula_layout_input *input, const layout_tree *tree,
                                     const layout_placements *placements, const layout_org *org,
                                     layout_builder *builder) {
@@ -303,13 +337,20 @@ static naula_status emit_rules_file(const naula_layout_input *input, const layou
     if (path == NULL) {
         return NAULA_OUT_OF_MEMORY;
     }
-    const layout_placement *holder = rules_holder(placements, org->rules_repository);
+    int foreign = 0;
+    const naula_id *holding = rules_repository(tree, org, &foreign);
+    const layout_placement *holder = rules_holder(placements, holding);
     const char *reached = holder == NULL ? NULL : rules_path(input, placements, holder);
     const char *in_the_way = occupant(placements, path);
     const naula_layout_link *linked = layout_unrecorded_link_over(input, path);
     const char *name = org->declaration->name == NULL ? "the top org" : org->declaration->name;
     naula_status status;
-    if (reached == NULL) {
+    if (foreign) {
+        status = layout_report(builder, "rules-repo-foreign", org->folder, NULL,
+                               "the repo %s names for its rules is homed in no account the org holds, so its CLAUDE.md "
+                               "is not written",
+                               name);
+    } else if (reached == NULL) {
         status = layout_report(builder, "rules-repo-missing", org->folder, NULL,
                                "the repo holding the rules of %s is not laid out in this root, so its CLAUDE.md is "
                                "not written",

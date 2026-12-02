@@ -30,7 +30,6 @@
       "at": [
         "github:1222336612"
       ],
-      "importName": "libs",
       "commit": "0d62d7fd7ac5127a0ad5613bd9fa3643acb3cb39"
     },
     {
@@ -39,7 +38,6 @@
         "gitea@git.example.com:12",
         "web:naula.dev"
       ],
-      "importName": "runtime",
       "commit": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
       "path": "siblings/library/siblings/runtime"
     }

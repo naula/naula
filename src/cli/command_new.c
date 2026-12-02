@@ -4,6 +4,7 @@
 #include "cJSON.h"
 #include "naula/git.h"
 #include "naula/memory.h"
+#include "naula/org.h"
 #include "repo_file_internal.h"
 #include "sync_internal.h"
 
@@ -55,6 +56,24 @@ static naula_status copy_home(const naula_home *from, naula_home *to) {
     return NAULA_OK;
 }
 
+/** The declaring repo's homes: those its file states, else those its org's placements derive for it. */
+static naula_status take_declaring_homes(creation *run, naula_refusal *refusal) {
+    const naula_repo_file *declaring = &run->declaring.file;
+    naula_repo_file *file = &run->file;
+    if (declaring->home_count == 0) {
+        const naula_org_declaration *levels[] = {declaring->org};
+        naula_org_chain chain = {sizeof chain, levels, 1};
+        return naula_homes_derive(&chain, declaring->name, &file->homes, &file->home_count, refusal);
+    }
+    file->homes = naula_memory_allocate(declaring->home_count * sizeof *file->homes);
+    naula_status status = file->homes == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+    for (size_t index = 0; status == NAULA_OK && index < declaring->home_count; index++) {
+        status = copy_home(&declaring->homes[index], &file->homes[index]);
+        file->home_count++;
+    }
+    return status;
+}
+
 static naula_status make_file(creation *run, const char *name, naula_refusal *refusal) {
     const naula_org_declaration *org = run->declaring.file.org;
     const char *project = run->arguments->project;
@@ -75,14 +94,9 @@ static naula_status make_file(creation *run, const char *name, naula_refusal *re
     naula_repo_file *file = &run->file;
     file->format = 2;
     file->name = naula_memory_duplicate_text(name);
-    file->import_name = naula_memory_duplicate_text(name);
-    const naula_repo_file *declaring = &run->declaring.file;
-    file->homes = naula_memory_allocate(declaring->home_count * sizeof *file->homes);
-    naula_status status = file->name == NULL || file->import_name == NULL || file->homes == NULL ? NAULA_OUT_OF_MEMORY
-                                                                                                 : NAULA_OK;
-    for (size_t index = 0; status == NAULA_OK && index < declaring->home_count; index++) {
-        status = copy_home(&declaring->homes[index], &file->homes[index]);
-        file->home_count++;
+    naula_status status = file->name == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+    if (status == NAULA_OK) {
+        status = take_declaring_homes(run, refusal);
     }
     if (status == NAULA_OK && project != NULL) {
         file->metadata.topics = naula_memory_allocate(sizeof *file->metadata.topics);

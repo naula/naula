@@ -1,0 +1,21 @@
+{
+  "format": 2,
+  "name": "claude-code-proxy",
+  "dependencies": [
+    {
+      "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
+      "at": [
+        "github:1222336612"
+      ],
+      "commit": "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+    },
+    {
+      "id": "git:3ac5a2bb587e0f1d2c3b4a5968778695a4b3c2d1",
+      "at": [
+        "github:1222336613"
+      ],
+      "commit": "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
+      "path": "siblings/kit"
+    }
+  ]
+}

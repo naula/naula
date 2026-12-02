@@ -5,13 +5,16 @@
   "$comment": "A validator sees only the parsed value, so four of the parser's rules are left unstated here: a member written twice is refused, the text is well-formed UTF-8, no member name and nothing inside access holds a NUL, and every number in access is finite.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["format", "name", "importName"],
+  "required": ["format", "name"],
   "properties": {
     "format": { "const": 2 },
     "name": { "$ref": "#/definitions/repoName" },
-    "importName": { "$ref": "#/definitions/importName" },
+    "importName": {
+      "description": "The compiler-facing name; absent means equal to name, and a rename while it is absent is refused until the old name is written here.",
+      "$ref": "#/definitions/importName"
+    },
     "homes": {
-      "description": "Where the repo lives, every home equal. Left out where custody keeps the homes earlier versions stated; forbidden when id is local:.",
+      "description": "Where the repo lives, every home equal. Left out where the org's placements give them; forbidden when id is local:.",
       "type": "array",
       "minItems": 1,
       "items": { "$ref": "#/definitions/home" }
@@ -35,25 +38,17 @@
         "wiki": { "type": "boolean" }
       }
     },
-    "registries": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "npm": { "$ref": "#/definitions/registry" },
-        "maven": { "$ref": "#/definitions/registry" }
-      }
-    },
+    "registries": { "$ref": "#/definitions/registries" },
     "dependencies": {
       "type": "array",
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["importName", "commit"],
+        "required": ["commit"],
         "properties": {
           "id": { "$ref": "#/definitions/referenceId" },
           "url": { "$ref": "#/definitions/gitUrl" },
           "at": { "$ref": "#/definitions/at" },
-          "importName": { "$ref": "#/definitions/importName" },
           "commit": { "$ref": "#/definitions/commit" },
           "path": { "$ref": "#/definitions/relativePath" }
         },
@@ -225,7 +220,8 @@
         "name": { "$ref": "#/definitions/importName" },
         "parent": { "$ref": "#/definitions/orgReference" },
         "accounts": { "$ref": "#/definitions/accounts" },
-        "rules": { "$ref": "#/definitions/relativePath" },
+        "registries": { "$ref": "#/definitions/registries" },
+        "rules": { "$ref": "#/definitions/rules" },
         "projects": { "$ref": "#/definitions/projects" },
         "suborgs": { "$ref": "#/definitions/suborgs" },
         "naming": { "$ref": "#/definitions/naming" },
@@ -253,7 +249,40 @@
     },
     "accounts": {
       "type": "array",
-      "items": { "$ref": "#/definitions/providerHome" }
+      "items": { "$ref": "#/definitions/placement" }
+    },
+    "placement": {
+      "description": "An account the org owns; account defaults to the org's name (a sub-org's key) and is written only where a provider forces another spelling or the org holds a second account there. The first entry per provider and host is where the org places its repos.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["provider"],
+      "properties": {
+        "provider": { "$ref": "#/definitions/provider" },
+        "host": { "$ref": "#/definitions/host" },
+        "account": { "$ref": "#/definitions/account" }
+      }
+    },
+    "registries": {
+      "description": "Published coordinates; a repo that leaves a member out inherits its org's, up the org chain.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "npm": { "$ref": "#/definitions/registry" },
+        "maven": { "$ref": "#/definitions/registry" }
+      }
+    },
+    "rules": {
+      "description": "The org's rules file: a path in the declaring repo, or a file in another repo of the org.",
+      "oneOf": [{ "$ref": "#/definitions/relativePath" }, { "$ref": "#/definitions/rulesInRepo" }]
+    },
+    "rulesInRepo": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["repo", "path"],
+      "properties": {
+        "repo": { "$ref": "#/definitions/orgReference" },
+        "path": { "$ref": "#/definitions/relativePath" }
+      }
     },
     "projectDescription": {
       "type": "string",
@@ -274,7 +303,8 @@
       "additionalProperties": false,
       "properties": {
         "accounts": { "$ref": "#/definitions/accounts" },
-        "rules": { "$ref": "#/definitions/relativePath" },
+        "registries": { "$ref": "#/definitions/registries" },
+        "rules": { "$ref": "#/definitions/rules" },
         "projects": { "$ref": "#/definitions/projects" },
         "suborgs": { "$ref": "#/definitions/suborgs" },
         "naming": { "$ref": "#/definitions/naming" },

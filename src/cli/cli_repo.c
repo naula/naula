@@ -126,3 +126,7 @@ naula_status cli_remote_tip(const char *url, const char *branch, char tip[65], n
     naula_run_result_release(&result);
     return status;
 }
+
+const char *cli_dependency_label(const naula_dependency *dependency) {
+    return dependency->reference.id != NULL ? dependency->reference.id : dependency->reference.url;
+}

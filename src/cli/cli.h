@@ -234,6 +234,9 @@ naula_status cli_working_branch(const char *repository, char **branch, naula_ref
 naula_status cli_write_repo_file(const char *repository, const naula_repo_file *file, int *changed,
                                  naula_refusal *refusal);
 
+/** What names a dependency in a message: its id, else its url. */
+const char *cli_dependency_label(const naula_dependency *dependency);
+
 /** The repo.json in the working tree of `repository`, format 2; NAULA_NOT_FOUND when there is none. */
 naula_status cli_read_repo_file(const char *repository, naula_repo_file *file, naula_refusal *refusal);
 

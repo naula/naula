@@ -35,11 +35,13 @@ typedef struct naula_reference {
     size_t at_count;
 } naula_reference;
 
-/** `path` is NULL when the dependency sits at the default `siblings/<importName>`. First shape ends at `path`. */
+/**
+ * `path` is NULL when the dependency sits at the default `siblings/<importName>`, the import name the dependency's
+ * own repo.json gives at `commit`, so a consumer never writes its dependency's name. First shape ends at `path`.
+ */
 typedef struct naula_dependency {
     uint32_t size;
     naula_reference reference;
-    char *import_name;
     char *commit;
     char *path;
 } naula_dependency;
@@ -88,13 +90,30 @@ typedef struct naula_naming {
 } naula_naming;
 
 /**
+ * What one entry of an org's `accounts` is: `accounts[account_index]`, whose `account` the file wrote when
+ * `account_stated` and which is otherwise the org's name (a sub-org's key). The first entry per provider and host is
+ * where the org places its repos (spec 8.2.1). `in_parent` and `rename` stay 0 until the format states them. First
+ * shape ends at `rename`.
+ */
+typedef struct naula_placement {
+    uint32_t size;
+    size_t account_index;
+    int account_stated;
+    int in_parent;
+    uint32_t rename;
+} naula_placement;
+
+/**
  * The `org` member, or one of its `suborgs` (whose `name` is its key and which has no `parent` or `hold`).
  * `project_names[i]` is described by `project_descriptions[i]`. First shape ends at `hold_count`; `naming` follows it
  * and is NULL for an org that states none. `adoption_required` (`"adoption": "required"`) and `incoming` follow
  * `naming`: the ids of repos of another org's tree this org consents to receive as homes in its accounts, and the
  * accounts no org holds that this org consents to its repos naming as homes. Read them only through
  * naula_org_adoption_required, naula_org_incoming and naula_org_incoming_accounts. `visibility` and `resources`
- * follow them, read through naula_org_visibility and naula_org_resources.
+ * follow them, read through naula_org_visibility and naula_org_resources. `placements` follow those, one per
+ * `accounts` entry, then the org's published coordinates and `rules_repo`, the repo `rules` names a file in when it
+ * is not this one (NULL for this one); read them through naula_org_placements, naula_org_registry_npm,
+ * naula_org_registry_maven and naula_org_rules_repo. Every `accounts[i].account` is filled, stated or defaulted.
  */
 typedef struct naula_org_declaration {
     uint32_t size;
@@ -119,6 +138,11 @@ typedef struct naula_org_declaration {
     int visibility;
     char **resources;
     size_t resource_count;
+    naula_placement *placements;
+    size_t placement_count;
+    char *registry_npm;
+    char *registry_maven;
+    naula_reference *rules_repo;
 } naula_org_declaration;
 
 /** An org's `visibility`: what `naula new` creates a repo as in the org's accounts. */
@@ -150,13 +174,24 @@ char *const *naula_org_resources(const naula_org_declaration *org, size_t *count
 /** Whether the org lists `name` among its `resources`. */
 int naula_org_is_resource(const naula_org_declaration *org, const char *name);
 
+/** One placement per `accounts` entry and their count; NULL and 0 for none or a struct too small to carry them. */
+const naula_placement *naula_org_placements(const naula_org_declaration *org, size_t *count);
+
+/** The org's own `registries` members, NULL for one it leaves out or a struct too small to carry them. */
+const char *naula_org_registry_npm(const naula_org_declaration *org);
+const char *naula_org_registry_maven(const naula_org_declaration *org);
+
+/** The repo `rules` names a file in, NULL when the file is in the declaring repo or the struct is too small. */
+const naula_reference *naula_org_rules_repo(const naula_org_declaration *org);
+
 /**
- * `format` is the format the bytes were in; the writer always writes 2. `id` is set only for a fork taking its own
- * identity or a repo that is `local:`. `access` is kept opaque so a rewrite never drops it. `org` is written in one of
- * two shapes: a declaration, read into `org`, or `{ "memberOf": <reference> }`, read into `member_of`, by which a repo
- * confirms that its account belongs to the org its reference's repo declares; at most one of the two is set. First
- * shape ends at `member_of`. `home_count` 0 is a file that states no `homes`: custody then keeps the homes an earlier
- * version stated (spec 5.3).
+ * `format` is the format the bytes were in; the writer always writes 2. `import_name` is NULL where the file leaves
+ * `importName` out, which means it equals `name`: read it through naula_repo_file_import_name. `id` is set only for a
+ * fork taking its own identity or a repo that is `local:`. `access` is kept opaque so a rewrite never drops it. `org`
+ * is written in one of two shapes: a declaration, read into `org`, or `{ "memberOf": <reference> }`, read into
+ * `member_of`, by which a repo confirms that its account belongs to the org its reference's repo declares; at most one
+ * of the two is set. First shape ends at `member_of`. `home_count` 0 is a file that states no `homes`: its homes are
+ * its org's placements (spec 8.2.1), and custody keeps the homes an earlier version stated (spec 5.3).
  */
 typedef struct naula_repo_file {
     uint32_t size;
@@ -193,9 +228,14 @@ naula_status naula_repo_file_write(const naula_repo_file *file, char **json, siz
 
 void naula_repo_file_release(naula_repo_file *file);
 
+/** The compiler-facing name: `importName` where the file states it, else `name`. */
+const char *naula_repo_file_import_name(const naula_repo_file *file);
+
 /**
  * Reads format 1 for `naula adopt` alone: `hosts` become `homes`, `projects` an `org` with no `name`, `place` and
- * `claims` are dropped, and `name` is left NULL for adopt to take from the host.
+ * `claims` are dropped, `name` is left NULL for adopt to take from the host, and a dependency's `importName` becomes
+ * its `path`, `siblings/<importName>`, where it states none, for adopt to drop where the dependency's own file gives
+ * the same name.
  */
 naula_status naula_repo_file_parse_format_one(const uint8_t *bytes, size_t length, naula_repo_file *file,
                                               naula_refusal *refusal);
