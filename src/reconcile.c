@@ -1229,7 +1229,7 @@ typedef enum write_kind { WRITE_RENAME, WRITE_TRANSFER, WRITE_CREATE, WRITE_PUSH
  * The one line said for a planned write: a real run says it once the host took the write, a dry run says it with
  * `would ` before it instead of sending the write.
  */
-static void say_write(const reconciler *subject, const planned_home *home, write_kind kind) {
+static void say_write(const reconciler *subject, const planned_home *home, write_kind kind, uint32_t members_said) {
     const char *prefix = subject->dry_run ? "would " : "";
     if (kind == WRITE_RENAME) {
         say(subject, "%srename %s %s to %s", prefix, home->label, home->found.repository.name, subject->file.name);
@@ -1241,7 +1241,7 @@ static void say_write(const reconciler *subject, const planned_home *home, write
         say(subject, "%spush %s", prefix, home->label);
     } else {
         char members[80];
-        members_text(home->writes.metadata, members, sizeof members);
+        members_text(members_said, members, sizeof members);
         say(subject, "%smetadata %s%s", prefix, home->label, members);
     }
 }
@@ -1257,7 +1257,7 @@ static void rename_home(reconciler *subject, planned_home *home) {
     if (status == NAULA_OK) {
         subject->report->changed++;
         home->wrote = 1;
-        say_write(subject, home, WRITE_RENAME);
+        say_write(subject, home, WRITE_RENAME, 0);
         char *name = naula_memory_duplicate_text(subject->file.name);
         if (name != NULL) {
             naula_memory_release(home->found.repository.name);
@@ -1286,7 +1286,7 @@ static void transfer_home(reconciler *subject, planned_home *home) {
         subject->report->changed++;
         home->wrote = 1;
         home->moved = 1;
-        say_write(subject, home, WRITE_TRANSFER);
+        say_write(subject, home, WRITE_TRANSFER, 0);
     } else {
         naula_refusal heard = refusal;
         naula_refuse(&refusal, "transfer-refused", "the next naula sync tries again",
@@ -1320,7 +1320,7 @@ static void create_home(reconciler *subject, planned_home *home) {
     home->found.repository.size = sizeof home->found.repository;
     subject->report->changed++;
     home->wrote = 1;
-    say_write(subject, home, WRITE_CREATE);
+    say_write(subject, home, WRITE_CREATE, 0);
     if (!subject->dry_run) {
         char *text = place_text(home->wanted->provider, home->wanted->host, number);
         say(subject, "note created: %s is %s", home->label, text == NULL ? "(home)" : text);
@@ -1374,8 +1374,8 @@ static void push_home(reconciler *subject, planned_home *home) {
     if (!home->writes.push || home->found.number == 0) {
         return;
     }
-    if (subject->dry_run) {
-        say_write(subject, home, WRITE_PUSH);
+    if (subject->dry_run && home->writes.create) {
+        say_write(subject, home, WRITE_PUSH, 0);
         return;
     }
     naula_refusal refusal = fresh_refusal();
@@ -1388,6 +1388,11 @@ static void push_home(reconciler *subject, planned_home *home) {
         naula_refuse(&refusal, "clone-url-refused", "ask the host for an https url",
                      "the home answers no url naula hands to git");
         status = NAULA_REFUSED;
+    }
+    if (status == NAULA_OK && subject->dry_run) {
+        say_write(subject, home, WRITE_PUSH, 0);
+        naula_repository_release(&repository);
+        return;
     }
     if (status == NAULA_OK) {
         status = fetch_every_ref(subject, &refusal);
@@ -1404,7 +1409,7 @@ static void push_home(reconciler *subject, planned_home *home) {
     if (status == NAULA_OK && result.exit_code == 0) {
         home->wrote = 1;
         subject->report->changed++;
-        say_write(subject, home, WRITE_PUSH);
+        say_write(subject, home, WRITE_PUSH, 0);
     } else {
         if (status == NAULA_OK) {
             size_t length = strlen(result.error);
@@ -1654,7 +1659,9 @@ static void write_metadata(reconciler *subject, planned_home *home) {
     if (status == NAULA_OK) {
         subject->report->changed += applied != 0;
         home->wrote = applied != 0;
-        say_write(subject, home, WRITE_METADATA);
+        if (applied != 0) {
+            say_write(subject, home, WRITE_METADATA, applied);
+        }
         if (applied != home->writes.metadata) {
             char members[80];
             members_text(home->writes.metadata & ~applied, members, sizeof members);
@@ -1800,7 +1807,9 @@ naula_status naula_reconcile(naula_session *session, const char *repository, con
             status = NAULA_REFUSED;
         }
     }
-    drop_temporary_refs(&subject);
+    if (!subject.dry_run) {
+        drop_temporary_refs(&subject);
+    }
     release_reconciler(&subject);
     return status;
 }

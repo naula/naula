@@ -140,16 +140,21 @@ naula_status naula_providers_rehearse(naula_providers *providers) {
     if (providers->rehearsals != NULL) {
         return NAULA_OK;
     }
-    providers->rehearsals = naula_memory_allocate((providers->count + 1) * sizeof *providers->rehearsals);
-    if (providers->rehearsals == NULL) {
+    void **rehearsals = naula_memory_allocate((providers->count + 1) * sizeof *rehearsals);
+    if (rehearsals == NULL) {
         return NAULA_OUT_OF_MEMORY;
     }
-    memset(providers->rehearsals, 0, (providers->count + 1) * sizeof *providers->rehearsals);
+    memset(rehearsals, 0, (providers->count + 1) * sizeof *rehearsals);
     for (size_t index = 0; index < providers->count; index++) {
-        naula_status status = naula_rehearsal_wrap(providers->entries[index], &providers->rehearsals[index]);
+        naula_status status = naula_rehearsal_wrap(providers->entries[index], &rehearsals[index]);
         if (status != NAULA_OK) {
+            for (size_t wrapped = 0; wrapped < index; wrapped++) {
+                naula_rehearsal_unwrap(providers->entries[wrapped], rehearsals[wrapped]);
+            }
+            naula_memory_release(rehearsals);
             return status;
         }
     }
+    providers->rehearsals = rehearsals;
     return NAULA_OK;
 }

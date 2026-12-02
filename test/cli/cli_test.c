@@ -1466,6 +1466,24 @@ static void writes_said(int dry, char *out, size_t capacity) {
     }
 }
 
+/** The names in `root`'s folder `below`, one per line, in the order the disk lists them. */
+static void names_in(const char *root, const char *below, char *out, size_t capacity) {
+    char folder[1300];
+    snprintf(folder, sizeof folder, "%s/%s", root, below);
+    char **names = NULL;
+    size_t count = 0;
+    unsigned long error = 0;
+    size_t used = 0;
+    out[0] = 0;
+    if (disk_names(folder, &names, &count, &error) != NAULA_OK) {
+        return;
+    }
+    for (size_t index = 0; index < count && used + strlen(names[index]) + 2 < capacity; index++) {
+        used += (size_t)snprintf(out + used, capacity - used, "%s\n", names[index]);
+    }
+    disk_names_release(names, count);
+}
+
 static void refs_of(const char *repository, char *out, size_t capacity) {
     const char *arguments[] = {"git", "-C", repository, "for-each-ref", NULL};
     naula_run_result result;
@@ -1509,12 +1527,23 @@ static void sync_dry_run_writes_nothing_and_says_what_the_real_run_does(void) {
     static char links_before[TEXT_SIZE];
     static char links_after[TEXT_SIZE];
     static char log_before[TEXT_SIZE * 2];
+    git(checkout, "update-ref", "refs/naula-reconcile/heads/kept", "HEAD", NULL);
     refs_of(checkout, refs_before, sizeof refs_before);
     read_text(links, links_before, sizeof links_before);
     read_forge();
     snprintf(log_before, sizeof log_before, "%s", here.log);
+    char leftover[1200];
+    snprintf(leftover, sizeof leftover, "%s/cache/rehearsals/999999999-20260101T000000Z/identities/left.json",
+             here.folder);
+    write_text(leftover, "not a record\n");
+    char lock[1300];
+    snprintf(lock, sizeof lock, "%s/.naula-journal/lock", root);
+    write_text(lock, "999999999\n");
+    static char journals_before[TEXT_SIZE];
+    static char journals_after[TEXT_SIZE];
+    names_in(root, ".naula-journal", journals_before, sizeof journals_before);
 
-    expect_exit(naula("sync", "--root", root, "--dry-run", NULL), 0, "the dry run");
+    expect_exit(naula("sync", "--root", root, "--dry-run", NULL), 0, "the dry run takes no lock, even a stale one");
     static char planned[TEXT_SIZE];
     writes_said(1, planned, sizeof planned);
     expect_text(planned, "transfer forge:102 from alpha to beta", 1, "the dry run says the transfer");
@@ -1528,6 +1557,9 @@ static void sync_dry_run_writes_nothing_and_says_what_the_real_run_does(void) {
     check_text(refs_after, refs_before, "the checkout's refs are as they were");
     read_text(links, links_after, sizeof links_after);
     check_text(links_after, links_before, "the link record is as it was");
+    names_in(root, ".naula-journal", journals_after, sizeof journals_after);
+    check_text(journals_after, journals_before, "the dry run wrote no journal");
+    remove(lock);
     char rehearsals[1100];
     snprintf(rehearsals, sizeof rehearsals, "%s/cache/rehearsals", here.folder);
     char **left = NULL;
@@ -1547,6 +1579,23 @@ static void sync_dry_run_writes_nothing_and_says_what_the_real_run_does(void) {
     expect_exit(naula("sync", "--root", root, "--dry-run", NULL), 0, "a dry run of the laid-out root");
     writes_said(1, planned, sizeof planned);
     check_text(planned, "", "nothing is left to do");
+}
+
+/** The forge keeps no description: the run claims no metadata write and says the member was not kept. */
+static void sync_says_the_metadata_members_the_host_took(void) {
+    start_case();
+    char root[1024];
+    char file[TEXT_SIZE];
+    make_alpha_docs(NULL);
+    homes_file(file, "app", "alpha", NULL, ",\"description\":\"An app.\",\"topics\":[\"tools\"]");
+    const char *files[] = {"repo.json", file, NULL};
+    make_repo("app", files);
+    serve(501, "alpha", "app", "app", NULL);
+    init_root(root);
+    naula("sync", "--root", root, NULL);
+    naula("sync", "--root", root, NULL);
+    expect_output("metadata forge:501", 0, "no write the host did not take");
+    expect_output("does not keep description", 1, "the member it did not take");
 }
 
 static void planned_move_creates_the_new_home_and_pushes_every_ref(void) {
@@ -2237,7 +2286,6 @@ static void sync_never_serves_from_a_dropped_home_never_accepted(void) {
  * A host showing the file's metadata when the run plans and other metadata by the time it writes, on a home no held
  * org owns and no run accepted, is never written to: the write is held to the same gate as every other.
  */
-/** The host shows the topics when the run plans and hides them later: the run plans no write, so it sends none. */
 static void sync_writes_metadata_only_into_a_home_the_run_may_write(void) {
     start_case();
     char alpha[65];
@@ -4138,6 +4186,7 @@ static const test_entry tests[] = {
     {"rename_is_refused_for_a_reusable_workflow_repo", rename_is_refused_for_a_reusable_workflow_repo},
     {"transfer_moves_the_checkout_only_across_orgs", transfer_moves_the_checkout_only_across_orgs},
     {"sync_dry_run_writes_nothing_and_says_what_the_real_run_does", sync_dry_run_writes_nothing_and_says_what_the_real_run_does},
+    {"sync_says_the_metadata_members_the_host_took", sync_says_the_metadata_members_the_host_took},
     {"planned_move_creates_the_new_home_and_pushes_every_ref", planned_move_creates_the_new_home_and_pushes_every_ref},
     {"retire_refuses_while_a_dependent_lacks_the_new_home", retire_refuses_while_a_dependent_lacks_the_new_home},
     {"retire_refuses_while_the_old_home_times_out", retire_refuses_while_the_old_home_times_out},
