@@ -39,6 +39,7 @@ typedef struct applier {
     link_record record;
     disk_owned_file *lock;
     int step_changed;
+    int step_makes_change;
     naula_refusal *refusal;
 } applier;
 
@@ -857,6 +858,7 @@ static naula_status run_change(applier *applying, size_t index, const naula_layo
     memset(&decided, 0, sizeof decided);
     applying->step_changed = resuming;
     naula_status status = decide(applying, step, resuming, &decided);
+    applying->step_makes_change = resuming || decided.change || decided.moves_bank;
     if (status == NAULA_OK) {
         status = journal_mark(&applying->journal, index, "intended", NULL, decided.previous, applying->refusal);
     }
@@ -884,13 +886,14 @@ static naula_status run_change(applier *applying, size_t index, const naula_layo
 static naula_status run_step(applier *applying, size_t index, const naula_layout_step *step,
                              unsigned char progress) {
     naula_status status = NAULA_OK;
+    applying->step_makes_change = progress != JOURNAL_NONE;
     if (progress < JOURNAL_DONE) {
         status = run_change(applying, index, step, progress == JOURNAL_INTENDED);
     }
     if (status == NAULA_OK && is_link_step(step->kind)) {
         status = finish_link_step(applying, index, step);
     }
-    if (status == NAULA_OK) {
+    if (status == NAULA_OK && applying->step_makes_change) {
         tell(applying, step, NAULA_OK);
     }
     return status;
@@ -958,10 +961,63 @@ static void end_applier(applier *applying, naula_status status) {
     applying->lock = NULL;
 }
 
-static void report_dry_run(const naula_layout_plan *plan, const naula_apply_options *options) {
-    for (size_t index = 0; options->report != NULL && index < plan->step_count; index++) {
-        options->report(options->context, &plan->steps[index], NAULA_OK);
+static naula_status file_holds(applier *applying, const naula_layout_step *step, int *held) {
+    uint8_t *bytes = NULL;
+    size_t length = 0;
+    unsigned long error = 0;
+    naula_status status = disk_file_read(step->path, &bytes, &length, &error);
+    if (status == NAULA_REFUSED || status == NAULA_NOT_FOUND) {
+        return apply_refuse_disk(applying->refusal, "path-unreadable", DISK_FIX, "cannot read", step->path, error);
     }
+    size_t wanted = strlen(step->content);
+    *held = status == NAULA_OK && length == wanted && memcmp(bytes, step->content, wanted) == 0;
+    naula_memory_release(bytes);
+    return status;
+}
+
+/** Whether the disk already holds what the step makes, so applying it changes nothing; read only. */
+static naula_status step_is_held(applier *applying, const naula_layout_step *step, int *held) {
+    *held = 0;
+    disk_kind kind = DISK_MISSING;
+    naula_status status = kind_of(applying, step->path, &kind);
+    if (status != NAULA_OK) {
+        return status;
+    }
+    switch (step->kind) {
+    case NAULA_MAKE_FOLDER:
+        *held = kind == DISK_FOLDER;
+        return NAULA_OK;
+    case NAULA_WRITE_FILE:
+        return kind == DISK_FILE ? file_holds(applying, step, held) : NAULA_OK;
+    case NAULA_MAKE_LINK:
+        return kind == DISK_LINK ? link_points_at(applying, step->path, step->target, held) : NAULA_OK;
+    case NAULA_REPORT:
+        *held = 1;
+        return NAULA_OK;
+    default:
+        *held = kind == DISK_MISSING;
+        return NAULA_OK;
+    }
+}
+
+/**
+ * Tells `report` each step the disk does not already hold, reading only: the steps the real run would change, as far
+ * as the disk before the run decides them, which is all a run that changes nothing can know.
+ */
+static naula_status report_dry_run(const naula_layout_plan *plan, const naula_apply_options *options,
+                                   naula_refusal *refusal) {
+    applier applying;
+    start_applier(&applying, options, refusal);
+    naula_status status = NAULA_OK;
+    for (size_t index = 0; status == NAULA_OK && index < plan->step_count; index++) {
+        int held = 0;
+        status = step_is_held(&applying, &plan->steps[index], &held);
+        if (status == NAULA_OK && !held) {
+            tell(&applying, &plan->steps[index], NAULA_OK);
+        }
+    }
+    end_applier(&applying, status);
+    return status;
 }
 
 static naula_status refuse_unfinished(const char *root, naula_refusal *refusal) {
@@ -990,8 +1046,7 @@ naula_status naula_layout_apply(const naula_layout_plan *plan, const naula_apply
         return status;
     }
     if (options->dry_run) {
-        report_dry_run(plan, options);
-        return NAULA_OK;
+        return report_dry_run(plan, options, refusal);
     }
     applier applying;
     start_applier(&applying, options, refusal);
@@ -1172,7 +1227,7 @@ naula_status naula_journal_resume(const char *journal_file, const naula_apply_op
     }
     if (status != NAULA_OK || contents.finished || options->dry_run) {
         if (status == NAULA_OK && options->dry_run) {
-            report_dry_run(&contents.plan, options);
+            status = report_dry_run(&contents.plan, options, refusal);
         }
         journal_contents_release(&contents);
         end_applier(&applying, status);

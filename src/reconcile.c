@@ -45,12 +45,27 @@ typedef struct found_home {
     int has_file;
 } found_home;
 
-/** One home of the file, and where it was found: under its account, under `old_account` (a transfer), or nowhere. */
+/** The writes planned for one home before any is sent; a dry run says them and a real run sends them. */
+typedef struct planned_writes {
+    int rename;
+    int transfer;
+    int create;
+    int push;
+    uint32_t metadata;
+} planned_writes;
+
+/**
+ * One home of the file, and where it was found: under its account, under `old_account` (a transfer), or nowhere.
+ * `label` names it in every line said about it, its place where it was found, else its account and name, so a dry
+ * run and a real run say the same words for a home the real run creates.
+ */
 typedef struct planned_home {
     const naula_home *wanted;
     const naula_provider *provider;
     found_home found;
     char *old_account;
+    char *label;
+    planned_writes writes;
     int failed;
     int wrote;
     int moved;
@@ -81,6 +96,8 @@ typedef struct reconciler {
     planned_home *planned;
     size_t planned_count;
     int refs_fetched;
+    char *serving_refs;
+    int dry_run;
 } reconciler;
 
 static void say(const reconciler *subject, const char *format, ...) {
@@ -1200,8 +1217,37 @@ static const char *home_token(const reconciler *subject, const planned_home *hom
     return naula_session_token(subject->session, home->wanted->provider, home->wanted->host);
 }
 
+static void members_text(uint32_t members, char *out, size_t capacity) {
+    snprintf(out, capacity, "%s%s%s%s", (members & NAULA_METADATA_DESCRIPTION) ? " description" : "",
+             (members & NAULA_METADATA_TOPICS) ? " topics" : "", (members & NAULA_METADATA_HOMEPAGE) ? " homepage" : "",
+             (members & NAULA_METADATA_SETTINGS) ? " settings" : "");
+}
+
+typedef enum write_kind { WRITE_RENAME, WRITE_TRANSFER, WRITE_CREATE, WRITE_PUSH, WRITE_METADATA } write_kind;
+
+/**
+ * The one line said for a planned write: a real run says it once the host took the write, a dry run says it with
+ * `would ` before it instead of sending the write.
+ */
+static void say_write(const reconciler *subject, const planned_home *home, write_kind kind) {
+    const char *prefix = subject->dry_run ? "would " : "";
+    if (kind == WRITE_RENAME) {
+        say(subject, "%srename %s %s to %s", prefix, home->label, home->found.repository.name, subject->file.name);
+    } else if (kind == WRITE_TRANSFER) {
+        say(subject, "%stransfer %s from %s to %s", prefix, home->label, home->old_account, home->wanted->account);
+    } else if (kind == WRITE_CREATE) {
+        say(subject, "%screate %s", prefix, home->label);
+    } else if (kind == WRITE_PUSH) {
+        say(subject, "%spush %s", prefix, home->label);
+    } else {
+        char members[80];
+        members_text(home->writes.metadata, members, sizeof members);
+        say(subject, "%smetadata %s%s", prefix, home->label, members);
+    }
+}
+
 static void rename_home(reconciler *subject, planned_home *home) {
-    if (!needs_rename(subject, home)) {
+    if (!home->writes.rename) {
         return;
     }
     naula_refusal refusal = fresh_refusal();
@@ -1211,8 +1257,7 @@ static void rename_home(reconciler *subject, planned_home *home) {
     if (status == NAULA_OK) {
         subject->report->changed++;
         home->wrote = 1;
-        say(subject, "rename %s %s to %s", text == NULL ? "(home)" : text, home->found.repository.name,
-            subject->file.name);
+        say_write(subject, home, WRITE_RENAME);
         char *name = naula_memory_duplicate_text(subject->file.name);
         if (name != NULL) {
             naula_memory_release(home->found.repository.name);
@@ -1230,7 +1275,7 @@ static void rename_home(reconciler *subject, planned_home *home) {
 }
 
 static void transfer_home(reconciler *subject, planned_home *home) {
-    if (home->old_account == NULL || home->failed) {
+    if (!home->writes.transfer || home->failed) {
         return;
     }
     naula_refusal refusal = fresh_refusal();
@@ -1241,8 +1286,7 @@ static void transfer_home(reconciler *subject, planned_home *home) {
         subject->report->changed++;
         home->wrote = 1;
         home->moved = 1;
-        say(subject, "transfer %s from %s to %s", text == NULL ? "(home)" : text, home->old_account,
-            home->wanted->account);
+        say_write(subject, home, WRITE_TRANSFER);
     } else {
         naula_refusal heard = refusal;
         naula_refuse(&refusal, "transfer-refused", "the next naula sync tries again",
@@ -1255,7 +1299,7 @@ static void transfer_home(reconciler *subject, planned_home *home) {
 }
 
 static void create_home(reconciler *subject, planned_home *home) {
-    if (home->found.number != 0) {
+    if (!home->writes.create) {
         return;
     }
     naula_refusal refusal = fresh_refusal();
@@ -1276,9 +1320,12 @@ static void create_home(reconciler *subject, planned_home *home) {
     home->found.repository.size = sizeof home->found.repository;
     subject->report->changed++;
     home->wrote = 1;
-    char *text = place_text(home->wanted->provider, home->wanted->host, number);
-    say(subject, "create %s %s/%s", text == NULL ? "(home)" : text, home->wanted->account, subject->file.name);
-    naula_memory_release(text);
+    say_write(subject, home, WRITE_CREATE);
+    if (!subject->dry_run) {
+        char *text = place_text(home->wanted->provider, home->wanted->host, number);
+        say(subject, "note created: %s is %s", home->label, text == NULL ? "(home)" : text);
+        naula_memory_release(text);
+    }
 }
 
 static naula_status run_quietly(reconciler *subject, const char *const *arguments, naula_refusal *refusal) {
@@ -1324,7 +1371,11 @@ static naula_status fetch_every_ref(reconciler *subject, naula_refusal *refusal)
 
 /** Pushes every branch and tag of the serving home, never forcing: a home ahead of it is reported, never rewound. */
 static void push_home(reconciler *subject, planned_home *home) {
-    if (home->found.number == 0 || is_serving_home(subject, home)) {
+    if (!home->writes.push || home->found.number == 0) {
+        return;
+    }
+    if (subject->dry_run) {
+        say_write(subject, home, WRITE_PUSH);
         return;
     }
     naula_refusal refusal = fresh_refusal();
@@ -1352,16 +1403,8 @@ static void push_home(reconciler *subject, planned_home *home) {
     char *text = place_text(home->wanted->provider, home->wanted->host, home->found.number);
     if (status == NAULA_OK && result.exit_code == 0) {
         home->wrote = 1;
-        int updated = 0;
-        for (const char *line = result.output; line != NULL && *line != '\0';) {
-            updated = updated || ((line[0] == '*' || line[0] == ' ' || line[0] == '+') && line[1] == '\t');
-            line = strchr(line, '\n');
-            line = line == NULL ? NULL : line + 1;
-        }
-        if (updated) {
-            subject->report->changed++;
-            say(subject, "push %s", text == NULL ? "(home)" : text);
-        }
+        subject->report->changed++;
+        say_write(subject, home, WRITE_PUSH);
     } else {
         if (status == NAULA_OK) {
             size_t length = strlen(result.error);
@@ -1449,21 +1492,113 @@ static naula_status metadata_differing(const reconciler *subject, const planned_
     return status;
 }
 
-/**
- * Whether the run would send the home a write: every home but the serving one is pushed to, and the serving one is
- * written only to rename it or to change metadata it does not show, which a home that cannot be read counts as.
- */
-static int home_will_be_written(const reconciler *subject, const planned_home *home) {
-    if (home->found.number == 0 || home->old_account != NULL || !is_serving_home(subject, home) ||
-        needs_rename(subject, home)) {
+/** The heads and tags a place serves, one `<commit>\t<ref>` line each, as ls-remote prints them. */
+static naula_status served_refs(const reconciler *subject, const char *url, char **refs, naula_refusal *refusal) {
+    const char *list[] = {"ls-remote", "--refs", "--end-of-options", url, "refs/heads/*", "refs/tags/*", NULL};
+    return git_output(subject->repository, list, refs, refusal);
+}
+
+static int holds_line(const char *lines, const char *line, size_t length) {
+    for (const char *at = lines; at != NULL && *at != '\0';) {
+        size_t own = strcspn(at, "\r\n");
+        if (own == length && strncmp(at, line, length) == 0) {
+            return 1;
+        }
+        at += own;
+        at += strspn(at, "\r\n");
+    }
+    return 0;
+}
+
+/** Whether a push would change the home: the serving home has a branch or tag the home lacks or holds elsewhere. */
+static int lacks_a_served_ref(const char *served, const char *held) {
+    for (const char *at = served; *at != '\0';) {
+        size_t length = strcspn(at, "\r\n");
+        if (length > 0 && !holds_line(held, at, length)) {
+            return 1;
+        }
+        at += length;
+        at += strspn(at, "\r\n");
+    }
+    return 0;
+}
+
+/** A home the run cannot read is planned for the push, which is what the run would then try. */
+static int needs_push(reconciler *subject, const planned_home *home) {
+    if (home->found.number == 0) {
         return 1;
     }
-    if (subject->file.metadata.present == 0) {
+    if (is_serving_home(subject, home)) {
         return 0;
+    }
+    naula_refusal refusal = fresh_refusal();
+    if (subject->serving_refs == NULL &&
+        served_refs(subject, subject->serving.repository.clone_url, &subject->serving_refs, &refusal) != NAULA_OK) {
+        return 1;
+    }
+    naula_repository repository;
+    memset(&repository, 0, sizeof repository);
+    repository.size = sizeof repository;
+    char *held = NULL;
+    naula_status status = home->provider->lookup(home->provider->context, home->wanted->host, home->found.number,
+                                                 home_token(subject, home), &repository, &refusal);
+    if (status == NAULA_OK && url_is_allowed(subject, repository.clone_url)) {
+        status = served_refs(subject, repository.clone_url, &held, &refusal);
+    } else {
+        status = NAULA_REFUSED;
+    }
+    int needed = status != NAULA_OK || lacks_a_served_ref(subject->serving_refs, held);
+    naula_memory_release(held);
+    naula_repository_release(&repository);
+    return needed;
+}
+
+/** A home that cannot be read is planned to take every member the file states. */
+static uint32_t metadata_to_write(const reconciler *subject, const planned_home *home) {
+    const naula_metadata *wanted = &subject->file.metadata;
+    if (wanted->present == 0 || home->found.number == 0) {
+        return wanted->present;
     }
     uint32_t differing = 0;
     naula_refusal ignored = fresh_refusal();
-    return metadata_differing(subject, home, &differing, &ignored) != NAULA_OK || differing != 0;
+    return metadata_differing(subject, home, &differing, &ignored) == NAULA_OK ? differing : wanted->present;
+}
+
+static naula_status label_home(const reconciler *subject, planned_home *home) {
+    const naula_home *wanted = home->wanted;
+    if (home->found.number != 0) {
+        home->label = place_text(wanted->provider, wanted->host, home->found.number);
+        return home->label == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+    }
+    char text[LINE_SIZE];
+    snprintf(text, sizeof text, "%s%s%s %s/%s", wanted->provider, wanted->host == NULL ? "" : "@",
+             wanted->host == NULL ? "" : wanted->host, wanted->account, subject->file.name);
+    home->label = naula_memory_duplicate_text(text);
+    return home->label == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+}
+
+/**
+ * Plans every write of the run from what the hosts show now, before any is sent: the gate below and a dry run read
+ * this plan, and a real run sends exactly it, so what a dry run says is what the run would do.
+ */
+static naula_status plan_writes(reconciler *subject) {
+    for (size_t index = 0; index < subject->planned_count; index++) {
+        planned_home *home = &subject->planned[index];
+        naula_status status = label_home(subject, home);
+        if (status != NAULA_OK) {
+            return status;
+        }
+        home->writes.rename = needs_rename(subject, home);
+        home->writes.transfer = home->old_account != NULL;
+        home->writes.create = home->found.number == 0;
+        home->writes.push = needs_push(subject, home);
+        home->writes.metadata = metadata_to_write(subject, home);
+    }
+    return NAULA_OK;
+}
+
+static int is_written(const planned_writes *writes) {
+    return writes->rename || writes->transfer || writes->create || writes->push || writes->metadata != 0;
 }
 
 /**
@@ -1488,10 +1623,10 @@ static naula_status check_targets(reconciler *subject, naula_refusal *refusal) {
             return NAULA_REFUSED;
         }
         if (!account_is_allowed(subject, target->provider, target->host, target->account) &&
-            home_will_be_written(subject, home)) {
-            const char *act = home->found.number == 0 ? "create the repo in"
-                              : home->old_account != NULL ? "transfer the repo into"
-                                                          : "write to the home in";
+            is_written(&home->writes)) {
+            const char *act = home->writes.create     ? "create the repo in"
+                              : home->writes.transfer ? "transfer the repo into"
+                                                      : "write to the home in";
             account_text(text, target->provider, target->host, target->account);
             naula_refuse(refusal, "home-unaccepted",
                          "if that account is meant to hold the repo, run again with --accept-home <the home named>",
@@ -1504,63 +1639,33 @@ static naula_status check_targets(reconciler *subject, naula_refusal *refusal) {
     return NAULA_OK;
 }
 
-/**
- * check_targets planned from what the host showed then; a host that shows other metadata by now would otherwise take
- * a write check_targets never weighed, so the gate is asked again before it is sent.
- */
-static naula_status refuse_unplanned_write(const reconciler *subject, const planned_home *home,
-                                           naula_refusal *refusal) {
-    const naula_home *target = home->wanted;
-    if (account_is_allowed(subject, target->provider, target->host, target->account)) {
-        return NAULA_OK;
-    }
-    char text[300];
-    account_text(text, target->provider, target->host, target->account);
-    naula_refuse(refusal, "home-unaccepted",
-                 "if that account is meant to hold the repo, run again with --accept-home <the home named>",
-                 "the home in %s, an account no org of this root holds and no run accepted, shows other metadata "
-                 "than the file now; nothing was sent",
-                 text);
-    return NAULA_REFUSED;
-}
-
+/** Writes the members planned, never more: a host that shows other metadata by now is caught up by the next run. */
 static void write_metadata(reconciler *subject, planned_home *home) {
-    const naula_metadata *wanted = &subject->file.metadata;
-    if (home->found.number == 0 || wanted->present == 0) {
+    if (home->found.number == 0 || home->writes.metadata == 0) {
         return;
     }
     naula_refusal refusal = fresh_refusal();
-    uint32_t differing = 0;
-    naula_status status = metadata_differing(subject, home, &differing, &refusal);
-    if (status == NAULA_OK && differing != 0) {
-        status = refuse_unplanned_write(subject, home, &refusal);
-        if (status != NAULA_OK) {
-            record_failure(subject, &refusal);
-            return;
-        }
-    }
-    char *text = place_text(home->wanted->provider, home->wanted->host, home->found.number);
+    naula_metadata asked = subject->file.metadata;
+    asked.present = home->writes.metadata;
     uint32_t applied = 0;
-    if (status == NAULA_OK && differing != 0) {
-        naula_metadata asked = *wanted;
-        asked.present = differing;
-        status = home->provider->write_metadata(home->provider->context, home->wanted->host, home->found.number,
-                                                &asked, home_token(subject, home), &applied, &refusal);
-    }
-    if (status == NAULA_OK && applied != 0) {
-        subject->report->changed++;
-        home->wrote = 1;
-        say(subject, "metadata %s%s%s%s%s", text == NULL ? "(home)" : text,
-            (applied & NAULA_METADATA_DESCRIPTION) ? " description" : "",
-            (applied & NAULA_METADATA_TOPICS) ? " topics" : "", (applied & NAULA_METADATA_HOMEPAGE) ? " homepage" : "",
-            (applied & NAULA_METADATA_SETTINGS) ? " settings" : "");
-    } else if (status != NAULA_OK) {
+    naula_status status = home->provider->write_metadata(home->provider->context, home->wanted->host,
+                                                         home->found.number, &asked, home_token(subject, home),
+                                                         &applied, &refusal);
+    if (status == NAULA_OK) {
+        subject->report->changed += applied != 0;
+        home->wrote = applied != 0;
+        say_write(subject, home, WRITE_METADATA);
+        if (applied != home->writes.metadata) {
+            char members[80];
+            members_text(home->writes.metadata & ~applied, members, sizeof members);
+            say(subject, "note metadata-not-shown: %s does not keep%s", home->label, members);
+        }
+    } else {
         naula_refusal heard = refusal;
         naula_refuse(&refusal, "metadata-refused", "the next naula sync tries again", "%s refused its metadata: %s: %s",
-                     text == NULL ? "a home" : text, heard.code, heard.detail);
+                     home->label, heard.code, heard.detail);
         record_failure(subject, &refusal);
     }
-    naula_memory_release(text);
 }
 
 static void write_hosts(reconciler *subject) {
@@ -1596,8 +1701,10 @@ static void release_reconciler(reconciler *subject) {
     for (size_t index = 0; index < subject->planned_count; index++) {
         release_found(&subject->planned[index].found);
         naula_memory_release(subject->planned[index].old_account);
+        naula_memory_release(subject->planned[index].label);
     }
     naula_memory_release(subject->planned);
+    naula_memory_release(subject->serving_refs);
     release_found(&subject->serving);
     naula_memory_release(subject->serving_word);
     naula_memory_release(subject->serving_host);
@@ -1640,6 +1747,9 @@ static naula_status prepare(reconciler *subject, naula_refusal *refusal) {
         status = check_admitted(subject, refusal);
     }
     if (status == NAULA_OK) {
+        status = plan_writes(subject);
+    }
+    if (status == NAULA_OK) {
         status = check_targets(subject, refusal);
     }
     if (status == NAULA_OK) {
@@ -1670,10 +1780,18 @@ naula_status naula_reconcile(naula_session *session, const char *repository, con
     subject.options = options;
     subject.report = report;
     subject.file.size = sizeof subject.file;
-    naula_status status = prepare(&subject, refusal);
+    subject.dry_run = options != NULL &&
+                      options->size >= offsetof(naula_reconcile_options, dry_run) + sizeof options->dry_run &&
+                      options->dry_run;
+    naula_status status = subject.dry_run ? naula_providers_rehearse(session->providers) : NAULA_OK;
+    if (status == NAULA_OK) {
+        status = prepare(&subject, refusal);
+    }
     if (status == NAULA_OK) {
         write_hosts(&subject);
-        write_hints(&subject);
+        if (!subject.dry_run) {
+            write_hints(&subject);
+        }
         if (report->failed > 0) {
             *refusal = report->first_failure;
             naula_refuse(refusal, "reconcile-incomplete", "run naula sync again once the hosts answer",

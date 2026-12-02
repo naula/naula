@@ -74,10 +74,16 @@ A C library and command line that lays out, identifies and renames git repos fro
   one path.
 - **Reconciliation** (`naula/reconcile.h`, in `naula_git`): `naula sync` first brings the hosts of every adopted
   checkout under the root (`naula sync <org>`: of that org's folder alone) to the `repo.json` at the tip of the working branch of the home that serves it, never to
-  the local file: rename every admitted home; transfer a home whose account changed; create a missing
-  home and push every branch and tag to it; push to every other home, never forcing; write the metadata the file
-  states. Each step compares first, so a rerun after a host refused one converges and changes nothing once the hosts
-  match. A home is written to only when its host shows it holds the id and, unless it serves the file, its own
+  the local file. Every write is planned before any is sent, from what the hosts show: rename an admitted home whose
+  name differs; transfer a home whose account changed; create a missing home and push every branch and tag to it;
+  push, never forcing, to every other home lacking a branch or tag the serving home has; write the metadata members a
+  home shows otherwise. The gate below judges that plan and the run sends exactly it, so a rerun after a host refused
+  one converges and changes nothing once the hosts match. `naula sync --dry-run` runs the same code against a
+  rehearsal of the providers (`naula_providers_rehearse`): reads go to the hosts, no write is sent, each write is said
+  as `would <the line a real run says>` and later reads answer as the hosts would after it, the identity cache is a
+  scratch copy under `<cache>/rehearsals/<process>` removed at the end, and the layout is planned from that state,
+  each step the disk does not already hold said and none applied. A real run says each change it made and nothing it
+  left as it was. A home is written to only when its host shows it holds the id and, unless it serves the file, its own
   `repo.json` lists the serving home, so a copy can neither take writes nor steer them. A home is written to at all
   (created, pushed to, renamed, given metadata, or a repo transferred into or out of its account) only where an org of
   the root holds that account (its declaring repo is an admitted home there), where the run names it with

@@ -2,6 +2,7 @@
 #include <string.h>
 
 #include "cli.h"
+#include "disk.h"
 #include "naula/home.h"
 #include "naula/memory.h"
 
@@ -93,6 +94,85 @@ static naula_status open_providers(cli_context *context, naula_refusal *refusal)
     return status;
 }
 
+static const char *const rehearsed_folders[] = {"identities", "homes"};
+
+static naula_status copy_files(const char *from, const char *to, naula_refusal *refusal) {
+    if (!cli_is_folder(from)) {
+        return NAULA_OK;
+    }
+    char **names = NULL;
+    size_t count = 0;
+    unsigned long error = 0;
+    naula_status status = disk_names(from, &names, &count, &error);
+    for (size_t index = 0; status == NAULA_OK && index < count; index++) {
+        char *path = cli_join(from, names[index]);
+        disk_kind kind = DISK_MISSING;
+        status = path == NULL ? NAULA_OUT_OF_MEMORY : disk_kind_of(path, &kind, &error);
+        uint8_t *bytes = NULL;
+        size_t length = 0;
+        if (status == NAULA_OK && kind == DISK_FILE) {
+            status = disk_file_read(path, &bytes, &length, &error);
+        }
+        if (status == NAULA_OK && kind == DISK_FILE) {
+            status = disk_file_replace(to, names[index], bytes, length, DISK_FOR_NAULA_FILE, &error);
+        }
+        naula_memory_release(bytes);
+        naula_memory_release(path);
+    }
+    disk_names_release(names, count);
+    if (status != NAULA_OK && status != NAULA_OUT_OF_MEMORY) {
+        naula_refuse(refusal, "rehearsal-cache", "check the cache folder can be read and written",
+                     "the cache could not be copied for the dry run from %s", from);
+        status = NAULA_REFUSED;
+    }
+    return status;
+}
+
+/**
+ * A dry run resolves and reconciles against a copy of the identity cache and the home hints, so what the rehearsed
+ * hosts answer is kept for the rest of the run, as a real run keeps what the hosts answer, and never reaches the
+ * cache a later run reads. The fetched history is shared: it holds commits, which no rehearsed write changes.
+ */
+static naula_status open_rehearsal_cache(cli_context *context, naula_refusal *refusal) {
+    char name[64];
+    snprintf(name, sizeof name, "rehearsals/%lu", disk_process_id());
+    context->rehearsal_directory = cli_join(context->cache_directory, name);
+    naula_status status = context->rehearsal_directory == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+    for (size_t index = 0; status == NAULA_OK && index < sizeof rehearsed_folders / sizeof rehearsed_folders[0];
+         index++) {
+        char *from = cli_join(context->cache_directory, rehearsed_folders[index]);
+        char *to = cli_join(context->rehearsal_directory, rehearsed_folders[index]);
+        status = from == NULL || to == NULL ? NAULA_OUT_OF_MEMORY : cli_make_folders(to, refusal);
+        if (status == NAULA_OK) {
+            status = copy_files(from, to, refusal);
+        }
+        naula_memory_release(from);
+        naula_memory_release(to);
+    }
+    return status;
+}
+
+static void close_rehearsal_cache(cli_context *context) {
+    if (context->rehearsal_directory == NULL) {
+        return;
+    }
+    char *rehearsals = cli_join(context->cache_directory, "rehearsals");
+    const char *below = rehearsals == NULL ? NULL : context->rehearsal_directory + strlen(rehearsals) + 1;
+    disk_removal_refusal reason = DISK_REMOVAL_REFUSED;
+    unsigned long error = 0;
+    if (below != NULL) {
+        disk_tree_remove(rehearsals, below, &reason, &error);
+    }
+    naula_memory_release(rehearsals);
+    naula_memory_release(context->rehearsal_directory);
+    context->rehearsal_directory = NULL;
+}
+
+/** The cache a run's identities and hints live in: a dry run's own copy, else the cache itself. */
+const char *cli_identity_cache(const cli_context *context) {
+    return context->rehearsal_directory != NULL ? context->rehearsal_directory : context->cache_directory;
+}
+
 naula_status cli_context_open(const cli_arguments *arguments, cli_context *context, naula_refusal *refusal) {
     memset(context, 0, sizeof *context);
     context->arguments = arguments;
@@ -105,6 +185,12 @@ naula_status cli_context_open(const cli_arguments *arguments, cli_context *conte
     naula_status status = cli_make_folders(context->cache_directory, refusal);
     if (status == NAULA_OK) {
         status = open_providers(context, refusal);
+        if (status == NAULA_OK && arguments->dry_run) {
+            status = naula_providers_rehearse(context->providers);
+        }
+        if (status == NAULA_OK && arguments->dry_run) {
+            status = open_rehearsal_cache(context, refusal);
+        }
     }
     if (status == NAULA_OK) {
         context->credentials = cli_credentials_open();
@@ -118,7 +204,7 @@ naula_status cli_context_open(const cli_arguments *arguments, cli_context *conte
         naula_session_options options;
         memset(&options, 0, sizeof options);
         options.size = sizeof options;
-        options.cache_directory = context->cache_directory;
+        options.cache_directory = cli_identity_cache(context);
         options.providers = context->providers;
         options.history = cli_history_reader(context->history);
         options.token_for = session_token;
@@ -139,6 +225,7 @@ void cli_context_close(cli_context *context) {
     cli_history_close(context->history);
     cli_credentials_close(context->credentials);
     naula_providers_close(context->providers);
+    close_rehearsal_cache(context);
     naula_memory_release(context->cache_directory);
     for (size_t index = 0; index < context->question_count; index++) {
         naula_memory_release(context->questions[index]);
