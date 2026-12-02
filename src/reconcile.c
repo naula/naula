@@ -1081,6 +1081,7 @@ static naula_status locate_pending_move(reconciler *subject, planned_home *home,
     for (size_t entry = 0; entry < subject->resolution.verdict_count && !*located; entry++) {
         const naula_verdict *verdict = &subject->resolution.verdicts[entry];
         if (verdict->home.kind != NAULA_HOME_PROVIDER || strcmp(verdict->code, "move-pending") != 0 ||
+            !same_text(verdict->moves_to, wanted->account) ||
             strcmp(verdict->home.provider, wanted->provider) != 0 || !same_text(verdict->home.host, wanted->host) ||
             number_is_planned(subject, verdict->home.number, wanted->provider, index)) {
             continue;

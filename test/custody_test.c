@@ -687,6 +687,49 @@ static void a_first_homes_version_moving_to_a_new_account_keeps_the_at_home_pend
     CHECK(resolve_at(fresh, "forge:1", NULL, &resolution, &refusal) == NAULA_OK);
     CHECK(tip_is(&resolution, adopts));
     CHECK(verdict_is(&resolution, 1, "move-pending", 1));
+    const naula_verdict *moving_verdict = verdict_for(&resolution, 1);
+    CHECK(moving_verdict != NULL && strcmp(moving_verdict->moves_to, "gamma") == 0);
+    naula_resolution_release(&resolution);
+}
+
+/**
+ * alpha and beta are admitted at `first`; beta alone serves a version naming only an empty gamma. A version may move
+ * its publisher only, and that version pairs gamma with alpha, so beta's version is not taken.
+ */
+static void an_admitted_home_moves_only_itself(void) {
+    char cache[512];
+    fake_cache_folder("custody-moves-only-itself", cache, sizeof cache);
+    fake_forge_reset();
+    const char *first = fake_grow("first", fake_root(), fake_repo_file(NAME, ALPHA "," BETA, NULL));
+    fake_add_repo(NULL, 1, "alpha", NAME, first);
+    fake_repo *beta = fake_add_repo(NULL, 2, "beta", NAME, first);
+    resolve_and_expect(cache, "forge:1", NULL, first);
+    beta->development = fake_grow("hijack", first, fake_repo_file(NAME, GAMMA, NULL));
+    naula_resolution resolution;
+    naula_refusal refusal;
+    CHECK(resolve_at(cache, "forge:1", NULL, &resolution, &refusal) == NAULA_OK);
+    CHECK(tip_is(&resolution, first));
+    CHECK(verdict_is(&resolution, 2, "copy-of", 0));
+    naula_resolution_release(&resolution);
+}
+
+/** The original named in `at` cannot be heard, the copy publishes an adoption naming empty gamma: nothing pairs. */
+static void an_unheard_at_home_keeps_a_copy_from_pairing(void) {
+    char cache[512];
+    fake_cache_folder("custody-unheard-at-home", cache, sizeof cache);
+    fake_forge_reset();
+    const char *first = fake_grow("first", fake_root(), "{\"format\":1,\"importName\":\"lib\"}\n");
+    fake_repo *original = fake_add_repo(NULL, 1, "alpha", NAME, first);
+    fake_repo *copy = fake_add_repo(NULL, 9, "mallory", NAME, first);
+    resolve_and_expect(cache, "forge:1", "forge:9", first);
+    copy->development = fake_grow("adopts", first, fake_repo_file(NAME, GAMMA, NULL));
+    original->times_out = 1;
+    naula_resolution resolution;
+    naula_refusal refusal;
+    resolve_at(cache, "forge:1", "forge:9", &resolution, &refusal);
+    CHECK(!has_home(&resolution, 9));
+    const naula_verdict *copied = verdict_for(&resolution, 9);
+    CHECK(copied == NULL || strcmp(copied->code, "move-pending") != 0);
     naula_resolution_release(&resolution);
 }
 
@@ -797,6 +840,8 @@ int main(void) {
     a_pending_move_keeps_its_home_admitted_until_it_lands();
     a_first_homes_version_moving_to_a_new_account_keeps_the_at_home_pending();
     a_first_homes_move_ends_once_the_transfer_lands();
+    an_admitted_home_moves_only_itself();
+    an_unheard_at_home_keeps_a_copy_from_pairing();
     a_copy_adopting_and_naming_an_account_it_does_not_hold_is_a_copy();
     a_stated_account_serving_another_repo_is_no_pending_move();
     an_unaccepted_org_rename_leaves_every_derived_home_where_it_is();

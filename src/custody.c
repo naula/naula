@@ -196,15 +196,6 @@ void naula_custody_release_set(admitted_set *set) {
     memset(set, 0, sizeof *set);
 }
 
-static int is_named(const naula_repo_file *file, const candidate *home) {
-    for (size_t entry = 0; entry < file->home_count; entry++) {
-        if (naula_home_names(&file->homes[entry], home)) {
-            return 1;
-        }
-    }
-    return 0;
-}
-
 /** Whether a heard provider home is the stated account's: its provider answers that account and it holds the id. */
 static naula_status serves_stated(resolver *subject, size_t index, const naula_home *stated, int *serves) {
     candidate *home = at(subject, index);
@@ -377,12 +368,15 @@ static naula_status set_on_line(resolver *subject, const char *version, size_t h
                                 char stated[NAULA_COMMIT_SIZE], unsigned depth, naula_refusal *refusal);
 
 /**
- * The homes the reader reached through its own `at`, heard and holding the id, by number: what a first `homes`
+ * The home the reader reached through its own `at`, by number, heard and holding the id: what a first `homes`
  * version's move pairs against when no earlier version states any (spec 7.2). Never a home known from a cache, from
- * a home's own file or from a version, so the pairing trusts nothing first contact did not; and only one, since with
- * two nothing says which of them the move is.
+ * a home's own file or from a version, so the pairing trusts nothing first contact did not; and only when `at`
+ * reached exactly one home, heard or not, since with two nothing says which of them the move is.
  */
 static naula_status set_from_at(resolver *subject, admitted_set *set) {
+    size_t counted = 0;
+    size_t only = NAULA_NO_CANDIDATE;
+    int only_serves = 0;
     for (size_t index = 0; index < subject->count; index++) {
         candidate *home = at(subject, index);
         if (!home->from_at || home->place.kind != NAULA_HOME_PROVIDER || home->place.number == 0) {
@@ -393,14 +387,16 @@ static naula_status set_from_at(resolver *subject, admitted_set *set) {
         if (status == NAULA_OK && home->reach == REACH_HEARD) {
             status = naula_resolver_holds_id(subject, index, &holds_id);
         }
-        if (status == NAULA_OK && holds_id) {
-            status = set_add(set, index);
-        }
         if (status != NAULA_OK) {
             return status;
         }
+        if (holds_id || home->reach == REACH_UNHEARD) {
+            counted++;
+            only = index;
+            only_serves = holds_id;
+        }
     }
-    return NAULA_OK;
+    return counted == 1 && only_serves ? set_add(set, only) : NAULA_OK;
 }
 
 /**
@@ -428,10 +424,6 @@ static naula_status set_from_version(resolver *subject, const naula_repo_file *f
         status = set_on_line(subject, earlier, holder, &previous, ignored, depth + 1, refusal);
     } else if (status == NAULA_OK && pending) {
         status = set_from_at(subject, &previous);
-        if (previous.count > 1) {
-            naula_custody_release_set(&previous);
-            memset(&previous, 0, sizeof previous);
-        }
     }
     clear_pending(subject);
     for (size_t entry = 0; status == NAULA_OK && entry < file->home_count; entry++) {
@@ -557,32 +549,6 @@ static naula_status know_stated_homes(resolver *subject, const naula_repo_file *
     return NAULA_OK;
 }
 
-/**
- * Whether a version names `home`, an admitted home walked from the true tip, or moves it: it no longer states the
- * account `home` answers to and states one on its host where nothing exists yet. `home` was admitted at the version
- * before, so the pairing is against that version and never one this version creates for itself.
- */
-static naula_status names_or_moves(resolver *subject, const naula_repo_file *file, const candidate *home, int *names) {
-    *names = is_named(file, home);
-    const char *account = home->repository.account;
-    if (*names || home->place.kind != NAULA_HOME_PROVIDER || account == NULL ||
-        states_account(file, &home->place, account)) {
-        return NAULA_OK;
-    }
-    for (size_t entry = 0; entry < file->home_count && !*names; entry++) {
-        const naula_home *stated = &file->homes[entry];
-        if (stated->kind != NAULA_HOME_PROVIDER || strcmp(stated->provider, home->place.provider) != 0 ||
-            !naula_resolver_same_host(stated->provider, stated->host, home->place.host)) {
-            continue;
-        }
-        naula_status status = naula_resolver_account_is_empty(subject, stated, file->name, names);
-        if (status != NAULA_OK) {
-            return status;
-        }
-    }
-    return NAULA_OK;
-}
-
 static naula_status remember_walked(candidate *home, const char *commit) {
     char (*grown)[NAULA_COMMIT_SIZE] = naula_memory_reallocate(home->walked, (home->walked_count + 1) * sizeof *grown);
     if (grown == NULL) {
@@ -623,6 +589,21 @@ naula_status naula_custody_know_walked(resolver *subject, size_t home) {
  * protection for the installer waits for verified commit objects (task 28); the command line and the helper read
  * them through git, which checks every object it receives.
  */
+/**
+ * Whether the publisher is admitted in the set the version gives: named by it, or paired by its move against the
+ * previous set. A version may move its publisher only, so a home that serves a version naming an empty account never
+ * moves another home there.
+ */
+static naula_status moves_only_itself(resolver *subject, const char *version, size_t publisher, int *names,
+                                      naula_refusal *refusal) {
+    admitted_set set;
+    char stated[NAULA_COMMIT_SIZE];
+    naula_status status = naula_custody_set_at(subject, version, publisher, &set, stated, refusal);
+    *names = status == NAULA_OK && naula_custody_is_member(&set, publisher);
+    naula_custody_release_set(&set);
+    return status;
+}
+
 naula_status naula_custody_judge(resolver *subject, size_t home, int *admitted, char *reason, size_t reason_size,
                                  naula_refusal *refusal) {
     candidate *publisher = at(subject, home);
@@ -648,7 +629,7 @@ naula_status naula_custody_judge(resolver *subject, size_t home, int *admitted, 
         }
         int names = 1;
         if (status == NAULA_OK && file != NULL && file->home_count > 0) {
-            status = names_or_moves(subject, file, publisher, &names);
+            status = moves_only_itself(subject, walked, home, &names, refusal);
         }
         if (status == NAULA_OK && !names) {
             snprintf(reason, reason_size, "the version %s it serves does not state it", walked);
