@@ -820,13 +820,13 @@ static void check_exempts_uses_only_as_a_step_key(void) {
     app_file(file, "app", "alpha", NULL);
     const char *files[] = {"repo.json", file, ".github/workflows/test.yml",
                            "jobs:\n  test:\n    steps:\n      - uses: alpha/workflows/.github/actions/x@main\n"
-                           "      - run: echo \"uses: alpha/secret-tool\"\n",
+                           "      - run: echo \"uses: alpha/app\"\n",
                            NULL};
     make_repo("app", files);
     char app[1024];
     path_in(app, "app");
     expect_exit(naula("check", "--offline", "--repo", app, NULL), 1, "uses: inside a run line");
-    expect_output("alpha/secret-tool", 1, "the literal in the run line");
+    expect_output("names alpha/app", 1, "the literal in the run line");
     expect_output("alpha/workflows", 0, "the step's own uses key");
 }
 
