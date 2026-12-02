@@ -1357,6 +1357,15 @@ static void root_file_round_trips(void) {
     free(first);
     free(second);
 
+    file.size = (uint32_t)(offsetof(naula_root_file, extra_count) + sizeof file.extra_count);
+    CHECK(naula_root_file_write(root, &file, &refusal) == NAULA_OK);
+    char *first_shape = read_text(at(".naula.json"));
+    if (first_shape == NULL || strstr(first_shape, "slimefun") != NULL) {
+        fprintf(stderr, "a root file of the first shape was read past its end: %s\n", first_shape);
+        check_failures++;
+    }
+    free(first_shape);
+
     write_text(at(".naula.json"), "{\"top\":{\"id\":\"git:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"at\":[\"github:1\"]},"
                                   "\"claims\":[]}");
     CHECK(naula_root_file_read(root, &read, &refusal) == NAULA_REFUSED);

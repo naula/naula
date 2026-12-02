@@ -10,6 +10,7 @@
 #include "repo_file_naming.h"
 #include "repo_file_rules.h"
 #include "windows_name.h"
+#include "shape.h"
 
 static const char *const UNKNOWN_MEMBER_FIX = "remove the member, or spell it as repo.json format 2 does";
 static const char *const TOPIC_FIX = "list at most " REPO_FILE_TEXT_OF(REPO_FILE_TOPIC_COUNT_LIMIT)
@@ -449,9 +450,7 @@ naula_org_declaration *repo_file_new_org(void) {
 }
 
 void repo_file_start(naula_repo_file *file) {
-    uint32_t size = file->size;
-    memset(file, 0, sizeof *file);
-    file->size = size;
+    naula_shape_clear(file, sizeof *file);
     file->metadata.size = sizeof file->metadata;
 }
 

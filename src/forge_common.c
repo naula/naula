@@ -7,6 +7,7 @@
 #include "naula/json.h"
 #include "naula/memory.h"
 #include "naula/transport.h"
+#include "shape.h"
 
 #define URL_SIZE 2048
 #define DEADLINE_MILLISECONDS 30000u
@@ -438,9 +439,7 @@ naula_status naula_forge_fill_repository(const forge_flavor *flavor, const cJSON
     const char *default_branch = naula_forge_text_member(json, "default_branch");
     const char *clone_url = naula_forge_text_member(json, "clone_url");
     const cJSON *parent = cJSON_GetObjectItemCaseSensitive(json, "parent");
-    uint32_t size = out->size;
-    memset(out, 0, sizeof *out);
-    out->size = size;
+    naula_shape_clear(out, sizeof *out);
     if (!naula_forge_read_exact_number(json, "id", &out->number) || account == NULL || name == NULL) {
         return naula_forge_refuse_malformed(flavor, refusal, "a repository with no readable number, owner or name");
     }

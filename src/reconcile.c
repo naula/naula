@@ -13,6 +13,7 @@
 #include "naula/sha256.h"
 #include "naula/repo_file.h"
 #include "resolve_internal.h"
+#include "shape.h"
 
 #define HISTORY_LIMIT 64
 #define HINT_LIMIT 32
@@ -1645,9 +1646,7 @@ static naula_status prepare(reconciler *subject, naula_refusal *refusal) {
 
 naula_status naula_reconcile(naula_session *session, const char *repository, const naula_reconcile_options *options,
                              naula_reconcile_report *report, naula_refusal *refusal) {
-    uint32_t size = report->size;
-    memset(report, 0, sizeof *report);
-    report->size = size;
+    naula_shape_clear(report, sizeof *report);
     report->first_failure.size = sizeof report->first_failure;
     if (options != NULL &&
         options->size < offsetof(naula_reconcile_options, accepted_home_count) + sizeof options->accepted_home_count) {

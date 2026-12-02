@@ -1597,6 +1597,47 @@ static void says_where_trust_started(void) {
     check_text(naula_trust_start_text(NAULA_START_FIRST_CONTACT), "first-contact", "the spec's word");
 }
 
+/** A caller holding the first shape is answered within it: nothing past `cache_problem` is written. */
+static void a_first_shape_resolution_is_never_written_past(void) {
+    fake_forge_reset();
+    serve(NULL, 10, "alpha", "lib", fake_repo_file("lib", HOME("alpha"), NULL));
+    size_t first = offsetof(naula_resolution, cache_problem) + sizeof ((naula_resolution *)0)->cache_problem;
+    size_t guard = sizeof(naula_resolution) - first + 64;
+    unsigned char *block = malloc(first + guard);
+    CHECK(block != NULL);
+    if (block == NULL) {
+        return;
+    }
+    memset(block, 0xAB, first + guard);
+    naula_resolution *resolution = (naula_resolution *)block;
+    resolution->size = (uint32_t)first;
+    naula_place place;
+    memset(&place, 0, sizeof place);
+    place.size = sizeof place;
+    CHECK(naula_place_parse("forge:10", &place, NULL) == NAULA_OK);
+    naula_reference reference;
+    memset(&reference, 0, sizeof reference);
+    reference.size = sizeof reference;
+    reference.id = ID;
+    reference.at = &place;
+    reference.at_count = 1;
+    naula_refusal refusal = fresh_refusal();
+    naula_session *session = open_session(NULL, 0);
+    CHECK(naula_resolve(session, &reference, NULL, resolution, &refusal) == NAULA_OK);
+    naula_session_close(session);
+    naula_place_release(&place);
+    naula_resolution_release(resolution);
+    size_t written = 0;
+    for (size_t index = first; index < first + guard; index++) {
+        written += block[index] != 0xAB;
+    }
+    if (written != 0) {
+        fprintf(stderr, "a first-shape resolution had %zu bytes written past its end\n", written);
+        check_failures++;
+    }
+    free(block);
+}
+
 int main(void) {
     naula_json_use_allocator();
     naula_fetch_allow_plain_http(1);
@@ -1629,6 +1670,7 @@ int main(void) {
     places_naming_one_home_share_one_record();
     an_edited_at_keeps_its_lineage();
     says_where_trust_started();
+    a_first_shape_resolution_is_never_written_past();
     a_first_contact_elsewhere_never_accepts_a_number_here(0);
     a_first_contact_elsewhere_never_accepts_a_number_here(1);
     a_copys_homes_never_evict_what_protects_an_edited_at();

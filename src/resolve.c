@@ -6,6 +6,7 @@
 #include "naula/id.h"
 #include "naula/memory.h"
 #include "resolve_internal.h"
+#include "shape.h"
 
 #define PLACE_TEXT_SIZE 160
 #define REFERENCE_FIX "name the dependency by its id and the places `at` holds"
@@ -43,9 +44,7 @@ static int covers_reference(const naula_reference *reference) {
 }
 
 static void start_resolution(naula_resolution *resolution) {
-    uint32_t size = resolution->size;
-    memset(resolution, 0, sizeof *resolution);
-    resolution->size = size;
+    naula_shape_clear(resolution, sizeof *resolution);
     resolution->file.size = sizeof resolution->file;
 }
 

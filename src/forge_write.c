@@ -6,6 +6,7 @@
 
 #include "naula/memory.h"
 #include "naula/metadata.h"
+#include "shape.h"
 
 
 int naula_forge_is_writable_name(const char *text) {
@@ -302,9 +303,7 @@ naula_status naula_forge_read_metadata(const forge_flavor *flavor, const char *h
     if (!naula_forge_metadata_covers_first_shape(out)) {
         return naula_forge_refuse_input(flavor, refusal, "the metadata struct");
     }
-    uint32_t size = out->size;
-    memset(out, 0, sizeof *out);
-    out->size = size;
+    naula_shape_clear(out, sizeof *out);
     naula_status status = read_text(flavor, repository, "description", &out->description, NAULA_METADATA_DESCRIPTION,
                                     &out->present, refusal);
     if (status == NAULA_OK) {

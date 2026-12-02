@@ -7,6 +7,7 @@
 #include "home_internal.h"
 #include "naula/memory.h"
 #include "repo_file_rules.h"
+#include "shape.h"
 
 #define WORD_LIMIT ((size_t)REPO_FILE_PROVIDER_LENGTH_LIMIT)
 #define ACCOUNT_LIMIT ((size_t)REPO_FILE_ACCOUNT_LENGTH_LIMIT)
@@ -285,9 +286,7 @@ static int copy_optional(const char *text, char **out) {
 }
 
 static void start_home(naula_home *home) {
-    uint32_t size = home->size;
-    memset(home, 0, sizeof *home);
-    home->size = size;
+    naula_shape_clear(home, sizeof *home);
 }
 
 naula_status naula_home_from_json(const cJSON *json, naula_home *home, naula_refusal *refusal) {
@@ -455,9 +454,7 @@ naula_status naula_place_parse(const char *text, naula_place *place, naula_refus
     if (place->size < offsetof(naula_place, url) + sizeof place->url) {
         return refuse_place(refusal, "", "is read into a place struct smaller than its first shape");
     }
-    uint32_t size = place->size;
-    memset(place, 0, sizeof *place);
-    place->size = size;
+    naula_shape_clear(place, sizeof *place);
     naula_status status = fill_place(text, place, refusal);
     if (status != NAULA_OK) {
         naula_place_release(place);

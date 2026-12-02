@@ -291,6 +291,10 @@ static int add_references(cJSON *json, const char *name, const naula_reference *
     return list != NULL;
 }
 
+static char *const *extra_orgs_of(const naula_root_file *file) {
+    return file->size >= offsetof(naula_root_file, extra_orgs) + sizeof file->extra_orgs ? file->extra_orgs : NULL;
+}
+
 static int add_extra(cJSON *json, const naula_root_file *file) {
     if (file->extra_count == 0) {
         return 1;
@@ -299,7 +303,8 @@ static int add_extra(cJSON *json, const naula_root_file *file) {
     for (size_t index = 0; list != NULL && index < file->extra_count; index++) {
         cJSON *item = cJSON_CreateObject();
         cJSON *repo = item == NULL ? NULL : reference_json(&file->extra[index]);
-        const char *org = file->extra_orgs == NULL ? NULL : file->extra_orgs[index];
+        char *const *orgs = extra_orgs_of(file);
+        const char *org = orgs == NULL ? NULL : orgs[index];
         int built = repo != NULL && cJSON_AddItemToObject(item, "repo", repo) &&
                     (org == NULL || cJSON_AddStringToObject(item, "org", org) != NULL) &&
                     cJSON_AddItemToArray(list, item);
