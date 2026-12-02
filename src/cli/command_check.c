@@ -455,14 +455,92 @@ static void read_own_root(check_run *run) {
     snprintf(run->own_id, sizeof run->own_id, "%s", own);
 }
 
-static void check_text(check_run *run) {
+typedef struct held_names {
+    char **items;
+    size_t count;
+} held_names;
+
+static void add_name(held_names *names, const char *name, int *out_of_memory) {
+    char **grown = name == NULL ? NULL : naula_memory_reallocate(names->items, (names->count + 1) * sizeof *grown);
+    char *copy = grown == NULL ? NULL : naula_memory_duplicate_text(name);
+    if (grown != NULL) {
+        names->items = grown;
+    }
+    if (copy == NULL) {
+        *out_of_memory = name != NULL;
+        return;
+    }
+    names->items[names->count++] = copy;
+}
+
+/** Adds every repo the account lists, archived ones included; an account that cannot be listed adds none. */
+static int list_names(cli_context *context, const naula_home *account, held_names *names, int *out_of_memory) {
+    naula_refusal refusal = cli_fresh_refusal();
+    const naula_provider *provider = naula_providers_find(context->providers, account->provider, &refusal);
+    naula_repository *listed = NULL;
+    size_t count = 0;
+    naula_status status =
+        provider == NULL ? NAULA_REFUSED
+                         : provider->list_repos(provider->context, account->host, account->account,
+                                                cli_credentials_token(context->credentials, account->provider,
+                                                                      account->host),
+                                                &listed, &count, &refusal);
+    for (size_t index = 0; status == NAULA_OK && index < count; index++) {
+        add_name(names, listed[index].name, out_of_memory);
+    }
+    naula_repository_list_release(listed, count);
+    return status == NAULA_OK;
+}
+
+/**
+ * The repos an `owner/name` can be ours by: the repo's own name, and every repo the accounts of its homes and of its
+ * org list. Offline, or where an account cannot be listed, only what was read counts, so the gate refuses no text on
+ * a name it could not confirm.
+ */
+static void collect_names(check_run *run, cli_context *context, held_names *names) {
+    int out_of_memory = 0;
+    add_name(names, run->file.name, &out_of_memory);
+    int unlisted = 0;
+    for (size_t index = 0; context != NULL && index < run->file.home_count; index++) {
+        if (run->file.homes[index].kind == NAULA_HOME_PROVIDER) {
+            unlisted += !list_names(context, &run->file.homes[index], names, &out_of_memory);
+        }
+    }
+    for (size_t index = 0; context != NULL && run->file.org != NULL && index < run->file.org->account_count; index++) {
+        if (run->file.org->accounts[index].kind == NAULA_HOME_PROVIDER && run->file.org->accounts[index].account != NULL) {
+            unlisted += !list_names(context, &run->file.org->accounts[index], names, &out_of_memory);
+        }
+    }
+    if (unlisted > 0) {
+        check_add(&run->findings, CHECK_NOTE, "literal-names-unread", NULL,
+                  "%d account%s could not be listed, so only the names read count as repos of ours", unlisted,
+                  unlisted == 1 ? "" : "s");
+    }
+    run->findings.out_of_memory = run->findings.out_of_memory || out_of_memory;
+}
+
+static void check_text(check_run *run, cli_context *context) {
     check_url_forms(run);
     const char *accounts[ACCOUNT_LIMIT];
     size_t account_count = collect_accounts(&run->file, accounts);
+    held_names names = {NULL, 0};
+    collect_names(run, context, &names);
     naula_refusal refusal = cli_fresh_refusal();
-    naula_status status = check_tracked_files(run->repository, accounts, account_count, &run->findings, &refusal);
+    naula_status status = check_tracked_files(run->repository, accounts, account_count,
+                                              (const char *const *)names.items, names.count, &run->findings, &refusal);
     if (status != NAULA_OK) {
         check_add_refusal(&run->findings, status, &refusal);
+    }
+    for (size_t index = 0; index < names.count; index++) {
+        naula_memory_release(names.items[index]);
+    }
+    naula_memory_release(names.items);
+}
+
+/** The text rules with only the repo's own name known as ours, for a run that reads no host. */
+static void check_text_offline(check_run *run) {
+    if (run->has_file) {
+        check_text(run, NULL);
     }
 }
 
@@ -470,18 +548,18 @@ static void run_checks(check_run *run) {
     if (read_repo_file(run) != NAULA_OK || (!run->has_file && !run->no_file)) {
         return;
     }
-    if (run->has_file) {
-        check_text(run);
-    }
     if (is_shallow(run)) {
+        check_text_offline(run);
         return;
     }
     read_own_root(run);
     if (run->root[0] == '\0') {
+        check_text_offline(run);
         return;
     }
     check_find_places(run);
     if (run->arguments->offline) {
+        check_text_offline(run);
         check_offline(run);
         return;
     }
@@ -489,8 +567,12 @@ static void run_checks(check_run *run) {
     naula_refusal refusal = cli_fresh_refusal();
     naula_status status = cli_context_open(run->arguments, &context, &refusal);
     if (status != NAULA_OK) {
+        check_text_offline(run);
         check_add_refusal(&run->findings, status, &refusal);
         return;
+    }
+    if (run->has_file) {
+        check_text(run, &context);
     }
     check_homes(run, &context);
     for (size_t index = 0; index < context.question_count; index++) {

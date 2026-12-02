@@ -112,6 +112,9 @@ static void check_refuses_an_owner_repo_literal_outside_exempt_places(void) {
                             "docs/specs/2026-01-01-history.md", "It once lived at alpha/old-name.\n", NULL};
     make_repo("app", exempt);
     serve(701, "alpha", "app", "app", NULL);
+    const char *tool_files[] = {"README.md", "the other tool\n", NULL};
+    make_repo("other-tool", tool_files);
+    serve(702, "alpha", "other-tool", "other-tool", NULL);
     char repo[1024];
     path_in(repo, "app");
     expect_exit(naula("check", "--repo", repo, NULL), 0, "exempt places may name a repo");
@@ -776,13 +779,39 @@ static void check_prints_findings_as_json_with_the_verdict(void) {
     start_case();
     char file[TEXT_SIZE];
     app_file(file, "app", "alpha", NULL);
-    const char *files[] = {"repo.json", file, "README.md", "Build it beside alpha/other-tool.\n", NULL};
+    const char *files[] = {"repo.json", file, "README.md", "It lives at alpha/app.\n", NULL};
     make_repo("app", files);
     char app[1024];
     path_in(app, "app");
     expect_exit(naula("check", "--offline", "--json", "--repo", app, NULL), 1, "a refused check as JSON");
     expect_output("\"code\":\"owner-repo-literal\"", 1, "the finding");
     expect_output("\"passed\":false", 1, "the verdict");
+}
+
+/**
+ * The org `alpha` holds `app` and `tool`, and `app` keeps a folder named `alpha`: an include path through it, a file,
+ * a longer path and a name no repo of the org has are no literal; `alpha/tool` alone is.
+ */
+static void a_literal_names_a_repo_the_org_holds(void) {
+    start_case();
+    char file[TEXT_SIZE];
+    app_file(file, "app", "alpha", NULL);
+    const char *files[] = {"repo.json", file,
+                           "include/alpha/status.h", "int alpha_status;\n",
+                           "include/alpha/home.h", "#include \"alpha/status.h\"\n#include <alpha/app/x.h>\n",
+                           "README.md", "See alpha/app/README.md and alpha/tools/run, never alpha/nothing.\n", NULL};
+    make_repo("app", files);
+    serve(701, "alpha", "app", "app", NULL);
+    const char *tool_files[] = {"README.md", "a tool\n", NULL};
+    make_repo("tool", tool_files);
+    serve(702, "alpha", "tool", "tool", NULL);
+    char repo[1024];
+    path_in(repo, "app");
+    expect_exit(naula("check", "--repo", repo, NULL), 0, "an include path, a file and a longer path are no literal");
+    expect_output("owner-repo-literal", 0, "no literal");
+    commit_file("app", "NOTES.md", "Build it beside alpha/tool.\n");
+    expect_exit(naula("check", "--repo", repo, NULL), 1, "a repo the org holds, named by owner and name");
+    expect_output("NOTES.md:1 names alpha/tool", 1, "the literal");
 }
 
 static void check_exempts_uses_only_as_a_step_key(void) {
@@ -3972,6 +4001,7 @@ static const test_entry tests[] = {
     {"check_refuses_a_rebased_root", check_refuses_a_rebased_root},
     {"check_warns_on_a_narrow_at_and_prints_the_line", check_warns_on_a_narrow_at_and_prints_the_line},
     {"check_warns_on_a_url_dependency", check_warns_on_a_url_dependency},
+    {"a_literal_names_a_repo_the_org_holds", a_literal_names_a_repo_the_org_holds},
     {"check_refuses_an_owner_repo_literal_outside_exempt_places",
      check_refuses_an_owner_repo_literal_outside_exempt_places},
     {"siblings_clones_nested_paths", siblings_clones_nested_paths},
