@@ -71,6 +71,7 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         a_literal_names_a_repo_the_org_holds
         a_format_one_repo_in_the_account_claims_nothing
         new_takes_visibility_and_resources_from_the_org
+        sync_dry_run_writes_nothing_and_says_what_the_real_run_does
         adopt_derives_the_id_of_a_dependency_still_on_format_one
         sync_never_serves_from_a_hint_the_checkout_never_listed
         sync_pushes_into_a_home_outside_the_root_only_once_accepted

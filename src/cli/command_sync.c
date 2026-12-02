@@ -23,7 +23,7 @@ naula_status sync_open_root(const cli_arguments *arguments, cli_context *context
 
 int cli_command_sync(int count, char **values) {
     cli_arguments arguments;
-    if (!cli_parse_arguments("sync", count, values, CLI_ALLOW_ROOT | CLI_ALLOW_ACCEPT, 0, 1, &arguments)) {
+    if (!cli_parse_arguments("sync", count, values, CLI_ALLOW_ROOT | CLI_ALLOW_ACCEPT | CLI_ALLOW_DRY_RUN, 0, 1, &arguments)) {
         return CLI_USAGE;
     }
     cli_context context;
@@ -35,6 +35,7 @@ int cli_command_sync(int count, char **values) {
     }
     request.org_filter = arguments.positional_count == 1 ? arguments.positional[0] : NULL;
     request.reconcile = 1;
+    request.dry_run = arguments.dry_run;
     status = sync_run(&context, &request, &refusal);
     sync_request_release(&request);
     cli_context_close(&context);

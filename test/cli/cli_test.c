@@ -1464,6 +1464,120 @@ static void transfer_moves_the_checkout_only_across_orgs(void) {
     CHECK(log_holds("transfer 102 beta") == 1);
 }
 
+static int starts_with_a_write(const char *line, size_t length) {
+    static const char *const verbs[] = {"rename ", "transfer ", "create ", "push ", "metadata ", "clone ",
+                                        "folder ",  "file ",     "link ",   "move ", "unlink ",   "remove "};
+    for (size_t index = 0; index < sizeof verbs / sizeof verbs[0]; index++) {
+        size_t verb = strlen(verbs[index]);
+        if (length >= verb && strncmp(line, verbs[index], verb) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/** The writes the last run said, one per line: a dry run's `would` lines without it, else every line naming a write. */
+static void writes_said(int dry, char *out, size_t capacity) {
+    size_t used = 0;
+    out[0] = '\0';
+    for (const char *line = here.last.output; line != NULL && *line != '\0';) {
+        size_t length = strcspn(line, "\r\n");
+        const char *write = dry && length > 6 && strncmp(line, "would ", 6) == 0 ? line + 6 : dry ? NULL : line;
+        size_t write_length = write == NULL ? 0 : length - (size_t)(write - line);
+        if (write != NULL && starts_with_a_write(write, write_length) && used + write_length + 2 < capacity) {
+            memcpy(out + used, write, write_length);
+            used += write_length;
+            out[used++] = '\n';
+            out[used] = '\0';
+        }
+        line += length;
+        line += strspn(line, "\r\n");
+    }
+}
+
+static void refs_of(const char *repository, char *out, size_t capacity) {
+    const char *arguments[] = {"git", "-C", repository, "for-each-ref", NULL};
+    naula_run_result result;
+    out[0] = '\0';
+    if (run_in(NULL, arguments, NULL, &result)) {
+        snprintf(out, capacity, "%s", result.output == NULL ? "" : result.output);
+        naula_run_result_release(&result);
+    }
+}
+
+/**
+ * The tool moves from alpha to beta: a dry run sends no write to the host and changes nothing on the disk, and says
+ * exactly the writes the real run then makes, in its order; a dry run of the laid-out root then says none.
+ */
+static void sync_dry_run_writes_nothing_and_says_what_the_real_run_does(void) {
+    start_case();
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    char root[1024];
+    char tool_root[65];
+    char before[128];
+    char after[128];
+    char tool[1024];
+    make_orgs(alpha, beta_app, gamma);
+    init_root(root);
+    expect_exit(naula("hold", "forge:201", "--root", root, NULL), 0, "hold beta");
+    path_in(tool, "alpha-tool");
+    root_commit(tool, tool_root);
+    checkout_of(tool_root, before, NULL);
+    checkout_of(tool_root, after, "beta");
+    char file[TEXT_SIZE];
+    app_file(file, "tool", "beta", ",\"topics\":[\"tools\"]");
+    commit_file("alpha-tool", "repo.json", file);
+    char checkout[1300];
+    snprintf(checkout, sizeof checkout, "%s/%s", root, before);
+    char links[1300];
+    snprintf(links, sizeof links, "%s/.naula-journal/links.json", root);
+    static char refs_before[TEXT_SIZE];
+    static char refs_after[TEXT_SIZE];
+    static char links_before[TEXT_SIZE];
+    static char links_after[TEXT_SIZE];
+    static char log_before[TEXT_SIZE * 2];
+    refs_of(checkout, refs_before, sizeof refs_before);
+    read_text(links, links_before, sizeof links_before);
+    read_forge();
+    snprintf(log_before, sizeof log_before, "%s", here.log);
+
+    expect_exit(naula("sync", "--root", root, "--dry-run", NULL), 0, "the dry run");
+    static char planned[TEXT_SIZE];
+    writes_said(1, planned, sizeof planned);
+    expect_text(planned, "transfer forge:102 from alpha to beta", 1, "the dry run says the transfer");
+    read_forge();
+    check_text(here.log, log_before, "the dry run sent the host no write");
+    check_text(served(102)->account, "alpha", "the host still holds it under alpha");
+    expect_path(root, before, 0, "the checkout stays in alpha's repos");
+    expect_absent(root, after, "no checkout in beta's repos");
+    expect_absent(root, "beta/tool", "no link under beta");
+    refs_of(checkout, refs_after, sizeof refs_after);
+    check_text(refs_after, refs_before, "the checkout's refs are as they were");
+    read_text(links, links_after, sizeof links_after);
+    check_text(links_after, links_before, "the link record is as it was");
+    char rehearsals[1100];
+    snprintf(rehearsals, sizeof rehearsals, "%s/cache/rehearsals", here.folder);
+    char **left = NULL;
+    size_t left_count = 0;
+    unsigned long error = 0;
+    if (exists(rehearsals) && disk_names(rehearsals, &left, &left_count, &error) == NAULA_OK) {
+        CHECK(left_count == 0);
+        disk_names_release(left, left_count);
+    }
+
+    expect_exit(naula("sync", "--root", root, NULL), 0, "the real run");
+    static char made[TEXT_SIZE];
+    writes_said(0, made, sizeof made);
+    check_text(made, planned, "the real run makes exactly the writes the dry run said");
+    expect_path(root, after, 0, "the checkout moved into beta's repos");
+
+    expect_exit(naula("sync", "--root", root, "--dry-run", NULL), 0, "a dry run of the laid-out root");
+    writes_said(1, planned, sizeof planned);
+    check_text(planned, "", "nothing is left to do");
+}
+
 static void planned_move_creates_the_new_home_and_pushes_every_ref(void) {
     start_case();
     char root[1024];
@@ -1484,7 +1598,8 @@ static void planned_move_creates_the_new_home_and_pushes_every_ref(void) {
     expect_output("home-unaccepted", 1, "an account no held org owns waits for acceptance");
     CHECK(find_served(900) == NULL);
     naula("sync", "--root", root, "--accept-home", "forge:fresh", NULL);
-    expect_output("create forge:900 fresh/app", 1, "the new home is created");
+    expect_output("create forge fresh/app", 1, "the new home is created");
+    expect_output("note created: forge fresh/app is forge:900", 1, "its number is said");
     const forge_repo *created = find_served(900);
     CHECK(created != NULL);
     if (created != NULL) {
@@ -2151,6 +2266,7 @@ static void sync_never_serves_from_a_dropped_home_never_accepted(void) {
  * A host showing the file's metadata when the run plans and other metadata by the time it writes, on a home no held
  * org owns and no run accepted, is never written to: the write is held to the same gate as every other.
  */
+/** The host shows the topics when the run plans and hides them later: the run plans no write, so it sends none. */
 static void sync_writes_metadata_only_into_a_home_the_run_may_write(void) {
     start_case();
     char alpha[65];
@@ -2166,7 +2282,7 @@ static void sync_writes_metadata_only_into_a_home_the_run_may_write(void) {
     snprintf(served(301)->topics, sizeof served(301)->topics, "%s", "\"things\"");
     served(301)->topics_shown_for_reads = 1;
     naula("sync", "--root", root, NULL);
-    expect_output("home-unaccepted", 1, "the write is refused when the host changes its answer");
+    expect_output("metadata forge:301", 0, "the run sends only what it planned from the host's first answer");
     CHECK(log_holds("topics 301 1") == 0);
 }
 
@@ -4065,6 +4181,7 @@ static const test_entry tests[] = {
     {"rename_is_refused_before_push_when_a_home_has_the_name", rename_is_refused_before_push_when_a_home_has_the_name},
     {"rename_is_refused_for_a_reusable_workflow_repo", rename_is_refused_for_a_reusable_workflow_repo},
     {"transfer_moves_the_checkout_only_across_orgs", transfer_moves_the_checkout_only_across_orgs},
+    {"sync_dry_run_writes_nothing_and_says_what_the_real_run_does", sync_dry_run_writes_nothing_and_says_what_the_real_run_does},
     {"planned_move_creates_the_new_home_and_pushes_every_ref", planned_move_creates_the_new_home_and_pushes_every_ref},
     {"retire_refuses_while_a_dependent_lacks_the_new_home", retire_refuses_while_a_dependent_lacks_the_new_home},
     {"retire_refuses_while_the_old_home_times_out", retire_refuses_while_the_old_home_times_out},

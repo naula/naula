@@ -31,6 +31,7 @@
 #define CLI_ALLOW_FORK_ID (1u << 8)
 #define CLI_ALLOW_HOME (1u << 9)
 #define CLI_ALLOW_REF (1u << 10)
+#define CLI_ALLOW_DRY_RUN (1u << 11)
 
 /** A command's words after its name. Every option value points into the process's own arguments. */
 typedef struct cli_arguments {
@@ -53,6 +54,7 @@ typedef struct cli_arguments {
     size_t accept_number_count;
     int json;
     int offline;
+    int dry_run;
 } cli_arguments;
 
 /** 0 after printing why the words are not a use of the command; `allowed` holds the CLI_ALLOW_ options it takes. */
@@ -156,6 +158,7 @@ naula_status cli_history_lookup(cli_history *history, const naula_place *place, 
 typedef struct cli_context {
     const cli_arguments *arguments;
     char *cache_directory;
+    char *rehearsal_directory;
     naula_providers *providers;
     cli_credentials *credentials;
     cli_history *history;
@@ -166,6 +169,8 @@ typedef struct cli_context {
 
 naula_status cli_context_open(const cli_arguments *arguments, cli_context *context, naula_refusal *refusal);
 void cli_context_close(cli_context *context);
+
+const char *cli_identity_cache(const cli_context *context);
 
 /** Prints every acceptance the run asked for and did not get, each with the option that grants it. */
 void cli_print_questions(const cli_context *context);

@@ -15,7 +15,7 @@ static const char usage_text[] =
     "  init <folder> <top org home>         make a root and lay its orgs out\n"
     "  hold <org home>                      hold another org in this root, then sync\n"
     "  release <org>                        stop holding an org, then sync\n"
-    "  sync [<org>]                         bring hosts to each repo.json, clone, relink\n"
+    "  sync [<org>] [--dry-run]             bring hosts to each repo.json, clone, relink; --dry-run only says it\n"
     "  clone <home | id --at <place>...>    clone a repo into its repos/<12 hex> folder\n"
     "  resolve <id> --at <place>...         print the homes that speak for an id\n"
     "  check [--repo <dir>] [--home <place>] [--ref <ref>] [--previous <commit>]   the gate a change passes,\n"
@@ -157,6 +157,10 @@ static int take_word(const char *command, int count, char **values, int *index, 
     }
     if (strcmp(word, "--offline") == 0 && (allowed & CLI_ALLOW_OFFLINE)) {
         arguments->offline = 1;
+        return 1;
+    }
+    if (strcmp(word, "--dry-run") == 0 && (allowed & CLI_ALLOW_DRY_RUN)) {
+        arguments->dry_run = 1;
         return 1;
     }
     const option_spec *option = value_option(word);
