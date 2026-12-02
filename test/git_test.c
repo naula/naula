@@ -98,6 +98,8 @@ static void fork_exception_accepts_its_first_own_commit(void) {
     revision own;
     char text[80];
     naula_id id;
+    memset(&id, 0, sizeof id);
+    id.size = sizeof id;
     naula_refusal refusal;
     CHECK(resolve(LINEAR, "main~1", &own));
     state_id(&own, text);
@@ -110,6 +112,8 @@ static void fork_exception_refuses_the_root(void) {
     revision root;
     char text[80];
     naula_id id;
+    memset(&id, 0, sizeof id);
+    id.size = sizeof id;
     naula_refusal refusal;
     CHECK(resolve(LINEAR, "main~2", &root));
     state_id(&root, text);
@@ -121,6 +125,8 @@ static void fork_exception_refuses_a_commit_off_the_line(void) {
     revision off_line;
     char text[80];
     naula_id id;
+    memset(&id, 0, sizeof id);
+    id.size = sizeof id;
     naula_refusal refusal;
     CHECK(resolve(MERGED, "second", &off_line));
     state_id(&off_line, text);

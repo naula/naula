@@ -1072,6 +1072,8 @@ static void the_record_is_refused_when_it_or_the_root_is_a_link(void) {
 
     make_link(at(".naula.json"), elsewhere);
     naula_root_file file;
+    memset(&file, 0, sizeof file);
+    file.size = sizeof file;
     CHECK(naula_root_file_read(root, &file, &refusal) == NAULA_REFUSED);
     check_text(refusal.code, "record-is-link", "a root file that is a link");
     finish("record-link");
@@ -1298,6 +1300,33 @@ static naula_place place(uint64_t number) {
     return made;
 }
 
+/** A root file holding `extra` orgs, read into a struct of the first shape, is answered within it. */
+static void expect_first_shape_read_within(const char *root) {
+    size_t first = offsetof(naula_root_file, extra_count) + sizeof ((naula_root_file *)0)->extra_count;
+    size_t guard = sizeof(naula_root_file) - first + 64;
+    unsigned char *block = malloc(first + guard);
+    CHECK(block != NULL);
+    if (block == NULL) {
+        return;
+    }
+    memset(block, 0, first);
+    memset(block + first, 0xAB, guard);
+    naula_root_file *file = (naula_root_file *)block;
+    file->size = (uint32_t)first;
+    CHECK(naula_root_file_read(root, file, &refusal) == NAULA_OK);
+    CHECK(file->size == first && file->extra_count == 2);
+    naula_root_file_release(file);
+    size_t written = 0;
+    for (size_t index = first; index < first + guard; index++) {
+        written += block[index] != 0xAB;
+    }
+    if (written != 0) {
+        fprintf(stderr, "a first-shape root file had %zu bytes touched past its end\n", written);
+        check_failures++;
+    }
+    free(block);
+}
+
 static void root_file_round_trips(void) {
     fresh("root-file");
     naula_place top_place = place(1472199689);
@@ -1337,6 +1366,8 @@ static void root_file_round_trips(void) {
     file.extra_orgs = extra_orgs;
 
     naula_root_file read;
+    memset(&read, 0, sizeof read);
+    read.size = sizeof read;
     CHECK(naula_root_file_read(root, &read, &refusal) == NAULA_NOT_FOUND);
     CHECK(naula_root_file_write(root, &file, &refusal) == NAULA_OK);
     char *first = read_text(at(".naula.json"));
@@ -1353,6 +1384,7 @@ static void root_file_round_trips(void) {
     CHECK(naula_root_file_write(root, &read, &refusal) == NAULA_OK);
     char *second = read_text(at(".naula.json"));
     CHECK(first != NULL && second != NULL && strcmp(first, second) == 0);
+    expect_first_shape_read_within(root);
     naula_root_file_release(&read);
     free(first);
     free(second);

@@ -113,6 +113,8 @@ naula_status cli_derive_id(cli_context *context, const naula_place *place, char 
         return status;
     }
     naula_id id;
+    memset(&id, 0, sizeof id);
+    id.size = sizeof id;
     char *branch = NULL;
     char *stated = NULL;
     status = cli_history_id(context->history, repository.clone_url, repository.default_branch, NULL, &id, &branch,

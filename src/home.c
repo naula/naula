@@ -150,24 +150,20 @@ static naula_status refuse_place(naula_refusal *refusal, const char *text, const
 }
 
 void naula_home_release(naula_home *home) {
-    uint32_t size = home->size;
     naula_memory_release(home->provider);
     naula_memory_release(home->host);
     naula_memory_release(home->account);
     naula_memory_release(home->domain);
     naula_memory_release(home->url);
-    memset(home, 0, sizeof *home);
-    home->size = size;
+    naula_shape_clear(home, sizeof *home);
 }
 
 void naula_place_release(naula_place *place) {
-    uint32_t size = place->size;
     naula_memory_release(place->provider);
     naula_memory_release(place->host);
     naula_memory_release(place->domain);
     naula_memory_release(place->url);
-    memset(place, 0, sizeof *place);
-    place->size = size;
+    naula_shape_clear(place, sizeof *place);
 }
 
 typedef struct home_members {

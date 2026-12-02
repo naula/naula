@@ -348,6 +348,8 @@ static naula_status refuse_a_shared_root(adoption *run, naula_refusal *refusal) 
         }
         if (status == NAULA_OK && derived == NAULA_OK && strcmp(id, own) == 0) {
             naula_id parsed;
+            memset(&parsed, 0, sizeof parsed);
+            parsed.size = sizeof parsed;
             char *branch = NULL;
             status = cli_history_id(run->context.history, other->clone_url, other->default_branch, NULL, &parsed,
                                     &branch, refusal);
@@ -388,6 +390,8 @@ static naula_status take_fork_id(adoption *run, naula_refusal *refusal) {
         return NAULA_OUT_OF_MEMORY;
     }
     naula_id id;
+    memset(&id, 0, sizeof id);
+    id.size = sizeof id;
     naula_status status = naula_git_repository_id(run->repository, run->branch, stated, &id, refusal);
     if (status == NAULA_OK) {
         naula_id_release(&id);

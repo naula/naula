@@ -110,7 +110,11 @@ static int sign_of(int value) {
 
 static void expect_order(const char *name, const char *left_text, const char *right_text, int expected) {
     naula_id left;
+    memset(&left, 0, sizeof left);
+    left.size = sizeof left;
     naula_id right;
+    memset(&right, 0, sizeof right);
+    right.size = sizeof right;
     naula_refusal refusal;
     int parsed = naula_id_parse(left_text, strlen(left_text), &left, &refusal) == NAULA_OK;
     int parsed_other = naula_id_parse(right_text, strlen(right_text), &right, &refusal) == NAULA_OK;
@@ -129,6 +133,8 @@ static void expect_order(const char *name, const char *left_text, const char *ri
 
 static void expect_parse(const char *name, const char *text, const cJSON *then) {
     naula_id id;
+    memset(&id, 0, sizeof id);
+    id.size = sizeof id;
     naula_refusal refusal;
     naula_status status;
     int valid = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(then, "valid"));
@@ -195,6 +201,8 @@ static void every_kit_vector_holds(void) {
 
 static void folder_is_the_first_twelve_hex(void) {
     naula_id id;
+    memset(&id, 0, sizeof id);
+    id.size = sizeof id;
     char folder[13];
     char text[] = "git:" ROOT_COMMIT_HEX "/kernel";
     CHECK(naula_id_parse(text, strlen(text), &id, NULL) == NAULA_OK);
@@ -212,6 +220,8 @@ static void folder_is_the_first_twelve_hex(void) {
 
 static void a_local_name_holding_a_nul_is_refused(void) {
     naula_id id;
+    memset(&id, 0, sizeof id);
+    id.size = sizeof id;
     naula_refusal refusal;
     memset(&refusal, 0, sizeof refusal);
     CHECK(naula_id_parse("local:a\0b", 9, &id, &refusal) == NAULA_REFUSED);
@@ -221,6 +231,8 @@ static void a_local_name_holding_a_nul_is_refused(void) {
 
 static void length_bounds_the_text_read(void) {
     naula_id id;
+    memset(&id, 0, sizeof id);
+    id.size = sizeof id;
     CHECK(naula_id_parse("local:stubby", 10, &id, NULL) == NAULA_OK);
     check_text(id.local_name, "stub", "length-bounded name");
     naula_id_release(&id);

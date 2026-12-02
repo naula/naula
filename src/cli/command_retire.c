@@ -34,6 +34,8 @@ static naula_status local_id(const char *repository, char id_text[80], naula_ref
         status = cli_working_branch(repository, &branch, refusal);
     }
     naula_id id;
+    memset(&id, 0, sizeof id);
+    id.size = sizeof id;
     if (status == NAULA_OK) {
         status = naula_git_repository_id(repository, branch, file.id, &id, refusal);
     }

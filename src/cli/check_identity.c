@@ -31,6 +31,8 @@ typedef struct original_versions {
 /** Condition 1 of spec 5.2: the stated id is a commit on HEAD's first-parent line that is not the root. */
 static int stated_id_is_on_the_line(check_run *run) {
     naula_id id;
+    memset(&id, 0, sizeof id);
+    id.size = sizeof id;
     naula_refusal refusal = cli_fresh_refusal();
     naula_status status = naula_git_repository_id(run->repository, "HEAD", run->file.id, &id, &refusal);
     if (status != NAULA_OK) {

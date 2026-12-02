@@ -96,6 +96,8 @@ static naula_status check_id(const helper *session, const pushed_tip *tip, const
         return status;
     }
     naula_id id;
+    memset(&id, 0, sizeof id);
+    id.size = sizeof id;
     naula_status status = naula_git_repository_id(session->git_dir, tip->commit, stated, &id, refusal);
     if (status != NAULA_OK) {
         return status;

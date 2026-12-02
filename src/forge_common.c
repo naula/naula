@@ -326,14 +326,12 @@ static char *copy_text(const char *text) {
 }
 
 void naula_repository_release(naula_repository *repository) {
-    uint32_t size = repository->size;
     naula_memory_release(repository->account);
     naula_memory_release(repository->name);
     naula_memory_release(repository->default_branch);
     naula_memory_release(repository->clone_url);
     naula_memory_release(repository->etag);
-    memset(repository, 0, sizeof *repository);
-    repository->size = size;
+    naula_shape_clear(repository, sizeof *repository);
 }
 
 void naula_repository_list_release(naula_repository *repositories, size_t count) {

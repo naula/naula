@@ -322,11 +322,15 @@ naula_status naula_git_repository_id(const char *repository, const char *ref, co
 naula_status naula_git_check_id_kept(const char *repository, const char *previous_tip, const char *previous_stated_id,
                                      const char *new_tip, const char *new_stated_id, naula_refusal *refusal) {
     naula_id previous;
+    memset(&previous, 0, sizeof previous);
+    previous.size = sizeof previous;
     naula_status status = naula_git_repository_id(repository, previous_tip, previous_stated_id, &previous, refusal);
     if (status != NAULA_OK) {
         return status;
     }
     naula_id next;
+    memset(&next, 0, sizeof next);
+    next.size = sizeof next;
     status = naula_git_repository_id(repository, new_tip, new_stated_id, &next, refusal);
     if (status != NAULA_OK) {
         naula_id_release(&previous);

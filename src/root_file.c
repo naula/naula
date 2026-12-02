@@ -7,6 +7,7 @@
 #include "naula/json.h"
 #include "naula/memory.h"
 #include "repo_file_internal.h"
+#include "shape.h"
 
 #define ROOT_FILE_NAME ".naula.json"
 
@@ -16,9 +17,16 @@ static const char *const ROOT_MEMBERS[] = {"top", "added", "dropped", "extra", N
 static const char *const REFERENCE_MEMBERS[] = {"id", "url", "at", NULL};
 static const char *const EXTRA_MEMBERS[] = {"repo", "org", NULL};
 
+static int covers_extra_orgs(const naula_root_file *file) {
+    return file->size >= offsetof(naula_root_file, extra_orgs) + sizeof file->extra_orgs;
+}
+
+static int covers_first_shape(const naula_root_file *file) {
+    return file->size >= offsetof(naula_root_file, extra_count) + sizeof file->extra_count;
+}
+
 static void start(naula_root_file *file) {
-    memset(file, 0, sizeof *file);
-    file->size = sizeof *file;
+    naula_shape_clear(file, sizeof *file);
     file->top.size = sizeof file->top;
 }
 
@@ -35,12 +43,13 @@ void naula_root_file_release(naula_root_file *file) {
         naula_memory_release(file->dropped[index]);
     }
     naula_memory_release(file->dropped);
+    char **orgs = covers_extra_orgs(file) ? file->extra_orgs : NULL;
     for (size_t index = 0; index < file->extra_count; index++) {
         repo_file_release_reference(&file->extra[index]);
-        naula_memory_release(file->extra_orgs == NULL ? NULL : file->extra_orgs[index]);
+        naula_memory_release(orgs == NULL ? NULL : orgs[index]);
     }
     naula_memory_release(file->extra);
-    naula_memory_release(file->extra_orgs);
+    naula_memory_release(orgs);
     start(file);
 }
 
@@ -136,7 +145,7 @@ static naula_status read_extra_item(const cJSON *item, const member_path *path, 
     }
     file->extra_count++;
     const cJSON *org = cJSON_GetObjectItemCaseSensitive(item, "org");
-    if (status == NAULA_OK && org != NULL) {
+    if (status == NAULA_OK && org != NULL && covers_extra_orgs(file)) {
         member_path org_path = member_path_child(path, "org");
         status = read_org_name(org, &org_path, &file->extra_orgs[index], refusal);
     }
@@ -151,8 +160,10 @@ static naula_status read_extra(const cJSON *json, const member_path *path, naula
         return status;
     }
     file->extra = repo_file_allocate_array(count, sizeof *file->extra);
-    file->extra_orgs = repo_file_allocate_array(count, sizeof *file->extra_orgs);
-    if (file->extra == NULL || file->extra_orgs == NULL) {
+    if (covers_extra_orgs(file)) {
+        file->extra_orgs = repo_file_allocate_array(count, sizeof *file->extra_orgs);
+    }
+    if (file->extra == NULL || (covers_extra_orgs(file) && file->extra_orgs == NULL)) {
         return NAULA_OUT_OF_MEMORY;
     }
     member_path list = member_path_child(path, "extra");
@@ -215,6 +226,11 @@ static naula_status root_file_path(const char *root, char **path, naula_refusal 
 }
 
 naula_status naula_root_file_read(const char *root, naula_root_file *file, naula_refusal *refusal) {
+    if (file == NULL || !covers_first_shape(file)) {
+        naula_refuse(refusal, "root-file-invalid", "set size to sizeof(naula_root_file)",
+                     "the root file struct is smaller than its first shape");
+        return NAULA_REFUSED;
+    }
     start(file);
     char *path = NULL;
     naula_status status = root_file_path(root, &path, refusal);
@@ -292,7 +308,7 @@ static int add_references(cJSON *json, const char *name, const naula_reference *
 }
 
 static char *const *extra_orgs_of(const naula_root_file *file) {
-    return file->size >= offsetof(naula_root_file, extra_orgs) + sizeof file->extra_orgs ? file->extra_orgs : NULL;
+    return covers_extra_orgs(file) ? file->extra_orgs : NULL;
 }
 
 static int add_extra(cJSON *json, const naula_root_file *file) {
@@ -342,7 +358,7 @@ static cJSON *root_file_json(const naula_root_file *file) {
 }
 
 static naula_status check_written_file(const naula_root_file *file, naula_refusal *refusal) {
-    if (file == NULL || file->size < offsetof(naula_root_file, extra_count) + sizeof file->extra_count ||
+    if (file == NULL || !covers_first_shape(file) ||
         (file->top.id == NULL) == (file->top.url == NULL)) {
         naula_refuse(refusal, "root-file-invalid", ROOT_FILE_FIX, "the root file names no top org");
         return NAULA_REFUSED;

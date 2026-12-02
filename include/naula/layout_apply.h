@@ -187,7 +187,10 @@ typedef struct naula_root_file {
 naula_status naula_root_hold(const char *root, naula_refusal *refusal);
 void naula_root_unhold(void);
 
-/** NAULA_NOT_FOUND when the root has no `.naula.json`. Release with naula_root_file_release. */
+/**
+ * NAULA_NOT_FOUND when the root has no `.naula.json`. The caller sets `size`, and a struct smaller than its first
+ * shape is refused. Release with naula_root_file_release.
+ */
 naula_status naula_root_file_read(const char *root, naula_root_file *file, naula_refusal *refusal);
 /**
  * Replaces `<root>/.naula.json` whole, through a temporary beside it, holding the root's lock as naula_layout_apply
