@@ -5,6 +5,7 @@
 #include "layout_internal.h"
 #include "naula/memory.h"
 #include "repo_file_internal.h"
+#include "repo_file_naming.h"
 
 #define LAYOUT_ORG_LIMIT 4096u
 
@@ -101,7 +102,94 @@ static int same_reference(const naula_reference *left, const naula_reference *ri
     return 1;
 }
 
+static int same_texts(char *const *left, size_t left_count, char *const *right, size_t right_count) {
+    if (left_count != right_count) {
+        return 0;
+    }
+    for (size_t index = 0; index < left_count; index++) {
+        if (!same_text(left[index], right[index])) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static int same_naming(const naula_naming *left, const naula_naming *right) {
+    if (left == NULL || right == NULL) {
+        return left == right;
+    }
+    if (left->stated != right->stated ||
+        !same_texts(left->role_topics, left->role_count, right->role_topics, right->role_count) ||
+        !same_texts(left->role_words, left->role_count, right->role_words, right->role_count)) {
+        return 0;
+    }
+    for (size_t index = 0; index < REPO_FILE_NAMING_MEMBER_COUNT; index++) {
+        const repo_file_naming_member *member = &REPO_FILE_NAMING_MEMBERS[index];
+        size_t left_count = 0;
+        size_t right_count = 0;
+        if (member->kind == REPO_FILE_NAMING_FLAG
+                ? repo_file_naming_flag(left, member) != repo_file_naming_flag(right, member)
+                : member->kind == REPO_FILE_NAMING_WORDS &&
+                      !same_texts(repo_file_naming_items(left, member, &left_count), left_count,
+                                  repo_file_naming_items(right, member, &right_count), right_count)) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static int same_optional_reference(const naula_reference *left, const naula_reference *right) {
+    return (left == NULL && right == NULL) || (left != NULL && right != NULL && same_reference(left, right));
+}
+
+/** The members appended after the first shape, each read through its accessor so a smaller struct reads as none. */
+static int same_appended_members(const naula_org_declaration *left, const naula_org_declaration *right) {
+    size_t left_count = 0;
+    size_t right_count = 0;
+    char *const *left_texts = naula_org_incoming(left, &left_count);
+    char *const *right_texts = naula_org_incoming(right, &right_count);
+    if (!same_naming(naula_org_naming(left), naula_org_naming(right)) ||
+        naula_org_adoption_required(left) != naula_org_adoption_required(right) ||
+        naula_org_visibility(left) != naula_org_visibility(right) ||
+        !same_texts(left_texts, left_count, right_texts, right_count)) {
+        return 0;
+    }
+    left_texts = naula_org_resources(left, &left_count);
+    right_texts = naula_org_resources(right, &right_count);
+    if (!same_texts(left_texts, left_count, right_texts, right_count)) {
+        return 0;
+    }
+    const naula_home *left_accounts = naula_org_incoming_accounts(left, &left_count);
+    const naula_home *right_accounts = naula_org_incoming_accounts(right, &right_count);
+    if (left_count != right_count) {
+        return 0;
+    }
+    for (size_t index = 0; index < left_count; index++) {
+        if (!same_home(&left_accounts[index], &right_accounts[index])) {
+            return 0;
+        }
+    }
+    const naula_placement *left_placements = naula_org_placements(left, &left_count);
+    const naula_placement *right_placements = naula_org_placements(right, &right_count);
+    if (left_count != right_count || !same_text(naula_org_registry_npm(left), naula_org_registry_npm(right)) ||
+        !same_text(naula_org_registry_maven(left), naula_org_registry_maven(right)) ||
+        !same_optional_reference(naula_org_rules_repo(left), naula_org_rules_repo(right))) {
+        return 0;
+    }
+    for (size_t index = 0; index < left_count; index++) {
+        if (left_placements[index].account_stated != right_placements[index].account_stated ||
+            left_placements[index].in_parent != right_placements[index].in_parent ||
+            left_placements[index].rename != right_placements[index].rename) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
 static int same_declaration(const naula_org_declaration *left, const naula_org_declaration *right) {
+    if (!same_appended_members(left, right)) {
+        return 0;
+    }
     if (!same_text(left->name, right->name) || !same_reference(left->parent, right->parent) ||
         !same_text(left->rules, right->rules) || left->account_count != right->account_count ||
         left->project_count != right->project_count || left->suborg_count != right->suborg_count ||

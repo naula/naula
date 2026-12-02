@@ -213,10 +213,28 @@ static naula_status git_in_scratch(creation *run, const char *const *arguments, 
  * The first commit, made with git's plumbing in a bare repo in the cache so no working tree is written: it holds the
  * repo.json alone, and its hash is the repo's id.
  */
+/** Whether the new repo's homes are exactly those its org's placements give it, so its file need not state them. */
+static int homes_are_derivable(const creation *run) {
+    const naula_org_declaration *levels[] = {run->declaring.file.org};
+    naula_org_chain chain = {sizeof chain, levels, 1};
+    naula_home *derived = NULL;
+    size_t count = 0;
+    naula_refusal ignored = cli_fresh_refusal();
+    int same = naula_homes_derive(&chain, run->file.name, &derived, &count, &ignored) == NAULA_OK &&
+               naula_homes_equal(run->file.homes, run->file.home_count, derived, count);
+    naula_homes_release(derived, count);
+    return same;
+}
+
 static naula_status make_first_commit(creation *run, naula_refusal *refusal) {
     char *text = NULL;
     size_t length = 0;
-    naula_status status = naula_repo_file_write(&run->file, &text, &length);
+    naula_repo_file written = run->file;
+    if (homes_are_derivable(run)) {
+        written.homes = NULL;
+        written.home_count = 0;
+    }
+    naula_status status = naula_repo_file_write(&written, &text, &length);
     if (status != NAULA_OK) {
         return status;
     }

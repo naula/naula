@@ -25,7 +25,7 @@ static naula_status refuse_present(const naula_repo_file *file, const char *id, 
         const naula_dependency *each = &file->dependencies[index];
         int same_repo = (id != NULL && each->reference.id != NULL && strcmp(each->reference.id, id) == 0) ||
                         (url != NULL && each->reference.url != NULL && strcmp(each->reference.url, url) == 0);
-        if (same_repo && each->path == NULL) {
+        if (same_repo) {
             naula_refuse(refusal, "dependency-present", "edit the dependency's commit by hand instead",
                          "dependencies[%zu] already names %s", index, id != NULL ? id : url);
             return NAULA_REFUSED;

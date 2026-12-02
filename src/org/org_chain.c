@@ -1,3 +1,4 @@
+#include <ctype.h>
 #include <string.h>
 
 #include "naula/memory.h"
@@ -7,13 +8,25 @@ static int same_text(const char *left, const char *right) {
     return (left == NULL && right == NULL) || (left != NULL && right != NULL && strcmp(left, right) == 0);
 }
 
-static int same_provider_and_host(const naula_home *left, const naula_home *right) {
-    return same_text(left->provider, right->provider) && same_text(left->host, right->host);
+static int same_text_ignoring_case(const char *left, const char *right) {
+    if (left == NULL || right == NULL) {
+        return left == right;
+    }
+    for (; *left != '\0' && *right != '\0'; left++, right++) {
+        if (tolower((unsigned char)*left) != tolower((unsigned char)*right)) {
+            return 0;
+        }
+    }
+    return *left == *right;
 }
 
-static int same_account(const naula_home *left, const naula_home *right) {
+static int same_provider_and_host(const naula_home *left, const naula_home *right) {
+    return same_text(left->provider, right->provider) && same_text_ignoring_case(left->host, right->host);
+}
+
+int naula_home_same_account(const naula_home *left, const naula_home *right) {
     return left->kind == NAULA_HOME_PROVIDER && right->kind == NAULA_HOME_PROVIDER &&
-           same_provider_and_host(left, right) && same_text(left->account, right->account);
+           same_provider_and_host(left, right) && same_text_ignoring_case(left->account, right->account);
 }
 
 static int copy_text(const char *from, char **to) {
@@ -87,7 +100,7 @@ void naula_homes_release(naula_home *homes, size_t count) {
 
 static int lists_account(const naula_home *homes, size_t count, const naula_home *home) {
     for (size_t index = 0; index < count; index++) {
-        if (same_account(&homes[index], home)) {
+        if (naula_home_same_account(&homes[index], home)) {
             return 1;
         }
     }

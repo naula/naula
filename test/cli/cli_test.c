@@ -3619,6 +3619,138 @@ static void make_shared_kit(char *dependency, size_t capacity) {
              engine_root, engine_head);
 }
 
+static void a_derived_home_matches_its_account_ignoring_case(void) {
+    start_case();
+    char repo[1024];
+    served_file("alpha-docs", 101, "Alpha", "docs",
+                "{\"format\":2,\"name\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":\"Alpha\"}],"
+                "\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\"}]}}\n",
+                repo);
+    served_file("hub", 102, "Alpha", "hub",
+                "{\"format\":2,\"name\":\"hub\",\"homes\":[{\"provider\":\"forge\",\"account\":\"Alpha\"}]}\n", repo);
+    expect_exit(naula("check", "--home", "forge:102", "--repo", repo, NULL), 0, "a home whose account differs in case");
+    expect_output("note homes-derivable", 1, "the stated home is the derived one, case aside");
+    char local[1024];
+    clone_and_change("hub", "local", "{\"format\":2,\"name\":\"hub\"}\n", local);
+    expect_exit(naula("check", "--home", "forge:102", "--repo", local, NULL), 0, "homes left to the org");
+    expect_output("home-not-placed", 0, "the host's Alpha is the org's alpha");
+}
+
+static void deleting_homes_the_org_does_not_derive_is_refused(void) {
+    start_case();
+    char alpha[65];
+    make_declaring("alpha-docs", 101, "alpha", NULL, alpha);
+    char repo[1024];
+    served_file("hub", 102, "alpha", "hub",
+                "{\"format\":2,\"name\":\"hub\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"},{\"provider\":"
+                "\"forge\",\"account\":\"beta\"}]}\n",
+                repo);
+    char local[1024];
+    clone_and_change("hub", "local", "{\"format\":2,\"name\":\"hub\"}\n", local);
+    expect_exit(naula("check", "--home", "forge:102", "--repo", local, NULL), 1, "deleting homes the org does not give");
+    expect_output("error homes-not-derivable", 1, "the deletion is refused");
+    expect_output("\"homes\": [{\"provider\": \"forge\", \"account\": \"alpha\"}, {\"provider\": \"forge\", \"account\": "
+                  "\"beta\"}]",
+                  1, "with the line to keep");
+    served_file("tool", 103, "alpha", "tool",
+                "{\"format\":2,\"name\":\"tool\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"}]}\n", repo);
+    clone_and_change("tool", "tool-local", "{\"format\":2,\"name\":\"tool\"}\n", local);
+    expect_exit(naula("check", "--home", "forge:103", "--repo", local, NULL), 0, "deleting homes the org gives");
+    expect_output("homes-not-derivable", 0, "a derivable list may go");
+}
+
+static void add_refuses_a_repo_already_listed_with_a_path(void) {
+    start_case();
+    char lib_file[TEXT_SIZE];
+    char lib[1024];
+    char lib_root[65];
+    char head[65];
+    app_file(lib_file, "lib", "alpha", NULL);
+    const char *lib_files[] = {"repo.json", lib_file, NULL};
+    make_repo("lib", lib_files);
+    serve(401, "alpha", "lib", "lib", NULL);
+    path_in(lib, "lib");
+    root_commit(lib, lib_root);
+    revision(lib, "HEAD", head);
+    char dependencies[512];
+    snprintf(dependencies, sizeof dependencies,
+             ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[\"forge:401\"],\"commit\":\"%s\",\"path\":\"vendor/lib\"}]",
+             lib_root, head);
+    char file[TEXT_SIZE];
+    app_file(file, "app", "gamma", dependencies);
+    const char *files[] = {"repo.json", file, NULL};
+    make_repo("app", files);
+    char app[1024];
+    path_in(app, "app");
+    expect_exit(naula("add", "forge:401", "--repo", app, NULL), 1, "a repo listed already, at a path of its own");
+    expect_output("dependency-present", 1, "the dependency is there already");
+}
+
+static void new_leaves_derivable_homes_unwritten(void) {
+    start_case();
+    char root[1024];
+    make_alpha_docs(NULL);
+    init_root(root);
+    expect_exit(naula("new", "alpha", "widget", "--root", root, NULL), 0, "a new repo in alpha alone");
+    read_forge();
+    const forge_repo *created = find_served(900);
+    CHECK(created != NULL);
+    if (created != NULL) {
+        const char *show[] = {"git", "-C", created->path, "show", "main:repo.json", NULL};
+        naula_run_result result;
+        CHECK(run_in(NULL, show, NULL, &result) && result.exit_code == 0 && result.output != NULL);
+        expect_text(result.output == NULL ? "" : result.output, "\"homes\"", 0, "the org's placements give them");
+        expect_text(result.output == NULL ? "" : result.output, "\"name\": \"widget\"", 1, "the name");
+        naula_run_result_release(&result);
+    }
+}
+
+static void a_change_is_never_name_taken_at_the_place_it_was_pushed_to(void) {
+    start_case();
+    char alpha[65];
+    make_declaring("alpha-docs", 101, "alpha", NULL, alpha);
+    char repo[1024];
+    served_file("hub", 102, "alpha", "hub",
+                "{\"format\":2,\"name\":\"hub\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"}]}\n", repo);
+    char local[1024];
+    clone_of("hub", "local", local);
+    git(local, "checkout", "--quiet", "-b", "own", NULL);
+    commit_file("local", "README.md", "a commit of the branch\n");
+    char own[65];
+    revision(local, "HEAD", own);
+    char text[TEXT_SIZE];
+    snprintf(text, sizeof text,
+             "{\"format\":2,\"name\":\"hub\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"}],\"id\":\"git:%s\"}\n",
+             own);
+    commit_file("local", "repo.json", text);
+    git(local, "push", "--quiet", "origin", "own", NULL);
+    expect_exit(naula("check", "--home", "forge:102", "--ref", "refs/heads/own", "--previous", ZEROS, "--repo", local,
+                      NULL),
+                1, "a stated id pushed to its own place");
+    expect_output("error id-changed", 1, "refused for the id, which a home of the original may not state");
+    expect_output("name-taken", 0, "the place it was pushed to holds this change");
+}
+
+static void siblings_finds_a_checked_out_dependency_offline(void) {
+    start_case();
+    char lib_root[65];
+    char first[65];
+    make_renamed_import_lib(lib_root, first);
+    char dependencies[1024];
+    snprintf(dependencies, sizeof dependencies,
+             ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[\"forge:401\"],\"commit\":\"%s\"}]", lib_root, first);
+    char file[TEXT_SIZE];
+    app_file(file, "app", "gamma", dependencies);
+    const char *files[] = {"repo.json", file, NULL};
+    make_repo("app", files);
+    char app[1024];
+    path_in(app, "app");
+    expect_exit(naula("siblings", "--repo", app, NULL), 0, "the first check out");
+    served(401)->timed_out = 1;
+    expect_exit(naula("siblings", "--offline", "--repo", app, NULL), 0, "the dependency is already there");
+    expect_output("kept siblings/kit", 1, "found at its pinned commit on disk");
+}
+
 static void an_all_zero_previous_falls_back_to_the_merge_base(void) {
     start_case();
     char dependency[TEXT_SIZE];
@@ -4575,6 +4707,12 @@ static const test_entry tests[] = {
     {"an_entry_without_path_for_such_a_pin_is_refused", an_entry_without_path_for_such_a_pin_is_refused},
     {"adopt_leaves_out_what_is_derivable", adopt_leaves_out_what_is_derivable},
     {"adopt_writes_path_for_a_pin_whose_file_gives_no_import_name", adopt_writes_path_for_a_pin_whose_file_gives_no_import_name},
+    {"a_derived_home_matches_its_account_ignoring_case", a_derived_home_matches_its_account_ignoring_case},
+    {"deleting_homes_the_org_does_not_derive_is_refused", deleting_homes_the_org_does_not_derive_is_refused},
+    {"add_refuses_a_repo_already_listed_with_a_path", add_refuses_a_repo_already_listed_with_a_path},
+    {"new_leaves_derivable_homes_unwritten", new_leaves_derivable_homes_unwritten},
+    {"a_change_is_never_name_taken_at_the_place_it_was_pushed_to", a_change_is_never_name_taken_at_the_place_it_was_pushed_to},
+    {"siblings_finds_a_checked_out_dependency_offline", siblings_finds_a_checked_out_dependency_offline},
 };
 
 int main(int count, char **values) {

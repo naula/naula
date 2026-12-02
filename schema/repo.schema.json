@@ -63,6 +63,10 @@
       "description": "Kept as written; its own spec defines it."
     }
   },
+  "anyOf": [
+    { "required": ["importName"] },
+    { "properties": { "name": { "$ref": "#/definitions/importName" } } }
+  ],
   "if": { "type": "object", "required": ["id"], "properties": { "id": { "type": "string", "pattern": "^local:" } } },
   "then": { "type": "object", "properties": { "homes": { "not": {} } } },
   "definitions": {

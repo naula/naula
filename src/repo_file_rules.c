@@ -140,6 +140,9 @@ const repo_file_rule REPO_FILE_RULES[] = {
 
     MEMBER("/properties/access"),
 
+    REQUIRED("/anyOf/0/required/importName"),
+    MEMBER_OF("/anyOf/1/properties/name", "importName"),
+
     VALUE("/if/type", "object"),
     REQUIRED("/if/required/id"),
     MEMBER("/if/properties/id"),

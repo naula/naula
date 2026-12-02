@@ -9,6 +9,9 @@
 static const char *const NAME_FIX = "write the repo's name: letters, digits, dots, hyphens and underscores";
 static const char *const IMPORT_NAME_FIX =
     "use lowercase words joined by single hyphens or dots, for example \"config-ledger\" or \"api.http\"";
+static const char *const DEFAULTED_IMPORT_NAME_FIX =
+    "write the line \"importName\": \"<lowercase words joined by single hyphens or dots>\", or rename the repo to such "
+    "a name";
 static const char *const HOMES_FIX =
     "list where the repo lives, every home equal, as { \"provider\", \"account\" }, { \"provider\": \"web\", "
     "\"domain\" } or { \"url\" }; a local: repo has none";
@@ -262,6 +265,12 @@ static naula_status read_names(const cJSON *object, naula_repo_file *file, naula
     if (status == NAULA_OK) {
         status = repo_file_read_text(object, &root, "importName", repo_file_is_import_name, IMPORT_NAME_FIX,
                                      &file->import_name, refusal);
+    }
+    if (status == NAULA_OK && file->import_name == NULL && !repo_file_is_import_name(file->name)) {
+        member_path path = member_path_child(&root, "name");
+        status = repo_file_refuse(refusal, &path, DEFAULTED_IMPORT_NAME_FIX,
+                                  "\"%s\" is no import name, and with importName left out the name is the import name",
+                                  file->name);
     }
     return status;
 }

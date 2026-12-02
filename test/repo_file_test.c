@@ -1129,6 +1129,32 @@ static void rules_name_a_file_in_another_repo(void) {
     CHECK(parse_text(text, &file, &refusal) == NAULA_REFUSED);
 }
 
+static void a_defaulted_import_name_must_be_import_shaped(void) {
+    naula_repo_file file;
+    naula_refusal refusal;
+    CHECK(parse_text("{\"format\":2,\"name\":\"Foo_Bar\"}", &file, &refusal) == NAULA_REFUSED);
+    check_text(refusal.code, "repo-file-invalid", "the code");
+    CHECK(strstr(refusal.detail, "name") != NULL && strstr(refusal.detail, "Foo_Bar") != NULL);
+    CHECK(refusal.fix != NULL && strstr(refusal.fix, "\"importName\"") != NULL);
+    CHECK(parse_text("{\"format\":2,\"name\":\"Foo_Bar\",\"importName\":\"foo-bar\"}", &file, &refusal) == NAULA_OK);
+    naula_repo_file_release(&file);
+    CHECK(parse_text("{\"format\":2,\"name\":\"api.http\"}", &file, &refusal) == NAULA_OK);
+    naula_repo_file_release(&file);
+}
+
+static void accounts_compare_ignoring_case(void) {
+    naula_home lower = {sizeof lower, NAULA_HOME_PROVIDER, "github", NULL, "alpha", NULL, NULL};
+    naula_home upper = {sizeof upper, NAULA_HOME_PROVIDER, "github", NULL, "Alpha", NULL, NULL};
+    naula_home other = {sizeof other, NAULA_HOME_PROVIDER, "gitea", NULL, "alpha", NULL, NULL};
+    naula_home hosted = {sizeof hosted, NAULA_HOME_PROVIDER, "github", "GitHub.example", "alpha", NULL, NULL};
+    naula_home hosted_lower = {sizeof hosted_lower, NAULA_HOME_PROVIDER, "github", "github.example", "ALPHA", NULL, NULL};
+    CHECK(naula_home_same_account(&lower, &upper));
+    CHECK(!naula_home_same_account(&lower, &other));
+    CHECK(naula_home_same_account(&hosted, &hosted_lower));
+    CHECK(!naula_home_same_account(&lower, &hosted));
+    CHECK(naula_homes_equal(&lower, 1, &upper, 1));
+}
+
 int main(void) {
     naula_json_use_allocator();
     every_valid_fixture_parses();
@@ -1173,6 +1199,8 @@ int main(void) {
     homes_derive_from_the_org_placements_in_order();
     registries_inherit_from_the_org_chain();
     rules_name_a_file_in_another_repo();
+    a_defaulted_import_name_must_be_import_shaped();
+    accounts_compare_ignoring_case();
     out_of_memory_is_answered_at_every_allocation();
     return check_summary("repo_file_test");
 }

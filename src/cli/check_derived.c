@@ -8,6 +8,9 @@
 static const char *const DERIVE_FIX =
     "state the repo's homes, or push it to an account its org places repos in (the first account per provider)";
 
+static const char *const KEEP_HOMES_FIX =
+    "keep the line below in repo.json; delete it only once the org's placements give exactly those homes";
+
 static int same_text(const char *left, const char *right) {
     return (left == NULL && right == NULL) || (left != NULL && right != NULL && strcmp(left, right) == 0);
 }
@@ -36,8 +39,8 @@ const naula_home *check_homes_of(const check_run *run, size_t *count) {
 static int home_is_derived(const check_run *run, const check_account *home) {
     for (size_t index = 0; index < run->derived_count; index++) {
         const naula_home *derived = &run->derived[index];
-        if (same_text(derived->provider, home->provider) && same_text(derived->host, home->host) &&
-            same_text(derived->account, home->account)) {
+        check_account account = {derived->provider, derived->host, derived->account};
+        if (check_same_account(&account, home)) {
             return 1;
         }
     }
@@ -64,9 +67,9 @@ static char *homes_line(const naula_home *homes, size_t count) {
 static int states_home(const naula_repo_file *file, const naula_home *home) {
     for (size_t index = 0; index < file->home_count; index++) {
         const naula_home *stated = &file->homes[index];
-        if (stated->kind == home->kind && same_text(stated->provider, home->provider) &&
-            same_text(stated->host, home->host) && same_text(stated->account, home->account) &&
-            same_text(stated->domain, home->domain) && same_text(stated->url, home->url)) {
+        if (home->kind == NAULA_HOME_PROVIDER ? naula_home_same_account(stated, home)
+                                              : stated->kind == home->kind && same_text(stated->domain, home->domain) &&
+                                                    same_text(stated->url, home->url)) {
             return 1;
         }
     }
@@ -143,6 +146,13 @@ void check_derived_homes(check_run *run) {
                   "the file states no homes, and the org holding %s account %s, where the change was pushed, does not "
                   "place its repos there",
                   home.provider, home.account);
+    } else if (status == NAULA_OK && run->has_base_file && run->base_file.home_count > 0 &&
+               !naula_homes_equal(run->base_file.homes, run->base_file.home_count, run->derived,
+                                  run->derived_count)) {
+        check_add(&run->findings, CHECK_ERROR, "homes-not-derivable", KEEP_HOMES_FIX,
+                  "the change deletes the homes its base states, and its org's placements give it other homes, so the "
+                  "deletion would move the repo");
+        check_attach_line(&run->findings, homes_line(run->base_file.homes, run->base_file.home_count));
     }
 }
 

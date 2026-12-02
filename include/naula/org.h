@@ -38,6 +38,12 @@ naula_status naula_homes_derive(const naula_org_chain *chain, const char *name, 
 
 void naula_homes_release(naula_home *homes, size_t count);
 
+/**
+ * Whether two provider homes name one account: the same provider, and the host and account ignoring ASCII case, as
+ * every host naula reaches compares them.
+ */
+int naula_home_same_account(const naula_home *left, const naula_home *right);
+
 /** Whether `stated` lists exactly the provider homes `derived` holds, each once, in any order. */
 int naula_homes_equal(const naula_home *stated, size_t stated_count, const naula_home *derived, size_t derived_count);
 

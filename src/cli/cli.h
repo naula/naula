@@ -102,6 +102,12 @@ naula_status cli_git(const char *repository, const char *const *arguments, naula
 /** Fills `refusal` as `git-failed` for a git that ran and exited other than 0, naming its first argument. */
 void cli_git_refusal(const char *const *arguments, const naula_run_result *result, naula_refusal *refusal);
 
+/**
+ * The names of the folders directly in `folder`, never a link or other reparse point; none for a folder that is
+ * missing. Release each name and the list with naula_memory_release.
+ */
+naula_status cli_folder_names(const char *folder, char ***names, size_t *count);
+
 /** The bytes of the regular files directly in `folder`, never following a link; 0 for a folder that is missing. */
 naula_status cli_folder_bytes(const char *folder, uint64_t *bytes);
 

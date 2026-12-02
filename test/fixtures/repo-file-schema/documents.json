@@ -3512,5 +3512,30 @@
         "rules": "../RULES.md"
       }
     }
+  },
+  {
+    "name": "a name that is no import name, with importName left out",
+    "accepted": false,
+    "document": {
+      "format": 2,
+      "name": "Foo_Bar"
+    }
+  },
+  {
+    "name": "a name that is no import name, beside its importName",
+    "accepted": true,
+    "document": {
+      "format": 2,
+      "name": "Foo_Bar",
+      "importName": "foo-bar"
+    }
+  },
+  {
+    "name": "a dotted lowercase name standing for its import name",
+    "accepted": true,
+    "document": {
+      "format": 2,
+      "name": "api.http"
+    }
   }
 ]

@@ -323,6 +323,7 @@ static const naula_id *rules_repository(const layout_tree *tree, const layout_or
         int names = named->id != NULL ? layout_reference_names(named, &repo->id, NULL)
                                       : layout_reference_names_repo(named, repo);
         if (names && is_homed_in_org(tree, org, repo)) {
+            *foreign = 0;
             return &repo->id;
         }
         *foreign = *foreign || names;

@@ -147,6 +147,12 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         an_entry_without_path_for_such_a_pin_is_refused
         adopt_leaves_out_what_is_derivable
         adopt_writes_path_for_a_pin_whose_file_gives_no_import_name
+        a_derived_home_matches_its_account_ignoring_case
+        deleting_homes_the_org_does_not_derive_is_refused
+        add_refuses_a_repo_already_listed_with_a_path
+        new_leaves_derivable_homes_unwritten
+        a_change_is_never_name_taken_at_the_place_it_was_pushed_to
+        siblings_finds_a_checked_out_dependency_offline
         moving_out_of_shared_keeps_the_rule_for_that_push
         repos_merges_an_orgs_repos_by_id_across_its_accounts
         repos_leaves_out_an_account_the_org_does_not_hold
