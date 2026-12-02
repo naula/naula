@@ -129,11 +129,6 @@ static naula_status copy_files(const char *from, const char *to, naula_refusal *
     return status;
 }
 
-/**
- * A dry run resolves and reconciles against a copy of the identity cache and the home hints, so what the rehearsed
- * hosts answer is kept for the rest of the run, as a real run keeps what the hosts answer, and never reaches the
- * cache a later run reads. The fetched history is shared: it holds commits, which no rehearsed write changes.
- */
 /** The process a scratch folder `<process>-<UTC stamp>[-<n>]` belongs to; 0 for a name of another form. */
 static unsigned long owner_of(const char *name) {
     char *end = NULL;
@@ -141,7 +136,11 @@ static unsigned long owner_of(const char *name) {
     return end != name && *end == '-' ? process : 0;
 }
 
-/** Removes every scratch folder whose process is gone, a crashed dry run's included, so none is ever read again. */
+/**
+ * Removes every scratch folder whose process is gone, a crashed dry run's included, so none is ever read again. It
+ * assumes a cache used from one machine and one process id namespace; a cache shared across them could lose a live
+ * run's folder to another machine's sweep.
+ */
 static void sweep_rehearsals(const char *rehearsals) {
     char **names = NULL;
     size_t count = 0;
@@ -175,6 +174,11 @@ static char *fresh_rehearsal_folder(const char *rehearsals) {
     return NULL;
 }
 
+/**
+ * A dry run resolves and reconciles against a copy of the identity cache and the home hints, so what the rehearsed
+ * hosts answer is kept for the rest of the run, as a real run keeps what the hosts answer, and never reaches the
+ * cache a later run reads. The fetched history is shared: it holds commits, which no rehearsed write changes.
+ */
 static naula_status open_rehearsal_cache(cli_context *context, naula_refusal *refusal) {
     char *rehearsals = cli_join(context->cache_directory, "rehearsals");
     if (rehearsals != NULL) {

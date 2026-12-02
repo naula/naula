@@ -26,7 +26,8 @@ extern "C" {
  * of its life, and the run goes exactly as a real one against them: each write is said as `would <the line the real
  * run says once the host took it>`, and nothing is sent to a host and no push is made. The session's identity cache
  * keeps what the rehearsal answers, as a real run's keeps what the hosts answer, so a caller gives a dry run's
- * session a scratch copy of its cache (naula sync --dry-run does); the home hints are not written.
+ * session a scratch copy of its cache (naula sync --dry-run does); the home hints are not written. A dry run's metadata
+ * line names the members planned, of which a host may keep fewer; a real run's names those the host took.
  * First shape ends at `accepted_home_count`.
  */
 typedef struct naula_reconcile_options {
