@@ -290,6 +290,54 @@ static naula_status read_adoption(const cJSON *adoption, const member_path *path
     return NAULA_OK;
 }
 
+static const char *const VISIBILITY_FIX = "write \"visibility\": \"public\" or \"private\", or leave visibility out";
+static const char *const RESOURCES_FIX = "list the names of the org's resource repos, each once";
+
+static naula_status read_visibility(const cJSON *visibility, const member_path *path, naula_org_declaration *org,
+                                    naula_refusal *refusal) {
+    const char *text = cJSON_IsString(visibility) ? visibility->valuestring : NULL;
+    if (text != NULL && strcmp(text, "public") == 0) {
+        org->visibility = NAULA_ORG_VISIBILITY_PUBLIC;
+    } else if (text != NULL && strcmp(text, "private") == 0) {
+        org->visibility = NAULA_ORG_VISIBILITY_PRIVATE;
+    } else {
+        return repo_file_refuse(refusal, path, VISIBILITY_FIX, "is neither \"public\" nor \"private\"");
+    }
+    return NAULA_OK;
+}
+
+static int is_listed_earlier(const cJSON *list, const cJSON *item);
+
+static naula_status read_resources(const cJSON *resources, const member_path *path, naula_org_declaration *org,
+                                   naula_refusal *refusal) {
+    if (!cJSON_IsArray(resources)) {
+        return repo_file_refuse(refusal, path, RESOURCES_FIX, "is not a list");
+    }
+    size_t count = (size_t)cJSON_GetArraySize(resources);
+    if (count == 0) {
+        return repo_file_refuse(refusal, path, RESOURCES_FIX, "is empty; leave resources out instead");
+    }
+    org->resources = repo_file_allocate_array(count, sizeof *org->resources);
+    if (org->resources == NULL) {
+        return NAULA_OUT_OF_MEMORY;
+    }
+    size_t index = 0;
+    for (const cJSON *item = resources->child; item != NULL; item = item->next, index++) {
+        member_path item_path = member_path_index(path, index);
+        if (!cJSON_IsString(item) || item->valuestring == NULL || !repo_file_is_import_name(item->valuestring)) {
+            return repo_file_refuse(refusal, &item_path, RESOURCES_FIX, "is not a repo's name");
+        }
+        if (is_listed_earlier(resources, item)) {
+            return repo_file_refuse(refusal, &item_path, RESOURCES_FIX, "repeats an entry listed before it");
+        }
+        org->resources[org->resource_count] = naula_memory_duplicate_text(item->valuestring);
+        if (org->resources[org->resource_count++] == NULL) {
+            return NAULA_OUT_OF_MEMORY;
+        }
+    }
+    return NAULA_OK;
+}
+
 static int is_listed_earlier(const cJSON *list, const cJSON *item) {
     for (const cJSON *earlier = list->child; earlier != item; earlier = earlier->next) {
         if (strcmp(earlier->valuestring, item->valuestring) == 0) {
@@ -422,6 +470,12 @@ naula_status repo_file_read_org(const cJSON *json, const member_path *path, cons
     }
     if (status == NAULA_OK) {
         status = read_optional(json, path, "adoption", read_adoption, org, refusal);
+    }
+    if (status == NAULA_OK) {
+        status = read_optional(json, path, "visibility", read_visibility, org, refusal);
+    }
+    if (status == NAULA_OK) {
+        status = read_optional(json, path, "resources", read_resources, org, refusal);
     }
     if (status == NAULA_OK) {
         status = read_optional(json, path, "incoming", read_incoming, org, refusal);

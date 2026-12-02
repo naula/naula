@@ -206,6 +206,40 @@ static void the_org_fixture_reads_its_adoption_and_incoming(void) {
     naula_repo_file_release(&file);
 }
 
+#define ORG_FILE_WITH(members)                                                                                        \
+    "{\"format\":2,\"name\":\"organization\",\"importName\":\"organization\",\"homes\":[{\"provider\":\"github\","      \
+    "\"account\":\"x\"}],\"org\":{\"name\":\"x\",\"accounts\":[{\"provider\":\"github\",\"account\":\"x\"}]" members "}}"
+
+static void an_org_states_its_visibility_and_resources(void) {
+    naula_repo_file file;
+    naula_refusal refusal;
+    CHECK(parse_text(ORG_FILE_WITH(",\"visibility\":\"public\",\"resources\":[\"workflows\",\"kit\"]"), &file,
+                     &refusal) == NAULA_OK);
+    CHECK(naula_org_visibility(file.org) == NAULA_ORG_VISIBILITY_PUBLIC);
+    CHECK(naula_org_is_resource(file.org, "workflows") && naula_org_is_resource(file.org, "kit"));
+    CHECK(!naula_org_is_resource(file.org, "naula"));
+    char *text = NULL;
+    size_t length = 0;
+    CHECK(naula_repo_file_write(&file, &text, &length) == NAULA_OK);
+    CHECK(text != NULL && strstr(text, "\"visibility\": \"public\"") != NULL &&
+          strstr(text, "\"resources\": [") != NULL && strstr(text, "\"workflows\"") != NULL);
+    naula_org_declaration small = *file.org;
+    small.size = (uint32_t)(offsetof(naula_org_declaration, incoming_account_count) + sizeof small.incoming_account_count);
+    size_t count = 0;
+    CHECK(naula_org_visibility(&small) == NAULA_ORG_VISIBILITY_UNSTATED);
+    CHECK(naula_org_resources(&small, &count) == NULL && count == 0);
+    naula_memory_release(text);
+    naula_repo_file_release(&file);
+    CHECK(parse_text(ORG_FILE_WITH(""), &file, &refusal) == NAULA_OK);
+    CHECK(naula_org_visibility(file.org) == NAULA_ORG_VISIBILITY_UNSTATED);
+    CHECK(naula_org_resources(file.org, &count) == NULL && count == 0);
+    naula_repo_file_release(&file);
+    CHECK(parse_text(ORG_FILE_WITH(",\"visibility\":\"internal\""), &file, &refusal) == NAULA_REFUSED);
+    CHECK(parse_text(ORG_FILE_WITH(",\"resources\":[]"), &file, &refusal) == NAULA_REFUSED);
+    CHECK(parse_text(ORG_FILE_WITH(",\"resources\":[\"kit\",\"kit\"]"), &file, &refusal) == NAULA_REFUSED);
+    CHECK(parse_text(ORG_FILE_WITH(",\"resources\":[\"a/b\"]"), &file, &refusal) == NAULA_REFUSED);
+}
+
 static void the_top_org_fixture_holds_orgs(void) {
     naula_repo_file file;
     naula_refusal refusal;
@@ -888,6 +922,7 @@ int main(void) {
     the_org_fixture_reads_its_declaration();
     the_org_fixture_reads_its_naming();
     the_org_fixture_reads_its_adoption_and_incoming();
+    an_org_states_its_visibility_and_resources();
     the_top_org_fixture_holds_orgs();
     the_member_of_fixture_confirms_an_org();
     a_local_repo_needs_no_home();

@@ -1755,6 +1755,7 @@ static void new_creates_every_home_and_the_link(void) {
     const forge_repo *mirror = find_served(901);
     CHECK(first != NULL && mirror != NULL);
     if (first != NULL && mirror != NULL) {
+        CHECK(first->is_private);
         char main_tip[65];
         char development[65];
         char mirrored[65];
@@ -1767,6 +1768,37 @@ static void new_creates_every_home_and_the_link(void) {
     }
     expect_exit(naula("new", "alpha", "widget", "--root", root, NULL), 1, "the name is taken now");
     expect_output("name-taken", 1, "a second new refuses");
+}
+
+/** The org states public and marks `kit` a resource repo: kit is public on main alone, widget public on both. */
+static void new_takes_visibility_and_resources_from_the_org(void) {
+    start_case();
+    char file[TEXT_SIZE];
+    homes_file(file, "docs", "alpha", NULL,
+               ",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\",\"account\":\"alpha\"}],"
+               "\"rules\":\"RULES.md\",\"visibility\":\"public\",\"resources\":[\"kit\"]}");
+    const char *files[] = {"repo.json", file, "RULES.md", "alpha rules\n", NULL};
+    make_repo("alpha-docs", files);
+    serve(101, "alpha", "docs", "alpha-docs", NULL);
+    char root[1024];
+    init_root(root);
+    expect_exit(naula("new", "alpha", "kit", "--root", root, NULL), 0, "a resource repo");
+    expect_exit(naula("new", "alpha", "widget", "--root", root, NULL), 0, "a repo developed against");
+    read_forge();
+    const forge_repo *kit = find_served(900);
+    const forge_repo *widget = find_served(901);
+    CHECK(kit != NULL && widget != NULL);
+    if (kit != NULL && widget != NULL) {
+        CHECK(!kit->is_private);
+        CHECK(!widget->is_private);
+        char tip[65];
+        revision(kit->path, "refs/heads/main", tip);
+        CHECK(tip[0] != '\0');
+        revision(kit->path, "refs/heads/development", tip);
+        check_text(tip, "", "a resource repo has no development branch");
+        revision(widget->path, "refs/heads/development", tip);
+        CHECK(tip[0] != '\0');
+    }
 }
 
 static void add_writes_id_at_importname_and_commit(void) {
@@ -4000,6 +4032,7 @@ static const test_entry tests[] = {
     {"adopt_takes_the_home_and_the_name_from_the_remote", adopt_takes_the_home_and_the_name_from_the_remote},
     {"adopt_derives_the_id_of_a_dependency_still_on_format_one", adopt_derives_the_id_of_a_dependency_still_on_format_one},
     {"new_creates_every_home_and_the_link", new_creates_every_home_and_the_link},
+    {"new_takes_visibility_and_resources_from_the_org", new_takes_visibility_and_resources_from_the_org},
     {"add_writes_id_at_importname_and_commit", add_writes_id_at_importname_and_commit},
     {"reconcile_refuses_a_home_no_held_org_owns", reconcile_refuses_a_home_no_held_org_owns},
     {"reconcile_creates_in_a_held_account_without_acceptance", reconcile_creates_in_a_held_account_without_acceptance},

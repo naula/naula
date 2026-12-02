@@ -407,6 +407,12 @@ static void release_org_members(naula_org_declaration *org) {
         }
         naula_memory_release(org->incoming_accounts);
     }
+    if (org->size >= offsetof(naula_org_declaration, resource_count) + sizeof org->resource_count) {
+        for (size_t index = 0; index < org->resource_count; index++) {
+            naula_memory_release(org->resources[index]);
+        }
+        naula_memory_release(org->resources);
+    }
 }
 
 int naula_org_adoption_required(const naula_org_declaration *org) {
@@ -432,6 +438,32 @@ const naula_home *naula_org_incoming_accounts(const naula_org_declaration *org, 
     }
     *count = org->incoming_account_count;
     return org->incoming_accounts;
+}
+
+int naula_org_visibility(const naula_org_declaration *org) {
+    return org != NULL && org->size >= offsetof(naula_org_declaration, visibility) + sizeof org->visibility
+               ? org->visibility
+               : NAULA_ORG_VISIBILITY_UNSTATED;
+}
+
+char *const *naula_org_resources(const naula_org_declaration *org, size_t *count) {
+    *count = 0;
+    if (org == NULL || org->size < offsetof(naula_org_declaration, resource_count) + sizeof org->resource_count) {
+        return NULL;
+    }
+    *count = org->resource_count;
+    return org->resources;
+}
+
+int naula_org_is_resource(const naula_org_declaration *org, const char *name) {
+    size_t count = 0;
+    char *const *resources = naula_org_resources(org, &count);
+    for (size_t index = 0; index < count; index++) {
+        if (strcmp(resources[index], name) == 0) {
+            return 1;
+        }
+    }
+    return 0;
 }
 
 void repo_file_release_org(naula_org_declaration *org) {

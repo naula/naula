@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "cJSON.h"
 #include "naula/git.h"
 #include "naula/memory.h"
 #include "repo_file_internal.h"
@@ -237,6 +238,32 @@ static naula_status make_first_commit(creation *run, naula_refusal *refusal) {
     return status;
 }
 
+/**
+ * The metadata a home is created with: the visibility the repo's own file states, else its org's `visibility`, else
+ * none, which every provider creates as private.
+ */
+static naula_status creation_metadata(const creation *run, naula_metadata *metadata, cJSON **settings) {
+    *metadata = run->file.metadata;
+    *settings = NULL;
+    int has_settings = (metadata->present & NAULA_METADATA_SETTINGS) && cJSON_IsObject(metadata->settings);
+    int visibility = naula_org_visibility(run->declaring.file.org);
+    if ((has_settings && cJSON_GetObjectItemCaseSensitive(metadata->settings, "visibility") != NULL) ||
+        visibility == NAULA_ORG_VISIBILITY_UNSTATED) {
+        return NAULA_OK;
+    }
+    *settings = has_settings ? cJSON_Duplicate(metadata->settings, 1) : cJSON_CreateObject();
+    const char *word = visibility == NAULA_ORG_VISIBILITY_PUBLIC ? "public" : "private";
+    if (*settings == NULL || cJSON_AddStringToObject(*settings, "visibility", word) == NULL) {
+        cJSON_Delete(*settings);
+        *settings = NULL;
+        return NAULA_OUT_OF_MEMORY;
+    }
+    metadata->settings = *settings;
+    metadata->present |= NAULA_METADATA_SETTINGS;
+    return NAULA_OK;
+}
+
+/** A resource repo the org lists is consumed rather than developed against, so it gets its default branch alone. */
 static naula_status push_first_commit(creation *run, const char *url, naula_refusal *refusal) {
     if (!cli_clone_url_is_allowed(url)) {
         naula_refuse(refusal, "clone-url-refused", "ask the host for an https url",
@@ -247,7 +274,8 @@ static naula_status push_first_commit(creation *run, const char *url, naula_refu
     char development[100];
     snprintf(main_branch, sizeof main_branch, "%s:refs/heads/main", run->commit);
     snprintf(development, sizeof development, "%s:refs/heads/development", run->commit);
-    const char *push[] = {"push", "--quiet", "--end-of-options", url, main_branch, development, NULL};
+    int resource = naula_org_is_resource(run->declaring.file.org, run->file.name);
+    const char *push[] = {"push", "--quiet", "--end-of-options", url, main_branch, resource ? NULL : development, NULL};
     naula_run_result result;
     naula_status status = cli_git(run->scratch, push, &result, refusal);
     if (status == NAULA_OK) {
@@ -272,10 +300,15 @@ static naula_status create_homes(creation *run, naula_refusal *refusal) {
         naula_refusal failure = cli_fresh_refusal();
         const naula_provider *provider = provider_of(run, home, &failure);
         uint64_t number = 0;
-        naula_status status = provider == NULL ? NAULA_REFUSED
-                                               : provider->create(provider->context, home->host, home->account,
-                                                                  run->file.name, &run->file.metadata,
-                                                                  token_of(run, home), &number, &failure);
+        naula_metadata created;
+        cJSON *settings = NULL;
+        naula_status status = creation_metadata(run, &created, &settings);
+        if (status == NAULA_OK) {
+            status = provider == NULL ? NAULA_REFUSED
+                                      : provider->create(provider->context, home->host, home->account, run->file.name,
+                                                         &created, token_of(run, home), &number, &failure);
+        }
+        cJSON_Delete(settings);
         naula_repository repository;
         memset(&repository, 0, sizeof repository);
         repository.size = sizeof repository;

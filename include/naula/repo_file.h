@@ -93,7 +93,8 @@ typedef struct naula_naming {
  * and is NULL for an org that states none. `adoption_required` (`"adoption": "required"`) and `incoming` follow
  * `naming`: the ids of repos of another org's tree this org consents to receive as homes in its accounts, and the
  * accounts no org holds that this org consents to its repos naming as homes. Read them only through
- * naula_org_adoption_required, naula_org_incoming and naula_org_incoming_accounts.
+ * naula_org_adoption_required, naula_org_incoming and naula_org_incoming_accounts. `visibility` and `resources`
+ * follow them, read through naula_org_visibility and naula_org_resources.
  */
 typedef struct naula_org_declaration {
     uint32_t size;
@@ -115,7 +116,15 @@ typedef struct naula_org_declaration {
     size_t incoming_count;
     naula_home *incoming_accounts;
     size_t incoming_account_count;
+    int visibility;
+    char **resources;
+    size_t resource_count;
 } naula_org_declaration;
+
+/** An org's `visibility`: what `naula new` creates a repo as in the org's accounts. */
+#define NAULA_ORG_VISIBILITY_UNSTATED 0
+#define NAULA_ORG_VISIBILITY_PRIVATE 1
+#define NAULA_ORG_VISIBILITY_PUBLIC 2
 
 /**
  * The org's `naming` when its struct is large enough to carry one and the naming's own `size` covers its first shape,
@@ -131,6 +140,15 @@ char *const *naula_org_incoming(const naula_org_declaration *org, size_t *count)
 
 /** The accounts the org's `incoming` names and their count; NULL and 0 for none or a struct too small. */
 const naula_home *naula_org_incoming_accounts(const naula_org_declaration *org, size_t *count);
+
+/** The org's `visibility`, NAULA_ORG_VISIBILITY_UNSTATED for none or a struct too small to carry it. */
+int naula_org_visibility(const naula_org_declaration *org);
+
+/** The names the org's `resources` lists and their count; NULL and 0 for none or a struct too small to carry them. */
+char *const *naula_org_resources(const naula_org_declaration *org, size_t *count);
+
+/** Whether the org lists `name` among its `resources`. */
+int naula_org_is_resource(const naula_org_declaration *org, const char *name);
 
 /**
  * `format` is the format the bytes were in; the writer always writes 2. `id` is set only for a fork taking its own

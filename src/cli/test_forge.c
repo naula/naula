@@ -312,6 +312,15 @@ static int is_sized_metadata(const naula_metadata *metadata) {
     return metadata == NULL || metadata->size >= offsetof(naula_metadata, present) + sizeof metadata->present;
 }
 
+/** Private unless the metadata's settings say public, as every provider's `create` sends it. */
+static int creates_private(const naula_metadata *metadata) {
+    if (metadata == NULL || !(metadata->present & NAULA_METADATA_SETTINGS)) {
+        return 1;
+    }
+    const cJSON *visibility = cJSON_GetObjectItemCaseSensitive(metadata->settings, "visibility");
+    return !(cJSON_IsString(visibility) && strcmp(visibility->valuestring, "public") == 0);
+}
+
 static naula_status forge_create(void *context, const char *host, const char *account, const char *name,
                                  const naula_metadata *metadata, const char *token, uint64_t *number,
                                  naula_refusal *refusal) {
@@ -342,7 +351,8 @@ static naula_status forge_create(void *context, const char *host, const char *ac
          set_member(repo, "number", cJSON_CreateNumber((double)next)) != NAULA_OK ||
          set_member(repo, "account", cJSON_CreateString(account)) != NAULA_OK ||
          set_member(repo, "name", cJSON_CreateString(name)) != NAULA_OK ||
-         set_member(repo, "path", cJSON_CreateString(path)) != NAULA_OK)) {
+         set_member(repo, "path", cJSON_CreateString(path)) != NAULA_OK ||
+         set_member(repo, "private", cJSON_CreateBool(creates_private(metadata))) != NAULA_OK)) {
         status = NAULA_OUT_OF_MEMORY;
     }
     naula_memory_release(path);

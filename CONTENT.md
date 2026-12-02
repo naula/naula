@@ -96,7 +96,9 @@ A C library and command line that lays out, identifies and renames git repos fro
 - **`new`, `adopt`, `add`, `retire`**: `new <org> <name> [--project p]` gives the repo the homes of its org's declaring
   repo, creates only in an account one of that repo's confirmed homes is under or one `--accept-home` names
   (`home-unaccepted`), refuses a name any of them holds before creating anything, makes the first commit (the `repo.json` alone, its
-  hash the id) without a working tree, creates and fills every home, and clones and links it. `adopt` writes format 2
+  hash the id) without a working tree, creates and fills every home, and clones and links it. A home is created
+  as the org's `visibility` says (the repo's own `settings.visibility` first, private when neither states one), with
+  `main` alone for a repo the org lists in `resources` and `main` and `development` otherwise. `adopt` writes format 2
   in place and commits nothing: `name` from the host that serves it, `homes` from format 1 `hosts` or else from the remotes
   by account, each forge-number dependency as `{ id, at }` with the id derived from that repo's own history and its
   commit checked there, `claims` and `place` dropped, paths kept; format 1 `projects` are refused (`org-undeclared`)
