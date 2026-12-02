@@ -239,6 +239,9 @@ naula_status cli_remote_tip(const char *url, const char *branch, char tip[65], n
 /** Registers the test forge `NAULA_TEST_FORGE` describes, and points no provider at any real host. */
 naula_status cli_test_forge_register(naula_providers *providers, naula_refusal *refusal);
 
+/** The credential a test hands the test forge in `NAULA_TEST_FORGE_TOKEN`, NULL for an anonymous run. */
+const char *cli_test_forge_token(void);
+
 /** The forge account and name whose repo the clone `url` reaches, 0 when none does. */
 int cli_test_forge_repo_for_url(const char *url, char **account, char **name);
 #endif
@@ -255,5 +258,6 @@ int cli_command_new(int count, char **values);
 int cli_command_adopt(int count, char **values);
 int cli_command_add(int count, char **values);
 int cli_command_retire(int count, char **values);
+int cli_command_repos(int count, char **values);
 
 #endif

@@ -31,7 +31,8 @@ A C library and command line that lays out, identifies and renames git repos fro
   host never lets a copy past the home that would disown it. A home on a provider that is not installed is
   `dead-skipped`, and a refusal it decides names "install a plugin that provides a resolver" as its `fix`.
 - **The command line** (`naula`, `src/cli`): `init`, `hold`, `release`, `sync` and `clone` lay a root out from the
-  orgs it holds; `resolve` prints the homes that speak for an id; `check` is the gate a repo passes before a push;
+  orgs it holds; `resolve` prints the homes that speak for an id; `repos` lists an org's repos; `check` is the gate a
+  repo passes before a push;
   `siblings` checks every dependency out at its commit; `new`, `adopt`, `add` and `retire` are the writing half,
   below. It reads history with the `git` it runs under (2.24 or newer,
   refused below with the fix), fetching each home's commits once a run into `<cache>/history`, and takes a host's token
@@ -106,6 +107,19 @@ A C library and command line that lays out, identifies and renames git repos fro
   serving the true tip. `retire` archives an old home only once it is confirmed in that run (a slow one is `home-unheard`),
   is not the last admitted home, serves the file the true tip carries (`listing-not-pushed`), and every dependent under the root
   reaches another home by its `at`.
+- **`repos <org | org home> [--root <folder>] [--json]`** reads and lists, writing nothing but naula's cache. The org is
+  named by its declaring repo's home (or its id with `--at`), or by name when the root holds it (its top, an org in
+  the top's `hold`, one `hold` added, or a `suborgs` entry of any of them). It lists every account the org and its
+  `suborgs` entries declare through the provider's `list_repos`, with the token `git credential fill` gives for that
+  host and nothing stored; with a token it lists the account once more without it, so a repo is `visible` exactly when
+  the anonymous listing shows it, and an account with no token is listed anonymously, which the output says, and holds
+  no repo the host hides from strangers. An account counts only when the declaring repo is an admitted home there at
+  its true tip or a repo listed there confirms the org with `memberOf`; any other is named `account-not-owned` and its
+  repos are left out. Each listed repo's id is read from its history as `sync` reads it (the fork exception its
+  `repo.json` states included), and repos of one id are one entry: its id, its name (the file's, else the host's),
+  `archived` when every home is, `visible` when any home is, and each home. A repo whose history cannot be read is
+  listed with no id and why; with it, or an account that could not be listed, the answer says `"complete": false` and
+  exits 1.
 - **`check [--repo <dir>] [--home <place>] [--ref <ref>] [--previous <commit>]`** catches honest mistakes in a change
   before it lands. **It is not a security boundary against the repo's own pusher:** it runs from a workflow in the
   pushed repo, so whoever can push can also change what it is given or drop it; custody on the reading side (`resolve`,

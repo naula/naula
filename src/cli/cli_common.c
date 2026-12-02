@@ -25,8 +25,9 @@ static const char usage_text[] =
     "  adopt [--repo <dir>] [--fork-id <hex>]   write repo.json format 2 for a repo in place\n"
     "  add <home | url> [--repo <dir>]      add a dependency with its id, at, importName and commit\n"
     "  retire <home> [--repo <dir>]         archive an old home once every dependent reaches the new one\n"
+    "  repos <org | org home> [--json]      list the org's repos merged by id, with the credentials git holds\n"
     "A home is a place: github:<number>, gitea@<host>:<number>, web:<domain> or a git url.\n"
-    "Options: --root <folder>, --json (resolve, check), --offline, --accept-rewrite <commit>,\n"
+    "Options: --root <folder>, --json (resolve, check, repos),--offline, --accept-rewrite <commit>,\n"
     "  --accept-home <provider>[@<host>]:<account> (sync, new: write to a home in an account no held org owns),\n"
     "  --accept-number <number>. Exit 0 done, 1 refused, 2 usage.\n";
 
