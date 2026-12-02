@@ -30,6 +30,7 @@ typedef struct forge_repo {
     int refuse_rename;
     unsigned topics_shown_for_reads;
     unsigned fork_parent;
+    int is_private;
 } forge_repo;
 
 /** Everything one case builds under its own folder, and the fake forge it serves to the naula program. */

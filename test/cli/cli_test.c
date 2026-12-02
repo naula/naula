@@ -3463,6 +3463,128 @@ static void moving_out_of_shared_keeps_the_rule_for_that_push(void) {
     expect_output("shared-depends-on-application", 1, "the base's project still makes it shared");
 }
 
+static size_t output_count(const char *text) {
+    size_t count = 0;
+    for (const char *at = here.last.output == NULL ? NULL : strstr(here.last.output, text); at != NULL;
+         at = strstr(at + 1, text)) {
+        count++;
+    }
+    return count;
+}
+
+/**
+ * delta declares three accounts: its own, where its docs repo lives; delta-mirror, which a repo there confirms with
+ * memberOf, and which serves a second home of delta's tool; and gamma, which nothing there confirms.
+ */
+static void make_delta(char tool_root[65]) {
+    const char *docs[] = {
+        "repo.json",
+        "{\"format\":2,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":\"delta\"}],"
+        "\"org\":{\"name\":\"delta\",\"accounts\":[{\"provider\":\"forge\",\"account\":\"delta\"},"
+        "{\"provider\":\"forge\",\"account\":\"delta-mirror\"},{\"provider\":\"forge\",\"account\":\"gamma\"}]}}\n",
+        NULL};
+    make_repo("delta-docs", docs);
+    char docs_root[65];
+    char path[1024];
+    path_in(path, "delta-docs");
+    root_commit(path, docs_root);
+    char tool[TEXT_SIZE];
+    app_file(tool, "tool", "delta", NULL);
+    const char *tool_files[] = {"repo.json", tool, NULL};
+    make_repo("delta-tool", tool_files);
+    path_in(path, "delta-tool");
+    root_commit(path, tool_root);
+    char extra[TEXT_SIZE];
+    snprintf(extra, sizeof extra,
+             "{\"format\":2,\"name\":\"extra\",\"importName\":\"extra\",\"homes\":[{\"provider\":\"forge\",\"account\":"
+             "\"delta-mirror\"}],\"org\":{\"memberOf\":{\"id\":\"git:%s\",\"at\":[\"forge:401\"]}}}\n",
+             docs_root);
+    const char *extra_files[] = {"repo.json", extra, NULL};
+    make_repo("delta-extra", extra_files);
+    char thing[TEXT_SIZE];
+    app_file(thing, "thing", "gamma", NULL);
+    const char *thing_files[] = {"repo.json", thing, NULL};
+    make_repo("gamma-thing", thing_files);
+    serve(401, "delta", "docs", "delta-docs", NULL);
+    serve(402, "delta", "tool", "delta-tool", NULL);
+    serve(403, "delta-mirror", "tool", "delta-tool", NULL);
+    serve(404, "delta-mirror", "extra", "delta-extra", NULL);
+    serve(405, "gamma", "thing", "gamma-thing", NULL);
+}
+
+static void repos_merges_an_orgs_repos_by_id_across_its_accounts(void) {
+    start_case();
+    char tool[65];
+    make_delta(tool);
+    expect_exit(naula("repos", "forge:401", "--json", NULL), 0, "repos of delta");
+    char wanted[512];
+    snprintf(wanted, sizeof wanted,
+             "{\"id\":\"git:%s\",\"name\":\"tool\",\"archived\":false,\"visible\":true,\"homes\":[{\"home\":\"forge:402\","
+             "\"account\":\"delta\",\"name\":\"tool\",\"archived\":false,\"visible\":true},{\"home\":\"forge:403\","
+             "\"account\":\"delta-mirror\",\"name\":\"tool\",\"archived\":false,\"visible\":true}]}",
+             tool);
+    expect_output(wanted, 1, "the tool is one repo with both homes");
+    snprintf(wanted, sizeof wanted, "\"id\":\"git:%s\"", tool);
+    if (output_count(wanted) != 1) {
+        fprintf(stderr, "the tool's id is listed %u times\n%s\n", (unsigned)output_count(wanted), here.last.output);
+        check_failures++;
+    }
+    expect_output("\"home\":\"forge:404\"", 1, "a repo of the account memberOf confirms");
+    expect_output("\"account\":\"delta-mirror\",\"listed\":true,\"anonymous\":true,\"held\":true", 1,
+                  "the confirmed account is held");
+    expect_output("\"complete\":true", 1, "every account was read");
+}
+
+static void repos_leaves_out_an_account_the_org_does_not_hold(void) {
+    start_case();
+    char tool[65];
+    make_delta(tool);
+    expect_exit(naula("repos", "forge:401", "--json", NULL), 0, "repos of delta");
+    expect_output("\"account\":\"gamma\",\"listed\":true,\"anonymous\":true,\"held\":false,\"visibilityKnown\":true,"
+                  "\"code\":\"account-not-owned\"",
+                  1, "gamma is named and not held");
+    expect_output("forge:405", 0, "gamma's repo is not delta's");
+}
+
+static void repos_lists_a_private_repo_only_with_a_credential_and_marks_it_not_visible(void) {
+    start_case();
+    char tool[65];
+    make_delta(tool);
+    const char *secret_files[] = {"README.md", "secret\n", NULL};
+    make_repo("delta-secret", secret_files);
+    serve(406, "delta", "secret", "delta-secret", NULL);
+    served(406)->is_private = 1;
+    expect_exit(naula("repos", "forge:401", NULL), 0, "anonymous text listing");
+    expect_output("account forge:delta listed anonymously", 1, "the listing says it was anonymous");
+    expect_output("forge:406", 0, "the private repo is absent without a credential");
+    here.environment[0] = "NAULA_TEST_FORGE_TOKEN=fixture";
+    expect_exit(naula("repos", "forge:401", "--json", NULL), 0, "listing with a credential");
+    expect_output("\"account\":\"delta\",\"listed\":true,\"anonymous\":false", 1, "the listing used the credential");
+    expect_output("\"name\":\"secret\",\"archived\":false,\"visible\":false", 1, "the private repo is not visible");
+    expect_output("\"home\":\"forge:402\",\"account\":\"delta\",\"name\":\"tool\",\"archived\":false,\"visible\":true", 1,
+                  "a public repo stays visible");
+}
+
+static void repos_finds_an_org_by_name_in_the_root(void) {
+    start_case();
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    char root[1024];
+    make_orgs(alpha, beta_app, gamma);
+    init_root(root);
+    expect_exit(naula("repos", "beta", "--root", root, NULL), 1, "an org the root does not hold yet");
+    expect_exit(naula("repos", "alpha", "--root", root, NULL), 0, "the top org by name");
+    expect_output("forge:102", 1, "alpha's tool");
+    expect_exit(naula("hold", "forge:201", "--root", root, NULL), 0, "hold beta");
+    expect_exit(naula("repos", "beta", "--root", root, "--json", NULL), 0, "repos of beta by name");
+    expect_output("\"org\":\"beta\"", 1, "the org named");
+    expect_output("\"home\":\"forge:202\"", 1, "beta's app");
+    expect_output("forge:102", 0, "nothing of alpha");
+    expect_exit(naula("repos", "nobody", "--root", root, NULL), 1, "an org the root does not hold");
+    expect_output("org-not-held", 1, "the refusal names why");
+}
+
 static void a_home_the_push_admits_is_still_proposed(void) {
     start_case();
     char alpha[65];
@@ -3860,6 +3982,10 @@ static const test_entry tests[] = {
     {"a_dependency_outside_the_orgs_is_never_scanned", a_dependency_outside_the_orgs_is_never_scanned},
     {"a_rename_is_found_under_the_name_it_starts_from", a_rename_is_found_under_the_name_it_starts_from},
     {"moving_out_of_shared_keeps_the_rule_for_that_push", moving_out_of_shared_keeps_the_rule_for_that_push},
+    {"repos_merges_an_orgs_repos_by_id_across_its_accounts", repos_merges_an_orgs_repos_by_id_across_its_accounts},
+    {"repos_leaves_out_an_account_the_org_does_not_hold", repos_leaves_out_an_account_the_org_does_not_hold},
+    {"repos_lists_a_private_repo_only_with_a_credential_and_marks_it_not_visible", repos_lists_a_private_repo_only_with_a_credential_and_marks_it_not_visible},
+    {"repos_finds_an_org_by_name_in_the_root", repos_finds_an_org_by_name_in_the_root},
 };
 
 int main(int count, char **values) {

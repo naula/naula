@@ -93,6 +93,11 @@ static char *ask_git(const char *host) {
 }
 
 const char *cli_credentials_token(cli_credentials *credentials, const char *provider, const char *host) {
+#if defined(NAULA_TEST_HOOKS)
+    if (provider != NULL && strcmp(provider, "forge") == 0) {
+        return cli_test_forge_token();
+    }
+#endif
     const char *asked = provider == NULL ? NULL : credential_host(provider, host);
     if (credentials == NULL || asked == NULL || !is_plain_host(asked)) {
         return NULL;

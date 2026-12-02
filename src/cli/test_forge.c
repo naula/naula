@@ -1,5 +1,6 @@
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "cJSON.h"
@@ -13,7 +14,7 @@
 /**
  * A provider named `forge` whose repositories a test describes in the JSON file `NAULA_TEST_FORGE`: `{ "repos": [
  * { "number", "account", "name", "path", "default_branch"?, "archived"?, "fork_parent"?, "gone"?, "topics"?,
- * "timed_out"?, "contents_forbidden"?, "refuse_rename"?, "topics_shown_for_reads"? } ], "log"?: [] }`, each served from the local git repository at `path`. Every write
+ * "timed_out"?, "contents_forbidden"?, "refuse_rename"?, "topics_shown_for_reads"?, "private"? } ], "log"?: [] }`, each served from the local git repository at `path`. Every write
  * it takes is applied to the file and appended to `log`, and a repo it creates is a bare repository beside the file.
  * It lets a test drive the naula program end to end with no host, and exists only in a test build.
  */
@@ -191,7 +192,6 @@ static naula_status forge_list_repos(void *context, const char *host, const char
                                      naula_repository **out, size_t *count, naula_refusal *refusal) {
     (void)context;
     (void)host;
-    (void)token;
     (void)refusal;
     *out = NULL;
     *count = 0;
@@ -204,7 +204,8 @@ static naula_status forge_list_repos(void *context, const char *host, const char
     const cJSON *repo = NULL;
     cJSON_ArrayForEach(repo, repos_of()) {
         const char *each_account = text_of(repo, "account");
-        if (flag_of(repo, "gone") || each_account == NULL || strcmp(each_account, account) != 0) {
+        if (flag_of(repo, "gone") || each_account == NULL || strcmp(each_account, account) != 0 ||
+            (token == NULL && flag_of(repo, "private"))) {
             continue;
         }
         list[made].size = sizeof list[made];
@@ -513,4 +514,9 @@ int cli_test_forge_repo_for_url(const char *url, char **account, char **name) {
         }
     }
     return 0;
+}
+
+const char *cli_test_forge_token(void) {
+    const char *token = getenv("NAULA_TEST_FORGE_TOKEN");
+    return token == NULL || token[0] == '\0' ? NULL : token;
 }

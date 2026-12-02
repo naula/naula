@@ -131,7 +131,11 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         adoption_required_comes_from_the_declaration
         a_check_without_home_notes_home_unknown
         a_copy_running_the_check_is_noted_not_a_home_and_judged_by_its_own_accounts_org
-        moving_out_of_shared_keeps_the_rule_for_that_push)
+        moving_out_of_shared_keeps_the_rule_for_that_push
+        repos_merges_an_orgs_repos_by_id_across_its_accounts
+        repos_leaves_out_an_account_the_org_does_not_hold
+        repos_lists_a_private_repo_only_with_a_credential_and_marks_it_not_visible
+        repos_finds_an_org_by_name_in_the_root)
     add_test(NAME cli/${name} COMMAND cli_test ${name})
     set_tests_properties(cli/${name} PROPERTIES TIMEOUT 300 ENVIRONMENT "${NAULA_CLI_ENVIRONMENT}")
 endforeach()
