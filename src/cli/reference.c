@@ -79,7 +79,10 @@ static naula_status from_id(const char *text, const char *const *at, size_t at_c
     return parse_places(at, at_count, reference, refusal);
 }
 
-/** The repo.json `id` member of the home, NULL when it states none; the home's file is read on `branch`. */
+/**
+ * The repo.json `id` member of the home, NULL when it states none, as a format 1 file never does: a dependency not yet
+ * adopted still has an id, its history's root. The home's file is read on `branch`.
+ */
 static naula_status stated_id_of(cli_context *context, const naula_place *place, const char *branch, char **stated,
                                  naula_refusal *refusal) {
     uint8_t *bytes = NULL;
@@ -97,6 +100,10 @@ static naula_status stated_id_of(cli_context *context, const naula_place *place,
     file.size = sizeof file;
     status = naula_repo_file_parse(bytes, length, &file, refusal);
     naula_memory_release(bytes);
+    if (status != NAULA_OK && strcmp(refusal->code, "repo-file-format-one") == 0) {
+        naula_repo_file_release(&file);
+        return NAULA_OK;
+    }
     if (status == NAULA_OK && file.id != NULL) {
         *stated = naula_memory_duplicate_text(file.id);
         status = *stated == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;

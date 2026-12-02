@@ -1671,6 +1671,60 @@ static void adopt_proposes_the_fork_exception_on_a_shared_root(void) {
     expect_text(text, wanted, 1, "the stated id");
 }
 
+/** A format 1 file naming no hosts: the home comes from the remote and the name from that home's host. */
+static void adopt_takes_the_home_and_the_name_from_the_remote(void) {
+    start_case();
+    const char *files[] = {"repo.json", "{\"format\":1,\"importName\":\"solo\"}\n", NULL};
+    make_repo("solo", files);
+    serve(701, "alpha", "solo", "solo", NULL);
+    char url[1100];
+    char local[1024];
+    forge_url("solo", url);
+    path_in(local, "solo-local");
+    git(NULL, "clone", "--quiet", url, local, NULL);
+    expect_exit(naula("adopt", "--repo", local, NULL), 0, "adopt a file naming no hosts");
+    char path[1100];
+    char text[TEXT_SIZE];
+    snprintf(path, sizeof path, "%s/repo.json", local);
+    read_text(path, text, sizeof text);
+    expect_text(text, "\"format\": 2", 1, "format 2");
+    expect_text(text, "\"name\": \"solo\"", 1, "the name from the host");
+    expect_text(text, "\"account\": \"alpha\"", 1, "the home from the remote");
+}
+
+/** A dependency whose home still serves format 1 states no id, so its id is its history's root. */
+static void adopt_derives_the_id_of_a_dependency_still_on_format_one(void) {
+    start_case();
+    const char *lib_files[] = {"repo.json", "{\"format\":1,\"importName\":\"lib\"}\n", NULL};
+    make_repo("lib", lib_files);
+    serve(401, "alpha", "lib", "lib", NULL);
+    char lib[1024];
+    char lib_root[65];
+    path_in(lib, "lib");
+    root_commit(lib, lib_root);
+    char file[TEXT_SIZE];
+    snprintf(file, sizeof file,
+             "{\"format\":1,\"importName\":\"app\",\"hosts\":[\"forge:alpha\"],\"dependencies\":["
+             "{\"id\":\"forge:401\",\"importName\":\"lib\",\"commit\":\"%s\"}]}\n",
+             lib_root);
+    const char *app_files[] = {"repo.json", file, NULL};
+    make_repo("app", app_files);
+    serve(501, "alpha", "app", "app", NULL);
+    char url[1100];
+    char local[1024];
+    forge_url("app", url);
+    path_in(local, "app-local");
+    git(NULL, "clone", "--quiet", url, local, NULL);
+    expect_exit(naula("adopt", "--repo", local, NULL), 0, "adopt beside a format 1 dependency");
+    char path[1100];
+    char text[TEXT_SIZE * 2];
+    char wanted[200];
+    snprintf(path, sizeof path, "%s/repo.json", local);
+    read_text(path, text, sizeof text);
+    snprintf(wanted, sizeof wanted, "\"id\": \"git:%s\"", lib_root);
+    expect_text(text, wanted, 1, "the dependency's id from its history");
+}
+
 static void adopt_drops_claims_and_place(void) {
     start_case();
     char local[1024];
@@ -3943,6 +3997,8 @@ static const test_entry tests[] = {
     {"adopt_is_idempotent", adopt_is_idempotent},
     {"adopt_proposes_the_fork_exception_on_a_shared_root", adopt_proposes_the_fork_exception_on_a_shared_root},
     {"adopt_drops_claims_and_place", adopt_drops_claims_and_place},
+    {"adopt_takes_the_home_and_the_name_from_the_remote", adopt_takes_the_home_and_the_name_from_the_remote},
+    {"adopt_derives_the_id_of_a_dependency_still_on_format_one", adopt_derives_the_id_of_a_dependency_still_on_format_one},
     {"new_creates_every_home_and_the_link", new_creates_every_home_and_the_link},
     {"add_writes_id_at_importname_and_commit", add_writes_id_at_importname_and_commit},
     {"reconcile_refuses_a_home_no_held_org_owns", reconcile_refuses_a_home_no_held_org_owns},

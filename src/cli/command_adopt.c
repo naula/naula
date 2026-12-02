@@ -141,12 +141,16 @@ static naula_status take_homes_and_name(adoption *run, naula_refusal *refusal) {
         }
     }
     int from_hosts = run->file.home_count > 0;
+    const char *remote_name = NULL;
     for (size_t index = 0; status == NAULA_OK && !from_hosts && index < found_count; index++) {
         int repeated = 0;
         for (size_t other = 0; other < run->file.home_count; other++) {
             repeated = repeated || same_home(&run->file.homes[other], &found[index]);
         }
         if (!repeated) {
+            if (run->file.home_count == 0) {
+                remote_name = names[index];
+            }
             naula_home copy = found[index];
             memset(&found[index], 0, sizeof found[index]);
             status = add_home(&run->file, &copy);
@@ -157,7 +161,6 @@ static naula_status take_homes_and_name(adoption *run, naula_refusal *refusal) {
                      "no remote of the repo names a home naula knows");
         status = NAULA_REFUSED;
     }
-    const char *remote_name = NULL;
     for (size_t index = 0; status == NAULA_OK && index < found_count && remote_name == NULL; index++) {
         if (run->file.homes[0].kind == NAULA_HOME_PROVIDER && found[index].provider != NULL &&
             strcmp(found[index].provider, run->file.homes[0].provider) == 0 &&
