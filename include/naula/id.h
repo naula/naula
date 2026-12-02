@@ -14,7 +14,8 @@ typedef enum naula_id_kind { NAULA_ID_GIT = 1, NAULA_ID_LOCAL = 2 } naula_id_kin
 
 /**
  * A repo id: `git:<40 or 64 lowercase hex>` or `local:<name>`, then any number of `/<segment>`. `commit` holds the
- * hex of a git id and `local_name` the name of a local one, NULL otherwise. Release it with naula_id_release.
+ * hex of a git id and `local_name` the name of a local one, NULL otherwise. The caller sets `size`; release it with
+ * naula_id_release.
  * First shape ends at `segment_count`.
  */
 typedef struct naula_id {

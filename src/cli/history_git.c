@@ -517,6 +517,8 @@ naula_status cli_history_id(cli_history *history, const char *url, const char *d
 static naula_status id_at_commit(cli_history *history, const fetched_home *home, const char *commit,
                                  const char *stated_id, int *same, const naula_id *wanted, naula_refusal *refusal) {
     naula_id found;
+    memset(&found, 0, sizeof found);
+    found.size = sizeof found;
     naula_status status = naula_git_repository_id(history->scratch[home->format], commit, stated_id, &found, refusal);
     if (status == NAULA_OK) {
         *same = naula_id_compare(&found, wanted) == 0;

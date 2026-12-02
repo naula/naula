@@ -135,10 +135,15 @@ static naula_status holds_the_id(resolver *subject, size_t home, const char *com
     return NAULA_OK;
 }
 
-static naula_status start_at(resolver *subject, const char *commit, size_t holder) {
+static naula_status move_tip(resolver *subject, const char *commit, size_t holder) {
     snprintf(subject->true_tip, sizeof subject->true_tip, "%s", commit);
     subject->holder = holder;
     return NAULA_OK;
+}
+
+static naula_status start_at(resolver *subject, const char *commit, size_t holder, naula_trust_start start) {
+    subject->start = start;
+    return move_tip(subject, commit, holder);
 }
 
 /** The first home of `at` that answers, is no fork of a repo serving the id, and serves the id. */
@@ -163,7 +168,7 @@ static naula_status start_from_first_contact(resolver *subject) {
                                    subject->hex);
         }
         if (ours) {
-            return start_at(subject, home->tip, index);
+            return start_at(subject, home->tip, index, NAULA_START_FIRST_CONTACT);
         }
     }
     return NAULA_OK;
@@ -197,7 +202,7 @@ static naula_status start_from_lineage(resolver *subject) {
     }
     int ours = 0;
     naula_status status = newest == NULL ? NAULA_OK : holds_the_id(subject, newest_holder, newest, &ours);
-    return status != NAULA_OK || !ours ? status : start_at(subject, newest, newest_holder);
+    return status != NAULA_OK || !ours ? status : start_at(subject, newest, newest_holder, NAULA_START_LINEAGE);
 }
 
 naula_status naula_custody_start(resolver *subject, const char *trusted) {
@@ -210,7 +215,7 @@ naula_status naula_custody_start(resolver *subject, const char *trusted) {
         status = holder_of(subject, subject->cache.tip, &holder);
         snprintf(subject->line, sizeof subject->line, "%s", subject->cache.line);
         snprintf(subject->first_root, sizeof subject->first_root, "%s", subject->cache.root);
-        return status == NAULA_OK ? start_at(subject, subject->cache.tip, holder) : status;
+        return status == NAULA_OK ? start_at(subject, subject->cache.tip, holder, NAULA_START_RECORD) : status;
     }
     status = start_from_lineage(subject);
     if (status != NAULA_OK || subject->true_tip[0] != '\0') {
@@ -225,7 +230,7 @@ naula_status naula_custody_start(resolver *subject, const char *trusted) {
         status = holds_the_id(subject, holder, trusted, &ours);
     }
     if (status != NAULA_OK || ours) {
-        return status == NAULA_OK ? start_at(subject, trusted, holder) : status;
+        return status == NAULA_OK ? start_at(subject, trusted, holder, NAULA_START_TRUSTED) : status;
     }
     return start_from_first_contact(subject);
 }
@@ -384,7 +389,7 @@ static naula_status stop_at_divergence(resolver *subject, const size_t *tips, si
                 mark_diverged(subject, tips[left], tips[right], base);
                 mark_diverged(subject, tips[right], tips[left], base);
                 if (base[0] != '\0' && strcmp(base, subject->true_tip) != 0) {
-                    start_at(subject, base, tips[left]);
+                    move_tip(subject, base, tips[left]);
                     snprintf(subject->line, sizeof subject->line, "%s", base);
                     return refresh_set(subject);
                 }
@@ -475,7 +480,7 @@ static naula_status advance(resolver *subject) {
             status = stop_at_divergence(subject, tips, count);
             break;
         }
-        start_at(subject, at(subject, newest)->tip, newest);
+        move_tip(subject, at(subject, newest)->tip, newest);
         snprintf(subject->line, sizeof subject->line, "%s", subject->true_tip);
         status = naula_custody_know_walked(subject, newest);
         if (status == NAULA_OK) {
@@ -553,7 +558,7 @@ static naula_status follow_rewrite(resolver *subject, naula_refusal *refusal) {
     if (!accepted) {
         return refuse_rewrite(subject, tip, refusal);
     }
-    start_at(subject, tip, becomes);
+    move_tip(subject, tip, becomes);
     return refresh_set(subject);
 }
 

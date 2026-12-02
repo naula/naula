@@ -189,6 +189,8 @@ static naula_status parse_id(const char *text, naula_id *id, naula_refusal *refu
 static naula_status hold_org(cli_context *context, sync_model *model, const naula_reference *reference,
                              naula_refusal *refusal) {
     naula_id id;
+    memset(&id, 0, sizeof id);
+    id.size = sizeof id;
     if (reference->id == NULL) {
         naula_refuse(refusal, "org-by-url", "hold the org by its rules repo's id and at",
                      "the root holds an org by the url %s, which naula cannot confirm", reference->url);
@@ -413,6 +415,8 @@ static naula_status add_found_org(sync_model *model, const sync_request *request
         return NAULA_OK;
     }
     naula_id id;
+    memset(&id, 0, sizeof id);
+    id.size = sizeof id;
     char text[80];
     snprintf(text, sizeof text, "git:%s", repo->layout.id.commit);
     naula_status status = parse_id(text, &id, NULL);
@@ -624,6 +628,8 @@ int sync_model_holds(const sync_model *model, const naula_id *id) {
 naula_status sync_gather_extra(cli_context *context, sync_model *model, const naula_reference *reference,
                                naula_refusal *refusal) {
     naula_id id;
+    memset(&id, 0, sizeof id);
+    id.size = sizeof id;
     if (reference->id == NULL || parse_id(reference->id, &id, NULL) != NAULA_OK) {
         naula_refuse(refusal, "extra-by-url", "keep the repo by its id and at, as naula clone writes it",
                      "%s is kept by url, which naula cannot confirm", reference->url == NULL ? "(reference)" : reference->url);
@@ -680,6 +686,7 @@ static naula_status add_checkout(sync_model *model, const char *path) {
     naula_refusal refusal = cli_fresh_refusal();
     sync_checkout found;
     memset(&found, 0, sizeof found);
+    found.id.size = sizeof found.id;
     char *stated = NULL;
     char *file_path = cli_join(path, "repo.json");
     uint8_t *bytes = NULL;

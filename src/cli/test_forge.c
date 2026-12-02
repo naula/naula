@@ -8,6 +8,7 @@
 #include "naula/git.h"
 #include "naula/json.h"
 #include "naula/memory.h"
+#include "shape.h"
 
 /**
  * A provider named `forge` whose repositories a test describes in the JSON file `NAULA_TEST_FORGE`: `{ "repos": [
@@ -66,9 +67,7 @@ static char *clone_url_of(const cJSON *repo) {
 }
 
 static naula_status fill(const cJSON *repo, naula_repository *out) {
-    uint32_t size = out->size;
-    memset(out, 0, sizeof *out);
-    out->size = size;
+    naula_shape_clear(out, sizeof *out);
     out->number = number_of(repo, "number");
     out->fork_parent = number_of(repo, "fork_parent");
     out->archived = flag_of(repo, "archived");
@@ -414,9 +413,7 @@ static naula_status forge_read_metadata(void *context, const char *host, uint64_
     if (repo == NULL) {
         return status;
     }
-    uint32_t size = out->size;
-    memset(out, 0, sizeof *out);
-    out->size = size;
+    naula_shape_clear(out, sizeof *out);
     out->present = NAULA_METADATA_TOPICS;
     const cJSON *topics = topics_hidden_now(repo) ? NULL : cJSON_GetObjectItemCaseSensitive(repo, "topics");
     size_t total = (size_t)cJSON_GetArraySize(topics);

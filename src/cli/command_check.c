@@ -253,6 +253,8 @@ static repo_match compare_unadopted(check_run *run, cli_context *context, const 
         return check_is_unheard(status) ? MATCH_UNHEARD : MATCH_OTHER_REPO;
     }
     naula_id id;
+    memset(&id, 0, sizeof id);
+    id.size = sizeof id;
     char *branch = NULL;
     status = cli_history_id(context->history, repository.clone_url, repository.default_branch, NULL, &id, &branch,
                             &refusal);

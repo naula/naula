@@ -118,6 +118,7 @@ typedef struct resolver {
     char (*verified)[NAULA_COMMIT_SIZE];
     size_t verified_count;
     size_t holder;
+    naula_trust_start start;
     size_t walk_steps;
     admitted_set admitted;
 } resolver;

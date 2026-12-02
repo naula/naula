@@ -13,6 +13,7 @@
 #include "naula/sha256.h"
 #include "naula/repo_file.h"
 #include "resolve_internal.h"
+#include "shape.h"
 
 #define HISTORY_LIMIT 64
 #define HINT_LIMIT 32
@@ -605,6 +606,8 @@ static naula_status local_identity(reconciler *subject, char **branch, naula_ref
         status = NAULA_REFUSED;
     }
     naula_id id;
+    memset(&id, 0, sizeof id);
+    id.size = sizeof id;
     if (status == NAULA_OK) {
         status = naula_git_repository_id(subject->repository, *branch, local.id, &id, refusal);
         naula_repo_file_release(&local);
@@ -915,6 +918,8 @@ static naula_status read_wanted(reconciler *subject, naula_refusal *refusal) {
         status = NAULA_REFUSED;
     }
     naula_id id;
+    memset(&id, 0, sizeof id);
+    id.size = sizeof id;
     if (status == NAULA_OK) {
         status = naula_git_repository_id(subject->repository, subject->tip, subject->file.id, &id, refusal);
     }
@@ -1645,9 +1650,12 @@ static naula_status prepare(reconciler *subject, naula_refusal *refusal) {
 
 naula_status naula_reconcile(naula_session *session, const char *repository, const naula_reconcile_options *options,
                              naula_reconcile_report *report, naula_refusal *refusal) {
-    uint32_t size = report->size;
-    memset(report, 0, sizeof *report);
-    report->size = size;
+    if (report == NULL || report->size < offsetof(naula_reconcile_report, first_failure) + sizeof report->first_failure) {
+        naula_refuse(refusal, "invalid_options", "set size to sizeof(naula_reconcile_report)",
+                     "the report is smaller than its first shape");
+        return NAULA_REFUSED;
+    }
+    naula_shape_clear(report, sizeof *report);
     report->first_failure.size = sizeof report->first_failure;
     if (options != NULL &&
         options->size < offsetof(naula_reconcile_options, accepted_home_count) + sizeof options->accepted_home_count) {

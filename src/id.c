@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "naula/memory.h"
+#include "shape.h"
 
 #define HEX_SHORT 40u
 #define HEX_LONG 64u
@@ -197,11 +198,12 @@ static int fill_head(naula_id *id, const char *text, size_t after_head) {
 naula_status naula_id_parse(const char *text, size_t length, naula_id *id, naula_refusal *refusal) {
     size_t after_head = 0;
     naula_status status;
-    if (id == NULL) {
+    if (id == NULL || id->size < offsetof(naula_id, segment_count) + sizeof id->segment_count) {
+        naula_refuse(refusal, "invalid_id", "set size to sizeof(naula_id)",
+                     "the id struct is smaller than its first shape");
         return NAULA_REFUSED;
     }
-    memset(id, 0, sizeof *id);
-    id->size = (uint32_t)sizeof *id;
+    naula_shape_clear(id, sizeof *id);
     if (text == NULL) {
         return refuse_at(refusal, 0, "an id starts with git: or local:");
     }
@@ -233,8 +235,7 @@ void naula_id_release(naula_id *id) {
     }
     naula_memory_release(id->segments);
     naula_memory_release(id->local_name);
-    memset(id, 0, sizeof *id);
-    id->size = (uint32_t)sizeof *id;
+    naula_shape_clear(id, sizeof *id);
 }
 
 static int sign_of(int difference) {

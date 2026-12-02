@@ -19,6 +19,9 @@ if(NOT EXISTS "${NAULA_CONFORMANCE_DIR}/vectors/standard/identity")
     message(FATAL_ERROR "the conformance kit is missing at ${NAULA_CONFORMANCE_DIR}: check it out at the commit repo.json pins, or set NAULA_CONFORMANCE_DIR")
 endif()
 
+naula_test(shape_test)
+target_link_libraries(shape_test PRIVATE naula_git naula naula_allocator)
+
 naula_test(id_test)
 target_link_libraries(id_test PRIVATE naula naula_allocator_counting)
 target_compile_definitions(id_test PRIVATE NAULA_IDENTITY_VECTORS="${NAULA_CONFORMANCE_DIR}/vectors/standard/identity")
