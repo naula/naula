@@ -318,47 +318,35 @@ static naula_status workflows_at(const char *repository, const char *commit, int
     return status;
 }
 
-static const char *checkout_of(const sync_model *model, const naula_id *id) {
-    for (size_t index = 0; index < model->checkout_count; index++) {
-        if (naula_id_compare(&model->checkouts[index].id, id) == 0) {
-            return model->checkouts[index].path;
+/** Reads the workflows at every ref `lines` names, as ls-remote prints them, in the bare repository `folder`. */
+static naula_status workflows_at_every_ref(const char *folder, char *lines, int *reusable, naula_refusal *refusal) {
+    naula_status status = NAULA_OK;
+    for (char *line = lines; status == NAULA_OK && !*reusable && line != NULL && *line != '\0';) {
+        char *end = strchr(line, '\n');
+        if (end != NULL) {
+            *end = '\0';
         }
+        char *tab = strchr(line, '\t');
+        size_t length = tab == NULL ? 0 : strlen(tab + 1);
+        if (length > 0 && tab[length] == '\r') {
+            tab[length] = '\0';
+        }
+        if (tab != NULL) {
+            status = workflows_at(folder, tab + 1, reusable, refusal);
+        }
+        line = end == NULL ? NULL : end + 1;
     }
-    return NULL;
-}
-
-/** A checkout under the root holding the commit its host serves as the repo numbered `number`'s true tip. */
-static const char *checkout_at_tip(const sync_model *model, const naula_org_move *move, uint64_t number,
-                                   const char **tip) {
-    for (size_t index = 0; index < model->repo_count; index++) {
-        const sync_repo *repo = &model->repos[index];
-        const char *path = number_at_source(repo, move) == number && repo->resolved && repo->resolution.true_tip[0]
-                               ? checkout_of(model, &repo->layout.id)
-                               : NULL;
-        if (path == NULL) {
-            continue;
-        }
-        char object[80];
-        snprintf(object, sizeof object, "%s^{commit}", repo->resolution.true_tip);
-        const char *holds[] = {"cat-file", "-e", object, NULL};
-        naula_run_result result;
-        naula_refusal ignored = cli_fresh_refusal();
-        if (cli_git(path, holds, &result, &ignored) == NAULA_OK) {
-            naula_run_result_release(&result);
-            *tip = repo->resolution.true_tip;
-            return path;
-        }
-    }
-    return NULL;
+    return status;
 }
 
 /**
- * Reads the workflows the repo numbered `number` holds at its default branch on its host, fetched into a folder of
- * naula's cache that is removed again whatever the read found.
+ * Reads the workflows of every branch head and tag the host lists for `listed`, since a caller may pin any of them;
+ * the heads are fetched into a folder of naula's cache that is removed again whatever the read found. A checkout's
+ * unpushed branches are never read, since a caller reaches only what the host serves.
  */
 static naula_status workflows_on_host(cli_context *context, const naula_repository *listed, int *reusable,
                                       naula_refusal *refusal) {
-    if (!cli_clone_url_is_allowed(listed->clone_url) || listed->default_branch == NULL) {
+    if (!cli_clone_url_is_allowed(listed->clone_url)) {
         naula_refuse(refusal, "clone-url-refused", "serve the repo over https",
                      "the host gives %s no clone url naula fetches from", listed->name);
         return NAULA_REFUSED;
@@ -371,24 +359,28 @@ static naula_status workflows_on_host(cli_context *context, const naula_reposito
     if (folder != NULL && cli_exists(folder)) {
         disk_tree_remove(context->cache_directory, below, &reason, &error);
     }
-    char *refspec = cli_format("+refs/heads/%s:refs/heads/read", listed->default_branch);
-    naula_status status = folder == NULL || refspec == NULL ? NAULA_OUT_OF_MEMORY : cli_make_folders(folder, refusal);
+    naula_status status = folder == NULL ? NAULA_OUT_OF_MEMORY : cli_make_folders(folder, refusal);
     naula_run_result result;
+    naula_run_result heads;
+    memset(&heads, 0, sizeof heads);
     const char *init[] = {"init", "--quiet", "--bare", NULL};
+    const char *list[] = {"ls-remote", "--heads", "--tags", "--refs", "--end-of-options", listed->clone_url, NULL};
     const char *fetch[] = {"fetch", "--quiet", "--no-tags", "--depth", "1", "--end-of-options", listed->clone_url,
-                           refspec, NULL};
+                           "+refs/heads/*:refs/heads/*", "+refs/tags/*:refs/tags/*", NULL};
     if (status == NAULA_OK && (status = cli_git(folder, init, &result, refusal)) == NAULA_OK) {
         naula_run_result_release(&result);
-        status = cli_git(folder, fetch, &result, refusal);
+        status = cli_git(folder, list, &heads, refusal);
     }
-    if (status == NAULA_OK) {
+    if (status == NAULA_OK && (status = cli_git(folder, fetch, &result, refusal)) == NAULA_OK) {
         naula_run_result_release(&result);
-        status = workflows_at(folder, "refs/heads/read", reusable, refusal);
+        status = workflows_at_every_ref(folder, heads.output, reusable, refusal);
+    }
+    if (heads.output != NULL) {
+        naula_run_result_release(&heads);
     }
     if (folder != NULL) {
         disk_tree_remove(context->cache_directory, below, &reason, &error);
     }
-    naula_memory_release(refspec);
     naula_memory_release(folder);
     return status;
 }
@@ -405,12 +397,10 @@ static naula_status refuse_unread(naula_refusal *refusal, const char *name, cons
 
 /**
  * The first moving repo consumers reach by a literal, by the rule the per-repo check uses for a rename or transfer: it
- * holds a `workflow_call` workflow. Every moving repo is read at the commit the move carries, from its checkout under
- * the root where that holds the true tip, else from its host, before any write. The `github-gradle` coordinates spec
- * 7.5 also names move to registries in the wave, so only `uses:` is read.
+ * holds a `workflow_call` workflow at any branch head or tag its host serves, all read before any write. The
+ * `github-gradle` coordinates spec 7.5 also names move to registries in the wave, so only `uses:` is read.
  */
-static naula_status find_literal_consumer(cli_context *context, org_moves *planned, const sync_model *model,
-                                          naula_refusal *refusal) {
+static naula_status find_literal_consumer(cli_context *context, org_moves *planned, naula_refusal *refusal) {
     for (size_t index = 0; index < planned->count; index++) {
         const naula_org_move *move = &planned->moves[index];
         for (size_t repo = 0; repo < planned->listed_count[index]; repo++) {
@@ -419,13 +409,9 @@ static naula_status find_literal_consumer(cli_context *context, org_moves *plann
             for (size_t kept = 0; kept < move->repo_count; kept++) {
                 moves = moves || move->numbers[kept] == listed->number;
             }
-            const char *tip = NULL;
-            const char *path = moves ? checkout_at_tip(model, move, listed->number, &tip) : NULL;
             int reusable = 0;
             naula_refusal why = cli_fresh_refusal();
-            naula_status status = !moves        ? NAULA_OK
-                                  : path != NULL ? workflows_at(path, tip, &reusable, &why)
-                                                 : workflows_on_host(context, listed, &reusable, &why);
+            naula_status status = moves ? workflows_on_host(context, listed, &reusable, &why) : NAULA_OK;
             if (status == NAULA_OUT_OF_MEMORY) {
                 return status;
             }
@@ -589,7 +575,7 @@ static naula_status carry_org(cli_context *context, const sync_request *request,
     } else if (status == NAULA_OK) {
         status = list_sources(context, &planned, &model, tip, &refusal);
         if (status == NAULA_OK && naula_org_moves_run_here()) {
-            status = find_literal_consumer(context, &planned, &model, &refusal);
+            status = find_literal_consumer(context, &planned, &refusal);
         }
         if (status == NAULA_REFUSED) {
             status = refuse_org(request, declaring_id, applied->name, &refusal, incomplete);

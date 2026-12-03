@@ -6079,6 +6079,33 @@ static void an_org_rename_removes_the_old_folders_generated_rules(void) {
     expect_output("left-alone", 1, "what stays in the old folder is named");
 }
 
+/**
+ * Callers pin a reusable workflow by any branch or tag: flows holds none on main, one on its branch v1, then, once v1
+ * is gone, one only under its tag t1. Each refuses the move before any write.
+ */
+static void an_org_move_reads_the_workflows_of_every_branch_and_tag(void) {
+    start_case();
+    char root[1024];
+    make_alpha_placed_by_transfer(root);
+    const char *flow_files[] = {"README.md", "flows\n", NULL};
+    make_repo("alpha-flows", flow_files);
+    char flows[1024];
+    path_in(flows, "alpha-flows");
+    git(flows, "checkout", "--quiet", "-b", "v1", NULL);
+    commit_file("alpha-flows", ".github/workflows/call.yml", "on:\n  workflow_call:\njobs: {}\n");
+    git(flows, "checkout", "--quiet", "main", NULL);
+    serve(103, "alpha", "flows", "alpha-flows", NULL);
+    commit_file("alpha-docs", "repo.json", OMEGA_DOCS);
+    naula("sync", "--root", root, "--accept-account", "forge:omega", NULL);
+    expect_output("literal-consumers", 1, "a workflow_call workflow on the branch v1");
+    CHECK(served_as("alpha", "flows") != NULL && served_as("alpha", "docs") != NULL);
+    git(flows, "tag", "t1", "v1", NULL);
+    git(flows, "branch", "--quiet", "-D", "v1", NULL);
+    naula("sync", "--root", root, "--accept-account", "forge:omega", NULL);
+    expect_output("literal-consumers", 1, "a workflow_call workflow under the tag t1 alone");
+    CHECK(served_as("alpha", "flows") != NULL && served_as("alpha", "tool") != NULL);
+}
+
 static void sync_notes_a_misplaced_member(void) {
     start_case();
     char tool_path[1024];
@@ -6337,6 +6364,7 @@ static const test_entry tests[] = {
     {"a_journalled_move_stops_when_the_true_tip_no_longer_asks_for_it", a_journalled_move_stops_when_the_true_tip_no_longer_asks_for_it},
     {"an_org_change_beyond_the_move_limit_refuses_before_any_write", an_org_change_beyond_the_move_limit_refuses_before_any_write},
     {"an_org_rename_removes_the_old_folders_generated_rules", an_org_rename_removes_the_old_folders_generated_rules},
+    {"an_org_move_reads_the_workflows_of_every_branch_and_tag", an_org_move_reads_the_workflows_of_every_branch_and_tag},
 };
 
 int main(int count, char **values) {
