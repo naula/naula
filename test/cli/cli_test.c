@@ -929,6 +929,117 @@ static void sync_resumes_a_move_with_its_memory_bank(void) {
     check_text(name, key, "the memory bank follows the resumed move");
 }
 
+static void names_in(const char *root, const char *below, char *out, size_t capacity);
+
+/** Makes a memory bank for the checkout at `relative` below `root`, as a session there would have. */
+static void bank_for(const char *banks, const char *root, const char *relative) {
+    char path[1300];
+    char key[400];
+    char bank[1800];
+    snprintf(path, sizeof path, "%s/%s", root, relative);
+    naula_memory_bank_key(path, key, sizeof key);
+    snprintf(bank, sizeof bank, "%s/%s", banks, key);
+    make_folder(bank);
+}
+
+static int has_bank_for(const char *banks, const char *root, const char *relative) {
+    char path[1300];
+    char key[400];
+    char bank[1800];
+    snprintf(path, sizeof path, "%s/%s", root, relative);
+    naula_memory_bank_key(path, key, sizeof key);
+    snprintf(bank, sizeof bank, "%s/%s", banks, key);
+    return exists(bank);
+}
+
+static int file_holds_text(const char *path, const char *text) {
+    uint8_t *bytes = NULL;
+    size_t length = 0;
+    unsigned long error = 0;
+    int holds = 0;
+    if (disk_file_read(path, &bytes, &length, &error) == NAULA_OK && bytes != NULL) {
+        char *terminated = naula_memory_allocate(length + 1);
+        if (terminated != NULL) {
+            memcpy(terminated, bytes, length);
+            terminated[length] = '\0';
+            holds = strstr(terminated, text) != NULL;
+        }
+        naula_memory_release(terminated);
+    }
+    naula_memory_release(bytes);
+    return holds;
+}
+
+/** Whether a journal `names` lists, one name a line, holds `text`. */
+static int journal_holds(const char *root, const char *names, const char *text) {
+    for (const char *line = names; *line != '\0';) {
+        size_t length = strcspn(line, "\n");
+        char path[1600];
+        snprintf(path, sizeof path, "%s/.naula-journal/%.*s", root, (int)length, line);
+        if (file_holds_text(path, text)) {
+            return 1;
+        }
+        line += length + (line[length] == '\n' ? 1 : 0);
+    }
+    return 0;
+}
+
+/**
+ * beta, held beside the top org, is renamed delta: its folder, unlike the top org's, is its own, so the rename moves
+ * it, journalled, and the memory banks of the checkouts inside follow them.
+ */
+static void the_org_folder_moves_journalled_with_its_memory_banks(void) {
+    start_case();
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    char beta_docs[65];
+    char root[1024];
+    char banks[1024];
+    char app_before[128];
+    char app_after[128];
+    char docs_before[128];
+    char docs_after[128];
+    make_orgs(alpha, beta_app, gamma);
+    char docs_path[1024];
+    path_in(docs_path, "beta-docs");
+    root_commit(docs_path, beta_docs);
+    init_root(root);
+    expect_exit(naula("hold", "forge:201", "--root", root, NULL), 0, "hold beta");
+    path_in(banks, "banks");
+    checkout_of(beta_app, app_before, "beta");
+    checkout_of(beta_docs, docs_before, "beta");
+    checkout_of(beta_app, app_after, "delta");
+    checkout_of(beta_docs, docs_after, "delta");
+    bank_for(banks, root, app_before);
+    bank_for(banks, root, docs_before);
+    static char journals_before[TEXT_SIZE];
+    static char journals_after[TEXT_SIZE];
+    names_in(root, ".naula-journal", journals_before, sizeof journals_before);
+    char renamed[TEXT_SIZE];
+    snprintf(renamed, sizeof renamed,
+             "{\"format\":2,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
+             "\"beta\"}],\"org\":{\"name\":\"delta\",\"parent\":{\"id\":\"git:%s\",\"at\":[\"forge:101\"]},"
+             "\"accounts\":[{\"provider\":\"forge\",\"account\":\"beta\"}],\"rules\":\"RULES.md\"}}\n",
+             alpha);
+    commit_file("beta-docs", "repo.json", renamed);
+    expect_exit(naula("sync", "--root", root, "--accept-org", "beta", NULL), 0, "the rename accepted");
+    expect_path(root, app_after, 0, "the app checkout under delta");
+    expect_path(root, docs_after, 0, "the docs checkout under delta");
+    expect_absent(root, app_before, "no app checkout left under beta");
+    expect_absent(root, docs_before, "no docs checkout left under beta");
+    expect_absent(root, "beta/app", "no app link left under beta");
+    expect_absent(root, "beta/docs", "no docs link left under beta");
+    names_in(root, ".naula-journal", journals_after, sizeof journals_after);
+    CHECK(strcmp(journals_after, journals_before) != 0);
+    char move[3000];
+    snprintf(move, sizeof move, "\"kind\":4,\"path\":\"%s/%s\",\"target\":\"%s/%s\"", root, app_before, root,
+             app_after);
+    CHECK(journal_holds(root, journals_after, move));
+    CHECK(has_bank_for(banks, root, app_after) && has_bank_for(banks, root, docs_after));
+    CHECK(!has_bank_for(banks, root, app_before) && !has_bank_for(banks, root, docs_before));
+}
+
 static void init_and_sync_take_a_root_with_a_trailing_separator(void) {
     start_case();
     char alpha[65];
@@ -5872,6 +5983,7 @@ static const test_entry tests[] = {
     {"check_reads_a_repo_in_a_folder_named_outside_the_code_page",
      check_reads_a_repo_in_a_folder_named_outside_the_code_page},
     {"sync_resumes_a_move_with_its_memory_bank", sync_resumes_a_move_with_its_memory_bank},
+    {"the_org_folder_moves_journalled_with_its_memory_banks", the_org_folder_moves_journalled_with_its_memory_banks},
     {"check_counts_an_unheard_home_as_unverifiable", check_counts_an_unheard_home_as_unverifiable},
     {"sync_skips_a_fork_whose_parent_serves_its_id", sync_skips_a_fork_whose_parent_serves_its_id},
     {"sync_keeps_our_repo_when_a_stated_home_holds_another_repo", sync_keeps_our_repo_when_a_stated_home_holds_another_repo},
