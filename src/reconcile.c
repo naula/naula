@@ -962,6 +962,32 @@ static naula_status resolve_true_tip(reconciler *subject, naula_refusal *refusal
     return status == NAULA_OK ? serve_from_the_true_tip(subject, refusal) : status;
 }
 
+/** The homes a true file that states none has in its org, from the account serving it (spec 8.2.1). */
+static naula_status derive_wanted_homes(reconciler *subject, naula_refusal *refusal) {
+    const naula_reconcile_options *options = subject->options;
+    if (options == NULL ||
+        options->size < offsetof(naula_reconcile_options, derive_homes) + sizeof options->derive_homes ||
+        options->derive_homes == NULL || subject->serving.repository.account == NULL) {
+        return NAULA_OK;
+    }
+    naula_home served;
+    memset(&served, 0, sizeof served);
+    served.size = sizeof served;
+    served.kind = NAULA_HOME_PROVIDER;
+    served.provider = subject->serving_word;
+    served.host = subject->serving_host;
+    served.account = subject->serving.repository.account;
+    naula_home *homes = NULL;
+    size_t count = 0;
+    naula_status status = options->derive_homes(options->context, subject->id_text, &subject->file, &served, &homes, &count,
+                                                 refusal);
+    if (status == NAULA_OK) {
+        subject->file.homes = homes;
+        subject->file.home_count = count;
+    }
+    return status;
+}
+
 /** Fetches the serving home's working branch into the checkout and reads the file its tip holds. */
 static naula_status read_wanted(reconciler *subject, naula_refusal *refusal) {
     const char *url = subject->serving.repository.clone_url;
@@ -998,6 +1024,9 @@ static naula_status read_wanted(reconciler *subject, naula_refusal *refusal) {
         naula_refuse(refusal, "true-file-invalid", "push a valid repo.json of format 2 through the helper",
                      "the true tip holds no valid repo.json of format 2");
         status = NAULA_REFUSED;
+    }
+    if (status == NAULA_OK && subject->file.home_count == 0) {
+        status = derive_wanted_homes(subject, refusal);
     }
     naula_id id;
     memset(&id, 0, sizeof id);

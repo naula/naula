@@ -6,6 +6,7 @@
 #include "naula/git.h"
 #include "naula/memory.h"
 #include "repo_file_internal.h"
+#include "sync_internal.h"
 
 #define REMOTE_LIMIT 16
 #define LINE_LIMIT 100000
@@ -19,6 +20,7 @@ typedef struct adoption {
     cli_context context;
     int context_open;
     uint64_t first_number;
+    naula_home first_home;
 } adoption;
 
 /** A remote's account and name, from the host its url names; the test build also knows its own forge. */
@@ -495,6 +497,20 @@ static naula_status leave_out_derivable(adoption *run, naula_refusal *refusal) {
     return status == NAULA_OK ? leave_out_derivable_homes(run) : status;
 }
 
+static naula_status copy_home(const naula_home *from, naula_home *to) {
+    memset(to, 0, sizeof *to);
+    to->size = sizeof *to;
+    to->kind = from->kind;
+    const char *const texts[] = {from->provider, from->host, from->account, from->domain, from->url};
+    char **copies[] = {&to->provider, &to->host, &to->account, &to->domain, &to->url};
+    for (size_t index = 0; index < 5; index++) {
+        if (texts[index] != NULL && (*copies[index] = naula_memory_duplicate_text(texts[index])) == NULL) {
+            return NAULA_OUT_OF_MEMORY;
+        }
+    }
+    return NAULA_OK;
+}
+
 static naula_status convert(adoption *run, naula_refusal *refusal) {
     naula_status status = cli_context_open(run->arguments, &run->context, refusal);
     run->context_open = status == NAULA_OK;
@@ -503,6 +519,9 @@ static naula_status convert(adoption *run, naula_refusal *refusal) {
     }
     if (status == NAULA_OK) {
         status = take_homes_and_name(run, refusal);
+    }
+    if (status == NAULA_OK && run->file.home_count > 0) {
+        status = copy_home(&run->file.homes[0], &run->first_home);
     }
     for (size_t index = 0; status == NAULA_OK && index < run->file.dependency_count; index++) {
         status = convert_dependency(run, &run->file.dependencies[index], refusal);
@@ -554,9 +573,92 @@ static naula_status read_existing(adoption *run, int *adopted, naula_refusal *re
  * `naula adopt`: writes repo.json format 2 in the working tree and commits nothing. A file already in format 2 is
  * only written again in its canonical form, so a second run changes no byte.
  */
+/** Refuses `org-change-pending` while the org whose members list would change waits on an org change (spec 7.6). */
+static naula_status refuse_a_pending_org(adoption *run, const char *root, const char *declaring_id,
+                                         naula_refusal *refusal) {
+    sync_request request;
+    memset(&request, 0, sizeof request);
+    request.root_file.size = sizeof request.root_file;
+    request.root = naula_memory_duplicate_text(root);
+    naula_status status = request.root == NULL ? NAULA_OUT_OF_MEMORY
+                                               : naula_root_file_read(root, &request.root_file, refusal);
+    sync_gate *gate = NULL;
+    if (status == NAULA_OK) {
+        status = sync_gate_open(&run->context, &request, stdout, &gate, refusal);
+    }
+    if (status == NAULA_OK && sync_gate_pending(gate, declaring_id)) {
+        naula_refuse(refusal, "org-change-pending", "sign the org change, or run naula sync --accept-org <org> first",
+                     "the org declared by %s waits on an org change, so its members list is not changed", declaring_id);
+        status = NAULA_REFUSED;
+    }
+    sync_gate_release(gate);
+    sync_request_release(&request);
+    return status;
+}
+
+/**
+ * `naula adopt <sub-org>`: the repo is that sub-org's, so its id goes on the `members` list of the org holding its home's
+ * account, committed to that org's declaring repo in the root through naula org commit's path (spec 8.2.1 rule 2).
+ */
+static naula_status list_in_suborg(adoption *run, const char *suborg, naula_refusal *refusal) {
+    const naula_home *home = run->first_home.provider != NULL ? &run->first_home
+                             : run->file.home_count > 0         ? &run->file.homes[0]
+                                                                : NULL;
+    if (home == NULL) {
+        naula_refuse(refusal, "adopt-home-unknown", "state the repo's homes, or adopt it from a clone of its home",
+                     "no home tells which org's members list the repo goes on");
+        return NAULA_REFUSED;
+    }
+    naula_status status = NAULA_OK;
+    if (!run->context_open) {
+        status = cli_context_open(run->arguments, &run->context, refusal);
+        run->context_open = status == NAULA_OK;
+    }
+    if (status == NAULA_OK && run->root[0] == 0) {
+        status = naula_git_first_parent_root(run->repository, run->branch, run->root, refusal);
+    }
+    char *root = NULL;
+    if (status == NAULA_OK) {
+        root = run->arguments->root != NULL ? cli_absolute_path(run->arguments->root) : NULL;
+        if (root == NULL) {
+            status = sync_find_root_above(run->repository, &root);
+        }
+        if (status == NAULA_OK && root == NULL) {
+            naula_refuse(refusal, "root-unknown", "adopt the repo from inside a root, or name it with --root",
+                         "no root holds %s", run->repository);
+            status = NAULA_REFUSED;
+        }
+    }
+    cli_org_chain orgs;
+    memset(&orgs, 0, sizeof orgs);
+    if (status == NAULA_OK) {
+        status = cli_org_of_account(&run->context, home, &orgs);
+    }
+    if (status == NAULA_OK && (orgs.chain.level_count == 0 || orgs.declaring_id[0] == 0)) {
+        naula_refuse(refusal, "org-unresolved", "hold the org of the repo's home in the root first",
+                     "no org of the root holds the account the repo's home sits in");
+        status = NAULA_REFUSED;
+    }
+    char id[80];
+    snprintf(id, sizeof id, "%s", run->file.id != NULL ? run->file.id : "");
+    if (id[0] == 0) {
+        snprintf(id, sizeof id, "git:%s", run->root);
+    }
+    if (status == NAULA_OK) {
+        status = refuse_a_pending_org(run, root, orgs.declaring_id, refusal);
+    }
+    if (status == NAULA_OK) {
+        status = cli_org_commit(root, orgs.declaring_id, orgs.chain.levels[0]->name, suborg, id, refusal);
+    }
+    cli_org_chain_release(&orgs);
+    naula_memory_release(root);
+    return status;
+}
+
 int cli_command_adopt(int count, char **values) {
     cli_arguments arguments;
-    if (!cli_parse_arguments("adopt", count, values, CLI_ALLOW_REPO | CLI_ALLOW_FORK_ID, 0, 0, &arguments)) {
+    if (!cli_parse_arguments("adopt", count, values, CLI_ALLOW_REPO | CLI_ALLOW_ROOT | CLI_ALLOW_FORK_ID, 0, 1,
+                             &arguments)) {
         return CLI_USAGE;
     }
     if (arguments.fork_id != NULL && !repo_file_is_commit(arguments.fork_id)) {
@@ -587,11 +689,15 @@ int cli_command_adopt(int count, char **values) {
     if (status == NAULA_OK) {
         printf("%s repo.json\n", changed ? "wrote" : "kept");
     }
+    if (status == NAULA_OK && arguments.positional_count == 1) {
+        status = list_in_suborg(&run, arguments.positional[0], &refusal);
+    }
     if (run.context_open) {
         cli_print_questions(&run.context);
         cli_context_close(&run.context);
     }
     naula_repo_file_release(&run.file);
+    naula_home_release(&run.first_home);
     naula_memory_release(run.branch);
     naula_memory_release(run.repository);
     return status == NAULA_OK ? CLI_DONE : cli_refused(status, &refusal);

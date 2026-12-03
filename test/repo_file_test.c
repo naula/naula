@@ -24,7 +24,8 @@ static const char *const VALID_FIXTURES[] = {"valid",           "valid-fork",
                                              "url-dependency",  "valid-member-of",
                                              "derived-homes",   "derived-import-name",
                                              "org-registries",  "rules-in-another-repo",
-                                             "org-account-defaulted", "dependency-without-import-name"};
+                                             "org-account-defaulted", "dependency-without-import-name",
+                                             "suborg-in-parent"};
 #define VALID_FIXTURE_COUNT (sizeof VALID_FIXTURES / sizeof VALID_FIXTURES[0])
 
 typedef struct file_bytes {
@@ -643,9 +644,17 @@ static int same_placements(const naula_org_declaration *left, const naula_org_de
     const naula_placement *left_placements = naula_org_placements(left, &left_count);
     const naula_placement *right_placements = naula_org_placements(right, &right_count);
     for (size_t index = 0; left_count == right_count && index < left_count; index++) {
-        if (left_placements[index].account_stated != right_placements[index].account_stated) {
+        if (left_placements[index].account_stated != right_placements[index].account_stated ||
+            left_placements[index].in_parent != right_placements[index].in_parent) {
             return 0;
         }
+    }
+    size_t left_members = 0;
+    size_t right_members = 0;
+    char *const *left_ids = naula_org_members(left, &left_members);
+    char *const *right_ids = naula_org_members(right, &right_members);
+    if (left_members != right_members || !same_texts(left_ids, right_ids, left_members)) {
+        return 0;
     }
     const naula_reference *left_rules = naula_org_rules_repo(left);
     const naula_reference *right_rules = naula_org_rules_repo(right);

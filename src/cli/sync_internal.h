@@ -2,21 +2,35 @@
 #define NAULA_CLI_SYNC_INTERNAL_H
 
 #include <stddef.h>
+#include <stdio.h>
 
 #include "cli.h"
 #include "naula/layout.h"
 #include "naula/layout_apply.h"
 
+typedef struct sync_gate sync_gate;
+
+/**
+ * sync_request's `trust_first_use`: none, the one org `trusted_org` names when the root has no applied state of it
+ * (`naula hold` adding it), or every org of a new root (`naula init`).
+ */
+#define SYNC_TRUST_NONE 0
+#define SYNC_TRUST_UNKNOWN_ORGS 1
+#define SYNC_TRUST_NEW_ROOT 2
+
 /**
  * What one layout command asks of a root: the root, what `.naula.json` holds once the command is done, whether the
- * command changed that, and the org whose missing repos are cloned (NULL for all). With `relink_only` the run moves no
- * checkout, resumes no journal, clones nothing and removes no clone, except that it clones the missing repos and
- * removes the clean archived clones of the org `relink_org` names, when it names one.
+ * command changed that, whether it records the applied org state of an org it lays out first (`trust_first_use`), the
+ * org whose missing repos are cloned (NULL for all), and the org change gate's judgement while a sync runs it. With
+ * `relink_only` the run moves no checkout, resumes no journal, clones nothing and removes no clone, except that it
+ * clones the missing repos and removes the clean archived clones of the org `relink_org` names, when it names one.
  */
 typedef struct sync_request {
     char *root;
     naula_root_file root_file;
     int write_root_file;
+    int trust_first_use;
+    const char *trusted_org;
     const char *org_filter;
     const naula_reference *clone;
     int plan_only;
@@ -28,6 +42,7 @@ typedef struct sync_request {
     char **rules_files;
     char **rules_contents;
     size_t rules_file_count;
+    sync_gate *gate;
 } sync_request;
 
 /**
@@ -179,5 +194,60 @@ naula_status sync_open_root(const cli_arguments *arguments, cli_context *context
 /** The name of the org the repo `reference` names declares, refused `not-an-org` for a repo that declares none. */
 naula_status sync_org_name(cli_context *context, const naula_reference *reference, char **name,
                            naula_refusal *refusal);
+
+/** The checkout under `root` of the repo `id_text` (`git:<hex>`) names, by its history; NAULA_NOT_FOUND for none. */
+naula_status sync_find_checkout(const char *root, const char *id_text, char **path);
+
+/**
+ * Runs the org change gate (spec 7.6) for every org the root holds by reference whose declaring repo it holds a
+ * checkout of, the true tip fetched into that checkout, and prints each outcome: `org-change-pending` with why, or what
+ * applies. `--accept-org <org>` accepts one. Outcomes are written to `say`: the helper names stderr, since its stdout
+ * is git's. Release with sync_gate_release.
+ */
+naula_status sync_gate_open(cli_context *context, const sync_request *request, FILE *say, sync_gate **gate,
+                            naula_refusal *refusal);
+
+/**
+ * Judges the org the declaring repo `id` declares, from `resolution`, unless the gate judged it already: how the gate
+ * reaches a sub-org with a declaring repo of its own, found in a held account.
+ */
+naula_status sync_gate_judge(cli_context *context, const sync_request *request, sync_gate *gate, const char *id,
+                             const naula_resolution *resolution, naula_refusal *refusal);
+
+/**
+ * The declaration the root works from for the org `declaring_id` declares: `tip` while its change applies, else the
+ * applied state's gated members beside the tip's ungated ones (spec 7.6), or nothing held where no applied state can be
+ * read.
+ */
+const naula_org_declaration *sync_gate_declaration(const sync_gate *gate, const char *declaring_id,
+                                                   const naula_org_declaration *tip);
+
+/**
+ * The declaration a pending org is held to, its declaring repo's file at the applied state (NULL where it cannot be
+ * read), with `pending` set; NULL and 0 for an org whose change applies.
+ */
+const naula_org_declaration *sync_gate_applied(const sync_gate *gate, const char *declaring_id, int *pending);
+
+int sync_gate_any_pending(const sync_gate *gate);
+
+/** Records the true tip of every org whose change applied, once the run's writes are done. */
+naula_status sync_gate_record(sync_gate *gate, const sync_request *request, naula_refusal *refusal);
+
+/** Whether the org `declaring_id` declares waits on an org change this run. */
+int sync_gate_pending(const sync_gate *gate, const char *declaring_id);
+
+void sync_gate_release(sync_gate *gate);
+
+/** Refuses `org-commit-unclean` before anything is made when a members commit could not sign the id alone. */
+naula_status cli_org_commit_ready(const char *root, const char *declaring_id, naula_refusal *refusal);
+
+/**
+ * `naula org commit`'s path, the only writer of the `Naula-Org` trailer (spec 7.6): commits the declaring repo
+ * `declaring_id`'s repo.json in its checkout under `root`, signed, onto its working branch, refusing a change outside
+ * its `org` member. With `member_id` it first adds that id to the `members` of the sub-org `suborg`. `naula new` and
+ * `naula adopt` in a sub-org call it for the id they add.
+ */
+naula_status cli_org_commit(const char *root, const char *declaring_id, const char *org_name, const char *suborg,
+                            const char *member_id, naula_refusal *refusal);
 
 #endif

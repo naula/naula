@@ -422,6 +422,12 @@ static void release_org_members(naula_org_declaration *org) {
             naula_memory_release(org->rules_repo);
         }
     }
+    if (org->size >= offsetof(naula_org_declaration, member_count) + sizeof org->member_count) {
+        for (size_t index = 0; index < org->member_count; index++) {
+            naula_memory_release(org->members[index]);
+        }
+        naula_memory_release(org->members);
+    }
 }
 
 static int carries_appended_members(const naula_org_declaration *org) {
@@ -443,6 +449,12 @@ const char *naula_org_registry_maven(const naula_org_declaration *org) {
 
 const naula_reference *naula_org_rules_repo(const naula_org_declaration *org) {
     return carries_appended_members(org) ? org->rules_repo : NULL;
+}
+
+char *const *naula_org_members(const naula_org_declaration *org, size_t *count) {
+    int carries = org != NULL && org->size >= offsetof(naula_org_declaration, member_count) + sizeof org->member_count;
+    *count = carries ? org->member_count : 0;
+    return *count == 0 ? NULL : org->members;
 }
 
 int naula_org_adoption_required(const naula_org_declaration *org) {

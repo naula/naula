@@ -36,7 +36,7 @@ foreach(config IN ITEMS gitconfig .gitconfig)
     file(WRITE "${NAULA_CLI_HOME}/${config}"
         "[core]\n\tlongpaths = true\n[init]\n\tdefaultBranch = main\n[user]\n\tname = Fixture\n\temail = fixture@example.invalid\n")
 endforeach()
-set(NAULA_CLI_ENVIRONMENT "HOME=${NAULA_CLI_HOME};USERPROFILE=${NAULA_CLI_HOME};XDG_CONFIG_HOME=${NAULA_CLI_HOME}/xdg;GIT_CONFIG_GLOBAL=${NAULA_CLI_HOME}/gitconfig;GIT_CONFIG_NOSYSTEM=1")
+set(NAULA_CLI_ENVIRONMENT "NAULA_SECRETS=${CMAKE_CURRENT_BINARY_DIR}/secrets;HOME=${NAULA_CLI_HOME};USERPROFILE=${NAULA_CLI_HOME};XDG_CONFIG_HOME=${NAULA_CLI_HOME}/xdg;GIT_CONFIG_GLOBAL=${NAULA_CLI_HOME}/gitconfig;GIT_CONFIG_NOSYSTEM=1")
 
 foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_and_prints_the_line
         check_warns_on_a_url_dependency check_refuses_an_owner_repo_literal_outside_exempt_places
@@ -158,7 +158,40 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         repos_merges_an_orgs_repos_by_id_across_its_accounts
         repos_leaves_out_an_account_the_org_does_not_hold
         repos_lists_a_private_repo_only_with_a_credential_and_marks_it_not_visible
-        repos_finds_an_org_by_name_in_the_root)
+        repos_finds_an_org_by_name_in_the_root
+        init_records_the_laid_out_tip_as_applied_and_prints_it
+        only_naula_org_commit_writes_the_trailer
+        new_in_a_suborg_commits_its_id_to_members
+        sync_adds_a_repo_found_in_the_suborgs_own_account_to_members
+        a_scheduled_sync_never_signs_or_commits
+        writes_target_only_homes_admitted_under_the_applied_state
+        create_into_a_parent_placement_needs_no_acceptance
+        check_takes_a_members_suborg_naming_and_its_shared_names
+        a_rules_change_is_gated_and_local
+        the_gate_judges_a_suborg_declared_by_its_own_repo
+        a_declaring_repo_without_a_checkout_is_still_judged
+        an_unfetchable_declaring_repo_refuses_the_run
+        the_secrets_place_is_private
+        adopt_in_a_suborg_commits_its_id_to_members
+        two_homes_of_one_true_version_in_a_shared_account_are_one_repo_never_contested
+        a_member_of_a_parent_placed_suborg_is_laid_out_in_its_folder
+        a_pending_org_with_projects_and_naming_is_laid_out
+        an_unsigned_hold_never_widens_the_push_half
+        new_refuses_while_its_org_change_waits
+        a_members_change_never_moves_a_served_repo
+        an_aliased_root_never_re_trusts_a_pending_change
+        an_unreadable_applied_state_refuses
+        a_members_commit_signs_only_the_id
+        a_tip_moving_after_the_gate_is_never_applied_unjudged
+        a_members_id_two_repos_share_is_contested_in_check
+        a_relative_secrets_place_is_refused
+        accept_org_names_the_applied_org
+        a_root_reached_by_another_spelling_keeps_its_applied_state
+        hold_trusts_only_the_org_it_adds
+        a_missing_applied_state_refuses_and_removes_nothing
+        the_true_tip_must_be_on_the_fetched_working_branch
+        init_through_an_alias_records_the_root_it_made a_rewritten_declaring_history_is_named_rewritten
+        sync_notes_a_misplaced_member)
     add_test(NAME cli/${name} COMMAND cli_test ${name})
     set_tests_properties(cli/${name} PROPERTIES TIMEOUT 300 ENVIRONMENT "${NAULA_CLI_ENVIRONMENT}")
 endforeach()

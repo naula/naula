@@ -33,26 +33,46 @@ naula_status helper_open_request(const char *root, sync_request *request, naula_
 }
 
 /**
- * The hosts brought to the true version's repo.json with the rules naula sync uses: an account an org of the root holds,
- * or one an earlier run accepted, is written to; the helper accepts none itself, so anything else is a warning naming
- * the naula sync that would accept it.
+ * The hosts brought to the true version's repo.json with the rules naula sync uses: an account an org of the root
+ * holds, or one an earlier run accepted, is written to; the helper accepts none itself, so anything else is a warning
+ * naming the naula sync that would accept it. The org change gate runs first, as at every naula sync.
  */
 static void reconcile(helper *session, const char *root) {
     naula_refusal refusal = cli_fresh_refusal();
     sync_request request;
     sync_held *held = NULL;
     int opened = root != NULL && helper_open_request(root, &request, &refusal) == NAULA_OK;
+    sync_gate *gate = NULL;
+    if (root != NULL && (!opened || sync_gate_open(&session->context, &request, stderr, &gate, &refusal) != NAULA_OK)) {
+        warn(&refusal);
+        fputs("naula: warning org-gate-unread: the org change gate could not judge the root's orgs, so the helper "
+              "writes to no home\n",
+              stderr);
+        sync_gate_release(gate);
+        if (opened) {
+            sync_request_release(&request);
+        }
+        return;
+    }
     if (opened) {
+        request.gate = gate;
         held = sync_held_gather(&session->context, &request);
     }
     size_t held_count = 0;
     const naula_home *homes = held == NULL ? NULL : sync_held_homes(held, &held_count);
     naula_reconcile_report report;
     const char *repository = session->work_tree != NULL ? session->work_tree : session->git_dir;
+    session->context.org_change_pending = sync_gate_any_pending(gate);
+    session->context.gate = gate;
     if (cli_reconcile(&session->context, repository, homes, held_count, &report, &refusal) != NAULA_OK) {
         warn(&refusal);
+    } else if (opened && sync_gate_record(gate, &request, &refusal) != NAULA_OK) {
+        warn(&refusal);
     }
+    session->context.gate = NULL;
+    session->context.org_change_pending = 0;
     sync_held_release(held);
+    sync_gate_release(gate);
     if (opened) {
         sync_request_release(&request);
     }

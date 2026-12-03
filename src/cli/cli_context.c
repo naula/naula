@@ -1,6 +1,15 @@
+#if !defined(_WIN32)
+#define _POSIX_C_SOURCE 200809L
+#endif
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+#if !defined(_WIN32)
+#include <errno.h>
+#include <sys/stat.h>
+#endif
 
 #include "cli.h"
 #include "disk.h"
@@ -28,6 +37,141 @@ static char *cache_directory(void) {
 #endif
     naula_memory_release(base);
     return folder;
+}
+
+static int is_absolute_path(const char *path) {
+#if defined(_WIN32)
+    int drive = ((path[0] >= 'A' && path[0] <= 'Z') || (path[0] >= 'a' && path[0] <= 'z')) && path[1] == ':' &&
+                (path[2] == '/' || path[2] == '\\');
+    return drive || ((path[0] == '/' || path[0] == '\\') && (path[1] == '/' || path[1] == '\\'));
+#else
+    return path[0] == '/';
+#endif
+}
+
+/** An environment variable naming a folder, taken only when it is absolute, as spisor's places take theirs. */
+static char *absolute_environment(const char *name) {
+    char *value = cli_environment(name);
+    if (value != NULL && !is_absolute_path(value)) {
+        naula_memory_release(value);
+        return NULL;
+    }
+    return value;
+}
+
+char *cli_secrets_place(void) {
+    char *named = absolute_environment("NAULA_SECRETS");
+    if (named != NULL) {
+        char *absolute = cli_absolute_path(named);
+        naula_memory_release(named);
+        return absolute;
+    }
+#if defined(_WIN32)
+    char *base = absolute_environment("LOCALAPPDATA");
+    char *folder = base == NULL ? NULL : cli_join(base, "naula");
+#elif defined(__APPLE__)
+    char *base = absolute_environment("HOME");
+    char *folder = base == NULL ? NULL : cli_join(base, "Library/Application Support/naula");
+#else
+    char *base = absolute_environment("XDG_STATE_HOME");
+    char *folder = base == NULL ? NULL : cli_join(base, "naula");
+    if (base == NULL) {
+        base = absolute_environment("HOME");
+        folder = base == NULL ? NULL : cli_join(base, ".local/state/naula");
+    }
+#endif
+    naula_memory_release(base);
+    return folder;
+}
+
+static naula_status refuse_unsafe(const char *path, const char *why, naula_refusal *refusal) {
+    naula_refuse(refusal, "secrets-place-unsafe", "make the folder readable by you alone (chmod 700), or name another "
+                                                  "with NAULA_SECRETS",
+                 "the secrets place %s %s", path, why);
+    return NAULA_REFUSED;
+}
+
+/**
+ * The secrets place as runtime's places makes it: on POSIX a folder of mode 0700, one already there refused while
+ * anyone but its owner may read it; on Windows the ACL its parent passes on, which under %LOCALAPPDATA% admits only
+ * the user (with SYSTEM and administrators), and a folder NAULA_SECRETS names keeps the ACL its owner chose.
+ */
+static naula_status make_private_folder(const char *path, naula_refusal *refusal) {
+#if defined(_WIN32)
+    return cli_make_folders(path, refusal);
+#else
+    struct stat facts;
+    if (lstat(path, &facts) != 0) {
+        char *parent = naula_memory_duplicate_text(path);
+        char *slash = parent == NULL ? NULL : strrchr(parent, '/');
+        if (parent == NULL) {
+            return NAULA_OUT_OF_MEMORY;
+        }
+        naula_status status = NAULA_OK;
+        if (slash != NULL && slash != parent) {
+            *slash = 0;
+            status = cli_make_folders(parent, refusal);
+        }
+        naula_memory_release(parent);
+        if (status != NAULA_OK) {
+            return status;
+        }
+        if (mkdir(path, 0700) != 0 && errno != EEXIST) {
+            return refuse_unsafe(path, "cannot be made", refusal);
+        }
+        if (lstat(path, &facts) != 0) {
+            return refuse_unsafe(path, "cannot be read", refusal);
+        }
+    }
+    if (!S_ISDIR(facts.st_mode)) {
+        return refuse_unsafe(path, "is not a folder", refusal);
+    }
+    if ((facts.st_mode & 0077) != 0) {
+        return refuse_unsafe(path, "may be read or written by others than its owner", refusal);
+    }
+    return NAULA_OK;
+#endif
+}
+
+naula_status cli_open_secrets_place(char **secrets, naula_refusal *refusal) {
+    *secrets = NULL;
+    char *named = cli_environment("NAULA_SECRETS");
+    int relative = named != NULL && !is_absolute_path(named);
+    naula_memory_release(named);
+    if (relative) {
+        naula_refuse(refusal, "secrets-place-invalid", "set NAULA_SECRETS to an absolute path, or unset it",
+                     "NAULA_SECRETS names a relative path, which would move with the working folder");
+        return NAULA_REFUSED;
+    }
+    *secrets = cli_secrets_place();
+    if (*secrets == NULL) {
+        naula_refuse(refusal, "no-secrets-place", "set NAULA_SECRETS to a private folder for naula's org state",
+                     "no secrets place could be found for this user");
+        return NAULA_REFUSED;
+    }
+    return make_private_folder(*secrets, refusal);
+}
+
+naula_status cli_root_key(const char *root, char **key, naula_refusal *refusal) {
+    unsigned long error = 0;
+    naula_status status = disk_real_folder(root, key, &error);
+    if (status == NAULA_NOT_FOUND) {
+        *key = naula_memory_duplicate_text(root);
+        status = *key == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+    } else if (status == NAULA_REFUSED) {
+        naula_refuse(refusal, "root-unreadable", "make the root a folder naula can read",
+                     "the root %s cannot be resolved to its real folder", root);
+    }
+#if defined(_WIN32)
+    for (char *cursor = status == NAULA_OK ? *key : NULL; cursor != NULL && *cursor != 0; cursor++) {
+        if (*cursor == 92) {
+            *cursor = '/';
+        } else if (*cursor >= 'A' && *cursor <= 'Z') {
+            *cursor = (char)(*cursor + 32);
+        }
+    }
+#endif
+    return status;
 }
 
 static void ask(cli_context *context, char *question) {

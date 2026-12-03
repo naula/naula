@@ -186,8 +186,8 @@ static naula_status parse_id(const char *text, naula_id *id, naula_refusal *refu
 }
 
 /** Resolves a held org's declaring repo; one whose true version declares no org is refused, since a root holds orgs. */
-static naula_status hold_org(cli_context *context, sync_model *model, const naula_reference *reference,
-                             naula_refusal *refusal) {
+static naula_status hold_org(cli_context *context, const sync_request *request, sync_model *model,
+                             const naula_reference *reference, naula_refusal *refusal) {
     naula_id id;
     memset(&id, 0, sizeof id);
     id.size = sizeof id;
@@ -218,8 +218,9 @@ static naula_status hold_org(cli_context *context, sync_model *model, const naul
                      "%s declares no org", reference->id);
         return NAULA_REFUSED;
     }
-    org->declaration = org->resolution.file.org;
-    return NAULA_OK;
+    status = sync_gate_judge(context, request, request->gate, reference->id, &org->resolution, refusal);
+    org->declaration = sync_gate_declaration(request->gate, reference->id, org->resolution.file.org);
+    return status;
 }
 
 static int same_account(const naula_home *left, const naula_home *right) {
@@ -408,8 +409,8 @@ static naula_status fill_from_host(cli_context *context, const naula_provider *p
     return status == NAULA_OK ? host_topics(context, provider, repo) : status;
 }
 
-static naula_status add_found_org(sync_model *model, const sync_request *request, const sync_repo *repo,
-                                  account_list *accounts) {
+static naula_status add_found_org(cli_context *context, sync_model *model, const sync_request *request,
+                                  const sync_repo *repo, account_list *accounts, naula_refusal *refusal) {
     const naula_org_declaration *declaration = repo->resolution.file.org;
     if (declaration == NULL || holds_org(model, &repo->layout.id) || is_dropped(request, declaration->name)) {
         return NAULA_OK;
@@ -426,9 +427,10 @@ static naula_status add_found_org(sync_model *model, const sync_request *request
         return status == NAULA_OK ? NAULA_OUT_OF_MEMORY : status;
     }
     org->id = id;
-    org->declaration = declaration;
-    add_declared_accounts(accounts, declaration);
-    return NAULA_OK;
+    status = sync_gate_judge(context, request, request->gate, text, &repo->resolution, refusal);
+    org->declaration = sync_gate_declaration(request->gate, text, declaration);
+    add_declared_accounts(accounts, org->declaration);
+    return status;
 }
 
 /** Derives the id from the listed home's history, then reads its file, taking a stated id as the fork exception. */
@@ -587,7 +589,7 @@ static naula_status gather_listed(cli_context *context, const sync_request *requ
         status = repo->resolved ? fill_from_resolution(repo) : fill_from_host(context, provider, listed, &file, repo);
     }
     if (status == NAULA_OK && !skipped && repo->resolved) {
-        status = add_found_org(model, request, repo, accounts);
+        status = add_found_org(context, model, request, repo, accounts, refusal);
     }
     naula_repo_file_release(&file);
     if (status != NAULA_OK || skipped) {
@@ -769,13 +771,13 @@ static naula_status scan_checkouts(sync_model *model, const char *folder, unsign
 
 static naula_status hold_orgs(cli_context *context, const sync_request *request, sync_model *model,
                               naula_refusal *refusal) {
-    naula_status status = hold_org(context, model, &request->root_file.top, refusal);
+    naula_status status = hold_org(context, request, model, &request->root_file.top, refusal);
     const naula_org_declaration *top = status == NAULA_OK ? model->orgs[0].declaration : NULL;
     for (size_t index = 0; status == NAULA_OK && index < top->hold_count; index++) {
-        status = hold_org(context, model, &top->hold[index], refusal);
+        status = hold_org(context, request, model, &top->hold[index], refusal);
     }
     for (size_t index = 0; status == NAULA_OK && index < request->root_file.added_count; index++) {
-        status = hold_org(context, model, &request->root_file.added[index], refusal);
+        status = hold_org(context, request, model, &request->root_file.added[index], refusal);
     }
     return status;
 }

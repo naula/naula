@@ -402,6 +402,7 @@ static void write_accounts(container *into, const naula_org_declaration *org) {
         write_text_member(&object, REPO_FILE_HOME_PROVIDER, account->provider);
         write_text_member(&object, REPO_FILE_HOME_HOST, account->host);
         write_text_member(&object, REPO_FILE_HOME_ACCOUNT, stated ? account->account : NULL);
+        write_text_member(&object, "in", index < placement_count && placements[index].in_parent ? "parent" : NULL);
         close_container(&object);
     }
     close_container(&list);
@@ -447,6 +448,11 @@ static void write_org(text_builder *builder, int level, const naula_org_declarat
         write_text_list(&object, "resources", resources, resource_count);
     }
     write_incoming(&object, org);
+    size_t member_count = 0;
+    char *const *members = naula_org_members(org, &member_count);
+    if (member_count > 0) {
+        write_text_list(&object, "members", members, member_count);
+    }
     write_suborgs(&object, org);
     write_hold(&object, org);
     close_container(&object);

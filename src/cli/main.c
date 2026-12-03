@@ -22,7 +22,7 @@ static const cli_command commands[] = {
     {"sync", cli_command_sync},       {"clone", cli_command_clone}, {"resolve", cli_command_resolve},
     {"check", cli_command_check},     {"siblings", cli_command_siblings},
     {"new", cli_command_new},         {"adopt", cli_command_adopt}, {"add", cli_command_add},
-    {"retire", cli_command_retire}, {"repos", cli_command_repos},
+    {"retire", cli_command_retire}, {"repos", cli_command_repos}, {"org", cli_command_org},
 };
 
 #if defined(_WIN32)

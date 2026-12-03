@@ -18,9 +18,25 @@ typedef struct creation {
     char commit[65];
     naula_place first_home;
     size_t failed;
+    const naula_org_declaration *suborg;
+    const naula_reference *declaring_reference;
+    sync_gate *gate;
+    naula_org_declaration *tip_org;
 } creation;
 
-/** The org of that name the root holds by reference: its declaring repo's homes are where the new repo lives. */
+static const naula_org_declaration *suborg_named(const naula_org_declaration *org, const char *name) {
+    for (size_t index = 0; org != NULL && index < org->suborg_count; index++) {
+        if (org->suborgs[index].name != NULL && strcmp(org->suborgs[index].name, name) == 0) {
+            return &org->suborgs[index];
+        }
+    }
+    return NULL;
+}
+
+/**
+ * The org of that name the root holds by reference, or a `suborgs` entry of one: its declaring repo's homes, or the
+ * sub-org's placements, are where the new repo lives.
+ */
 static naula_status find_org(creation *run, const char *name, naula_refusal *refusal) {
     const naula_root_file *root = &run->request.root_file;
     for (size_t index = 0; index <= root->added_count; index++) {
@@ -28,6 +44,12 @@ static naula_status find_org(creation *run, const char *name, naula_refusal *ref
         naula_status status = cli_resolve(&run->context, reference, &run->declaring, refusal);
         if (status == NAULA_OK && run->declaring.file.org != NULL && run->declaring.file.org->name != NULL &&
             strcmp(run->declaring.file.org->name, name) == 0) {
+            run->declaring_reference = reference;
+            return NAULA_OK;
+        }
+        if (status == NAULA_OK && suborg_named(run->declaring.file.org, name) != NULL && reference->id != NULL) {
+            run->declaring_reference = reference;
+            run->suborg = suborg_named(run->declaring.file.org, name);
             return NAULA_OK;
         }
         if (status != NAULA_OK && status != NAULA_REFUSED) {
@@ -40,6 +62,31 @@ static naula_status find_org(creation *run, const char *name, naula_refusal *ref
     naula_refuse(refusal, "org-not-held", "name an org this root holds by its own declaring repo, or hold it first",
                  "this root holds no org named %s by reference", name);
     return NAULA_REFUSED;
+}
+
+/**
+ * Works from the org as the gate judged it (spec 7.6): refused `org-change-pending` while its change waits, since its
+ * placements, accounts and visibility decide where the repo is made; else the declaration at the judged commit, so a
+ * tip that moved since is never used unjudged.
+ */
+static naula_status take_the_judged_org(creation *run, naula_refusal *refusal) {
+    const char *id = run->declaring_reference->id;
+    if (sync_gate_pending(run->gate, id)) {
+        naula_refuse(refusal, "org-change-pending", "sign the org change, or run naula sync --accept-org <org> first",
+                     "the org %s waits on an org change, so naula new creates nothing in it",
+                     run->declaring.file.org->name);
+        return NAULA_REFUSED;
+    }
+    const char *suborg = run->suborg == NULL ? NULL : run->suborg->name;
+    run->tip_org = run->declaring.file.org;
+    run->declaring.file.org = (naula_org_declaration *)sync_gate_declaration(run->gate, id, run->tip_org);
+    run->suborg = suborg == NULL ? NULL : suborg_named(run->declaring.file.org, suborg);
+    if (suborg != NULL && run->suborg == NULL) {
+        naula_refuse(refusal, "suborg-unknown", "name a sub-org the org's applied state declares",
+                     "the org %s as judged declares no sub-org %s", run->declaring.file.org->name, suborg);
+        return NAULA_REFUSED;
+    }
+    return NAULA_OK;
 }
 
 static naula_status copy_home(const naula_home *from, naula_home *to) {
@@ -60,6 +107,11 @@ static naula_status copy_home(const naula_home *from, naula_home *to) {
 static naula_status take_declaring_homes(creation *run, naula_refusal *refusal) {
     const naula_repo_file *declaring = &run->declaring.file;
     naula_repo_file *file = &run->file;
+    if (run->suborg != NULL) {
+        const naula_org_declaration *levels[] = {run->suborg, declaring->org};
+        naula_org_chain chain = {sizeof chain, levels, 2};
+        return naula_homes_derive(&chain, run->file.name, &file->homes, &file->home_count, refusal);
+    }
     if (declaring->home_count == 0) {
         const naula_org_declaration *levels[] = {declaring->org};
         naula_org_chain chain = {sizeof chain, levels, 1};
@@ -75,7 +127,7 @@ static naula_status take_declaring_homes(creation *run, naula_refusal *refusal) 
 }
 
 static naula_status make_file(creation *run, const char *name, naula_refusal *refusal) {
-    const naula_org_declaration *org = run->declaring.file.org;
+    const naula_org_declaration *org = run->suborg != NULL ? run->suborg : run->declaring.file.org;
     const char *project = run->arguments->project;
     int declared = project == NULL;
     for (size_t index = 0; !declared && index < org->project_count; index++) {
@@ -215,8 +267,9 @@ static naula_status git_in_scratch(creation *run, const char *const *arguments, 
  */
 /** Whether the new repo's homes are exactly those its org's placements give it, so its file need not state them. */
 static int homes_are_derivable(const creation *run) {
-    const naula_org_declaration *levels[] = {run->declaring.file.org};
-    naula_org_chain chain = {sizeof chain, levels, 1};
+    const naula_org_declaration *own[] = {run->declaring.file.org};
+    const naula_org_declaration *inside[] = {run->suborg, run->declaring.file.org};
+    naula_org_chain chain = {sizeof chain, run->suborg != NULL ? inside : own, run->suborg != NULL ? 2u : 1u};
     naula_home *derived = NULL;
     size_t count = 0;
     naula_refusal ignored = cli_fresh_refusal();
@@ -421,7 +474,16 @@ int cli_command_new(int count, char **values) {
     if (status != NAULA_OK) {
         return cli_refused(status, &refusal);
     }
-    status = find_org(&run, arguments.positional[0], &refusal);
+    status = sync_gate_open(&run.context, &run.request, stdout, &run.gate, &refusal);
+    if (status == NAULA_OK) {
+        status = find_org(&run, arguments.positional[0], &refusal);
+    }
+    if (status == NAULA_OK) {
+        status = take_the_judged_org(&run, &refusal);
+    }
+    if (status == NAULA_OK && run.suborg != NULL) {
+        status = cli_org_commit_ready(run.request.root, run.declaring_reference->id, &refusal);
+    }
     if (status == NAULA_OK) {
         status = make_file(&run, arguments.positional[1], &refusal);
     }
@@ -440,6 +502,13 @@ int cli_command_new(int count, char **values) {
     if (status == NAULA_OK) {
         status = clone_into_the_root(&run, &refusal);
     }
+    if (status == NAULA_OK && run.suborg != NULL) {
+        char *id = cli_format("git:%s", run.commit);
+        status = id == NULL ? NAULA_OUT_OF_MEMORY
+                            : cli_org_commit(run.request.root, run.declaring_reference->id,
+                                             run.declaring.file.org->name, run.suborg->name, id, &refusal);
+        naula_memory_release(id);
+    }
     if (status == NAULA_OK && run.failed > 0) {
         naula_refuse(&refusal, "new-incomplete", "run naula sync once the hosts answer; it creates what is missing",
                      "%zu home%s could not be made ready", run.failed, run.failed == 1 ? "" : "s");
@@ -448,7 +517,11 @@ int cli_command_new(int count, char **values) {
     naula_place_release(&run.first_home);
     naula_memory_release(run.scratch);
     naula_repo_file_release(&run.file);
+    if (run.tip_org != NULL) {
+        run.declaring.file.org = run.tip_org;
+    }
     naula_resolution_release(&run.declaring);
+    sync_gate_release(run.gate);
     sync_request_release(&run.request);
     cli_context_close(&run.context);
     return status == NAULA_OK ? CLI_DONE : cli_refused(status, &refusal);

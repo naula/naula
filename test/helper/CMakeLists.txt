@@ -28,6 +28,7 @@ endif()
 foreach(name IN ITEMS clone_by_id_reaches_the_true_tip fetch_relinks_after_a_rename
         push_of_a_feature_branch_never_reconciles push_refuses_a_rebase_across_the_root
         helper_push_succeeds_once_one_admitted_home_has_it helper_never_commits
+        the_helper_writes_nothing_when_the_gate_cannot_judge
         push_never_follows_a_home_only_the_checkout_names fetch_and_push_never_follow_another_consumers_record
         a_ref_name_that_reads_as_an_option_is_refused helper_push_refuses_while_a_home_holds_a_commit_the_branch_lacks
         an_unheard_home_warns_and_never_blocks_a_push helper_refuses_only_a_push_that_keeps_the_pending_move

@@ -92,8 +92,10 @@ typedef struct naula_naming {
 /**
  * What one entry of an org's `accounts` is: `accounts[account_index]`, whose `account` the file wrote when
  * `account_stated` and which is otherwise the org's name (a sub-org's key). The first entry per provider and host is
- * where the org places its repos (spec 8.2.1). `in_parent` and `rename` stay 0 until the format states them. First
- * shape ends at `rename`.
+ * where the org places its repos (spec 8.2.1). `in_parent` is `"in": "parent"`: a sub-org's repos on that provider live
+ * in its parent's account, which only the parent's own file may grant (naula_homes_derive); in a `suborgs` entry such a
+ * placement that states no account is read as the parent's account on that provider and host. `rename` stays 0 until
+ * the format states it. First shape ends at `rename`.
  */
 typedef struct naula_placement {
     uint32_t size;
@@ -113,7 +115,9 @@ typedef struct naula_placement {
  * follow them, read through naula_org_visibility and naula_org_resources. `placements` follow those, one per
  * `accounts` entry, then the org's published coordinates and `rules_repo`, the repo `rules` names a file in when it
  * is not this one (NULL for this one); read them through naula_org_placements, naula_org_registry_npm,
- * naula_org_registry_maven and naula_org_rules_repo. Every `accounts[i].account` is filled, stated or defaulted.
+ * naula_org_registry_maven and naula_org_rules_repo. `members` follows, a `suborgs` entry's ids of the parent's repos
+ * that belong to it (spec 8.2.1 rule 2), read through naula_org_members. Every `accounts[i].account` is filled,
+ * stated or defaulted.
  */
 typedef struct naula_org_declaration {
     uint32_t size;
@@ -143,6 +147,8 @@ typedef struct naula_org_declaration {
     char *registry_npm;
     char *registry_maven;
     naula_reference *rules_repo;
+    char **members;
+    size_t member_count;
 } naula_org_declaration;
 
 /** An org's `visibility`: what `naula new` creates a repo as in the org's accounts. */
@@ -183,6 +189,9 @@ const char *naula_org_registry_maven(const naula_org_declaration *org);
 
 /** The repo `rules` names a file in, NULL when the file is in the declaring repo or the struct is too small. */
 const naula_reference *naula_org_rules_repo(const naula_org_declaration *org);
+
+/** A `suborgs` entry's `members` and their count; NULL and 0 for none or a struct too small to carry them. */
+char *const *naula_org_members(const naula_org_declaration *org, size_t *count);
 
 /**
  * `format` is the format the bytes were in; the writer always writes 2. `import_name` is NULL where the file leaves

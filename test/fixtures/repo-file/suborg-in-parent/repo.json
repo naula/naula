@@ -1,0 +1,47 @@
+{
+  "format": 2,
+  "name": "organization",
+  "org": {
+    "name": "spisor",
+    "accounts": [
+      {
+        "provider": "github"
+      },
+      {
+        "provider": "forgejo",
+        "host": "codeberg.org"
+      }
+    ],
+    "naming": {
+      "unique": false
+    },
+    "suborgs": {
+      "forebay": {
+        "accounts": [
+          {
+            "provider": "github"
+          },
+          {
+            "provider": "forgejo",
+            "host": "codeberg.org",
+            "in": "parent"
+          }
+        ],
+        "naming": {
+          "retired": [
+            "hub"
+          ]
+        },
+        "members": [
+          "git:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "git:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        ]
+      },
+      "harbour": {
+        "members": [
+          "git:cccccccccccccccccccccccccccccccccccccccc"
+        ]
+      }
+    }
+  }
+}

@@ -1,3 +1,4 @@
+#include <stdio.h>
 #include <string.h>
 
 #include "check_internal.h"
@@ -23,7 +24,12 @@ naula_status cli_org_of_account(cli_context *context, const naula_home *account,
         read = findings->items[index].level != CHECK_ERROR;
     }
     for (size_t index = 0; read && index < orgs.length && index < CHECK_NAMING_DEPTH; index++) {
+        snprintf(out->declaring_ids[out->chain.level_count], sizeof out->declaring_ids[0], "%s",
+                 out->naming->levels[orgs.path[index]].declaring_id);
         out->levels[out->chain.level_count++] = out->naming->levels[orgs.path[index]].org;
+    }
+    if (read && orgs.length > 0) {
+        snprintf(out->declaring_id, sizeof out->declaring_id, "%s", out->naming->levels[orgs.path[0]].declaring_id);
     }
     check_findings_release(findings);
     naula_memory_release(findings);

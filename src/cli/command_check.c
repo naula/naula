@@ -423,6 +423,187 @@ static void check_unique(check_run *run, cli_context *context) {
     }
 }
 
+static void report_membership(check_run *run, const naula_org_declaration *org, const naula_membership *membership) {
+    if (membership->findings & NAULA_MEMBER_CONTESTED) {
+        check_add(&run->findings, CHECK_ERROR, "member-contested", "keep the repo on one sub-org's members list",
+                  "%s is named by the members of %s%s%s, or shares its id with another repo, so it counts as %s's",
+                  run->own_id, membership->suborg == NULL ? "a sub-org" : membership->suborg->name,
+                  membership->contested_with == NULL ? "" : " and ",
+                  membership->contested_with == NULL ? "" : membership->contested_with->name, org->name);
+    }
+    if (membership->findings & NAULA_MEMBER_ELSEWHERE) {
+        check_add(&run->findings, CHECK_NOTE, "member-elsewhere", NULL,
+                  "a members list of %s names %s, which is homed in no account of the org's tree", org->name,
+                  run->own_id);
+    }
+    if (membership->findings & NAULA_MEMBER_MISPLACED) {
+        check_add(&run->findings, CHECK_NOTE, "member-misplaced", NULL,
+                  "%s is %s's, and is served where %s does not place its repos; only a gated change moves it",
+                  run->own_id, membership->suborg->name, membership->suborg->name);
+    }
+}
+
+static int listed_by_a_suborg(const naula_org_declaration *org, const char *id) {
+    for (size_t entry = 0; entry < org->suborg_count; entry++) {
+        size_t count = 0;
+        char *const *members = naula_org_members(&org->suborgs[entry], &count);
+        for (size_t index = 0; index < count; index++) {
+            if (strcmp(members[index], id) == 0) {
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
+/**
+ * Whether another repo of the repo's home accounts has its id (one root, spec 5.2): a `members` entry naming such an id
+ * is contested until one of them states its own. Asked only of a listed repo, since every listed repo's id is derived.
+ */
+static int id_is_shared(check_run *run, cli_context *context, const naula_home *homes, size_t home_count) {
+    size_t others = 0;
+    for (size_t home = 0; home < home_count; home++) {
+        if (homes[home].kind != NAULA_HOME_PROVIDER) {
+            continue;
+        }
+        naula_refusal ignored = cli_fresh_refusal();
+        const naula_provider *provider = naula_providers_find(context->providers, homes[home].provider, &ignored);
+        naula_repository *repositories = NULL;
+        size_t count = 0;
+        const char *token = cli_credentials_token(context->credentials, homes[home].provider, homes[home].host);
+        if (provider == NULL || provider->list_repos(provider->context, homes[home].host, homes[home].account, token,
+                                                     &repositories, &count, &ignored) != NAULA_OK) {
+            continue;
+        }
+        for (size_t index = 0; index < count; index++) {
+            if (run->has_home && repositories[index].number == run->home.number) {
+                continue;
+            }
+            naula_place place;
+            memset(&place, 0, sizeof place);
+            place.size = sizeof place;
+            place.kind = NAULA_HOME_PROVIDER;
+            place.provider = homes[home].provider;
+            place.host = homes[home].host;
+            place.number = repositories[index].number;
+            char *id = NULL;
+            if (cli_derive_id(context, &place, &id, &ignored) == NAULA_OK && strcmp(id, run->own_id) == 0) {
+                others++;
+            }
+            naula_memory_release(id);
+        }
+        naula_repository_list_release(repositories, count);
+    }
+    return run->has_home ? others > 0 : others > 1;
+}
+
+/** Puts the sub-org a repo of `level`'s org belongs to (spec 8.2.1 rule 2) in front of the chain, for its naming. */
+static const naula_org_declaration *add_member_level(check_run *run, cli_context *context,
+                                                     const check_naming_level *level) {
+    size_t home_count = 0;
+    const naula_home *homes = check_homes_of(run, &home_count);
+    const naula_org_declaration *levels[] = {level->org};
+    naula_org_chain chain = {sizeof chain, levels, 1};
+    int shared = listed_by_a_suborg(level->org, run->own_id) && id_is_shared(run, context, homes, home_count);
+    naula_member_query query = {sizeof query, run->own_id, homes, home_count, shared};
+    naula_membership membership;
+    memset(&membership, 0, sizeof membership);
+    membership.size = sizeof membership;
+    naula_refusal refusal = cli_fresh_refusal();
+    naula_status status = naula_org_member_of(&chain, &query, &membership, &refusal);
+    if (status != NAULA_OK) {
+        check_add_refusal(&run->findings, status, &refusal);
+        return level->org;
+    }
+    report_membership(run, level->org, &membership);
+    int contested = (membership.findings & NAULA_MEMBER_CONTESTED) != 0;
+    if (membership.suborg == NULL || contested || run->naming.count >= CHECK_NAMING_LEVEL_LIMIT) {
+        return level->org;
+    }
+    check_naming_level member = *level;
+    member.org = membership.suborg;
+    member.part = NULL;
+    member.part_ambiguous = 0;
+    member.served_part = NULL;
+    memmove(&run->naming.levels[1], &run->naming.levels[0], run->naming.count * sizeof run->naming.levels[0]);
+    run->naming.levels[0] = member;
+    run->naming.count++;
+    return membership.suborg;
+}
+
+static int shares_parent_account(const naula_org_declaration *org, const naula_org_declaration *part) {
+    if (part == org) {
+        return 1;
+    }
+    size_t count = 0;
+    const naula_placement *placements = naula_org_placements(part, &count);
+    for (size_t index = 0; index < count; index++) {
+        if (placements[index].in_parent) {
+            return 1;
+        }
+    }
+    return part->account_count == 0;
+}
+
+/** Looks the repo's name up in one account another part of the shared namespace owns. */
+static void check_name_in_part(check_run *run, cli_context *context, const naula_org_declaration *org,
+                               const naula_org_declaration *part, const naula_org_declaration *other,
+                               const naula_home *account) {
+    naula_refusal refusal = cli_fresh_refusal();
+    const naula_provider *provider = naula_providers_find(context->providers, account->provider, &refusal);
+    uint64_t number = 0;
+    naula_status status = provider == NULL ? NAULA_REFUSED
+                                           : provider->find(provider->context, account->host, account->account,
+                                                            run->file.name,
+                                                            cli_credentials_token(context->credentials,
+                                                                                  account->provider, account->host),
+                                                            &number, &refusal);
+    if (status != NAULA_OK || number == 0 || is_this_repo(run, context, account, number) != MATCH_OTHER_REPO) {
+        return;
+    }
+    naula_org_repo_name names[] = {{sizeof names[0], run->file.name, part}, {sizeof names[1], run->file.name, other}};
+    refusal = cli_fresh_refusal();
+    if (naula_org_names_check(org, names, 2, &refusal) != NAULA_OK) {
+        check_add(&run->findings, CHECK_ERROR, refusal.code, refusal.fix, "%s (%s account %s, number %llu)",
+                  refusal.detail, account->provider, account->account, (unsigned long long)number);
+    }
+}
+
+/**
+ * Spec 8.2.1 rule 3: where a sub-org lives inside its parent, one name is held by one repo across the parent and every
+ * sub-org sharing its account, on every provider, whatever `naming.unique` says.
+ */
+static void check_names_in_parent(check_run *run, cli_context *context, const naula_org_declaration *org,
+                                  const naula_org_declaration *part) {
+    if (!shares_parent_account(org, part)) {
+        return;
+    }
+    for (size_t entry = 0; entry <= org->suborg_count; entry++) {
+        const naula_org_declaration *other = entry == org->suborg_count ? org : &org->suborgs[entry];
+        if (other == part || !shares_parent_account(org, other)) {
+            continue;
+        }
+        size_t count = 0;
+        const naula_placement *placements = naula_org_placements(other, &count);
+        for (size_t index = 0; index < other->account_count; index++) {
+            int inside = index < count && placements[index].in_parent;
+            if (!inside && other->accounts[index].kind == NAULA_HOME_PROVIDER) {
+                check_name_in_part(run, context, org, part, other, &other->accounts[index]);
+            }
+        }
+    }
+}
+
+static void check_members(check_run *run, cli_context *context) {
+    if (run->naming.count == 0 || run->naming.levels[0].org == NULL || run->naming.levels[0].org->suborg_count == 0 ||
+        run->file.name == NULL) {
+        return;
+    }
+    const naula_org_declaration *org = run->naming.levels[0].org;
+    const naula_org_declaration *part = add_member_level(run, context, &run->naming.levels[0]);
+    check_names_in_parent(run, context, org, part);
+}
+
 static void check_homes(check_run *run, cli_context *context) {
     if (run->has_home) {
         check_look_up_home(run, context);
@@ -438,6 +619,7 @@ static void check_homes(check_run *run, cli_context *context) {
     check_derived_homes(run);
     check_import_name_kept(run);
     if (run->naming.complete) {
+        check_members(run, context);
         check_naming_name(&run->naming, &run->file, &run->findings);
     }
     check_dependencies(run, context);
