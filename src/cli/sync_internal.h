@@ -38,7 +38,7 @@ typedef struct sync_request {
     char **rules_files;
     char **rules_contents;
     size_t rules_file_count;
-    const sync_gate *gate;
+    sync_gate *gate;
 } sync_request;
 
 /**
@@ -202,6 +202,21 @@ naula_status sync_find_checkout(const char *root, const char *id_text, char **pa
  */
 naula_status sync_gate_open(cli_context *context, const sync_request *request, FILE *say, sync_gate **gate,
                             naula_refusal *refusal);
+
+/**
+ * Judges the org the declaring repo `id` declares, from `resolution`, unless the gate judged it already: how the gate
+ * reaches a sub-org with a declaring repo of its own, found in a held account.
+ */
+naula_status sync_gate_judge(cli_context *context, const sync_request *request, sync_gate *gate, const char *id,
+                             const naula_resolution *resolution, naula_refusal *refusal);
+
+/**
+ * The declaration the root works from for the org `declaring_id` declares: `tip` while its change applies, else the
+ * applied state's gated members beside the tip's ungated ones (spec 7.6), or nothing held where no applied state can be
+ * read.
+ */
+const naula_org_declaration *sync_gate_declaration(const sync_gate *gate, const char *declaring_id,
+                                                   const naula_org_declaration *tip);
 
 /**
  * The declaration a pending org is held to, its declaring repo's file at the applied state (NULL where it cannot be

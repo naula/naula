@@ -802,6 +802,23 @@ static naula_status judge_since(naula_org_change *change, gate_run *run, int acc
     return status;
 }
 
+/** Whether the repository holds `commit`; an applied state rewritten away is no ancestor of anything. */
+static int holds_commit(const char *repository, const char *commit) {
+    char object[HEX_LIMIT + 16];
+    snprintf(object, sizeof object, "%s^{commit}", commit);
+    const char *arguments[] = {"cat-file", "-e", object, NULL};
+    naula_run_result result;
+    naula_refusal ignored;
+    memset(&ignored, 0, sizeof ignored);
+    ignored.size = sizeof ignored;
+    if (run_git(repository, arguments, &result, &ignored) != NAULA_OK) {
+        return 0;
+    }
+    int held = result.exit_code == 0;
+    naula_run_result_release(&result);
+    return held;
+}
+
 naula_status naula_org_change_applicable(const char *repository, const char *declaring_id, const char *branch,
                                          const char *secrets_place, int accepted, naula_org_change *change,
                                          naula_refusal *refusal) {
@@ -837,7 +854,7 @@ naula_status naula_org_change_applicable(const char *repository, const char *dec
         return NAULA_OK;
     }
     int ancestor = 0;
-    if (change->applied[0] != '\0') {
+    if (change->applied[0] != '\0' && holds_commit(repository, change->applied)) {
         status = naula_git_is_ancestor(repository, change->applied, change->tip, &ancestor, refusal);
     }
     if (status != NAULA_OK) {

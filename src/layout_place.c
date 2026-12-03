@@ -3,6 +3,7 @@
 
 #include "layout_internal.h"
 #include "naula/memory.h"
+#include "naula/org.h"
 #include "repo_file_internal.h"
 
 static const char LOCAL_PREFIX[] = "local-";
@@ -112,6 +113,38 @@ static size_t owner_of_every_home(const layout_tree *tree, const naula_layout_re
     return owner;
 }
 
+/**
+ * The sub-org of `owner` a repo of its accounts belongs to by membership (spec 8.2.1 rule 2, 8.3 rule 2), `owner`
+ * itself for none: a parent-placed sub-org's repo sits in the parent's account and is laid out in the sub-org's folder.
+ */
+static size_t member_org(const layout_tree *tree, size_t owner, const naula_layout_repo *repo) {
+    const naula_org_declaration *declaration = tree->orgs[owner].declaration;
+    if (declaration == NULL || declaration->suborg_count == 0 || repo->id.kind != NAULA_ID_GIT) {
+        return owner;
+    }
+    char id[80];
+    memcpy(id, "git:", 4);
+    memcpy(id + 4, repo->id.commit, strlen(repo->id.commit) + 1);
+    const naula_org_declaration *levels[] = {declaration};
+    naula_org_chain chain = {sizeof chain, levels, 1};
+    naula_member_query query = {sizeof query, id, repo->homes, repo->home_count, 0};
+    naula_membership membership;
+    memset(&membership, 0, sizeof membership);
+    membership.size = sizeof membership;
+    if (naula_org_member_of(&chain, &query, &membership, NULL) != NAULA_OK || membership.suborg == NULL ||
+        (membership.findings & NAULA_MEMBER_CONTESTED) != 0) {
+        return owner;
+    }
+    for (size_t index = 0; index < tree->count; index++) {
+        const layout_org *org = &tree->orgs[index];
+        if (org->nested && org->parent == owner && org->declaration != NULL && org->declaration->name != NULL &&
+            strcmp(org->declaration->name, membership.suborg->name) == 0) {
+            return index;
+        }
+    }
+    return owner;
+}
+
 static size_t org_of(const naula_layout_input *input, const layout_tree *tree, const naula_layout_repo *repo,
                      unsigned *notes) {
     if (is_homeless(repo)) {
@@ -122,7 +155,7 @@ static size_t org_of(const naula_layout_input *input, const layout_tree *tree, c
     if (*notes & LAYOUT_NOTE_HOMES_IN_TWO_ORGS) {
         return LAYOUT_NONE;
     }
-    return owner != LAYOUT_NONE ? owner : extra_org(input, tree, repo, notes);
+    return owner != LAYOUT_NONE ? member_org(tree, owner, repo) : extra_org(input, tree, repo, notes);
 }
 
 static const char *project_of(const layout_org *org, const naula_layout_repo *repo, int *matches) {

@@ -6,7 +6,6 @@
 #include "naula/memory.h"
 #include "repo_file_internal.h"
 #include "naula/org.h"
-#include "naula/org_change.h"
 #include "sync_internal.h"
 
 static const char *const note_codes[] = {"unadopted", "not-held", "path-outside-root", "suborg-declares-itself"};
@@ -636,37 +635,6 @@ static int holds_org_named(const sync_model *model, const char *name) {
     return 0;
 }
 
-/**
- * Trust on first use (spec 7.6): the true tip of every org's declaring repo it laid out, held by reference, becomes the
- * state this root applied, recorded in the secrets place and printed. `naula init` trusts every one, since a root made
- * where another once stood starts again; `naula hold` only an org this root has no applied state of yet.
- */
-static naula_status record_applied(const sync_request *request, const sync_model *model, naula_refusal *refusal) {
-    char *secrets = NULL;
-    naula_status status = cli_open_secrets_place(&secrets, refusal);
-    for (size_t index = 0; status == NAULA_OK && index < model->org_count; index++) {
-        const sync_org *org = &model->orgs[index];
-        if (!org->owns_resolution || org->id.kind != NAULA_ID_GIT || org->resolution.true_tip[0] == '\0') {
-            continue;
-        }
-        char id[80];
-        char applied[65];
-        snprintf(id, sizeof id, "git:%s", org->id.commit);
-        status = naula_org_applied_read(secrets, request->root, id, applied, refusal);
-        if (status != NAULA_OK || (applied[0] != 0 && request->trust_first_use != SYNC_TRUST_NEW_ROOT)) {
-            continue;
-        }
-        status = naula_org_applied_record(secrets, request->root, id, org->resolution.true_tip, refusal);
-        if (status == NAULA_OK) {
-            printf("trust on first use: org %s applied at %s (%s)\n",
-                   org->declaration == NULL || org->declaration->name == NULL ? "?" : org->declaration->name,
-                   org->resolution.true_tip, id);
-        }
-    }
-    naula_memory_release(secrets);
-    return status;
-}
-
 static naula_status lay_out(cli_context *context, sync_request *request, sync_model *model, int *held,
                             naula_refusal *refusal) {
     naula_status status = sync_gather(context, request, model, refusal);
@@ -721,9 +689,6 @@ static naula_status lay_out(cli_context *context, sync_request *request, sync_mo
     if (status == NAULA_OK) {
         status = collect_rules_files(request, &plan);
     }
-    if (status == NAULA_OK && request->write_root_file && request->trust_first_use) {
-        status = record_applied(request, model, refusal);
-    }
     naula_layout_plan_release(&plan);
     return status;
 }
@@ -740,8 +705,8 @@ naula_status sync_run(cli_context *context, sync_request *request, naula_refusal
     }
     int incomplete = 0;
     sync_gate *gate = NULL;
-    if (status == NAULA_OK && request->reconcile) {
-        status = sync_gate_open(context, request, stdout, &gate, refusal);
+    if (status == NAULA_OK) {
+        status = sync_gate_open(context, request, request->relink_only ? stderr : stdout, &gate, refusal);
         request->gate = gate;
     }
     if (status == NAULA_OK && request->reconcile) {
@@ -760,12 +725,12 @@ naula_status sync_run(cli_context *context, sync_request *request, naula_refusal
     if (status == NAULA_OK && gate != NULL && !request->dry_run) {
         status = sync_gate_record(gate, request, refusal);
     }
-    request->gate = NULL;
-    sync_gate_release(gate);
     if (status != NAULA_OK) {
         cli_print_questions(context);
     }
     sync_model_release(&model);
+    request->gate = NULL;
+    sync_gate_release(gate);
     if (held && !request->root_held) {
         naula_root_unhold();
     }

@@ -18,6 +18,7 @@
 #include "naula/sha256.h"
 
 #if !defined(_WIN32)
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 
@@ -4896,6 +4897,221 @@ static void check_takes_a_members_suborg_naming_and_its_shared_names(void) {
     expect_output("name-taken-in-parent", 1, "the shared namespace holds the name once");
 }
 
+static void read_root_file(const char *root, const char *relative, char *out, size_t capacity) {
+    char path[1200];
+    snprintf(path, sizeof path, "%s/%s", root, relative);
+    out[0] = '\0';
+    if (exists(path)) {
+        read_text(path, out, capacity);
+    }
+}
+
+static void a_rules_change_is_gated_and_local(void) {
+    start_case();
+    char alpha[65];
+    make_declaring("alpha-docs", 101, "alpha", ",\"rules\":\"RULES.md\"", alpha);
+    char root[1024];
+    init_root(root);
+    char rules[TEXT_SIZE];
+    read_root_file(root, "CLAUDE.md", rules, sizeof rules);
+    expect_text(rules, "RULES.md", 1, "the applied rules file");
+    char file[TEXT_SIZE];
+    snprintf(file, sizeof file,
+             "{\"format\":2,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
+             "\"alpha\"}],\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\",\"account\":\"alpha\"}],"
+             "\"rules\":\"records/RULES.md\"}}\n");
+    commit_file("alpha-docs", "repo.json", file);
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync while the rules change is unsigned");
+    expect_output("org-change-pending", 1, "the rules change waits");
+    read_root_file(root, "CLAUDE.md", rules, sizeof rules);
+    expect_text(rules, "records", 0, "the rules his sessions load stay the applied ones");
+    expect_exit(naula("sync", "--root", root, "--accept-org", "alpha", NULL), 0, "the rules change accepted");
+    read_root_file(root, "CLAUDE.md", rules, sizeof rules);
+    expect_text(rules, "records/RULES.md", 1, "the accepted rules load");
+}
+
+/** alpha lists the sub-org beta, which declares itself in its own repo in account beta. */
+static void make_alpha_and_beta(char alpha[65]) {
+    make_declaring("alpha-docs", 101, "alpha",
+                   ",\"suborgs\":{\"beta\":{\"accounts\":[{\"provider\":\"forge\",\"account\":\"beta\"}]}}", alpha);
+    char beta[TEXT_SIZE];
+    snprintf(beta, sizeof beta,
+             "{\"format\":2,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
+             "\"beta\"}],\"org\":{\"name\":\"beta\",\"parent\":{\"id\":\"git:%s\",\"at\":[\"forge:101\"]},"
+             "\"accounts\":[{\"provider\":\"forge\",\"account\":\"beta\"}],\"rules\":\"RULES.md\"}}\n",
+             alpha);
+    const char *files[] = {"repo.json", beta, "RULES.md", "beta rules\n", NULL};
+    make_repo("beta-docs", files);
+    serve(201, "beta", "docs", "beta-docs", NULL);
+}
+
+static void the_gate_judges_a_suborg_declared_by_its_own_repo(void) {
+    start_case();
+    char alpha[65];
+    make_alpha_and_beta(alpha);
+    char root[1024];
+    init_root(root);
+    expect_output("trust on first use: org beta", 1, "init trusts beta's own declaring repo too");
+    char file[TEXT_SIZE];
+    snprintf(file, sizeof file,
+             "{\"format\":2,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
+             "\"beta\"}],\"org\":{\"name\":\"beta\",\"parent\":{\"id\":\"git:%s\",\"at\":[\"forge:101\"]},"
+             "\"accounts\":[{\"provider\":\"forge\",\"account\":\"beta\"}],\"rules\":\"records/RULES.md\"}}\n",
+             alpha);
+    commit_file("beta-docs", "repo.json", file);
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync while beta's change is unsigned");
+    expect_output("note org-change-pending: org beta", 1, "beta's change waits");
+    char rules[TEXT_SIZE];
+    read_root_file(root, "beta/CLAUDE.md", rules, sizeof rules);
+    expect_text(rules, "records", 0, "beta's applied rules stay");
+}
+
+static void a_declaring_repo_without_a_checkout_is_still_judged(void) {
+    start_case();
+    char alpha[65];
+    make_declaring("alpha-docs", 101, "alpha", ",\"rules\":\"RULES.md\"", alpha);
+    char root[1024];
+    init_root(root);
+    char checkout[1100];
+    declaring_checkout(root, alpha, checkout);
+    const char *remove[] = {NAULA_CMAKE, "-E", "rm", "-rf", checkout, NULL};
+    naula_run_result result;
+    if (run_in(NULL, remove, NULL, &result)) {
+        naula_run_result_release(&result);
+    }
+    char file[TEXT_SIZE];
+    snprintf(file, sizeof file,
+             "{\"format\":2,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
+             "\"alpha\"}],\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\",\"account\":\"alpha\"}],"
+             "\"rules\":\"records/RULES.md\"}}\n");
+    commit_file("alpha-docs", "repo.json", file);
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync with the declaring checkout gone");
+    expect_output("org-change-pending", 1, "the change is judged, never taken as trusted");
+}
+
+static void an_unfetchable_declaring_repo_refuses_the_run(void) {
+    start_case();
+    char alpha[65];
+    make_declaring("alpha-docs", 101, "alpha", ",\"rules\":\"RULES.md\"", alpha);
+    char root[1024];
+    init_root(root);
+    here.environment[0] = "NAULA_TEST_GATE_UNREACHABLE=1";
+    expect_exit(naula("sync", "--root", root, NULL), 1, "a sync whose gate cannot fetch the declaring repo");
+    expect_output("org-gate-unread", 1, "refused, never trusted");
+    expect_path(root, "docs", 1, "nothing of the root is removed");
+    here.environment[0] = NULL;
+}
+
+static void the_secrets_place_is_private(void) {
+    start_case();
+    char alpha[65];
+    make_declaring("alpha-docs", 101, "alpha", NULL, alpha);
+    char secrets[1100];
+    snprintf(secrets, sizeof secrets, "%s/secrets", here.folder);
+#if defined(_WIN32)
+    char root[1024];
+    init_root(root);
+    CHECK(exists(secrets));
+#else
+    char open_place[1100];
+    char variable[1200];
+    snprintf(open_place, sizeof open_place, "%s/open-secrets", here.folder);
+    make_folder(open_place);
+    chmod(open_place, 0755);
+    snprintf(variable, sizeof variable, "NAULA_SECRETS=%s", open_place);
+    here.environment[0] = variable;
+    char refused_root[1100];
+    path_in(refused_root, "refused-root");
+    expect_exit(naula("init", refused_root, "forge:101", NULL), 1, "a secrets place others may read");
+    expect_output("secrets-place-unsafe", 1, "refused as unsafe");
+    here.environment[0] = NULL;
+    char root[1024];
+    init_root(root);
+    struct stat facts;
+    CHECK(stat(secrets, &facts) == 0 && (facts.st_mode & 0777) == 0700);
+#endif
+}
+
+static void adopt_in_a_suborg_commits_its_id_to_members(void) {
+    start_case();
+    char alpha[65];
+    char root[1024];
+    char checkout[1100];
+    make_kit_root(alpha, root, checkout);
+    sign_with_a_throwaway_key(checkout);
+    const char *files[] = {"repo.json", "{\"format\":1,\"importName\":\"solo\"}\n", NULL};
+    make_repo("solo", files);
+    serve(701, "alpha", "solo", "solo", NULL);
+    char solo[65];
+    char solo_path[1024];
+    path_in(solo_path, "solo");
+    root_commit(solo_path, solo);
+    char url[1100];
+    char local[1100];
+    forge_url("solo", url);
+    snprintf(local, sizeof local, "%s/solo-local", root);
+    git(NULL, "clone", "--quiet", url, local, NULL);
+    expect_exit(naula("adopt", "kit", "--repo", local, NULL), 0, "adopt solo into kit");
+    char member[96];
+    snprintf(member, sizeof member, "\"git:%s\"", solo);
+    char file[TEXT_SIZE];
+    head_file(checkout, file, sizeof file);
+    expect_text(file, member, 1, "kit's members name solo");
+    char message[TEXT_SIZE];
+    head_message(checkout, message, sizeof message);
+    expect_text(message, "Naula-Org: ", 1, "through naula org commit's path");
+}
+
+/** widget, kit's, is homed both in alpha's account, which kit lives in, and in kit's own, at one true version. */
+static void two_homes_of_one_true_version_in_a_shared_account_are_one_repo_never_contested(void) {
+    start_case();
+    char alpha[65];
+    make_declaring("alpha-docs", 101, "alpha",
+                   ",\"suborgs\":{\"kit\":{\"accounts\":[{\"provider\":\"forge\",\"in\":\"parent\"},{\"provider\":"
+                   "\"forge\",\"account\":\"kit\"}]}}",
+                   alpha);
+    char widget[TEXT_SIZE];
+    snprintf(widget, sizeof widget,
+             "{\"format\":2,\"name\":\"widget\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"},{\"provider\":"
+             "\"forge\",\"account\":\"kit\"}],\"org\":{\"memberOf\":{\"id\":\"git:%s\",\"at\":[\"forge:101\"]}}}\n",
+             alpha);
+    char path[1024];
+    served_file("alpha-widget", 102, "alpha", "widget", widget, path);
+    bare_clone("alpha-widget", "kit-widget.git");
+    serve(602, "kit", "widget", "kit-widget.git", NULL);
+    char root[1024];
+    init_root(root);
+    expect_output("id-contested", 0, "the two homes of one version are one repo");
+    expect_output("id-collision", 0, "laid out once");
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync of both accounts");
+    expect_output("id-contested", 0, "still one repo");
+    expect_output("id-collision", 0, "still laid out once");
+    expect_path(root, "kit/widget", 1, "its one link, in kit's folder");
+}
+
+static void a_member_of_a_parent_placed_suborg_is_laid_out_in_its_folder(void) {
+    start_case();
+    char tool_path[1024];
+    served_file("alpha-gear", 102, "alpha", "gear",
+                "{\"format\":2,\"name\":\"gear\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"}]}\n",
+                tool_path);
+    char gear[65];
+    root_commit(tool_path, gear);
+    char extra[TEXT_SIZE];
+    snprintf(extra, sizeof extra,
+             ",\"suborgs\":{\"kit\":{\"accounts\":[{\"provider\":\"forge\",\"in\":\"parent\"}],\"members\":[\"git:%s\"]}}",
+             gear);
+    char alpha[65];
+    make_declaring("alpha-docs", 101, "alpha", extra, alpha);
+    char root[1024];
+    init_root(root);
+    char relative[128];
+    checkout_of(gear, relative, "kit");
+    expect_path(root, relative, 0, "gear's checkout in kit's folder");
+    expect_path(root, "kit/gear", 1, "gear's link in kit's folder");
+    expect_absent(root, "gear", "nothing of gear in alpha's own folder");
+}
+
 typedef struct test_entry {
     const char *name;
     void (*run)(void);
@@ -5092,6 +5308,14 @@ static const test_entry tests[] = {
     {"writes_target_only_homes_admitted_under_the_applied_state", writes_target_only_homes_admitted_under_the_applied_state},
     {"create_into_a_parent_placement_needs_no_acceptance", create_into_a_parent_placement_needs_no_acceptance},
     {"check_takes_a_members_suborg_naming_and_its_shared_names", check_takes_a_members_suborg_naming_and_its_shared_names},
+    {"a_rules_change_is_gated_and_local", a_rules_change_is_gated_and_local},
+    {"the_gate_judges_a_suborg_declared_by_its_own_repo", the_gate_judges_a_suborg_declared_by_its_own_repo},
+    {"a_declaring_repo_without_a_checkout_is_still_judged", a_declaring_repo_without_a_checkout_is_still_judged},
+    {"an_unfetchable_declaring_repo_refuses_the_run", an_unfetchable_declaring_repo_refuses_the_run},
+    {"the_secrets_place_is_private", the_secrets_place_is_private},
+    {"adopt_in_a_suborg_commits_its_id_to_members", adopt_in_a_suborg_commits_its_id_to_members},
+    {"two_homes_of_one_true_version_in_a_shared_account_are_one_repo_never_contested", two_homes_of_one_true_version_in_a_shared_account_are_one_repo_never_contested},
+    {"a_member_of_a_parent_placed_suborg_is_laid_out_in_its_folder", a_member_of_a_parent_placed_suborg_is_laid_out_in_its_folder},
 };
 
 int main(int count, char **values) {
