@@ -750,7 +750,8 @@ naula_status sync_run(cli_context *context, sync_request *request, naula_refusal
 #if defined(NAULA_TEST_HOOKS)
     move_a_home_after_the_gate(context);
 #endif
-    if (status == NAULA_OK && request->reconcile && !request->relink_only) {
+    int moves_ran = request->reconcile && !request->relink_only;
+    if (status == NAULA_OK && moves_ran) {
         status = sync_org_moves(context, request, stdout, &incomplete);
     }
     if (status == NAULA_OK && request->reconcile) {
@@ -769,7 +770,7 @@ naula_status sync_run(cli_context *context, sync_request *request, naula_refusal
         status = NAULA_REFUSED;
     }
     if (status == NAULA_OK && gate != NULL && !request->dry_run) {
-        status = sync_gate_record(gate, request, refusal);
+        status = sync_gate_record(gate, request, moves_ran, refusal);
     }
     if (status != NAULA_OK) {
         cli_print_questions(context);

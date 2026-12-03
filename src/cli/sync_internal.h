@@ -230,8 +230,12 @@ const naula_org_declaration *sync_gate_applied(const sync_gate *gate, const char
 
 int sync_gate_any_pending(const sync_gate *gate);
 
-/** Records the true tip of every org whose change applied, once the run's writes are done. */
-naula_status sync_gate_record(sync_gate *gate, const sync_request *request, naula_refusal *refusal);
+/**
+ * Records the true tip of every org whose change applied, once the run's writes are done. A run that never ran the org
+ * moves (`moves_ran` 0) records only the orgs it trusted on first use: an applied state recorded without the moves it
+ * asks for would leave them for no later run to carry.
+ */
+naula_status sync_gate_record(sync_gate *gate, const sync_request *request, int moves_ran, naula_refusal *refusal);
 
 size_t sync_gate_org_count(const sync_gate *gate);
 

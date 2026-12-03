@@ -603,11 +603,12 @@ int sync_gate_any_pending(const sync_gate *gate) {
     return 0;
 }
 
-naula_status sync_gate_record(sync_gate *gate, const sync_request *request, naula_refusal *refusal) {
+naula_status sync_gate_record(sync_gate *gate, const sync_request *request, int moves_ran, naula_refusal *refusal) {
     naula_status status = gate == NULL || gate->count == 0 ? NAULA_OK : root_key(gate, request, refusal);
     for (size_t index = 0; gate != NULL && status == NAULA_OK && index < gate->count; index++) {
         const sync_gate_org *org = &gate->orgs[index];
-        int applies = org->outcome != NAULA_ORG_CHANGE_PENDING && org->outcome != NAULA_ORG_CHANGE_CURRENT;
+        int applies =
+            moves_ran && org->outcome != NAULA_ORG_CHANGE_PENDING && org->outcome != NAULA_ORG_CHANGE_CURRENT;
         if ((org->unjudged || applies) && org->tip[0] != 0) {
             status = naula_org_applied_record(gate->secrets, gate->root_key, org->id, org->tip, refusal);
         }

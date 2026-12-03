@@ -13,7 +13,9 @@
 
 #include "check.h"
 #include "cli_fixture.h"
+#include "disk.h"
 #include "naula/json.h"
+#include "naula/memory.h"
 #include "naula/sha256.h"
 #include "naula/run.h"
 
@@ -652,6 +654,71 @@ static void a_fetch_never_moves_an_org(void) {
     check_text(account_now(101), "alpha", "a fetch moves not even the declaring repo");
 }
 
+/** The commit the root recorded as its one org's applied state, or empty where it recorded none. */
+static void applied_state(char out[41]) {
+    out[0] = '\0';
+    char applied[1100];
+    snprintf(applied, sizeof applied, "%s/secrets/applied", here.folder);
+    char **keys = NULL;
+    size_t key_count = 0;
+    unsigned long error = 0;
+    if (disk_names(applied, &keys, &key_count, &error) != NAULA_OK || key_count != 1) {
+        disk_names_release(keys, key_count);
+        return;
+    }
+    char below[1300];
+    snprintf(below, sizeof below, "%s/%s", applied, keys[0]);
+    disk_names_release(keys, key_count);
+    char **records = NULL;
+    size_t record_count = 0;
+    if (disk_names(below, &records, &record_count, &error) == NAULA_OK && record_count == 1) {
+        char path[1600];
+        snprintf(path, sizeof path, "%s/%s", below, records[0]);
+        uint8_t *bytes = NULL;
+        size_t length = 0;
+        if (disk_file_read(path, &bytes, &length, &error) == NAULA_OK && bytes != NULL && length >= 40) {
+            memcpy(out, bytes, 40);
+            out[40] = '\0';
+        }
+        naula_memory_release(bytes);
+    }
+    disk_names_release(records, record_count);
+}
+
+static void push_the_signed_rename(const char *root, const char *checkout) {
+    sign_the_rename(root, checkout);
+    expect_git(git_through_helper(checkout, "push", "--quiet", "origin", "main", NULL), 1, "his push of the rename");
+}
+
+static void a_change_signed_by_a_listed_key_runs_after_his_push_without_asking(void) {
+    char root[1024];
+    char checkout[1200];
+    char before[41];
+    char after[41];
+    char rename[65];
+    make_signed_alpha(root, checkout);
+    applied_state(before);
+    CHECK(before[0] != '\0');
+    push_the_signed_rename(root, checkout);
+    revision(checkout, "HEAD", rename);
+    check_text(account_now(101), "omega", "the declaring repo moved");
+    check_text(account_now(102), "omega", "the org's other repo moved");
+    applied_state(after);
+    CHECK(strncmp(after, rename, 40) == 0);
+
+    naula_run_result_release(&here.last);
+    make_signed_alpha(root, checkout);
+    const char *taken_files[] = {"repo.json", "{\"format\":2,\"name\":\"tool\"}\n", NULL};
+    make_repo("omega-tool", taken_files);
+    serve(103, "omega", "tool", "omega-tool", NULL);
+    applied_state(before);
+    push_the_signed_rename(root, checkout);
+    check_text(account_now(102), "alpha", "tool cannot move where its name is taken");
+    applied_state(after);
+    check_text(after, before, "a move that did not complete leaves the applied state where it was");
+    expect_output("org-move-incomplete", 1, "the helper says the move did not finish");
+}
+
 static void clone_never_serves_from_a_copy_its_at_names(void) {
     start_case();
     char root[1024];
@@ -705,6 +772,8 @@ static const test_entry tests[] = {
     {"helper_lets_a_push_that_drops_the_pending_move_through", helper_lets_a_push_that_drops_the_pending_move_through},
     {"clone_never_serves_from_a_copy_its_at_names", clone_never_serves_from_a_copy_its_at_names},
     {"a_fetch_never_moves_an_org", a_fetch_never_moves_an_org},
+    {"a_change_signed_by_a_listed_key_runs_after_his_push_without_asking",
+     a_change_signed_by_a_listed_key_runs_after_his_push_without_asking},
 };
 
 int main(int count, char **values) {

@@ -35,12 +35,17 @@ naula_status helper_open_request(const char *root, sync_request *request, naula_
 /**
  * The hosts brought to the true version's repo.json with the rules naula sync uses: an account an org of the root
  * holds, or one an earlier run accepted, is written to; the helper accepts none itself, so anything else is a warning
- * naming the naula sync that would accept it. The org change gate runs first, as at every naula sync.
+ * naming the naula sync that would accept it. The org change gate runs first, as at every naula sync, and an org's
+ * new applied state is recorded only once every move it asks for is carried.
+ *
+ * @implNote The fetches taken before the push are forgotten first: the gate would otherwise judge the tip the push
+ * replaced as current and carry none of the moves the pushed version asks for.
  */
 static void reconcile(helper *session, const char *root) {
     naula_refusal refusal = cli_fresh_refusal();
     sync_request request;
     sync_held *held = NULL;
+    cli_history_forget_fetches(session->context.history);
     int opened = root != NULL && helper_open_request(root, &request, &refusal) == NAULA_OK;
     sync_gate *gate = NULL;
     if (root != NULL && (!opened || sync_gate_open(&session->context, &request, stderr, &gate, &refusal) != NAULA_OK)) {
@@ -54,11 +59,14 @@ static void reconcile(helper *session, const char *root) {
         }
         return;
     }
+    int moves_carried = 1;
     if (opened) {
         request.gate = gate;
         int incomplete = 0;
-        if (sync_org_moves(&session->context, &request, stderr, &incomplete) != NAULA_OK || incomplete) {
-            fputs("naula: warning org-move-incomplete: an org move did not finish; run naula sync to resume it\n",
+        moves_carried = sync_org_moves(&session->context, &request, stderr, &incomplete) == NAULA_OK;
+        if (!moves_carried || incomplete) {
+            fputs("naula: warning org-move-incomplete: an org move did not finish, so its org's applied state stays "
+                  "where it was; run naula sync to resume it\n",
                   stderr);
         }
         held = sync_held_gather(&session->context, &request);
@@ -71,7 +79,7 @@ static void reconcile(helper *session, const char *root) {
     session->context.gate = gate;
     if (cli_reconcile(&session->context, repository, homes, held_count, &report, &refusal) != NAULA_OK) {
         warn(&refusal);
-    } else if (opened && sync_gate_record(gate, &request, &refusal) != NAULA_OK) {
+    } else if (opened && moves_carried && sync_gate_record(gate, &request, 1, &refusal) != NAULA_OK) {
         warn(&refusal);
     }
     session->context.gate = NULL;
