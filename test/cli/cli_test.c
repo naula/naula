@@ -5388,6 +5388,58 @@ static void accept_org_names_the_applied_org(void) {
     expect_output("applying", 1, "the change applies");
 }
 
+static void a_root_reached_by_another_spelling_keeps_its_applied_state(void) {
+    start_case();
+    char alpha[65];
+    make_declaring("alpha-docs", 101, "alpha", ",\"rules\":\"RULES.md\"", alpha);
+    char root[1024];
+    init_root(root);
+    char alias[1100];
+    snprintf(alias, sizeof alias, "%s", root);
+#if defined(_WIN32)
+    for (size_t index = strlen(alias); index > 0 && alias[index - 1] != '/'; index--) {
+        if (alias[index - 1] >= 'a' && alias[index - 1] <= 'z') {
+            alias[index - 1] = (char)(alias[index - 1] - 32);
+        }
+    }
+#else
+    snprintf(alias, sizeof alias, "%s-link", root);
+    CHECK(symlink(root, alias) == 0);
+#endif
+    expect_exit(naula("sync", "--root", alias, NULL), 0, "a sync through another spelling of the root");
+    expect_output("org-change-pending", 0, "the applied state recorded for the root is found");
+}
+
+static void hold_trusts_only_the_org_it_adds(void) {
+    start_case();
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    char root[1024];
+    make_orgs(alpha, beta_app, gamma);
+    init_root(root);
+    char applied[1100];
+    char record[1400];
+    snprintf(applied, sizeof applied, "%s/secrets/applied", here.folder);
+    CHECK(only_record(applied, record, sizeof record));
+    char path[2600];
+    snprintf(path, sizeof path, "%s/%s", applied, record);
+    const char *remove[] = {NAULA_CMAKE, "-E", "rm", "-f", path, NULL};
+    naula_run_result result;
+    if (run_in(NULL, remove, NULL, &result)) {
+        naula_run_result_release(&result);
+    }
+    char file[TEXT_SIZE];
+    snprintf(file, sizeof file,
+             "{\"format\":2,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
+             "\"alpha\"}],\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\",\"account\":\"alpha\"}],"
+             "\"rules\":\"records/RULES.md\",\"projects\":{\"tools\":\"Programs.\"}}}\n");
+    commit_file("alpha-docs", "repo.json", file);
+    naula("hold", "forge:201", "--root", root, NULL);
+    expect_output("trust on first use: org beta", 1, "the org hold adds is trusted on first use");
+    expect_output("trust on first use: org alpha", 0, "the top org is never trusted again by a hold");
+}
+
 typedef struct test_entry {
     const char *name;
     void (*run)(void);
@@ -5603,6 +5655,8 @@ static const test_entry tests[] = {
     {"a_members_id_two_repos_share_is_contested_in_check", a_members_id_two_repos_share_is_contested_in_check},
     {"a_relative_secrets_place_is_refused", a_relative_secrets_place_is_refused},
     {"accept_org_names_the_applied_org", accept_org_names_the_applied_org},
+    {"a_root_reached_by_another_spelling_keeps_its_applied_state", a_root_reached_by_another_spelling_keeps_its_applied_state},
+    {"hold_trusts_only_the_org_it_adds", hold_trusts_only_the_org_it_adds},
 };
 
 int main(int count, char **values) {

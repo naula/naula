@@ -185,7 +185,9 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         a_tip_moving_after_the_gate_is_never_applied_unjudged
         a_members_id_two_repos_share_is_contested_in_check
         a_relative_secrets_place_is_refused
-        accept_org_names_the_applied_org)
+        accept_org_names_the_applied_org
+        a_root_reached_by_another_spelling_keeps_its_applied_state
+        hold_trusts_only_the_org_it_adds)
     add_test(NAME cli/${name} COMMAND cli_test ${name})
     set_tests_properties(cli/${name} PROPERTIES TIMEOUT 300 ENVIRONMENT "${NAULA_CLI_ENVIRONMENT}")
 endforeach()
