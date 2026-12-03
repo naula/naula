@@ -42,39 +42,48 @@ A C library and command line that lays out, identifies and renames git repos fro
   chain. `naula_org_names_check` refuses one name twice across a parent and the sub-orgs inside it
   (`name-taken-in-parent`). The layout puts a repo a sub-org's membership gives it in that sub-org's folder, whichever
   account it is served from, and one repo homed in a shared account and in the sub-org's own is laid out once. `check` applies a listed repo's sub-org naming beneath its org's and looks its name up in the
-  accounts of the parts sharing a parent's account; `naula sync` derives the homes of a repo whose true file states
-  none from the org of the account serving it, through its sub-org; `naula new <sub-org> <name>` creates the repo where
+  accounts of the parts sharing a parent's account, an id two repos of those accounts share counting as contested;
+  `naula sync` derives the homes of a repo whose true file states none from the org that places the account serving it,
+  never from a `members` list, so membership never moves a served repo; `naula new <sub-org> <name>` creates the repo where
   the sub-org places it and lists its id in the parent's `members`; `naula sync` names a repo found in an account only
   one sub-org holds as `member-proposed`, with the `naula org commit` that lists it, and never commits it;
   `naula adopt <sub-org>` lists the adopted repo's id the same way `new` does.
 - **The secrets place** is spisor's S-51 file store under naula's own name: `NAULA_SECRETS` when it names an absolute
   folder, else `%LOCALAPPDATA%/naula` on Windows, `~/Library/Application Support/naula` on macOS, and
   `$XDG_STATE_HOME/naula` (taken only when absolute), else `~/.local/state/naula`, elsewhere. It holds `signers` (his
-  public keys, one per line as ssh-keygen prints them), `applied/<sha256 of the root>/<hex>` (the commit of each
-  declaring repo a root last applied), and the files naula writes from them for git. Nothing is read from it but these.
-  On POSIX it is made with mode 0700 and refused (`secrets-place-unsafe`) while anyone but its owner may read it; on
+  public keys, one per line as ssh-keygen prints them), `applied/<sha256 of the root's key>/<hex>` (the commit of each
+  declaring repo a root last applied; the key is the root's real folder, links and junctions resolved, folded to lower
+  case on Windows, so another spelling of one root is that root), and the files naula writes from them for git. Nothing
+  is read from it but these, and a record that cannot be read refuses (`applied-state-unreadable`). A relative
+  `NAULA_SECRETS` is refused (`secrets-place-invalid`). On POSIX the place is made with mode 0700 and refused
+  (`secrets-place-unsafe`) while anyone but its owner may read it, and so is a `signers` file; on
   Windows it takes the ACL its parent passes on, as spisor's runtime does, which under `%LOCALAPPDATA%` admits only the
   user (with SYSTEM and administrators).
 - **The org change gate** (`naula/org_change.h`, in `naula_git`): `naula_org_change_applicable` says whether a root may
   apply its org's declaring repo at its true tip. A tip whose history since the applied state changes no gated member
-  (`name`, `accounts` and placements, `hold`, `rules`) applies; a change to `name` or accounts alone applies when the
+  (`name`, `accounts` and placements, `hold`, `rules`, `visibility`) applies; a change to `name` or accounts alone applies when the
   hosts already match, no placement was added or toggled and every account is owned; otherwise every commit that
   changes a gated member, merges judged against each parent, must verify with `git verify-commit` against an
   allowed-signers file naula writes from `signers`, with no global or system git configuration and the repository's
   signer and program keys overridden, and carry `Naula-Org: <id> <branch>`; else it is `org-change-pending` until
   `naula sync --accept-org <org>`. An applied state that is no ancestor of the tip waits the same way. `naula init` and
   `naula hold` record the tip they lay out as applied and print it (trust on first use; `init` for every org of the new
-  root, `hold` for an org the root has no applied state of). Every layout run and the helper run the gate for every org
-  the root holds, a sub-org declared by its own repo included, fetching each declaring repo's working branch into its
-  own repo under `<cache>/org-gate/<hex>`, so no checkout is needed; one it cannot fetch refuses the run
-  (`org-gate-unread`) rather than being trusted. A pending org is laid out and written from its applied state's
-  `accounts`, placements, `hold` and `rules`, beside the tip's `members`, `naming`, `projects`, `registries` and
-  `incoming`; an org with no applied state yet holds nothing until accepted. No home is derived while a change waits,
-  and the tip is recorded once a run applies it. No caller answers the hosts-match question yet (it needs
+  root, `hold` for the one org it adds when the root has no applied state of it). Every layout run, `new`, `adopt
+  <sub-org>` and the helper run the gate for every org the root holds, a sub-org declared by its own repo included,
+  fetching each declaring repo's working branch into its own repo under `<cache>/org-gate/<hex>`, so no checkout is
+  needed, and requiring the true tip on that branch; one it cannot fetch refuses the run (`org-gate-unread`) rather
+  than being trusted, and the helper then writes to no home but the one git pushes to. The gate keeps its own copy of
+  each declaring repo's file at the commit it judged, and the whole run works from it, never from a tip that moved
+  since. A pending org is laid out and written from its applied state's `accounts`, placements, `hold`, `rules` and
+  `visibility`, beside the tip's `members`, `naming`, `projects`, `registries` and `incoming`; an org with no applied
+  state yet holds nothing until accepted; `new` and `adopt <sub-org>` refuse while their org waits
+  (`org-change-pending`). No home is derived while a change waits, and the tip is recorded once a run applies it.
+  `--accept-org` names the org by its declaring repo's id or its applied name, never the tip's. No caller answers the hosts-match question yet (it needs
   `account_role`), so a change no listed key signed waits for an acceptance. `naula org commit <org>` is the only writer
   of the trailer: it commits the declaring repo's repo.json, refused when the change reaches past its `org` member,
   signed with his own git signing configuration onto its working branch, and with `<sub-org> <id>` first adds the id to
-  that sub-org's `members`; pushing it is his.
+  that sub-org's `members`, refused (`org-commit-unclean`) unless the file equals HEAD's and nothing is staged, so the
+  signed commit carries that one id alone; pushing it is his.
 - **The command line** (`naula`, `src/cli`): `init`, `hold`, `release`, `sync` and `clone` lay a root out from the
   orgs it holds; `resolve` prints the homes that speak for an id; `repos` lists an org's repos; `check` is the gate a
   repo passes before a push;
