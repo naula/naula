@@ -88,7 +88,7 @@ const repo_file_rule REPO_FILE_RULES[] = {
     MEMBER_OF("/properties/registries", "registries"),
     VALUE(REGISTRIES "/type", "object"),
     VALUE(REGISTRIES "/additionalProperties", "false"),
-    MEMBER_OF(REGISTRIES "/properties/npm", "registry"),
+    MEMBER_OF(REGISTRIES "/properties/npm", "npmScope"),
     MEMBER_OF(REGISTRIES "/properties/maven", "registry"),
 
     MEMBER("/properties/dependencies"),
@@ -166,6 +166,8 @@ const repo_file_rule REPO_FILE_RULES[] = {
     VALUE(DEFINITION "topic/type", "string"),
     VALUE(DEFINITION "topic/maxLength", TEXT_OF(REPO_FILE_TOPIC_LENGTH_LIMIT)),
     PATTERN(DEFINITION "topic/pattern", "^[a-z0-9][a-z0-9-]*$", repo_file_is_topic),
+    VALUE(DEFINITION "npmScope/type", "string"),
+    PATTERN(DEFINITION "npmScope/pattern", "^[a-z0-9][a-z0-9._-]*$", repo_file_is_npm_scope),
     VALUE(DEFINITION "registry/type", "string"),
     PATTERN(DEFINITION "registry/pattern", "^[^\\x00-\\x20\\x7f]+$", repo_file_is_registry),
     VALUE(DEFINITION "commit/type", "string"),

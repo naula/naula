@@ -107,7 +107,7 @@ static void the_valid_fixture_reads_every_member(void) {
     CHECK(file.metadata.topic_count == 2);
     check_text(file.metadata.topics[1], "git", "second topic");
     CHECK(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(file.metadata.settings, "issues")));
-    check_text(file.registry_npm, "@intisy", "npm registry");
+    check_text(file.registry_npm, "intisy", "npm registry");
     check_text(file.registry_maven, "com.intisy", "maven registry");
     CHECK(file.dependency_count == 2);
     naula_dependency *second = &file.dependencies[1];
@@ -382,6 +382,18 @@ static void members_out_of_shape_are_refused(void) {
     expect_text_refused(FILE_HEAD GITHUB_HOME ", \"settings\": { \"pages\": true } }", "settings", "a settings member");
     expect_text_refused(FILE_HEAD GITHUB_HOME ", \"registries\": { \"pypi\": \"x\" } }", "registries",
                         "a registry naula does not know");
+    expect_text_refused(FILE_HEAD GITHUB_HOME ", \"registries\": { \"npm\": \"@alpha\" } }", "registries.npm",
+                        "an npm scope with its at sign");
+    expect_text_refused(FILE_HEAD GITHUB_HOME ", \"org\": { \"name\": \"x\", \"registries\": { \"npm\": \"@x\" } } }",
+                        "registries.npm", "an org's npm scope with its at sign");
+    naula_repo_file file;
+    naula_refusal refusal;
+    if (parse_text(FILE_HEAD GITHUB_HOME ", \"registries\": { \"npm\": \"@alpha\" } }", &file, &refusal) ==
+        NAULA_REFUSED) {
+        CHECK(refusal.fix != NULL && strstr(refusal.fix, "without its at sign") != NULL);
+    } else {
+        naula_repo_file_release(&file);
+    }
 }
 
 static void dependencies_out_of_shape_are_refused(void) {
@@ -1097,7 +1109,7 @@ static void registries_inherit_from_the_org_chain(void) {
         check_failures++;
         return;
     }
-    check_text(naula_org_registry_npm(declaring.org), "@spisor", "the org's npm scope");
+    check_text(naula_org_registry_npm(declaring.org), "spisor", "the org's npm scope");
     check_text(naula_org_registry_maven(declaring.org), "com.spisor", "the org's maven group");
     const naula_org_declaration *levels[] = {&declaring.org->suborgs[0], declaring.org};
     naula_org_chain chain = {sizeof chain, levels, 2};
@@ -1105,7 +1117,7 @@ static void registries_inherit_from_the_org_chain(void) {
     const char *maven = NULL;
     CHECK(parse_fixture("derived-homes", &member, &refusal) == NAULA_OK);
     naula_registries_inherit(&member, &chain, &npm, &maven);
-    check_text(npm, "@forebay", "the nearest level's scope");
+    check_text(npm, "forebay", "the nearest level's scope");
     check_text(maven, "com.spisor", "the group from the level above");
     member.registry_maven = "com.example";
     naula_registries_inherit(&member, &chain, &npm, &maven);

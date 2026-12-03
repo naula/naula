@@ -680,6 +680,38 @@
     }
   },
   {
+    "name": "an npm scope with its at sign",
+    "accepted": false,
+    "document": {
+      "format": 2,
+      "name": "a",
+      "importName": "a",
+      "homes": [
+        {
+          "provider": "github",
+          "account": "x"
+        }
+      ],
+      "registries": {
+        "npm": "@alpha"
+      }
+    }
+  },
+  {
+    "name": "an org npm scope with its at sign",
+    "accepted": false,
+    "document": {
+      "format": 2,
+      "name": "a",
+      "org": {
+        "name": "x",
+        "registries": {
+          "npm": "@x"
+        }
+      }
+    }
+  },
+  {
     "name": "an unknown registry",
     "accepted": false,
     "document": {
@@ -3387,13 +3419,13 @@
       "org": {
         "name": "x",
         "registries": {
-          "npm": "@x",
+          "npm": "x",
           "maven": "com.x"
         },
         "suborgs": {
           "y": {
             "registries": {
-              "npm": "@y"
+              "npm": "y"
             }
           }
         }

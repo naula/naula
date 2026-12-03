@@ -42,6 +42,11 @@ int repo_file_is_commit(const char *text);
 int repo_file_is_relative_path(const char *text);
 int repo_file_is_topic(const char *text);
 int repo_file_is_registry(const char *text);
+
+#define REPO_FILE_NPM_SCOPE_FIX "write the npm scope without its at sign, in lowercase, for example \"spisor\""
+
+/** An npm scope as npm writes it after its at sign, so a publish adds the at sign once. */
+int repo_file_is_npm_scope(const char *text);
 int repo_file_is_one_line(const char *text);
 int repo_file_is_any_text(const char *text);
 int repo_file_is_branch(const char *text);

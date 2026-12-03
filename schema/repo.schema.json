@@ -99,6 +99,11 @@
       "maxLength": 50,
       "pattern": "^[a-z0-9][a-z0-9-]*$"
     },
+    "npmScope": {
+      "description": "An npm scope as npm writes it after its at sign: lowercase, never the at sign itself.",
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]*$"
+    },
     "registry": {
       "type": "string",
       "pattern": "^[^\\x00-\\x20\\x7f]+$"
@@ -272,7 +277,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "npm": { "$ref": "#/definitions/registry" },
+        "npm": { "$ref": "#/definitions/npmScope" },
         "maven": { "$ref": "#/definitions/registry" }
       }
     },

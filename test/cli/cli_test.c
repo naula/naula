@@ -4344,7 +4344,7 @@ static void expect_stamp_line(const char *key, const char *value, const char *la
 static void stamp_prints_the_coordinates_a_release_takes(void) {
     start_case();
     char alpha[65];
-    make_declaring("alpha-docs", 101, "alpha", ",\"registries\":{\"npm\":\"@alpha\",\"maven\":\"com.alpha\"}", alpha);
+    make_declaring("alpha-docs", 101, "alpha", ",\"registries\":{\"npm\":\"alpha\",\"maven\":\"com.alpha\"}", alpha);
     char repo[1024];
     char hub_root[65];
     char url[1100];
@@ -4360,14 +4360,14 @@ static void stamp_prints_the_coordinates_a_release_takes(void) {
     expect_stamp_line("id", id, "the id its history gives");
     expect_stamp_line("name", "hub", "the name");
     expect_stamp_line("importName", "hub", "the import name defaults to the name");
-    expect_stamp_line("npm_scope", "@alpha", "the npm scope its org gives");
+    expect_stamp_line("npm_scope", "alpha", "the npm scope its org gives");
     expect_stamp_line("package_name", "hub", "the package is the import name");
     expect_stamp_line("repository_url", url, "the clone url of the home serving the true tip");
     expect_stamp_line("maven_group", "com.alpha", "the maven group its org gives");
     expect_stamp_line("artifact_id", "hub", "the artifact is the import name");
     char json[2400];
     snprintf(json, sizeof json,
-             "{\"id\":\"%s\",\"name\":\"hub\",\"importName\":\"hub\",\"npm_scope\":\"@alpha\",\"package_name\":\"hub\","
+             "{\"id\":\"%s\",\"name\":\"hub\",\"importName\":\"hub\",\"npm_scope\":\"alpha\",\"package_name\":\"hub\","
              "\"repository_url\":\"%s\",\"maven_group\":\"com.alpha\",\"artifact_id\":\"hub\"}",
              id, url);
     expect_exit(naula("stamp", local, "--json", NULL), 0, "the same as json");
@@ -4375,10 +4375,10 @@ static void stamp_prints_the_coordinates_a_release_takes(void) {
 
     served_file("kit", 103, "alpha", "kit",
                 "{\"format\":2,\"name\":\"kit\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"}],"
-                "\"registries\":{\"npm\":\"@kit\"}}\n",
+                "\"registries\":{\"npm\":\"kit\"}}\n",
                 repo);
     expect_exit(naula("stamp", repo, NULL), 0, "a repo stating its own npm scope");
-    expect_stamp_line("npm_scope", "@kit", "the repo's own scope wins");
+    expect_stamp_line("npm_scope", "kit", "the repo's own scope wins");
     expect_stamp_line("maven_group", "com.alpha", "the member it leaves out is still its org's");
 
     served_file("lib", 104, "alpha", "lib",

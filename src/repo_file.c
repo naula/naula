@@ -21,8 +21,7 @@ static const char *const DEPENDENCY_FIX = "give each dependency an id with at, o
 static const char *const DEPENDENCY_IMPORT_NAME_FIX =
     "drop importName: naula reads it from the dependency's own repo.json at commit; write path where the dependency "
     "sits elsewhere than siblings/<importName> or its file at commit gives none";
-static const char *const REGISTRY_FIX =
-    "name the npm scope and the maven group, for example \"@spisor\" and \"com.spisor\"";
+static const char *const REGISTRY_FIX = "name the maven group, for example \"com.spisor\"";
 
 int repo_file_is_repo_name(const char *text) {
     return strlen(text) <= REPO_FILE_NAME_LENGTH_LIMIT && repo_file_is_folder_name(text);
@@ -137,7 +136,7 @@ static naula_status read_registries(const cJSON *object, naula_repo_file *file, 
     member_path path = member_path_child(&root, "registries");
     naula_status status = repo_file_check_schema_members(registries, &path, REPO_FILE_REGISTRIES, refusal);
     if (status == NAULA_OK) {
-        status = repo_file_read_text(registries, &path, "npm", repo_file_is_registry, REGISTRY_FIX,
+        status = repo_file_read_text(registries, &path, "npm", repo_file_is_npm_scope, REPO_FILE_NPM_SCOPE_FIX,
                                      &file->registry_npm, refusal);
     }
     if (status == NAULA_OK) {
