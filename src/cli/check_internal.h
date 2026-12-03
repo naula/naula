@@ -165,6 +165,7 @@ typedef struct cli_org_chain {
     const naula_org_declaration *levels[CHECK_NAMING_DEPTH];
     naula_org_chain chain;
     char declaring_id[80];
+    char declaring_ids[CHECK_NAMING_DEPTH][80];
 } cli_org_chain;
 
 naula_status cli_org_of_account(cli_context *context, const naula_home *account, cli_org_chain *out);

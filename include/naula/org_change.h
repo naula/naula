@@ -23,6 +23,7 @@ extern "C" {
 #define NAULA_ORG_GATED_ACCOUNTS (1u << 1)
 #define NAULA_ORG_GATED_HOLD (1u << 2)
 #define NAULA_ORG_GATED_RULES (1u << 3)
+#define NAULA_ORG_GATED_VISIBILITY (1u << 4)
 
 /** naula_org_change's `outcome`: every one but NAULA_ORG_CHANGE_PENDING lets the root apply the tip. */
 #define NAULA_ORG_CHANGE_CURRENT 0
@@ -76,13 +77,16 @@ naula_status naula_org_change_applicable(const char *repository, const char *dec
 void naula_org_change_release(naula_org_change *change);
 
 /**
- * Records `commit` as the state `root` applied of `declaring_id`, under `secrets_place`, which must exist. `naula
- * init` records the tip it lays out, trust on first use.
+ * The state `root` applied of `declaring_id`, read from `secrets_place`: empty where it recorded none, and refused
+ * `applied-state-unreadable` where a record exists that cannot be read or holds no commit, never read as none.
  */
-/** The state `root` applied of `declaring_id`, read from `secrets_place`; empty where it recorded none. */
 naula_status naula_org_applied_read(const char *secrets_place, const char *root, const char *declaring_id,
                                     char applied[65], naula_refusal *refusal);
 
+/**
+ * Records `commit` as the state `root` applied of `declaring_id`, under `secrets_place`, which must exist. `naula
+ * init` records the tip it lays out, trust on first use.
+ */
 naula_status naula_org_applied_record(const char *secrets_place, const char *root, const char *declaring_id,
                                       const char *commit, naula_refusal *refusal);
 

@@ -1,5 +1,13 @@
+#if !defined(_WIN32)
+#define _POSIX_C_SOURCE 200809L
+#endif
+
 #include <stdio.h>
 #include <string.h>
+
+#if !defined(_WIN32)
+#include <sys/stat.h>
+#endif
 
 #include "disk.h"
 #include "naula/git.h"
@@ -59,6 +67,7 @@ typedef struct gated_state {
     text accounts;
     text hold;
     text rules;
+    text visibility;
     naula_repo_file *file;
 } gated_state;
 
@@ -117,6 +126,19 @@ static void add_rules(text *into, const naula_org_declaration *org, int is_top) 
     add(into, "end\n");
 }
 
+/** The top org's own `name` is left out, as in add_rules, so a rename alone is no visibility change. */
+static void add_visibility(text *into, const naula_org_declaration *org, int is_top) {
+    static const char *const words[] = {"unstated", "private", "public"};
+    int visibility = naula_org_visibility(org);
+    add(into, is_top ? NULL : org->name);
+    add(into, "|");
+    add(into, visibility >= 0 && visibility <= 2 ? words[visibility] : "other");
+    add(into, "|");
+    for (size_t index = 0; index < org->suborg_count; index++) {
+        add_visibility(into, &org->suborgs[index], 0);
+    }
+}
+
 static void project(gated_state *state) {
     const naula_org_declaration *org = state->file == NULL ? NULL : state->file->org;
     if (org == NULL) {
@@ -129,6 +151,7 @@ static void project(gated_state *state) {
         add_reference(&state->hold, &org->hold[index]);
     }
     add_rules(&state->rules, org, 1);
+    add_visibility(&state->visibility, org, 1);
 }
 
 static void release_state(gated_state *state) {
@@ -136,6 +159,7 @@ static void release_state(gated_state *state) {
     release_text(&state->accounts);
     release_text(&state->hold);
     release_text(&state->rules);
+    release_text(&state->visibility);
     if (state->file != NULL) {
         naula_repo_file_release(state->file);
         naula_memory_release(state->file);
@@ -144,7 +168,8 @@ static void release_state(gated_state *state) {
 }
 
 static int state_failed(const gated_state *state) {
-    return state->name.failed || state->accounts.failed || state->hold.failed || state->rules.failed;
+    return state->name.failed || state->accounts.failed || state->hold.failed || state->rules.failed ||
+           state->visibility.failed;
 }
 
 static naula_status run_git(const char *repository, const char *const *arguments, naula_run_result *result,
@@ -198,6 +223,7 @@ static naula_status read_state(const char *repository, const char *commit, gated
         add(&state->accounts, commit);
         add(&state->hold, commit);
         add(&state->rules, commit);
+        add(&state->visibility, commit);
     } else {
         project(state);
     }
@@ -210,6 +236,7 @@ static unsigned changed_members(const gated_state *before, const gated_state *af
     gated |= same(&before->accounts, &after->accounts) ? 0u : NAULA_ORG_GATED_ACCOUNTS;
     gated |= same(&before->hold, &after->hold) ? 0u : NAULA_ORG_GATED_HOLD;
     gated |= same(&before->rules, &after->rules) ? 0u : NAULA_ORG_GATED_RULES;
+    gated |= same(&before->visibility, &after->visibility) ? 0u : NAULA_ORG_GATED_VISIBILITY;
     return gated;
 }
 
@@ -277,7 +304,7 @@ static char *applied_below(const char *root, const char *declaring_id) {
 
 /** Reads the applied commit into `applied`, leaving it empty where this root never recorded one. */
 static naula_status read_applied(const char *secrets_place, const char *root, const char *declaring_id,
-                                 char applied[HEX_LIMIT + 1]) {
+                                 char applied[HEX_LIMIT + 1], naula_refusal *refusal) {
     applied[0] = '\0';
     char *below = applied_below(root, declaring_id);
     char *path = below == NULL ? NULL : join(secrets_place, below);
@@ -289,9 +316,9 @@ static naula_status read_applied(const char *secrets_place, const char *root, co
     size_t length = 0;
     unsigned long error = 0;
     naula_status status = disk_file_read(path, &bytes, &length, &error);
-    naula_memory_release(path);
-    if (status == NAULA_OUT_OF_MEMORY) {
-        return status;
+    if (status == NAULA_OUT_OF_MEMORY || status == NAULA_NOT_FOUND) {
+        naula_memory_release(path);
+        return status == NAULA_NOT_FOUND ? NAULA_OK : status;
     }
     while (status == NAULA_OK && length > 0 && (bytes[length - 1] == '\n' || bytes[length - 1] == '\r')) {
         length--;
@@ -299,9 +326,15 @@ static naula_status read_applied(const char *secrets_place, const char *root, co
     if (status == NAULA_OK && is_hex((const char *)bytes, length)) {
         memcpy(applied, bytes, length);
         applied[length] = '\0';
+    } else {
+        naula_refuse(refusal, "applied-state-unreadable",
+                     "restore the record, or delete it and run naula sync --accept-org <org> once you trust the tip",
+                     "the applied state %s cannot be read as a commit", path);
+        status = NAULA_REFUSED;
     }
     naula_memory_release(bytes);
-    return NAULA_OK;
+    naula_memory_release(path);
+    return status;
 }
 
 static naula_status make_folder(const char *secrets_place, const char *below, naula_refusal *refusal) {
@@ -343,7 +376,7 @@ naula_status naula_org_applied_read(const char *secrets_place, const char *root,
     if (secrets_place == NULL || root == NULL || !is_declaring_id(declaring_id)) {
         return refuse_question(refusal, "a secrets place, a root and a git id");
     }
-    return read_applied(secrets_place, root, declaring_id, applied);
+    return read_applied(secrets_place, root, declaring_id, applied, refusal);
 }
 
 naula_status naula_org_applied_record(const char *secrets_place, const char *root, const char *declaring_id,
@@ -452,6 +485,15 @@ static naula_status generate_allowed_signers(const char *secrets_place, size_t *
     uint8_t *bytes = NULL;
     size_t length = 0;
     unsigned long error = 0;
+#if !defined(_WIN32)
+    struct stat facts;
+    if (lstat(path, &facts) == 0 && (!S_ISREG(facts.st_mode) || (facts.st_mode & 0077) != 0)) {
+        naula_refuse(refusal, "secrets-place-unsafe", "make the signers file a regular file only you may read (chmod 600)",
+                     "the signers list %s is not a regular file only its owner may read", path);
+        naula_memory_release(path);
+        return NAULA_REFUSED;
+    }
+#endif
     naula_status status = disk_file_read(path, &bytes, &length, &error);
     naula_memory_release(path);
     if (status == NAULA_NOT_FOUND) {
@@ -483,20 +525,28 @@ static naula_status generate_allowed_signers(const char *secrets_place, size_t *
     return status;
 }
 
+/** Whether `line`, `length` bytes, is exactly `Naula-Org: <declaring_id> <branch>`. */
+static int is_trailer_line(const char *line, size_t length, const char *declaring_id, const char *branch) {
+    static const char key[] = "Naula-Org: ";
+    size_t key_length = sizeof key - 1;
+    size_t id_length = strlen(declaring_id);
+    size_t branch_length = strlen(branch);
+    return length == key_length + id_length + 1 + branch_length && strncmp(line, key, key_length) == 0 &&
+           strncmp(line + key_length, declaring_id, id_length) == 0 && line[key_length + id_length] == ' ' &&
+           strncmp(line + key_length + id_length + 1, branch, branch_length) == 0;
+}
+
 static int carries_trailer(const char *message, const char *declaring_id, const char *branch) {
-    char wanted[256];
-    snprintf(wanted, sizeof wanted, "Naula-Org: %s %s", declaring_id, branch);
     const char *paragraph = message;
     for (const char *blank = strstr(message, "\n\n"); blank != NULL; blank = strstr(blank + 1, "\n\n")) {
         if (blank[2] != '\0' && blank[2] != '\n') {
             paragraph = blank + 2;
         }
     }
-    size_t wanted_length = strlen(wanted);
     for (const char *line = paragraph; line != NULL && *line != '\0';) {
         const char *end = strchr(line, '\n');
         size_t length = end == NULL ? strlen(line) : (size_t)(end - line);
-        if (length == wanted_length && strncmp(line, wanted, length) == 0) {
+        if (is_trailer_line(line, length, declaring_id, branch)) {
             return 1;
         }
         line = end == NULL ? NULL : end + 1;
@@ -840,7 +890,7 @@ naula_status naula_org_change_applicable(const char *repository, const char *dec
     naula_status status =
         revision_of(repository, change->tip_revision != NULL ? change->tip_revision : reference, change->tip, refusal);
     if (status == NAULA_OK) {
-        status = read_applied(secrets_place, change->root, declaring_id, change->applied);
+        status = read_applied(secrets_place, change->root, declaring_id, change->applied, refusal);
     }
     gate_run run = {repository, declaring_id, branch, secrets_place, 0, 0, 0, {0}};
     if (status == NAULA_OK) {

@@ -134,6 +134,15 @@ static naula_status make_private_folder(const char *path, naula_refusal *refusal
 }
 
 naula_status cli_open_secrets_place(char **secrets, naula_refusal *refusal) {
+    *secrets = NULL;
+    char *named = cli_environment("NAULA_SECRETS");
+    int relative = named != NULL && !is_absolute_path(named);
+    naula_memory_release(named);
+    if (relative) {
+        naula_refuse(refusal, "secrets-place-invalid", "set NAULA_SECRETS to an absolute path, or unset it",
+                     "NAULA_SECRETS names a relative path, which would move with the working folder");
+        return NAULA_REFUSED;
+    }
     *secrets = cli_secrets_place();
     if (*secrets == NULL) {
         naula_refuse(refusal, "no-secrets-place", "set NAULA_SECRETS to a private folder for naula's org state",
@@ -141,6 +150,28 @@ naula_status cli_open_secrets_place(char **secrets, naula_refusal *refusal) {
         return NAULA_REFUSED;
     }
     return make_private_folder(*secrets, refusal);
+}
+
+naula_status cli_root_key(const char *root, char **key, naula_refusal *refusal) {
+    unsigned long error = 0;
+    naula_status status = disk_real_folder(root, key, &error);
+    if (status == NAULA_NOT_FOUND) {
+        *key = naula_memory_duplicate_text(root);
+        status = *key == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+    } else if (status == NAULA_REFUSED) {
+        naula_refuse(refusal, "root-unreadable", "make the root a folder naula can read",
+                     "the root %s cannot be resolved to its real folder", root);
+    }
+#if defined(_WIN32)
+    for (char *cursor = status == NAULA_OK ? *key : NULL; cursor != NULL && *cursor != 0; cursor++) {
+        if (*cursor == 92) {
+            *cursor = '/';
+        } else if (*cursor >= 'A' && *cursor <= 'Z') {
+            *cursor = (char)(*cursor + 32);
+        }
+    }
+#endif
+    return status;
 }
 
 static void ask(cli_context *context, char *question) {

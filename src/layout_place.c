@@ -127,7 +127,11 @@ static size_t member_org(const layout_tree *tree, size_t owner, const naula_layo
     memcpy(id + 4, repo->id.commit, strlen(repo->id.commit) + 1);
     const naula_org_declaration *levels[] = {declaration};
     naula_org_chain chain = {sizeof chain, levels, 1};
-    naula_member_query query = {sizeof query, id, repo->homes, repo->home_count, 0};
+    size_t holders = 0;
+    for (size_t index = 0; index < tree->repo_count; index++) {
+        holders += naula_id_compare(&tree->repos[index].id, &repo->id) == 0;
+    }
+    naula_member_query query = {sizeof query, id, repo->homes, repo->home_count, holders > 1};
     naula_membership membership;
     memset(&membership, 0, sizeof membership);
     membership.size = sizeof membership;

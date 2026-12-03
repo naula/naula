@@ -150,10 +150,14 @@ static size_t push_targets(helper *session, size_t *targets) {
     int opened = session->work_tree != NULL && sync_find_root_above(session->work_tree, &root) == NAULA_OK &&
                  root != NULL && helper_open_request(root, &request, &ignored) == NAULA_OK;
     sync_gate *gate = NULL;
-    if (opened && sync_gate_open(&session->context, &request, stderr, &gate, &ignored) == NAULA_OK) {
-        request.gate = gate;
+    int judged = opened && sync_gate_open(&session->context, &request, stderr, &gate, &ignored) == NAULA_OK;
+    if (opened && !judged) {
+        fprintf(stderr, "naula: warning %s: %s\n  the push goes to the home it was fetched from alone, since the org "
+                        "change gate could not judge the root's orgs\n",
+                ignored.code, ignored.detail);
     }
-    if (opened) {
+    if (judged) {
+        request.gate = gate;
         held = sync_held_gather(&session->context, &request);
     }
     size_t held_count = 0;

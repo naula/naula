@@ -61,9 +61,9 @@ int cli_home_is_allowed(const cli_context *context, const naula_home *home, cons
 }
 
 /**
- * A true file's homes from its org, found from the account serving it (never from the file's text), through the
- * sub-org its membership gives. While an org change is pending none is derived: a placement is gated (spec 7.6), so
- * naula writes no derived home until the change applies.
+ * A true file's homes from the org the account serving it places it in, never from the file's text and never from a
+ * `members` list: membership never moves where a served repo's homes are written (spec 7.6, 8.2.1). Every level is the
+ * gate's judged declaration, and while an org change is pending none is derived, since placements are gated.
  */
 static naula_status derive_for_reconcile(void *opaque, const char *id, const naula_repo_file *file,
                                          const naula_home *served, naula_home **homes, size_t *count,
@@ -82,18 +82,11 @@ static naula_status derive_for_reconcile(void *opaque, const char *id, const nau
                      "no org of this root holds the account %s that serves %s", served->account, id);
         status = NAULA_REFUSED;
     }
-    naula_membership membership;
-    memset(&membership, 0, sizeof membership);
-    membership.size = sizeof membership;
-    if (status == NAULA_OK) {
-        naula_member_query query = {sizeof query, id, served, 1, 0};
-        status = naula_org_member_of(&orgs.chain, &query, &membership, refusal);
+    const naula_org_declaration *levels[CHECK_NAMING_DEPTH];
+    for (size_t index = 0; status == NAULA_OK && index < orgs.chain.level_count; index++) {
+        levels[index] = sync_gate_declaration(context->gate, orgs.declaring_ids[index], orgs.chain.levels[index]);
     }
-    const naula_org_declaration *levels[CHECK_NAMING_DEPTH + 1];
-    naula_org_chain chain = {sizeof chain, NULL, 0};
-    if (status == NAULA_OK) {
-        status = naula_org_chain_of_member(&orgs.chain, &membership, levels, CHECK_NAMING_DEPTH + 1, &chain, refusal);
-    }
+    naula_org_chain chain = {sizeof chain, levels, orgs.chain.level_count};
     if (status == NAULA_OK) {
         status = naula_homes_derive(&chain, file->name, homes, count, refusal);
     }
@@ -133,23 +126,12 @@ static int is_dropped(const sync_request *request, const char *name) {
 
 /**
  * An org holds an account only where its declaring repo is homed (spisor rev 270), by every home admitted at its true
- * tip; an account it merely lists is left out, so a home there is written to only once a run accepts it. While its
- * org change is pending (spec 7.6) it holds only the accounts the applied state lists too.
+ * tip; an account it merely lists is left out, so a home there is written to only once a run accepts it. The accounts
+ * are the gate's (spec 7.6): the judged tip's, or the applied state's while a change waits.
  */
-static int lists_account(const naula_org_declaration *org, const naula_home *home) {
-    for (size_t index = 0; org != NULL && index < org->account_count; index++) {
-        if (same_account(&org->accounts[index], home)) {
-            return 1;
-        }
-    }
-    return 0;
-}
-
 static void add_owned_accounts(sync_held *held, const naula_resolution *resolution, const naula_reference *reference,
                                const sync_request *request) {
-    const naula_org_declaration *org = resolution->file.org;
-    int pending = 0;
-    const naula_org_declaration *applied = sync_gate_applied(request->gate, reference->id, &pending);
+    const naula_org_declaration *org = sync_gate_declaration(request->gate, reference->id, resolution->file.org);
     for (size_t home = 0; org != NULL && home < resolution->home_count; home++) {
         const naula_place *place = &resolution->homes[home];
         if (place->kind != NAULA_HOME_PROVIDER || resolution->repositories[home].account == NULL) {
@@ -162,9 +144,6 @@ static void add_owned_accounts(sync_held *held, const naula_resolution *resoluti
         owned.provider = place->provider;
         owned.host = place->host;
         owned.account = resolution->repositories[home].account;
-        if (pending && !lists_account(applied, &owned)) {
-            continue;
-        }
         for (size_t index = 0; index < org->account_count && held->count < HELD_ACCOUNT_LIMIT; index++) {
             if (same_account(&org->accounts[index], &owned)) {
                 held->homes[held->count++] = owned;
@@ -194,7 +173,8 @@ static void gather_held(cli_context *context, const sync_request *request, sync_
     if (top != NULL) {
         add_owned_accounts(held, top, &request->root_file.top, request);
     }
-    const naula_org_declaration *declaration = top == NULL ? NULL : top->file.org;
+    const naula_org_declaration *declaration =
+        top == NULL ? NULL : sync_gate_declaration(request->gate, request->root_file.top.id, top->file.org);
     for (size_t index = 0; declaration != NULL && index < declaration->hold_count; index++) {
         naula_resolution *org = hold(context, held, &declaration->hold[index]);
         if (org != NULL && !(org->file.org != NULL && is_dropped(request, org->file.org->name))) {
@@ -269,6 +249,7 @@ naula_status sync_push_half(cli_context *context, const sync_request *request, i
         return NAULA_OUT_OF_MEMORY;
     }
     context->org_change_pending = sync_gate_any_pending(request->gate);
+    context->gate = request->gate;
     const char *top_name = held->resolution_count > 0 && held->resolutions[0].file.org != NULL
                                ? held->resolutions[0].file.org->name
                                : NULL;
@@ -297,5 +278,7 @@ naula_status sync_push_half(cli_context *context, const sync_request *request, i
     }
     sync_model_release(&model);
     sync_held_release(held);
+    context->gate = NULL;
+    context->org_change_pending = 0;
     return status;
 }

@@ -53,9 +53,12 @@ static naula_status add_org(cli_context *context, sync_request *request, const n
     naula_memory_release(name);
     if (!is_held(&request->root_file, reference)) {
         status = sync_root_add_held(&request->root_file, reference);
+        if (status == NAULA_OK && request->root_file.added_count > 0) {
+            request->trust_first_use = SYNC_TRUST_UNKNOWN_ORGS;
+            request->trusted_org = request->root_file.added[request->root_file.added_count - 1].id;
+        }
     }
     request->write_root_file = 1;
-    request->trust_first_use = SYNC_TRUST_UNKNOWN_ORGS;
     return status;
 }
 

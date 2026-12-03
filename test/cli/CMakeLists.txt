@@ -174,7 +174,18 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         the_secrets_place_is_private
         adopt_in_a_suborg_commits_its_id_to_members
         two_homes_of_one_true_version_in_a_shared_account_are_one_repo_never_contested
-        a_member_of_a_parent_placed_suborg_is_laid_out_in_its_folder)
+        a_member_of_a_parent_placed_suborg_is_laid_out_in_its_folder
+        a_pending_org_with_projects_and_naming_is_laid_out
+        an_unsigned_hold_never_widens_the_push_half
+        new_refuses_while_its_org_change_waits
+        a_members_change_never_moves_a_served_repo
+        an_aliased_root_never_re_trusts_a_pending_change
+        an_unreadable_applied_state_refuses
+        a_members_commit_signs_only_the_id
+        a_tip_moving_after_the_gate_is_never_applied_unjudged
+        a_members_id_two_repos_share_is_contested_in_check
+        a_relative_secrets_place_is_refused
+        accept_org_names_the_applied_org)
     add_test(NAME cli/${name} COMMAND cli_test ${name})
     set_tests_properties(cli/${name} PROPERTIES TIMEOUT 300 ENVIRONMENT "${NAULA_CLI_ENVIRONMENT}")
 endforeach()

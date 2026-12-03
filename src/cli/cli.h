@@ -85,6 +85,13 @@ char *cli_environment(const char *name);
  */
 char *cli_secrets_place(void);
 
+/**
+ * The text a root's applied org state is kept under: its real folder, every link and junction on the way resolved, and
+ * on Windows with `/` separators and ASCII folded to lower case, so one root reached by another spelling or through a
+ * link is still one root. A root that does not exist yet keeps its own spelling.
+ */
+naula_status cli_root_key(const char *root, char **key, naula_refusal *refusal);
+
 /** cli_secrets_place made where it is missing, refused `no-secrets-place` where none can be named. */
 naula_status cli_open_secrets_place(char **secrets, naula_refusal *refusal);
 
@@ -185,6 +192,7 @@ typedef struct cli_context {
     char *questions[CLI_LIST_LIMIT];
     size_t question_count;
     int org_change_pending;
+    const struct sync_gate *gate;
 } cli_context;
 
 naula_status cli_context_open(const cli_arguments *arguments, cli_context *context, naula_refusal *refusal);

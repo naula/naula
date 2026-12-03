@@ -9,10 +9,12 @@
 #define GATE_ORG_LIMIT 64
 
 /**
- * One org the root holds, as the gate judged its declaring repo's true tip for this root. `applied_file` is the
- * declaring repo's file at the applied state of a pending org, and `held` the declaration the root works from while it
- * waits: the applied state's gated members beside the tip's ungated ones, or, where no applied state can be read, the
- * tip with every gated member emptied.
+ * One org the root holds, as the gate judged its declaring repo for this root. The gate owns everything the run reads
+ * of it: `tip_file` is a copy of the declaring repo's file at the judged commit `tip`, so the run never works from a
+ * newer tip it did not judge; `applied_file` the file at the applied state of a pending org; and `held` the declaration
+ * a pending org is worked from, the applied state's gated members beside the tip's ungated ones, or, where no applied
+ * state can be read, the tip with every gated member emptied. `held` points only into those two copies. An org starts
+ * pending and stays so unless the gate reaches an outcome for it.
  */
 typedef struct sync_gate_org {
     char id[80];
@@ -21,6 +23,8 @@ typedef struct sync_gate_org {
     char applied[65];
     int outcome;
     int unjudged;
+    naula_repo_file tip_file;
+    int tip_read;
     naula_repo_file applied_file;
     int applied_read;
     naula_org_declaration held;
@@ -32,6 +36,7 @@ struct sync_gate {
     sync_gate_org orgs[GATE_ORG_LIMIT];
     size_t count;
     char *secrets;
+    char *root_key;
     FILE *say;
 };
 
@@ -51,9 +56,11 @@ naula_status sync_find_checkout(const char *root, const char *id_text, char **pa
     return status == NAULA_OK && *path == NULL ? NAULA_NOT_FOUND : status;
 }
 
-static int is_accepted(const cli_context *context, const char *name) {
-    for (size_t index = 0; name != NULL && index < context->arguments->accept_org_count; index++) {
-        if (strcmp(context->arguments->accept_org[index], name) == 0) {
+/** `--accept-org` names an org by its declaring repo's id or by the name its applied state gives it, never the tip's. */
+static int is_accepted(const cli_context *context, const sync_gate_org *org, const char *applied_name) {
+    for (size_t index = 0; index < context->arguments->accept_org_count; index++) {
+        const char *named = context->arguments->accept_org[index];
+        if (strcmp(named, org->id) == 0 || (applied_name != NULL && strcmp(named, applied_name) == 0)) {
             return 1;
         }
     }
@@ -72,8 +79,8 @@ static int git_succeeds(const char *repository, const char *const *arguments) {
 
 /**
  * The gate's own bare repo of the declaring repo, `<cache>/org-gate/<hex>`, its working branch fetched from the home
- * serving the true tip: never a checkout the person works in, and present whether or not the root holds one.
- * `branch` answers the branch fetched, `development` where the home has one, else its default.
+ * serving the true tip: never a checkout the person works in. `branch` answers the branch fetched, `development` where
+ * the home has one, else its default; the true tip must be on it, since a signature's trailer names that branch.
  */
 static int fetch_into_gate(cli_context *context, const char *id, const naula_resolution *resolution, char **path,
                            char **branch) {
@@ -113,31 +120,53 @@ static int fetch_into_gate(cli_context *context, const char *id, const naula_res
             *branch = naula_memory_duplicate_text(candidates[index]);
         }
     }
-    char object[80];
-    snprintf(object, sizeof object, "%s^{commit}", resolution->true_tip);
-    const char *exists[] = {"cat-file", "-e", object, NULL};
-    return *branch != NULL && git_succeeds(*path, exists);
+    if (*branch == NULL) {
+        return 0;
+    }
+    char reference[300];
+    snprintf(reference, sizeof reference, "refs/heads/%s", *branch);
+    const char *on_branch[] = {"merge-base", "--is-ancestor", resolution->true_tip, reference, NULL};
+    return git_succeeds(*path, on_branch);
 }
 
-/** The declaring repo's file at the applied commit, which a pending org is held to. */
-static void read_applied_file(const char *repository, sync_gate_org *org) {
+/** Parses `bytes` into `file`, answering whether it holds an org; nothing is left to release when it does not. */
+static int parse_org_file(const char *bytes, size_t length, naula_repo_file *file) {
+    memset(file, 0, sizeof *file);
+    file->size = sizeof *file;
+    naula_refusal ignored = cli_fresh_refusal();
+    int parsed = naula_repo_file_parse((const uint8_t *)bytes, length, file, &ignored) == NAULA_OK;
+    if (parsed && file->org == NULL) {
+        naula_repo_file_release(file);
+        parsed = 0;
+    }
+    return parsed;
+}
+
+/** The declaring repo's file at `commit` in the gate's repo, which a pending org is held to. */
+static int read_file_at(const char *repository, const char *commit, naula_repo_file *file) {
     char object[100];
-    snprintf(object, sizeof object, "%s:repo.json", org->applied);
+    snprintf(object, sizeof object, "%s:repo.json", commit);
     const char *show[] = {"cat-file", "blob", object, NULL};
     naula_run_result result;
     naula_refusal ignored = cli_fresh_refusal();
-    if (org->applied[0] == '\0' || cli_git(repository, show, &result, &ignored) != NAULA_OK) {
-        return;
+    if (commit[0] == '\0' || cli_git(repository, show, &result, &ignored) != NAULA_OK) {
+        return 0;
     }
-    memset(&org->applied_file, 0, sizeof org->applied_file);
-    org->applied_file.size = sizeof org->applied_file;
-    int parsed = naula_repo_file_parse((const uint8_t *)result.output, result.output_length, &org->applied_file,
-                                       &ignored) == NAULA_OK;
-    org->applied_read = parsed && org->applied_file.org != NULL;
-    if (parsed && !org->applied_read) {
-        naula_repo_file_release(&org->applied_file);
-    }
+    int read = parse_org_file(result.output, result.output_length, file);
     naula_run_result_release(&result);
+    return read;
+}
+
+/** A copy of the file the resolution read at the true tip, owned by the gate for the whole run. */
+static naula_status copy_tip_file(const naula_resolution *resolution, sync_gate_org *org) {
+    char *text = NULL;
+    size_t length = 0;
+    naula_status status = naula_repo_file_write(&resolution->file, &text, &length);
+    if (status == NAULA_OK) {
+        org->tip_read = parse_org_file(text, length, &org->tip_file);
+    }
+    naula_memory_release(text);
+    return status == NAULA_OUT_OF_MEMORY ? status : NAULA_OK;
 }
 
 static void print_outcome(FILE *say, const sync_gate_org *org, const naula_org_change *change) {
@@ -185,14 +214,16 @@ static void hold_nothing(naula_org_declaration *held) {
     held->hold_count = 0;
     held->rules = NULL;
     held->rules_repo = NULL;
+    held->visibility = NAULA_ORG_VISIBILITY_UNSTATED;
 }
 
 /**
- * The declaration a pending org is worked from (spec 7.6): `accounts`, placements, `hold`, `rules` and the sub-orgs'
- * gated members from the applied state; `members`, `naming`, `projects`, `registries` and `incoming` from the tip. The
- * shallow copies point into the tip's and the applied file's members, so only the arrays made here are released.
+ * The declaration a pending org is worked from (spec 7.6): `accounts`, placements, `hold`, `rules`, `visibility` and
+ * the sub-orgs' gated members from the applied state; `members`, `naming`, `projects`, `registries` and `incoming` from
+ * the tip. Only the arrays made here are released; the rest belongs to the gate's two copies.
  */
-static naula_status make_held(sync_gate_org *org, const naula_org_declaration *tip) {
+static naula_status make_held(sync_gate_org *org) {
+    const naula_org_declaration *tip = org->tip_file.org;
     const naula_org_declaration *base = org->applied_read ? org->applied_file.org : tip;
     org->held = *base;
     take_ungated(&org->held, tip);
@@ -226,60 +257,105 @@ static sync_gate_org *judged(const sync_gate *gate, const char *id) {
     return NULL;
 }
 
+/** The root's key in the secrets place, made once the root exists (`naula init` makes it during the run). */
+static naula_status root_key(sync_gate *gate, const sync_request *request, naula_refusal *refusal) {
+    if (gate->root_key != NULL && cli_is_folder(request->root)) {
+        return NAULA_OK;
+    }
+    naula_memory_release(gate->root_key);
+    gate->root_key = NULL;
+    return cli_root_key(request->root, &gate->root_key, refusal);
+}
+
+/** Whether this run takes the org at its tip on first use: every org of a new root, or the one org `hold` adds. */
+static int trusts_first_use(const sync_request *request, const char *id, const char *applied) {
+    if (request->trust_first_use == SYNC_TRUST_NEW_ROOT) {
+        return 1;
+    }
+    return request->trust_first_use == SYNC_TRUST_UNKNOWN_ORGS && request->trusted_org != NULL &&
+           strcmp(request->trusted_org, id) == 0 && applied[0] == '\0';
+}
+
+static naula_status judge_fetched(cli_context *context, const sync_request *request, sync_gate *gate,
+                                  sync_gate_org *org, const char *repository, const char *branch,
+                                  const naula_resolution *resolution, const char *applied, naula_refusal *refusal) {
+    naula_repo_file applied_file;
+    int applied_read = read_file_at(repository, applied, &applied_file);
+    const char *applied_name = applied_read ? applied_file.org->name : NULL;
+    naula_org_change change;
+    memset(&change, 0, sizeof change);
+    change.size = sizeof change;
+    change.root = gate->root_key;
+    change.tip_revision = resolution->true_tip;
+    naula_status status = naula_org_change_applicable(repository, org->id, branch, gate->secrets,
+                                                      is_accepted(context, org, applied_name), &change, refusal);
+    if (applied_read) {
+        naula_repo_file_release(&applied_file);
+    }
+    if (status == NAULA_OK) {
+        org->outcome = change.outcome;
+        snprintf(org->tip, sizeof org->tip, "%s", change.tip);
+        snprintf(org->applied, sizeof org->applied, "%s", change.applied);
+        print_outcome(gate->say, org, &change);
+        if (change.outcome == NAULA_ORG_CHANGE_PENDING) {
+            org->applied_read = read_file_at(repository, org->applied, &org->applied_file);
+        }
+    }
+    naula_org_change_release(&change);
+    (void)request;
+    return status;
+}
+
 /**
- * Judges the org the declaring repo `id` declares, from its resolution. A repo the gate cannot fetch is held at nothing
- * and noted pending, never trusted. With `trust_first_use` an org this root has no applied state of is taken at its
- * tip, which the run then records (`naula init`, `naula hold`).
+ * Judges the org the declaring repo `id` declares, from its resolution, pinning the commit judged. A repo the gate
+ * cannot fetch, or whose judgement fails, refuses the run: an org is never taken as current without a judgement,
+ * except by trust on first use.
  */
 static naula_status judge_resolution(cli_context *context, const sync_request *request, sync_gate *gate,
                                      const char *id, const naula_resolution *resolution, naula_refusal *refusal) {
-    if (gate->count == GATE_ORG_LIMIT || judged(gate, id) != NULL || resolution->file.org == NULL) {
+    if (judged(gate, id) != NULL || resolution->file.org == NULL) {
         return NAULA_OK;
     }
-    sync_gate_org *org = &gate->orgs[gate->count];
+    if (gate->count == GATE_ORG_LIMIT) {
+        naula_refuse(refusal, "org-gate-full", "hold fewer orgs in one root",
+                     "the root holds more than %d orgs, so the org change gate cannot judge them all", GATE_ORG_LIMIT);
+        return NAULA_REFUSED;
+    }
+    sync_gate_org *org = &gate->orgs[gate->count++];
     memset(org, 0, sizeof *org);
+    org->outcome = NAULA_ORG_CHANGE_PENDING;
     snprintf(org->id, sizeof org->id, "%s", id);
     org->name = resolution->file.org->name == NULL ? NULL : naula_memory_duplicate_text(resolution->file.org->name);
-    gate->count++;
+    naula_status status = copy_tip_file(resolution, org);
+    if (status == NAULA_OK && !org->tip_read) {
+        naula_refuse(refusal, "org-gate-unread", "run naula sync again once the declaring repo answers",
+                     "the declaring repo %s answered no org naula could keep", id);
+        status = NAULA_REFUSED;
+    }
+    if (status == NAULA_OK) {
+        status = root_key(gate, request, refusal);
+    }
+    char applied[65] = "";
+    if (status == NAULA_OK && request->trust_first_use != SYNC_TRUST_NEW_ROOT) {
+        status = naula_org_applied_read(gate->secrets, gate->root_key, id, applied, refusal);
+    }
     char *repository = NULL;
     char *branch = NULL;
-    naula_status status = NAULA_OK;
-    char applied[65] = "";
-    naula_refusal ignored = cli_fresh_refusal();
-    naula_org_applied_read(gate->secrets, request->root, id, applied, &ignored);
-    int trusted = request->trust_first_use == SYNC_TRUST_NEW_ROOT ||
-                  (request->trust_first_use == SYNC_TRUST_UNKNOWN_ORGS && applied[0] == '\0');
-    if (trusted) {
+    if (status == NAULA_OK && trusts_first_use(request, id, applied)) {
         org->outcome = NAULA_ORG_CHANGE_CURRENT;
         org->unjudged = 1;
         snprintf(org->tip, sizeof org->tip, "%s", resolution->true_tip);
-    } else if (fetch_into_gate(context, id, resolution, &repository, &branch)) {
-        naula_org_change change;
-        memset(&change, 0, sizeof change);
-        change.size = sizeof change;
-        change.root = request->root;
-        change.tip_revision = resolution->true_tip;
-        status = naula_org_change_applicable(repository, id, branch, gate->secrets, is_accepted(context, org->name),
-                                             &change, refusal);
-        if (status == NAULA_OK) {
-            org->outcome = change.outcome;
-            snprintf(org->tip, sizeof org->tip, "%s", change.tip);
-            snprintf(org->applied, sizeof org->applied, "%s", change.applied);
-            print_outcome(gate->say, org, &change);
-            if (change.outcome == NAULA_ORG_CHANGE_PENDING) {
-                read_applied_file(repository, org);
-            }
-        }
-        naula_org_change_release(&change);
-    } else {
+    } else if (status == NAULA_OK && fetch_into_gate(context, id, resolution, &repository, &branch)) {
+        status = judge_fetched(context, request, gate, org, repository, branch, resolution, applied, refusal);
+    } else if (status == NAULA_OK) {
         naula_refuse(refusal, "org-gate-unread", "run naula sync again once the declaring repo's homes answer",
-                     "the declaring repo %s of org %s could not be fetched for the org change gate, so nothing of the "
-                     "root is laid out or written this run",
+                     "the declaring repo %s of org %s could not be fetched with its true tip on its working branch for "
+                     "the org change gate, so nothing of the root is laid out or written this run",
                      id, org->name == NULL ? "?" : org->name);
         status = NAULA_REFUSED;
     }
     if (status == NAULA_OK && org->outcome == NAULA_ORG_CHANGE_PENDING) {
-        status = make_held(org, resolution->file.org);
+        status = make_held(org);
     }
     naula_memory_release(branch);
     naula_memory_release(repository);
@@ -293,36 +369,20 @@ naula_status sync_gate_judge(cli_context *context, const sync_request *request, 
 }
 
 static naula_status judge(cli_context *context, const sync_request *request, sync_gate *gate,
-                          const naula_reference *reference, const naula_org_declaration **declaration,
-                          naula_refusal *refusal) {
-    *declaration = NULL;
-    if (reference->id == NULL) {
+                          const naula_reference *reference, naula_refusal *refusal) {
+    if (reference->id == NULL || judged(gate, reference->id) != NULL) {
         return NAULA_OK;
     }
     naula_resolution resolution;
-    naula_refusal ignored = cli_fresh_refusal();
-    naula_status status = NAULA_OK;
-    if (cli_resolve(context, reference, &resolution, &ignored) == NAULA_OK) {
+    naula_status status = cli_resolve(context, reference, &resolution, refusal);
+    if (status == NAULA_OK) {
         status = judge_resolution(context, request, gate, reference->id, &resolution, refusal);
-        const sync_gate_org *org = judged(gate, reference->id);
-        *declaration = org != NULL && org->has_held ? &org->held : NULL;
-        if (*declaration == NULL && resolution.file.org != NULL) {
-            const naula_org_declaration *tip = resolution.file.org;
-            for (size_t index = 0; status == NAULA_OK && index < tip->hold_count; index++) {
-                const naula_org_declaration *ignored_declaration = NULL;
-                status = judge(context, request, gate, &tip->hold[index], &ignored_declaration, refusal);
-            }
-        }
     }
     naula_resolution_release(&resolution);
-    if (status == NAULA_OK && *declaration != NULL) {
-        for (size_t index = 0; index < (*declaration)->hold_count; index++) {
-            const naula_org_declaration *ignored_declaration = NULL;
-            status = judge(context, request, gate, &(*declaration)->hold[index], &ignored_declaration, refusal);
-            if (status != NAULA_OK) {
-                break;
-            }
-        }
+    const naula_org_declaration *declaration =
+        status == NAULA_OK ? sync_gate_declaration(gate, reference->id, NULL) : NULL;
+    for (size_t index = 0; status == NAULA_OK && declaration != NULL && index < declaration->hold_count; index++) {
+        status = judge(context, request, gate, &declaration->hold[index], refusal);
     }
     return status;
 }
@@ -339,9 +399,7 @@ naula_status sync_gate_open(cli_context *context, const sync_request *request, F
     naula_status status = cli_open_secrets_place(&gate->secrets, refusal);
     const naula_root_file *root = &request->root_file;
     for (size_t index = 0; status == NAULA_OK && index <= root->added_count; index++) {
-        const naula_org_declaration *declaration = NULL;
-        status = judge(context, request, gate, index == 0 ? &root->top : &root->added[index - 1], &declaration,
-                       refusal);
+        status = judge(context, request, gate, index == 0 ? &root->top : &root->added[index - 1], refusal);
     }
     return status;
 }
@@ -349,13 +407,21 @@ naula_status sync_gate_open(cli_context *context, const sync_request *request, F
 const naula_org_declaration *sync_gate_declaration(const sync_gate *gate, const char *declaring_id,
                                                    const naula_org_declaration *tip) {
     const sync_gate_org *org = judged(gate, declaring_id);
-    return org != NULL && org->has_held ? &org->held : tip;
+    if (org == NULL) {
+        return tip;
+    }
+    return org->has_held ? &org->held : org->tip_file.org;
 }
 
 const naula_org_declaration *sync_gate_applied(const sync_gate *gate, const char *declaring_id, int *pending) {
     const sync_gate_org *org = judged(gate, declaring_id);
     *pending = org != NULL && org->outcome == NAULA_ORG_CHANGE_PENDING;
     return *pending && org->has_held ? &org->held : NULL;
+}
+
+int sync_gate_pending(const sync_gate *gate, const char *declaring_id) {
+    const sync_gate_org *org = judged(gate, declaring_id);
+    return org != NULL && org->outcome == NAULA_ORG_CHANGE_PENDING;
 }
 
 int sync_gate_any_pending(const sync_gate *gate) {
@@ -367,13 +433,13 @@ int sync_gate_any_pending(const sync_gate *gate) {
     return 0;
 }
 
-naula_status sync_gate_record(const sync_gate *gate, const sync_request *request, naula_refusal *refusal) {
-    naula_status status = NAULA_OK;
+naula_status sync_gate_record(sync_gate *gate, const sync_request *request, naula_refusal *refusal) {
+    naula_status status = gate == NULL || gate->count == 0 ? NAULA_OK : root_key(gate, request, refusal);
     for (size_t index = 0; gate != NULL && status == NAULA_OK && index < gate->count; index++) {
         const sync_gate_org *org = &gate->orgs[index];
         int applies = org->outcome != NAULA_ORG_CHANGE_PENDING && org->outcome != NAULA_ORG_CHANGE_CURRENT;
         if ((org->unjudged || applies) && org->tip[0] != 0) {
-            status = naula_org_applied_record(gate->secrets, request->root, org->id, org->tip, refusal);
+            status = naula_org_applied_record(gate->secrets, gate->root_key, org->id, org->tip, refusal);
         }
         if (status == NAULA_OK && org->unjudged && org->tip[0] != 0) {
             fprintf(gate->say, "trust on first use: org %s applied at %s (%s)\n", org->name == NULL ? "?" : org->name,
@@ -385,14 +451,19 @@ naula_status sync_gate_record(const sync_gate *gate, const sync_request *request
 
 void sync_gate_release(sync_gate *gate) {
     for (size_t index = 0; gate != NULL && index < gate->count; index++) {
-        naula_memory_release(gate->orgs[index].name);
-        naula_memory_release(gate->orgs[index].held_suborgs);
-        if (gate->orgs[index].applied_read) {
-            naula_repo_file_release(&gate->orgs[index].applied_file);
+        sync_gate_org *org = &gate->orgs[index];
+        naula_memory_release(org->name);
+        naula_memory_release(org->held_suborgs);
+        if (org->applied_read) {
+            naula_repo_file_release(&org->applied_file);
+        }
+        if (org->tip_read) {
+            naula_repo_file_release(&org->tip_file);
         }
     }
     if (gate != NULL) {
         naula_memory_release(gate->secrets);
+        naula_memory_release(gate->root_key);
     }
     naula_memory_release(gate);
 }

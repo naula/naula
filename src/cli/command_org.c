@@ -156,6 +156,45 @@ static naula_status commit_signed(const char *checkout, const char *id_text, con
     return status;
 }
 
+static int git_answers_zero(const char *checkout, const char *const *arguments) {
+    naula_run_result result;
+    memset(&result, 0, sizeof result);
+    result.size = sizeof result;
+    naula_refusal ignored = cli_fresh_refusal();
+    if (naula_git_run(checkout, arguments, NULL, 0, &result, &ignored) != NAULA_OK) {
+        return 0;
+    }
+    int zero = result.exit_code == 0;
+    naula_run_result_release(&result);
+    return zero;
+}
+
+/**
+ * A members commit signs one id added to one list and nothing else, so the declaring repo's repo.json must equal HEAD's
+ * and nothing may be staged before naula adds the id.
+ */
+static naula_status refuse_unclean(const char *checkout, naula_refusal *refusal) {
+    const char *file_unchanged[] = {"diff", "--quiet", "HEAD", "--", "repo.json", NULL};
+    const char *nothing_staged[] = {"diff", "--cached", "--quiet", NULL};
+    if (git_answers_zero(checkout, file_unchanged) && git_answers_zero(checkout, nothing_staged)) {
+        return NAULA_OK;
+    }
+    naula_refuse(refusal, "org-commit-unclean",
+                 "commit or undo the other changes in the declaring repo first; a members commit signs only the id",
+                 "the declaring repo's checkout %s holds changes besides the id naula would add", checkout);
+    return NAULA_REFUSED;
+}
+
+naula_status cli_org_commit_ready(const char *root, const char *declaring_id, naula_refusal *refusal) {
+    char *checkout = NULL;
+    naula_status status = find_checkout(root, declaring_id, &checkout, refusal);
+    if (status == NAULA_OK) {
+        status = refuse_unclean(checkout, refusal);
+    }
+    naula_memory_release(checkout);
+    return status;
+}
+
 naula_status cli_org_commit(const char *root, const char *declaring_id, const char *org_name, const char *suborg,
                             const char *member_id, naula_refusal *refusal) {
     char *checkout = NULL;
@@ -169,6 +208,9 @@ naula_status cli_org_commit(const char *root, const char *declaring_id, const ch
         read = status == NAULA_OK;
     }
     char *subject = NULL;
+    if (status == NAULA_OK && member_id != NULL) {
+        status = refuse_unclean(checkout, refusal);
+    }
     if (status == NAULA_OK && member_id != NULL) {
         int added = 0;
         status = add_member(&working, suborg, member_id, &added, refusal);

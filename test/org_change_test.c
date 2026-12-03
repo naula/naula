@@ -160,6 +160,9 @@ static void signers(const gate_case *here, const char *key) {
         public_key(key, line, sizeof line);
     }
     write_text(path, line);
+#if !defined(_WIN32)
+    chmod(path, 0600);
+#endif
 }
 
 static void record(const gate_case *here, const char *root, const char *commit) {
@@ -504,6 +507,43 @@ static void a_new_placement_applies_only_on_signature_or_acceptance(void) {
     expect_outcome(&signed_case, 0, NULL, NAULA_ORG_CHANGE_SIGNED, "the new placement, signed");
 }
 
+static const char *const VISIBILITY_PUBLIC =
+    "{\"format\":2,\"name\":\"organization\",\"org\":{\"name\":\"spisor\",\"accounts\":[{\"provider\":\"github\"}],"
+    "\"rules\":\"RULES.md\",\"visibility\":\"public\",\"suborgs\":{\"forebay\":{\"accounts\":[{\"provider\":"
+    "\"github\"}]}}}}\n";
+
+static void a_visibility_change_is_gated(void) {
+    gate_case here;
+    start_case(&here);
+    commit_org(&here, VISIBILITY_PUBLIC, NULL, "chore(org): create repos public");
+    hosts_answer hosts = {1, 1};
+    naula_org_change change = ask_for(&here, here.root, 0, &hosts);
+    CHECK(change.outcome == NAULA_ORG_CHANGE_PENDING && change.gated == NAULA_ORG_GATED_VISIBILITY);
+    naula_org_change_release(&change);
+}
+
+static void signers_others_may_read_are_refused(void) {
+#if !defined(_WIN32)
+    gate_case here;
+    start_case(&here);
+    commit_org(&here, CODEBERG_ADDED, here.his_key, "chore(org): add a codeberg placement\n\n" TRAILER);
+    char path[1200];
+    snprintf(path, sizeof path, "%s/signers", here.secrets);
+    chmod(path, 0644);
+    naula_org_change change;
+    memset(&change, 0, sizeof change);
+    change.size = sizeof change;
+    change.root = here.root;
+    naula_refusal refusal;
+    memset(&refusal, 0, sizeof refusal);
+    refusal.size = sizeof refusal;
+    CHECK(naula_org_change_applicable(here.repository, DECLARING_ID, BRANCH, here.secrets, 0, &change, &refusal) ==
+          NAULA_REFUSED);
+    check_text(refusal.code, "secrets-place-unsafe", "a signers list others may read");
+    naula_org_change_release(&change);
+#endif
+}
+
 int main(void) {
     a_members_change_needs_no_signature();
     a_rules_change_is_gated_and_local();
@@ -518,5 +558,7 @@ int main(void) {
     applied_state_lives_only_in_the_secrets_place();
     a_second_machine_converges_on_signature_or_matching_hosts();
     a_new_placement_applies_only_on_signature_or_acceptance();
+    a_visibility_change_is_gated();
+    signers_others_may_read_are_refused();
     return check_summary("org_change_test");
 }

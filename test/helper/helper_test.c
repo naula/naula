@@ -7,6 +7,10 @@
 #include <stdlib.h>
 #include <string.h>
 
+#if !defined(_WIN32)
+#include <sys/stat.h>
+#endif
+
 #include "check.h"
 #include "cli_fixture.h"
 #include "naula/json.h"
@@ -49,9 +53,19 @@ static int git_through_helper_with(const char *directory, const char *first, va_
     snprintf(forge, sizeof forge, "NAULA_TEST_FORGE=%s/forge.json", here.folder);
     snprintf(cache_entry, sizeof cache_entry, "NAULA_CACHE=%s/cache", here.folder);
     snprintf(banks, sizeof banks, "NAULA_MEMORY_BANKS=%s/banks", here.folder);
-    const char *environment[12] = {path, forge, cache_entry, banks, secrets, FIXTURE_GIT_CEILING, "GIT_TERMINAL_PROMPT=0"};
+    const char *environment[12] = {NULL};
+    size_t entries = 0;
+    int own_secrets = 0;
     for (size_t index = 0; index < 4 && here.environment[index] != NULL; index++) {
-        environment[7 + index] = here.environment[index];
+        environment[entries++] = here.environment[index];
+        own_secrets |= strncmp(here.environment[index], "NAULA_SECRETS=", 14) == 0;
+    }
+    const char *defaults[] = {path, forge, cache_entry, banks, own_secrets ? NULL : secrets, FIXTURE_GIT_CEILING,
+                              "GIT_TERMINAL_PROMPT=0"};
+    for (size_t index = 0; index < sizeof defaults / sizeof defaults[0]; index++) {
+        if (defaults[index] != NULL) {
+            environment[entries++] = defaults[index];
+        }
     }
     naula_run_result_release(&here.last);
     if (!run_in(directory, arguments, environment, &here.last)) {
@@ -243,6 +257,37 @@ static void helper_push_succeeds_once_one_admitted_home_has_it(void) {
     expect_output("push-failed", 1, "the failed mirror is a warning");
     expect_output("forge:502", 1, "the warning names the mirror");
     expect_same_revision(checkout, "refs/heads/main", served(502)->path, "refs/heads/main", 0, "the mirror is behind");
+}
+
+/** Pushes a commit of the app through the helper with `variable` set, and expects no home written beyond the push. */
+static void expect_the_helper_writes_nothing(const char *variable, const char *label) {
+    start_case();
+    char root[1024];
+    char checkout[1200];
+    char hex[65];
+    make_app_root(",\"topics\":[\"tools\"]", 0, root, checkout, hex);
+    commit_in(checkout, "notes.txt", "work\n");
+    here.environment[0] = variable;
+    git_through_helper(checkout, "push", "--quiet", "origin", "main", NULL);
+    here.environment[0] = NULL;
+    if (log_holds("topics 501 1") != 0) {
+        fprintf(stderr, "%s: the helper wrote metadata although the gate could not judge\n", label);
+        check_failures++;
+    }
+    expect_output("org-gate-unread", 1, label);
+}
+
+static void the_helper_writes_nothing_when_the_gate_cannot_judge(void) {
+    expect_the_helper_writes_nothing("NAULA_TEST_GATE_UNREACHABLE=1", "an unfetchable declaring repo");
+#if !defined(_WIN32)
+    static char open_place[1200];
+    char folder[1100];
+    snprintf(folder, sizeof folder, "%s/open-secrets", NAULA_TEST_SCRATCH);
+    make_folder(folder);
+    chmod(folder, 0755);
+    snprintf(open_place, sizeof open_place, "NAULA_SECRETS=%s", folder);
+    expect_the_helper_writes_nothing(open_place, "a secrets place others may read");
+#endif
 }
 
 static void helper_never_commits(void) {
@@ -561,6 +606,7 @@ static const test_entry tests[] = {
     {"push_refuses_a_rebase_across_the_root", push_refuses_a_rebase_across_the_root},
     {"helper_push_succeeds_once_one_admitted_home_has_it", helper_push_succeeds_once_one_admitted_home_has_it},
     {"helper_never_commits", helper_never_commits},
+    {"the_helper_writes_nothing_when_the_gate_cannot_judge", the_helper_writes_nothing_when_the_gate_cannot_judge},
     {"push_never_follows_a_home_only_the_checkout_names", push_never_follows_a_home_only_the_checkout_names},
     {"fetch_and_push_never_follow_another_consumers_record", fetch_and_push_never_follow_another_consumers_record},
     {"a_ref_name_that_reads_as_an_option_is_refused", a_ref_name_that_reads_as_an_option_is_refused},

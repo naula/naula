@@ -247,7 +247,11 @@ static naula_status propose_members(const sync_model *model) {
             }
             char id[80];
             snprintf(id, sizeof id, "git:%s", repo->id.commit);
-            naula_member_query query = {sizeof query, id, repo->homes, repo->home_count, 0};
+            size_t holders = 0;
+            for (size_t other = 0; other < model->repo_count; other++) {
+                holders += naula_id_compare(&model->repos[other].layout.id, &repo->id) == 0;
+            }
+            naula_member_query query = {sizeof query, id, repo->homes, repo->home_count, holders > 1};
             naula_membership membership;
             memset(&membership, 0, sizeof membership);
             membership.size = sizeof membership;
@@ -703,6 +707,25 @@ static naula_status lay_out(cli_context *context, sync_request *request, sync_mo
     return status;
 }
 
+#if defined(NAULA_TEST_HOOKS)
+/** Moves a home's branch once the gate has judged, so a test sees whether the run works from a tip it never judged. */
+static void move_a_home_after_the_gate(cli_context *context) {
+    char *repository = cli_environment("NAULA_TEST_AFTER_GATE_REPO");
+    char *commit = cli_environment("NAULA_TEST_AFTER_GATE_COMMIT");
+    if (repository != NULL && commit != NULL) {
+        const char *arguments[] = {"update-ref", "HEAD", commit, NULL};
+        naula_run_result result;
+        naula_refusal ignored = cli_fresh_refusal();
+        if (cli_git(repository, arguments, &result, &ignored) == NAULA_OK) {
+            naula_run_result_release(&result);
+        }
+        cli_history_forget_fetches(context->history);
+    }
+    naula_memory_release(commit);
+    naula_memory_release(repository);
+}
+#endif
+
 naula_status sync_run(cli_context *context, sync_request *request, naula_refusal *refusal) {
     int held = request->root_held;
     naula_status status = NAULA_OK;
@@ -719,6 +742,9 @@ naula_status sync_run(cli_context *context, sync_request *request, naula_refusal
         status = sync_gate_open(context, request, request->relink_only ? stderr : stdout, &gate, refusal);
         request->gate = gate;
     }
+#if defined(NAULA_TEST_HOOKS)
+    move_a_home_after_the_gate(context);
+#endif
     if (status == NAULA_OK && request->reconcile) {
         status = sync_push_half(context, request, &incomplete);
     }

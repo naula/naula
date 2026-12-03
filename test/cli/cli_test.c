@@ -4611,6 +4611,8 @@ static void make_kit_root(char alpha[65], char *root, char *checkout) {
     declaring_checkout(root, alpha, checkout);
 }
 
+static int only_record(const char *folder, char *out, size_t capacity);
+
 static void init_records_the_laid_out_tip_as_applied_and_prints_it(void) {
     start_case();
     char alpha[65];
@@ -4624,22 +4626,18 @@ static void init_records_the_laid_out_tip_as_applied_and_prints_it(void) {
     char line[256];
     snprintf(line, sizeof line, "trust on first use: org alpha applied at %s (git:%s)", tip, alpha);
     expect_output(line, 1, "init prints the tip it trusts");
-    char checkout[1100];
-    declaring_checkout(root, alpha, checkout);
-    char secrets[1100];
-    char id[80];
-    snprintf(secrets, sizeof secrets, "%s/secrets", here.folder);
-    snprintf(id, sizeof id, "git:%s", alpha);
-    naula_org_change change;
-    memset(&change, 0, sizeof change);
-    change.size = sizeof change;
-    change.root = root;
-    naula_refusal refusal;
-    memset(&refusal, 0, sizeof refusal);
-    refusal.size = sizeof refusal;
-    CHECK(naula_org_change_applicable(checkout, id, "main", secrets, 0, &change, &refusal) == NAULA_OK);
-    CHECK(change.outcome == NAULA_ORG_CHANGE_CURRENT && strcmp(change.applied, tip) == 0);
-    naula_org_change_release(&change);
+    char applied[1100];
+    char record[1400];
+    char path[2600];
+    snprintf(applied, sizeof applied, "%s/secrets/applied", here.folder);
+    CHECK(only_record(applied, record, sizeof record));
+    snprintf(path, sizeof path, "%s/%s", applied, record);
+    uint8_t *bytes = NULL;
+    size_t length = 0;
+    unsigned long error = 0;
+    CHECK(disk_file_read(path, &bytes, &length, &error) == NAULA_OK && bytes != NULL && length >= 40 &&
+          strncmp((const char *)bytes, tip, 40) == 0);
+    naula_memory_release(bytes);
     expect_absent(root, "applied", "nothing of the org state in the root");
 }
 
@@ -5113,6 +5111,283 @@ static void a_member_of_a_parent_placed_suborg_is_laid_out_in_its_folder(void) {
     expect_absent(root, "gear", "nothing of gear in alpha's own folder");
 }
 
+static void commit_rules_change(const char *extra) {
+    char file[TEXT_SIZE];
+    snprintf(file, sizeof file,
+             "{\"format\":2,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
+             "\"alpha\"}],\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\",\"account\":\"alpha\"}],"
+             "\"rules\":\"records/RULES.md\"%s}}\n",
+             extra == NULL ? "" : extra);
+    commit_file("alpha-docs", "repo.json", file);
+}
+
+static void a_pending_org_with_projects_and_naming_is_laid_out(void) {
+    start_case();
+    char alpha[65];
+    make_declaring("alpha-docs", 101, "alpha",
+                   ",\"rules\":\"RULES.md\",\"projects\":{\"tools\":\"Programs.\"},\"naming\":{\"retired\":[\"hub\"]}",
+                   alpha);
+    char tool[TEXT_SIZE];
+    app_file(tool, "tool", "alpha", ",\"topics\":[\"tools\"]");
+    const char *tool_files[] = {"repo.json", tool, NULL};
+    make_repo("alpha-tool", tool_files);
+    serve(102, "alpha", "tool", "alpha-tool", NULL);
+    char root[1024];
+    init_root(root);
+    commit_rules_change(",\"projects\":{\"tools\":\"Programs.\"},\"naming\":{\"retired\":[\"hub\"]}");
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync while an org with projects and naming waits");
+    expect_output("org-change-pending", 1, "the change waits");
+    expect_path(root, "tools/tool", 1, "the project the tip names still places the repo");
+}
+
+static void an_unsigned_hold_never_widens_the_push_half(void) {
+    start_case();
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    char root[1024];
+    make_orgs(alpha, beta_app, gamma);
+    char beta_docs[1024];
+    char beta[65];
+    path_in(beta_docs, "beta-docs");
+    root_commit(beta_docs, beta);
+    init_root(root);
+    char tool[TEXT_SIZE];
+    homes_file(tool, "tool", "alpha", "beta", NULL);
+    commit_file("alpha-tool", "repo.json", tool);
+    char file[TEXT_SIZE];
+    snprintf(file, sizeof file,
+             "{\"format\":2,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
+             "\"alpha\"}],\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\",\"account\":\"alpha\"}],"
+             "\"rules\":\"RULES.md\",\"projects\":{\"tools\":\"Programs.\"},\"hold\":[{\"id\":\"git:%s\",\"at\":["
+             "\"forge:201\"]}]}}\n",
+             beta);
+    commit_file("alpha-docs", "repo.json", file);
+    naula("sync", "--root", root, NULL);
+    expect_output("org-change-pending", 1, "the unsigned hold waits");
+    read_forge();
+    CHECK(served_as("beta", "tool") == NULL);
+}
+
+static void new_refuses_while_its_org_change_waits(void) {
+    start_case();
+    char alpha[65];
+    char root[1024];
+    char checkout[1100];
+    make_declaring("alpha-docs", 101, "alpha",
+                   ",\"suborgs\":{\"kit\":{\"accounts\":[{\"provider\":\"forge\",\"account\":\"kit\"}]}}", alpha);
+    init_root(root);
+    declaring_checkout(root, alpha, checkout);
+    sign_with_a_throwaway_key(checkout);
+    char file[TEXT_SIZE];
+    snprintf(file, sizeof file,
+             "{\"format\":2,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
+             "\"alpha\"}],\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\",\"account\":\"alpha\"}],"
+             "\"suborgs\":{\"kit\":{\"accounts\":[{\"provider\":\"forge\",\"in\":\"parent\"}]}}}}\n");
+    commit_file("alpha-docs", "repo.json", file);
+    expect_exit(naula("new", "kit", "widget", "--root", root, NULL), 1, "new while the placement change waits");
+    expect_output("org-change-pending", 1, "refused for the pending change");
+    read_forge();
+    CHECK(served_as("alpha", "widget") == NULL);
+    CHECK(served_as("kit", "widget") == NULL);
+}
+
+static void a_members_change_never_moves_a_served_repo(void) {
+    start_case();
+    char tool_path[1024];
+    served_file("alpha-tool", 102, "alpha", "tool", "{\"format\":2,\"name\":\"tool\"}\n", tool_path);
+    char tool[65];
+    root_commit(tool_path, tool);
+    char alpha[65];
+    make_declaring("alpha-docs", 101, "alpha",
+                   ",\"suborgs\":{\"kit\":{\"accounts\":[{\"provider\":\"forge\",\"account\":\"kit\"}]}}", alpha);
+    char root[1024];
+    init_root(root);
+    char file[TEXT_SIZE];
+    snprintf(file, sizeof file,
+             "{\"format\":2,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
+             "\"alpha\"}],\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\",\"account\":\"alpha\"}],"
+             "\"suborgs\":{\"kit\":{\"accounts\":[{\"provider\":\"forge\",\"account\":\"kit\"}],\"members\":["
+             "\"git:%s\"]}}}}\n",
+             tool);
+    commit_file("alpha-docs", "repo.json", file);
+    naula("sync", "--root", root, "--accept-home", "forge:kit", NULL);
+    read_forge();
+    CHECK(served_as("kit", "tool") == NULL);
+    CHECK(served_as("alpha", "tool") != NULL);
+}
+
+static void an_aliased_root_never_re_trusts_a_pending_change(void) {
+    start_case();
+    char root[1024];
+    make_alpha_adding_delta(root);
+    expect_exit(naula("sync", "--root", root, NULL), 1, "the pending sync");
+    char alias[1100];
+    snprintf(alias, sizeof alias, "%s", root);
+#if defined(_WIN32)
+    for (size_t index = strlen(alias); index > 0 && alias[index - 1] != '/'; index--) {
+        if (alias[index - 1] >= 'a' && alias[index - 1] <= 'z') {
+            alias[index - 1] = (char)(alias[index - 1] - 32);
+        }
+    }
+#else
+    snprintf(alias, sizeof alias, "%s-link", root);
+    CHECK(symlink(root, alias) == 0);
+#endif
+    naula("hold", "forge:101", "--root", alias, NULL);
+    expect_output("trust on first use: org alpha", 0, "holding the top org again trusts nothing");
+    naula("sync", "--root", alias, NULL);
+    expect_output("org-change-pending", 1, "the alias is the same root, still waiting");
+    read_forge();
+    CHECK(served_as("delta", "tool") == NULL);
+}
+
+/** The one file two levels below `folder`, relative to it: the applied state a root recorded of its one org. */
+static int only_record(const char *folder, char *out, size_t capacity) {
+    char **keys = NULL;
+    size_t key_count = 0;
+    unsigned long error = 0;
+    if (disk_names(folder, &keys, &key_count, &error) != NAULA_OK || key_count != 1) {
+        disk_names_release(keys, key_count);
+        return 0;
+    }
+    char below[1300];
+    snprintf(below, sizeof below, "%s/%s", folder, keys[0]);
+    char key[100];
+    snprintf(key, sizeof key, "%s", keys[0]);
+    disk_names_release(keys, key_count);
+    char **records = NULL;
+    size_t record_count = 0;
+    int found = disk_names(below, &records, &record_count, &error) == NAULA_OK && record_count == 1;
+    if (found) {
+        snprintf(out, capacity, "%s/%s", key, records[0]);
+    }
+    disk_names_release(records, record_count);
+    return found;
+}
+
+static void an_unreadable_applied_state_refuses(void) {
+    start_case();
+    char alpha[65];
+    make_declaring("alpha-docs", 101, "alpha", NULL, alpha);
+    char root[1024];
+    init_root(root);
+    char applied[1100];
+    char record[1400];
+    snprintf(applied, sizeof applied, "%s/secrets/applied", here.folder);
+    CHECK(only_record(applied, record, sizeof record));
+    unsigned long error = 0;
+    CHECK(disk_file_replace(applied, record, (const uint8_t *)"not a commit", 12, DISK_FOR_NAULA_FILE, &error) ==
+          NAULA_OK);
+    expect_exit(naula("sync", "--root", root, NULL), 1, "a sync over an unreadable applied state");
+    expect_output("applied-state-unreadable", 1, "refused, never read as none");
+}
+
+static void a_members_commit_signs_only_the_id(void) {
+    start_case();
+    char alpha[65];
+    char root[1024];
+    char checkout[1100];
+    make_kit_root(alpha, root, checkout);
+    sign_with_a_throwaway_key(checkout);
+    char file[1200];
+    char text[TEXT_SIZE];
+    snprintf(file, sizeof file, "%s/repo.json", checkout);
+    snprintf(text, sizeof text,
+             "{\"format\":2,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
+             "\"alpha\"}],\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\",\"account\":\"alpha\"},"
+             "{\"provider\":\"forge\",\"account\":\"evilacct\"}]" KIT_SUBORG "}}\n");
+    write_text(file, text);
+    expect_exit(naula("new", "kit", "widget", "--root", root, NULL), 1, "new beside an uncommitted accounts change");
+    expect_output("org-commit-unclean", 1, "refused before anything is signed");
+    char head[TEXT_SIZE];
+    head_file(checkout, head, sizeof head);
+    expect_text(head, "evilacct", 0, "the signed history never carries the other change");
+    read_forge();
+    CHECK(served_as("alpha", "widget") == NULL);
+}
+
+static void a_tip_moving_after_the_gate_is_never_applied_unjudged(void) {
+    start_case();
+    char alpha[65];
+    make_declaring("alpha-docs", 101, "alpha", ",\"rules\":\"RULES.md\"", alpha);
+    char root[1024];
+    init_root(root);
+    char docs[1024];
+    path_in(docs, "alpha-docs");
+    char judged[65];
+    revision(docs, "HEAD", judged);
+    commit_rules_change(NULL);
+    char moved[65];
+    revision(docs, "HEAD", moved);
+    git(docs, "update-ref", "HEAD", judged, NULL);
+    char repository[1200];
+    char commit[200];
+    snprintf(repository, sizeof repository, "NAULA_TEST_AFTER_GATE_REPO=%s", docs);
+    snprintf(commit, sizeof commit, "NAULA_TEST_AFTER_GATE_COMMIT=%s", moved);
+    here.environment[0] = repository;
+    here.environment[1] = commit;
+    naula("sync", "--root", root, NULL);
+    here.environment[0] = NULL;
+    here.environment[1] = NULL;
+    char rules[TEXT_SIZE];
+    read_root_file(root, "CLAUDE.md", rules, sizeof rules);
+    expect_text(rules, "records", 0, "the run works from the tip it judged, never the moved one");
+}
+
+static void a_members_id_two_repos_share_is_contested_in_check(void) {
+    start_case();
+    char one_path[1024];
+    served_file("alpha-one", 102, "alpha", "one", "{\"format\":2,\"name\":\"one\",\"homes\":[{\"provider\":\"forge\","
+                                                    "\"account\":\"alpha\"}]}\n",
+                one_path);
+    char shared[65];
+    root_commit(one_path, shared);
+    bare_clone("alpha-one", "alpha-two.git");
+    serve(103, "alpha", "two", "alpha-two.git", NULL);
+    char members[256];
+    snprintf(members, sizeof members, ",\"members\":[\"git:%s\"]", shared);
+    char alpha[65];
+    make_kit_with_members(members, alpha);
+    char local[1024];
+    clone_and_change("alpha-one", "local",
+                     "{\"format\":2,\"name\":\"one\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"}],"
+                     "\"description\":\"a change\"}\n",
+                     local);
+    naula("check", "--home", "forge:102", "--repo", local, NULL);
+    expect_output("error member-contested", 1, "an id two repos share is contested");
+}
+
+static void a_relative_secrets_place_is_refused(void) {
+    start_case();
+    char alpha[65];
+    make_declaring("alpha-docs", 101, "alpha", NULL, alpha);
+    here.environment[0] = "NAULA_SECRETS=relative-secrets";
+    char root[1024];
+    path_in(root, "root");
+    expect_exit(naula("init", root, "forge:101", NULL), 1, "a relative secrets place");
+    expect_output("secrets-place-invalid", 1, "refused, never ignored");
+    here.environment[0] = NULL;
+}
+
+static void accept_org_names_the_applied_org(void) {
+    start_case();
+    char alpha[65];
+    make_declaring("alpha-docs", 101, "alpha", ",\"rules\":\"RULES.md\"", alpha);
+    char root[1024];
+    init_root(root);
+    char file[TEXT_SIZE];
+    snprintf(file, sizeof file,
+             "{\"format\":2,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
+             "\"alpha\"}],\"org\":{\"name\":\"omega\",\"accounts\":[{\"provider\":\"forge\",\"account\":\"alpha\"}],"
+             "\"rules\":\"records/RULES.md\"}}\n");
+    commit_file("alpha-docs", "repo.json", file);
+    naula("sync", "--root", root, "--accept-org", "omega", NULL);
+    expect_output("org-change-pending", 1, "the tip's own name accepts nothing");
+    expect_exit(naula("sync", "--root", root, "--accept-org", "alpha", NULL), 0, "the applied name accepts");
+    expect_output("applying", 1, "the change applies");
+}
+
 typedef struct test_entry {
     const char *name;
     void (*run)(void);
@@ -5317,6 +5592,17 @@ static const test_entry tests[] = {
     {"adopt_in_a_suborg_commits_its_id_to_members", adopt_in_a_suborg_commits_its_id_to_members},
     {"two_homes_of_one_true_version_in_a_shared_account_are_one_repo_never_contested", two_homes_of_one_true_version_in_a_shared_account_are_one_repo_never_contested},
     {"a_member_of_a_parent_placed_suborg_is_laid_out_in_its_folder", a_member_of_a_parent_placed_suborg_is_laid_out_in_its_folder},
+    {"a_pending_org_with_projects_and_naming_is_laid_out", a_pending_org_with_projects_and_naming_is_laid_out},
+    {"an_unsigned_hold_never_widens_the_push_half", an_unsigned_hold_never_widens_the_push_half},
+    {"new_refuses_while_its_org_change_waits", new_refuses_while_its_org_change_waits},
+    {"a_members_change_never_moves_a_served_repo", a_members_change_never_moves_a_served_repo},
+    {"an_aliased_root_never_re_trusts_a_pending_change", an_aliased_root_never_re_trusts_a_pending_change},
+    {"an_unreadable_applied_state_refuses", an_unreadable_applied_state_refuses},
+    {"a_members_commit_signs_only_the_id", a_members_commit_signs_only_the_id},
+    {"a_tip_moving_after_the_gate_is_never_applied_unjudged", a_tip_moving_after_the_gate_is_never_applied_unjudged},
+    {"a_members_id_two_repos_share_is_contested_in_check", a_members_id_two_repos_share_is_contested_in_check},
+    {"a_relative_secrets_place_is_refused", a_relative_secrets_place_is_refused},
+    {"accept_org_names_the_applied_org", accept_org_names_the_applied_org},
 };
 
 int main(int count, char **values) {

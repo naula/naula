@@ -10,7 +10,10 @@
 
 typedef struct sync_gate sync_gate;
 
-/** sync_request's `trust_first_use`: none, an org the root has no applied state of, or every org of a new root. */
+/**
+ * sync_request's `trust_first_use`: none, the one org `trusted_org` names when the root has no applied state of it
+ * (`naula hold` adding it), or every org of a new root (`naula init`).
+ */
 #define SYNC_TRUST_NONE 0
 #define SYNC_TRUST_UNKNOWN_ORGS 1
 #define SYNC_TRUST_NEW_ROOT 2
@@ -27,6 +30,7 @@ typedef struct sync_request {
     naula_root_file root_file;
     int write_root_file;
     int trust_first_use;
+    const char *trusted_org;
     const char *org_filter;
     const naula_reference *clone;
     int plan_only;
@@ -227,9 +231,15 @@ const naula_org_declaration *sync_gate_applied(const sync_gate *gate, const char
 int sync_gate_any_pending(const sync_gate *gate);
 
 /** Records the true tip of every org whose change applied, once the run's writes are done. */
-naula_status sync_gate_record(const sync_gate *gate, const sync_request *request, naula_refusal *refusal);
+naula_status sync_gate_record(sync_gate *gate, const sync_request *request, naula_refusal *refusal);
+
+/** Whether the org `declaring_id` declares waits on an org change this run. */
+int sync_gate_pending(const sync_gate *gate, const char *declaring_id);
 
 void sync_gate_release(sync_gate *gate);
+
+/** Refuses `org-commit-unclean` before anything is made when a members commit could not sign the id alone. */
+naula_status cli_org_commit_ready(const char *root, const char *declaring_id, naula_refusal *refusal);
 
 /**
  * `naula org commit`'s path, the only writer of the `Naula-Org` trailer (spec 7.6): commits the declaring repo

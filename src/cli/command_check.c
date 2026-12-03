@@ -443,13 +443,69 @@ static void report_membership(check_run *run, const naula_org_declaration *org, 
     }
 }
 
+static int listed_by_a_suborg(const naula_org_declaration *org, const char *id) {
+    for (size_t entry = 0; entry < org->suborg_count; entry++) {
+        size_t count = 0;
+        char *const *members = naula_org_members(&org->suborgs[entry], &count);
+        for (size_t index = 0; index < count; index++) {
+            if (strcmp(members[index], id) == 0) {
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
+/**
+ * Whether another repo of the repo's home accounts has its id (one root, spec 5.2): a `members` entry naming such an id
+ * is contested until one of them states its own. Asked only of a listed repo, since every listed repo's id is derived.
+ */
+static int id_is_shared(check_run *run, cli_context *context, const naula_home *homes, size_t home_count) {
+    size_t others = 0;
+    for (size_t home = 0; home < home_count; home++) {
+        if (homes[home].kind != NAULA_HOME_PROVIDER) {
+            continue;
+        }
+        naula_refusal ignored = cli_fresh_refusal();
+        const naula_provider *provider = naula_providers_find(context->providers, homes[home].provider, &ignored);
+        naula_repository *repositories = NULL;
+        size_t count = 0;
+        const char *token = cli_credentials_token(context->credentials, homes[home].provider, homes[home].host);
+        if (provider == NULL || provider->list_repos(provider->context, homes[home].host, homes[home].account, token,
+                                                     &repositories, &count, &ignored) != NAULA_OK) {
+            continue;
+        }
+        for (size_t index = 0; index < count; index++) {
+            if (run->has_home && repositories[index].number == run->home.number) {
+                continue;
+            }
+            naula_place place;
+            memset(&place, 0, sizeof place);
+            place.size = sizeof place;
+            place.kind = NAULA_HOME_PROVIDER;
+            place.provider = homes[home].provider;
+            place.host = homes[home].host;
+            place.number = repositories[index].number;
+            char *id = NULL;
+            if (cli_derive_id(context, &place, &id, &ignored) == NAULA_OK && strcmp(id, run->own_id) == 0) {
+                others++;
+            }
+            naula_memory_release(id);
+        }
+        naula_repository_list_release(repositories, count);
+    }
+    return run->has_home ? others > 0 : others > 1;
+}
+
 /** Puts the sub-org a repo of `level`'s org belongs to (spec 8.2.1 rule 2) in front of the chain, for its naming. */
-static const naula_org_declaration *add_member_level(check_run *run, const check_naming_level *level) {
+static const naula_org_declaration *add_member_level(check_run *run, cli_context *context,
+                                                     const check_naming_level *level) {
     size_t home_count = 0;
     const naula_home *homes = check_homes_of(run, &home_count);
     const naula_org_declaration *levels[] = {level->org};
     naula_org_chain chain = {sizeof chain, levels, 1};
-    naula_member_query query = {sizeof query, run->own_id, homes, home_count, 0};
+    int shared = listed_by_a_suborg(level->org, run->own_id) && id_is_shared(run, context, homes, home_count);
+    naula_member_query query = {sizeof query, run->own_id, homes, home_count, shared};
     naula_membership membership;
     memset(&membership, 0, sizeof membership);
     membership.size = sizeof membership;
@@ -544,7 +600,7 @@ static void check_members(check_run *run, cli_context *context) {
         return;
     }
     const naula_org_declaration *org = run->naming.levels[0].org;
-    const naula_org_declaration *part = add_member_level(run, &run->naming.levels[0]);
+    const naula_org_declaration *part = add_member_level(run, context, &run->naming.levels[0]);
     check_names_in_parent(run, context, org, part);
 }
 

@@ -573,6 +573,29 @@ static naula_status read_existing(adoption *run, int *adopted, naula_refusal *re
  * `naula adopt`: writes repo.json format 2 in the working tree and commits nothing. A file already in format 2 is
  * only written again in its canonical form, so a second run changes no byte.
  */
+/** Refuses `org-change-pending` while the org whose members list would change waits on an org change (spec 7.6). */
+static naula_status refuse_a_pending_org(adoption *run, const char *root, const char *declaring_id,
+                                         naula_refusal *refusal) {
+    sync_request request;
+    memset(&request, 0, sizeof request);
+    request.root_file.size = sizeof request.root_file;
+    request.root = naula_memory_duplicate_text(root);
+    naula_status status = request.root == NULL ? NAULA_OUT_OF_MEMORY
+                                               : naula_root_file_read(root, &request.root_file, refusal);
+    sync_gate *gate = NULL;
+    if (status == NAULA_OK) {
+        status = sync_gate_open(&run->context, &request, stdout, &gate, refusal);
+    }
+    if (status == NAULA_OK && sync_gate_pending(gate, declaring_id)) {
+        naula_refuse(refusal, "org-change-pending", "sign the org change, or run naula sync --accept-org <org> first",
+                     "the org declared by %s waits on an org change, so its members list is not changed", declaring_id);
+        status = NAULA_REFUSED;
+    }
+    sync_gate_release(gate);
+    sync_request_release(&request);
+    return status;
+}
+
 /**
  * `naula adopt <sub-org>`: the repo is that sub-org's, so its id goes on the `members` list of the org holding its home's
  * account, committed to that org's declaring repo in the root through naula org commit's path (spec 8.2.1 rule 2).
@@ -620,6 +643,9 @@ static naula_status list_in_suborg(adoption *run, const char *suborg, naula_refu
     snprintf(id, sizeof id, "%s", run->file.id != NULL ? run->file.id : "");
     if (id[0] == 0) {
         snprintf(id, sizeof id, "git:%s", run->root);
+    }
+    if (status == NAULA_OK) {
+        status = refuse_a_pending_org(run, root, orgs.declaring_id, refusal);
     }
     if (status == NAULA_OK) {
         status = cli_org_commit(root, orgs.declaring_id, orgs.chain.levels[0]->name, suborg, id, refusal);
