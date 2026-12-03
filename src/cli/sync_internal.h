@@ -252,9 +252,9 @@ naula_status sync_gate_hold_back(sync_gate *gate, const char *declaring_id);
 /**
  * Carries every applied org change that moves accounts to the hosts with naula_reconcile_org (spec 7.4), before the
  * push half. A move that waits, or that this machine may not make, holds its org back at the applied state and is
- * printed as a note; one a host refused sets `incomplete`.
+ * written to `say` as a note; one a host refused sets `incomplete`.
  */
-naula_status sync_org_moves(cli_context *context, const sync_request *request, int *incomplete);
+naula_status sync_org_moves(cli_context *context, const sync_request *request, FILE *say, int *incomplete);
 
 /** Whether the org `declaring_id` declares waits on an org change this run. */
 int sync_gate_pending(const sync_gate *gate, const char *declaring_id);

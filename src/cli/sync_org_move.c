@@ -32,9 +32,15 @@ static int same_word(const char *left, const char *right) {
     return *left == *right;
 }
 
-static void print_line(void *context, const char *line) {
-    (void)context;
-    printf("%s\n", line);
+/** What naula_reconcile_org's callbacks read: the moves this run computed, and where its lines are written. */
+typedef struct move_context {
+    const struct org_moves *planned;
+    FILE *say;
+} move_context;
+
+static void print_line(void *opaque, const char *line) {
+    const move_context *context = opaque;
+    fprintf(context->say, "%s\n", line);
 }
 
 static const naula_placement *placement_at(const naula_org_declaration *org, size_t index) {
@@ -43,10 +49,10 @@ static const naula_placement *placement_at(const naula_org_declaration *org, siz
     return placements != NULL && index < count ? &placements[index] : NULL;
 }
 
-/** The applied placement on the provider and host of the tip's `index`th, the first per provider and host. */
-static int applied_index(const naula_org_declaration *applied, const naula_home *wanted, size_t *found) {
-    for (size_t index = 0; index < applied->account_count; index++) {
-        const naula_home *account = &applied->accounts[index];
+/** The first entry of `org` on the provider and host `wanted` names: its placement there. */
+static int first_entry(const naula_org_declaration *org, const naula_home *wanted, size_t *found) {
+    for (size_t index = 0; index < org->account_count; index++) {
+        const naula_home *account = &org->accounts[index];
         if (account->kind == NAULA_HOME_PROVIDER && same_word(account->provider, wanted->provider) &&
             same_word(account->host, wanted->host)) {
             *found = index;
@@ -75,12 +81,14 @@ static int kind_of(const naula_placement *before, const naula_placement *after) 
                                                                              : NAULA_ORG_MOVE_RENAME;
 }
 
-/** Every placement of `tip` whose account differs from the applied one on its provider and host is one move. */
+/** Every placement of `tip` whose account differs from the applied placement on its provider and host is a move. */
 static void plan_level(org_moves *planned, const naula_org_declaration *applied, const naula_org_declaration *tip) {
     for (size_t index = 0; index < tip->account_count && planned->count < MOVE_LIMIT; index++) {
         const naula_home *to = &tip->accounts[index];
         size_t before = 0;
-        if (to->kind != NAULA_HOME_PROVIDER || !applied_index(applied, to, &before)) {
+        size_t first = index;
+        if (to->kind != NAULA_HOME_PROVIDER || !first_entry(tip, to, &first) || first != index ||
+            !first_entry(applied, to, &before)) {
             continue;
         }
         const naula_home *from = &applied->accounts[before];
@@ -155,7 +163,7 @@ static void release_moves(org_moves *planned) {
 
 /** The moves were computed from the tip judged this run, so a move is asked for exactly while it is among them. */
 static int asked_this_run(void *opaque, const naula_org_move *move) {
-    const org_moves *planned = opaque;
+    const org_moves *planned = ((const move_context *)opaque)->planned;
     for (size_t index = 0; index < planned->count; index++) {
         const naula_org_move *wanted = &planned->moves[index];
         if (same_word(wanted->provider, move->provider) && same_word(wanted->host, move->host) &&
@@ -167,12 +175,13 @@ static int asked_this_run(void *opaque, const naula_org_move *move) {
 }
 
 static naula_status move_org(cli_context *context, const sync_request *request, const char *declaring_id,
-                             const char *name, org_moves *planned, int signed_change, int *incomplete) {
+                             const char *name, org_moves *planned, int signed_change, FILE *say, int *incomplete) {
+    move_context callbacks = {planned, say};
     naula_reconcile_options options;
     memset(&options, 0, sizeof options);
     options.size = sizeof options;
     options.say = print_line;
-    options.context = planned;
+    options.context = &callbacks;
     options.dry_run = context->arguments->dry_run;
     options.accepted_accounts = context->arguments->accept_account;
     options.accepted_account_count = context->arguments->accept_account_count;
@@ -192,7 +201,7 @@ static naula_status move_org(cli_context *context, const sync_request *request, 
         return NAULA_OK;
     }
     if (status != NAULA_OK && strcmp(refusal.code, "org-move-pending") == 0) {
-        printf("note org-move-pending: %s\n", refusal.detail);
+        fprintf(say, "note org-move-pending: %s\n", refusal.detail);
     } else if (status != NAULA_OK) {
         *incomplete = 1;
         fprintf(stderr, "naula: org %s: %s: %s\n", name, refusal.code, refusal.detail);
@@ -203,7 +212,20 @@ static naula_status move_org(cli_context *context, const sync_request *request, 
     return sync_gate_hold_back(request->gate, declaring_id);
 }
 
-naula_status sync_org_moves(cli_context *context, const sync_request *request, int *incomplete) {
+/**
+ * @implNote A toggle moves only the sub-org's repos out of the parent's account, and listing that account cannot tell
+ * them from the parent's, so a toggle is held at the applied state rather than moving the parent's repos with it.
+ */
+static int holds_a_toggle(const org_moves *planned) {
+    for (size_t index = 0; index < planned->count; index++) {
+        if (planned->moves[index].kind == NAULA_ORG_MOVE_TOGGLE) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+naula_status sync_org_moves(cli_context *context, const sync_request *request, FILE *say, int *incomplete) {
     naula_status status = NAULA_OK;
     for (size_t index = 0; status == NAULA_OK && index < sync_gate_org_count(request->gate); index++) {
         const char *declaring_id = NULL;
@@ -216,11 +238,18 @@ naula_status sync_org_moves(cli_context *context, const sync_request *request, i
         org_moves planned;
         memset(&planned, 0, sizeof planned);
         plan_org(&planned, applied, tip);
+        if (holds_a_toggle(&planned)) {
+            fprintf(say, "note org-move-pending: org %s moves a sub-org out of or into its parent, whose members sync does "
+                   "not yet tell apart from the parent's repos, so it stays at its applied state\n",
+                   applied->name);
+            status = sync_gate_hold_back(request->gate, declaring_id);
+            continue;
+        }
         if (planned.count > 0) {
             status = list_sources(context, &planned);
         }
         if (status == NAULA_OK && planned.count > 0) {
-            status = move_org(context, request, declaring_id, applied->name, &planned, signed_change, incomplete);
+            status = move_org(context, request, declaring_id, applied->name, &planned, signed_change, say, incomplete);
         }
         release_moves(&planned);
     }

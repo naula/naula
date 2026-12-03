@@ -751,7 +751,7 @@ naula_status sync_run(cli_context *context, sync_request *request, naula_refusal
     move_a_home_after_the_gate(context);
 #endif
     if (status == NAULA_OK && request->reconcile && !request->relink_only) {
-        status = sync_org_moves(context, request, &incomplete);
+        status = sync_org_moves(context, request, stdout, &incomplete);
     }
     if (status == NAULA_OK && request->reconcile) {
         int pushed_incomplete = 0;

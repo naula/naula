@@ -56,6 +56,11 @@ static void reconcile(helper *session, const char *root) {
     }
     if (opened) {
         request.gate = gate;
+        int incomplete = 0;
+        if (sync_org_moves(&session->context, &request, stderr, &incomplete) != NAULA_OK || incomplete) {
+            fputs("naula: warning org-move-incomplete: an org move did not finish; run naula sync to resume it\n",
+                  stderr);
+        }
         held = sync_held_gather(&session->context, &request);
     }
     size_t held_count = 0;

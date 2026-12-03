@@ -765,9 +765,13 @@ static const naula_org_declaration *suborg_named(const naula_org_declaration *or
 
 /**
  * Whether `after` adds a placement `before` lacks: a provider and host no entry of that org or sub-org had, or one
- * moved into or out of its parent (a toggle). A renamed account on a kept placement adds none.
+ * moved into or out of its parent (a toggle), or more accounts than it had, since a rename keeps their count and only
+ * an added account grows it. A renamed account on a kept placement adds none.
  */
 static int adds_a_placement(const naula_org_declaration *before, const naula_org_declaration *after) {
+    if (before != NULL && after->account_count > before->account_count) {
+        return 1;
+    }
     for (size_t index = 0; index < after->account_count; index++) {
         if (!keeps_placement(before, after, index)) {
             return 1;
