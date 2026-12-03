@@ -192,7 +192,12 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         the_true_tip_must_be_on_the_fetched_working_branch
         init_through_an_alias_records_the_root_it_made a_rewritten_declaring_history_is_named_rewritten
         sync_notes_a_misplaced_member
-        a_change_merged_on_the_website_waits_for_acceptance)
+        a_change_merged_on_the_website_waits_for_acceptance
+        a_toggle_moves_only_the_suborgs_members_out_of_the_parent
+        an_org_move_refuses_while_a_moving_repo_is_reached_by_a_literal
+        an_unaccepted_rename_keeps_defaulted_accounts_where_they_are_served
+        a_recorded_acceptance_never_covers_an_account_change
+        a_stated_account_does_not_follow_the_org_name)
     add_test(NAME cli/${name} COMMAND cli_test ${name})
     set_tests_properties(cli/${name} PROPERTIES TIMEOUT 300 ENVIRONMENT "${NAULA_CLI_ENVIRONMENT}")
 endforeach()

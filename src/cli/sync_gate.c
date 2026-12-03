@@ -31,6 +31,7 @@ typedef struct sync_gate_org {
     naula_org_declaration *held_suborgs;
     int has_held;
     int by_account;
+    int viewing_applied;
 } sync_gate_org;
 
 struct sync_gate {
@@ -541,7 +542,8 @@ const naula_org_declaration *sync_gate_declaration(const sync_gate *gate, const 
     if (org == NULL) {
         return tip;
     }
-    return org->has_held ? &org->held : org->tip_file.org;
+    int held = org->outcome == NAULA_ORG_CHANGE_PENDING || org->viewing_applied;
+    return held && org->has_held ? &org->held : org->tip_file.org;
 }
 
 const naula_org_declaration *sync_gate_applied(const sync_gate *gate, const char *declaring_id, int *pending) {
@@ -575,7 +577,16 @@ naula_status sync_gate_hold_back(sync_gate *gate, const char *declaring_id) {
         return NAULA_OK;
     }
     org->outcome = NAULA_ORG_CHANGE_PENDING;
-    return org->applied_read ? make_held(org) : NAULA_OK;
+    return org->applied_read && !org->has_held ? make_held(org) : NAULA_OK;
+}
+
+naula_status sync_gate_view_applied(sync_gate *gate, const char *declaring_id, int viewing) {
+    sync_gate_org *org = judged(gate, declaring_id);
+    if (org == NULL) {
+        return NAULA_OK;
+    }
+    org->viewing_applied = viewing;
+    return viewing && org->applied_read && !org->has_held ? make_held(org) : NAULA_OK;
 }
 
 int sync_gate_pending(const sync_gate *gate, const char *declaring_id) {

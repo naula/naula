@@ -5634,6 +5634,131 @@ static void a_change_merged_on_the_website_waits_for_acceptance(void) {
     expect_output("org-move-pending", 0, "nothing moves any more");
 }
 
+/**
+ * alpha holds its own repo tool beside gear, a member of its sub-org kit placed inside alpha on forge. Taking kit's
+ * placement out of the parent moves gear, and only gear, into an account of kit's own.
+ */
+static void a_toggle_moves_only_the_suborgs_members_out_of_the_parent(void) {
+    start_case();
+    const char *gear_files[] = {"repo.json", "{\"format\":2,\"name\":\"gear\"}\n", NULL};
+    make_repo("alpha-gear", gear_files);
+    serve(103, "alpha", "gear", "alpha-gear", NULL);
+    char gear_path[1024];
+    path_in(gear_path, "alpha-gear");
+    char gear[65];
+    root_commit(gear_path, gear);
+    char docs[TEXT_SIZE];
+    snprintf(docs, sizeof docs,
+             "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\"}],"
+             "\"suborgs\":{\"kit\":{\"accounts\":[{\"provider\":\"forge\",\"in\":\"parent\"}],\"members\":["
+             "\"git:%s\"]}}}}\n",
+             gear);
+    const char *docs_files[] = {"repo.json", docs, NULL};
+    make_repo("alpha-docs", docs_files);
+    serve(101, "alpha", "docs", "alpha-docs", NULL);
+    const char *tool_files[] = {"repo.json", "{\"format\":2,\"name\":\"tool\"}\n", NULL};
+    make_repo("alpha-tool", tool_files);
+    serve(102, "alpha", "tool", "alpha-tool", NULL);
+    char root[1024];
+    init_root(root);
+    snprintf(docs, sizeof docs,
+             "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\"}],"
+             "\"suborgs\":{\"kit\":{\"accounts\":[{\"provider\":\"forge\"}],\"members\":[\"git:%s\"]}}}}\n",
+             gear);
+    commit_file("alpha-docs", "repo.json", docs);
+    naula("sync", "--root", root, "--accept-account", "forge:kit", NULL);
+    read_forge();
+    CHECK(served_as("kit", "gear") != NULL);
+    CHECK(served_as("alpha", "tool") != NULL && served_as("kit", "tool") == NULL);
+    CHECK(served_as("alpha", "docs") != NULL && served_as("kit", "docs") == NULL);
+}
+
+static const char *const OMEGA_DOCS =
+    "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"omega\",\"accounts\":[{\"provider\":\"forge\",\"rename\":"
+    "\"transfer\"}]}}\n";
+
+/** tool holds a reusable workflow, which callers name by owner and name: moving it is refused before any write. */
+static void an_org_move_refuses_while_a_moving_repo_is_reached_by_a_literal(void) {
+    start_case();
+    const char *docs_files[] = {"repo.json",
+                                "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":"
+                                "\"forge\",\"rename\":\"transfer\"}]}}\n",
+                                NULL};
+    make_repo("alpha-docs", docs_files);
+    serve(101, "alpha", "docs", "alpha-docs", NULL);
+    const char *tool_files[] = {"repo.json", "{\"format\":2,\"name\":\"tool\"}\n", ".github/workflows/call.yml",
+                                "on:\n  workflow_call:\njobs: {}\n", NULL};
+    make_repo("alpha-tool", tool_files);
+    serve(102, "alpha", "tool", "alpha-tool", NULL);
+    char root[1024];
+    init_root(root);
+    commit_file("alpha-docs", "repo.json", OMEGA_DOCS);
+    naula("sync", "--root", root, "--accept-account", "forge:omega", NULL);
+    expect_output("literal-consumers", 1, "a moving repo reached by a literal");
+    read_forge();
+    CHECK(served_as("alpha", "tool") != NULL && served_as("alpha", "docs") != NULL);
+    CHECK(served_as("omega", "tool") == NULL && served_as("omega", "docs") == NULL);
+}
+
+/** While the rename waits, tool's homes stay derived from the applied name: its topics are written where it is served. */
+static void an_unaccepted_rename_keeps_defaulted_accounts_where_they_are_served(void) {
+    start_case();
+    char root[1024];
+    make_alpha_placed_by_transfer(root);
+    commit_file("alpha-docs", "repo.json", OMEGA_DOCS);
+    commit_file("alpha-tool", "repo.json", "{\"format\":2,\"name\":\"tool\",\"topics\":[\"tools\"]}\n");
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync while the rename waits");
+    expect_output("org-change-pending", 1, "the rename waits");
+    read_forge();
+    const forge_repo *tool = served_as("alpha", "tool");
+    CHECK(tool != NULL && strstr(tool->topics, "tools") != NULL);
+    CHECK(served_as("omega", "tool") == NULL);
+}
+
+/** One acceptance moves alpha to omega; the next rename, to delta, waits again, whatever was accepted before. */
+static void a_recorded_acceptance_never_covers_an_account_change(void) {
+    start_case();
+    char root[1024];
+    make_alpha_placed_by_transfer(root);
+    commit_file("alpha-docs", "repo.json", OMEGA_DOCS);
+    expect_exit(naula("sync", "--root", root, "--accept-account", "forge:omega", NULL), 0, "the first rename accepted");
+    read_forge();
+    CHECK(served_as("omega", "tool") != NULL);
+    commit_file("alpha-docs", "repo.json",
+                "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"delta\",\"accounts\":[{\"provider\":\"forge\","
+                "\"rename\":\"transfer\"}]}}\n");
+    naula("sync", "--root", root, NULL);
+    expect_output("org-change-pending", 1, "the second rename waits");
+    naula("sync", "--root", root, "--accept-account", "forge:omega", NULL);
+    expect_output("org-move-pending", 1, "the account accepted before does not accept this move");
+    read_forge();
+    CHECK(served_as("omega", "tool") != NULL && served_as("delta", "tool") == NULL);
+}
+
+/** alpha's placement states its account: renaming the org leaves every repo there. */
+static void a_stated_account_does_not_follow_the_org_name(void) {
+    start_case();
+    const char *docs_files[] = {"repo.json",
+                                "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":"
+                                "\"forge\",\"account\":\"alpha\",\"rename\":\"transfer\"}]}}\n",
+                                NULL};
+    make_repo("alpha-docs", docs_files);
+    serve(101, "alpha", "docs", "alpha-docs", NULL);
+    const char *tool_files[] = {"repo.json", "{\"format\":2,\"name\":\"tool\"}\n", NULL};
+    make_repo("alpha-tool", tool_files);
+    serve(102, "alpha", "tool", "alpha-tool", NULL);
+    char root[1024];
+    init_root(root);
+    commit_file("alpha-docs", "repo.json",
+                "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"omega\",\"accounts\":[{\"provider\":\"forge\","
+                "\"account\":\"alpha\",\"rename\":\"transfer\"}]}}\n");
+    expect_exit(naula("sync", "--root", root, "--accept-org", "alpha", NULL), 0, "the rename accepted");
+    expect_output("org-move-pending", 0, "no account moves");
+    read_forge();
+    CHECK(served_as("alpha", "tool") != NULL && served_as("alpha", "docs") != NULL);
+    CHECK(served_as("omega", "tool") == NULL);
+}
+
 static void sync_notes_a_misplaced_member(void) {
     start_case();
     char tool_path[1024];
@@ -5878,6 +6003,11 @@ static const test_entry tests[] = {
     {"a_rewritten_declaring_history_is_named_rewritten", a_rewritten_declaring_history_is_named_rewritten},
     {"sync_notes_a_misplaced_member", sync_notes_a_misplaced_member},
     {"a_change_merged_on_the_website_waits_for_acceptance", a_change_merged_on_the_website_waits_for_acceptance},
+    {"a_toggle_moves_only_the_suborgs_members_out_of_the_parent", a_toggle_moves_only_the_suborgs_members_out_of_the_parent},
+    {"an_org_move_refuses_while_a_moving_repo_is_reached_by_a_literal", an_org_move_refuses_while_a_moving_repo_is_reached_by_a_literal},
+    {"an_unaccepted_rename_keeps_defaulted_accounts_where_they_are_served", an_unaccepted_rename_keeps_defaulted_accounts_where_they_are_served},
+    {"a_recorded_acceptance_never_covers_an_account_change", a_recorded_acceptance_never_covers_an_account_change},
+    {"a_stated_account_does_not_follow_the_org_name", a_stated_account_does_not_follow_the_org_name},
 };
 
 int main(int count, char **values) {

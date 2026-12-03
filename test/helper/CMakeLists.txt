@@ -33,7 +33,8 @@ foreach(name IN ITEMS clone_by_id_reaches_the_true_tip fetch_relinks_after_a_ren
         a_ref_name_that_reads_as_an_option_is_refused helper_push_refuses_while_a_home_holds_a_commit_the_branch_lacks
         an_unheard_home_warns_and_never_blocks_a_push helper_refuses_only_a_push_that_keeps_the_pending_move
         helper_refuses_a_push_keeping_a_first_homes_move helper_lets_a_push_dropping_a_first_homes_move_through
-        helper_lets_a_push_that_drops_the_pending_move_through clone_never_serves_from_a_copy_its_at_names)
+        helper_lets_a_push_that_drops_the_pending_move_through clone_never_serves_from_a_copy_its_at_names
+        a_fetch_never_moves_an_org)
     add_test(NAME helper/${name} COMMAND helper_test ${name})
     set_tests_properties(helper/${name} PROPERTIES TIMEOUT 300 ENVIRONMENT "${NAULA_CLI_ENVIRONMENT}")
 endforeach()

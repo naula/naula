@@ -250,6 +250,12 @@ int sync_gate_moving(const sync_gate *gate, size_t index, const char **declaring
 naula_status sync_gate_hold_back(sync_gate *gate, const char *declaring_id);
 
 /**
+ * While `viewing`, the org `declaring_id` declares is read at its applied state as a pending one is, so a gather sees its
+ * repos where they are served before a move; its outcome is unchanged.
+ */
+naula_status sync_gate_view_applied(sync_gate *gate, const char *declaring_id, int viewing);
+
+/**
  * Carries every applied org change that moves accounts to the hosts with naula_reconcile_org (spec 7.4), before the
  * push half. A move that waits, or that this machine may not make, holds its org back at the applied state and is
  * written to `say` as a note; one a host refused sets `incomplete`.

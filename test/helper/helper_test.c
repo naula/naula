@@ -566,6 +566,92 @@ static void helper_lets_a_push_dropping_a_first_homes_move_through(void) {
  * A copy of the app in mallory's account, holding the app's history plus a version listing itself, is named in the
  * remote's `naula-at` beside the app's own home: the clone still comes from the home admitted at the true tip.
  */
+/** The account the forge serves `number` under now. */
+static const char *account_now(unsigned number) {
+    read_forge();
+    const forge_repo *repo = find_served(number);
+    return repo == NULL ? "" : repo->account;
+}
+
+/**
+ * alpha's repos state no homes and its one placement moves by transfer; the root's secrets list a throwaway key,
+ * which signs the declaring checkout's commits. `checkout` is that checkout.
+ */
+static void make_signed_alpha(char *root, char *checkout) {
+    start_case();
+    const char *docs = "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":"
+                       "\"forge\",\"rename\":\"transfer\"}]}}\n";
+    const char *docs_files[] = {"repo.json", docs, NULL};
+    make_repo("alpha-docs", docs_files);
+    serve(101, "alpha", "docs", "alpha-docs", NULL);
+    const char *tool_files[] = {"repo.json", "{\"format\":2,\"name\":\"tool\"}\n", NULL};
+    make_repo("alpha-tool", tool_files);
+    serve(102, "alpha", "tool", "alpha-tool", NULL);
+    init_root(root);
+    char docs_path[1024];
+    path_in(docs_path, "alpha-docs");
+    git(docs_path, "config", "receive.denyCurrentBranch", "updateInstead", NULL);
+    char hex[65];
+    root_commit(docs_path, hex);
+    char relative[128];
+    checkout_of(hex, relative, NULL);
+    snprintf(checkout, 1200, "%s/%s", root, relative);
+    char key[1100];
+    snprintf(key, sizeof key, "%s/signing_key", here.folder);
+    const char *make[] = {"ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "fixture", "-f", key, NULL};
+    naula_run_result result;
+    if (run_in(NULL, make, NULL, &result)) {
+        CHECK(result.exit_code == 0);
+        naula_run_result_release(&result);
+    }
+    git(checkout, "config", "gpg.format", "ssh", NULL);
+    git(checkout, "config", "user.signingkey", key, NULL);
+    char public_path[1200];
+    snprintf(public_path, sizeof public_path, "%s.pub", key);
+    FILE *file = fopen(public_path, "rb");
+    char line[2048] = "";
+    if (file != NULL) {
+        size_t length = fread(line, 1, sizeof line - 1, file);
+        line[length] = '\0';
+        fclose(file);
+    }
+    char signers[1200];
+    snprintf(signers, sizeof signers, "%s/secrets/signers", here.folder);
+    file = fopen(signers, "wb");
+    if (file != NULL) {
+        fputs(line, file);
+        fclose(file);
+    }
+#if !defined(_WIN32)
+    chmod(signers, 0600);
+#endif
+}
+
+/** Renames alpha omega in the declaring checkout, committed signed through naula org commit. */
+static void sign_the_rename(const char *root, const char *checkout) {
+    char path[1300];
+    snprintf(path, sizeof path, "%s/repo.json", checkout);
+    FILE *file = fopen(path, "wb");
+    if (file != NULL) {
+        fputs("{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"omega\",\"accounts\":[{\"provider\":\"forge\","
+              "\"rename\":\"transfer\"}]}}\n",
+              file);
+        fclose(file);
+    }
+    expect_exit(naula("org", "commit", "alpha", "--root", root, NULL), 0, "the rename signed");
+}
+
+static void a_fetch_never_moves_an_org(void) {
+    char root[1024];
+    char checkout[1200];
+    make_signed_alpha(root, checkout);
+    sign_the_rename(root, checkout);
+    git(checkout, "push", "--quiet", served(101)->path, "HEAD:main", NULL);
+    expect_git(git_through_helper(checkout, "fetch", "--quiet", "origin", NULL), 1, "a fetch of the signed rename");
+    check_text(account_now(102), "alpha", "a fetch moves no repo");
+    check_text(account_now(101), "alpha", "a fetch moves not even the declaring repo");
+}
+
 static void clone_never_serves_from_a_copy_its_at_names(void) {
     start_case();
     char root[1024];
@@ -618,6 +704,7 @@ static const test_entry tests[] = {
     {"helper_lets_a_push_dropping_a_first_homes_move_through", helper_lets_a_push_dropping_a_first_homes_move_through},
     {"helper_lets_a_push_that_drops_the_pending_move_through", helper_lets_a_push_that_drops_the_pending_move_through},
     {"clone_never_serves_from_a_copy_its_at_names", clone_never_serves_from_a_copy_its_at_names},
+    {"a_fetch_never_moves_an_org", a_fetch_never_moves_an_org},
 };
 
 int main(int count, char **values) {
