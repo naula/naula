@@ -69,12 +69,6 @@ static naula_status derive_for_reconcile(void *opaque, const char *id, const nau
                                          const naula_home *served, naula_home **homes, size_t *count,
                                          naula_refusal *refusal) {
     cli_context *context = opaque;
-    if (context->org_change_pending) {
-        naula_refuse(refusal, "org-change-pending", "sign the org change, or run naula sync --accept-org <org>",
-                     "%s states no homes, and they are not derived while an org change of this root waits",
-                     file->name == NULL ? id : file->name);
-        return NAULA_REFUSED;
-    }
     cli_org_chain orgs;
     naula_status status = cli_org_of_account(context, served, &orgs);
     if (status == NAULA_OK && orgs.chain.level_count == 0) {

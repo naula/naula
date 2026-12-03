@@ -233,6 +233,29 @@ int sync_gate_any_pending(const sync_gate *gate);
 /** Records the true tip of every org whose change applied, once the run's writes are done. */
 naula_status sync_gate_record(sync_gate *gate, const sync_request *request, naula_refusal *refusal);
 
+size_t sync_gate_org_count(const sync_gate *gate);
+
+/**
+ * The org the gate judged at `index` when its change applies this run by his signature or an acceptance: its declaring
+ * repo's id, its declaration at the applied state and at the tip, and whether no account needs naming
+ * (`signed_change`: signed, or accepted with --accept-org). 0 for an org whose change does not apply.
+ */
+int sync_gate_moving(const sync_gate *gate, size_t index, const char **declaring_id,
+                     const naula_org_declaration **applied, const naula_org_declaration **tip, int *signed_change);
+
+/**
+ * Holds the org `declaring_id` declares at its applied state for the rest of the run, as a pending change is, so its
+ * placements keep resolving where its repos are served and the tip is not recorded as applied (spec 7.4 gate 6).
+ */
+naula_status sync_gate_hold_back(sync_gate *gate, const char *declaring_id);
+
+/**
+ * Carries every applied org change that moves accounts to the hosts with naula_reconcile_org (spec 7.4), before the
+ * push half. A move that waits, or that this machine may not make, holds its org back at the applied state and is
+ * printed as a note; one a host refused sets `incomplete`.
+ */
+naula_status sync_org_moves(cli_context *context, const sync_request *request, int *incomplete);
+
 /** Whether the org `declaring_id` declares waits on an org change this run. */
 int sync_gate_pending(const sync_gate *gate, const char *declaring_id);
 

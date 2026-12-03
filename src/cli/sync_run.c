@@ -750,8 +750,13 @@ naula_status sync_run(cli_context *context, sync_request *request, naula_refusal
 #if defined(NAULA_TEST_HOOKS)
     move_a_home_after_the_gate(context);
 #endif
+    if (status == NAULA_OK && request->reconcile && !request->relink_only) {
+        status = sync_org_moves(context, request, &incomplete);
+    }
     if (status == NAULA_OK && request->reconcile) {
-        status = sync_push_half(context, request, &incomplete);
+        int pushed_incomplete = 0;
+        status = sync_push_half(context, request, &pushed_incomplete);
+        incomplete = incomplete || pushed_incomplete;
     }
     sync_model model;
     memset(&model, 0, sizeof model);

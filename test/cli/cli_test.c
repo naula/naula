@@ -5573,6 +5573,67 @@ static void a_rewritten_declaring_history_is_named_rewritten(void) {
     expect_output(line, 1, "named as a rewritten history");
 }
 
+/** alpha's repos state no homes, so they follow its one placement on forge, which moves by transfer. */
+static void make_alpha_placed_by_transfer(char *root) {
+    const char *docs = "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":"
+                       "\"forge\",\"rename\":\"transfer\"}]}}\n";
+    const char *docs_files[] = {"repo.json", docs, NULL};
+    make_repo("alpha-docs", docs_files);
+    serve(101, "alpha", "docs", "alpha-docs", NULL);
+    const char *tool_files[] = {"repo.json", "{\"format\":2,\"name\":\"tool\"}\n", NULL};
+    make_repo("alpha-tool", tool_files);
+    serve(102, "alpha", "tool", "alpha-tool", NULL);
+    init_root(root);
+}
+
+static void set_variable(const char *name, const char *value) {
+#ifdef _WIN32
+    _putenv_s(name, value);
+#else
+    if (value[0] == '\0') {
+        unsetenv(name);
+    } else {
+        setenv(name, value, 1);
+    }
+#endif
+}
+
+/**
+ * alpha is renamed omega by a commit nobody signed: it waits, CI only notes it even accepted, and one run naming the
+ * account it moves into carries every repo there.
+ */
+static void a_change_merged_on_the_website_waits_for_acceptance(void) {
+    start_case();
+    char root[1024];
+    make_alpha_placed_by_transfer(root);
+    commit_file("alpha-docs", "repo.json",
+                "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"omega\",\"accounts\":[{\"provider\":\"forge\","
+                "\"rename\":\"transfer\"}]}}\n");
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync while the rename is unsigned, nothing frozen");
+    expect_output("org-change-pending", 1, "the rename waits");
+    read_forge();
+    CHECK(served_as("omega", "tool") == NULL && served_as("alpha", "tool") != NULL);
+    expect_exit(naula("sync", "--root", root, "--accept-account", "forge:alpha", NULL), 0,
+                "an acceptance naming the old account");
+    expect_output("org-move-pending", 1, "naming the old account accepts no move");
+    read_forge();
+    CHECK(served_as("omega", "tool") == NULL);
+    set_variable("CI", "true");
+    naula("sync", "--root", root, "--accept-account", "forge:omega", NULL);
+    set_variable("CI", "");
+    expect_output("org-move-pending", 1, "CI only notes the move");
+    read_forge();
+    CHECK(served_as("omega", "tool") == NULL && served_as("omega", "docs") == NULL);
+    expect_exit(naula("sync", "--root", root, "--accept-account", "forge:omega", NULL), 0,
+                "the rename accepted by the account it moves into");
+    read_forge();
+    CHECK(served_as("omega", "tool") != NULL && served_as("omega", "docs") != NULL);
+    CHECK(served_as("alpha", "tool") == NULL);
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync once the rename applied");
+    expect_output("org-change-pending", 0, "nothing waits any more");
+    expect_output("org-move-pending", 0, "nothing moves any more");
+}
+
 static void sync_notes_a_misplaced_member(void) {
     start_case();
     char tool_path[1024];
@@ -5816,6 +5877,7 @@ static const test_entry tests[] = {
     {"init_through_an_alias_records_the_root_it_made", init_through_an_alias_records_the_root_it_made},
     {"a_rewritten_declaring_history_is_named_rewritten", a_rewritten_declaring_history_is_named_rewritten},
     {"sync_notes_a_misplaced_member", sync_notes_a_misplaced_member},
+    {"a_change_merged_on_the_website_waits_for_acceptance", a_change_merged_on_the_website_waits_for_acceptance},
 };
 
 int main(int count, char **values) {

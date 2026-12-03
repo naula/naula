@@ -84,6 +84,7 @@ static const option_spec value_options[] = {
     {"--accept-rewrite", CLI_ALLOW_ACCEPT},
     {"--accept-home", CLI_ALLOW_ACCEPT},
     {"--accept-org", CLI_ALLOW_ACCEPT},
+    {"--accept-account", CLI_ALLOW_ACCEPT},
     {"--project", CLI_ALLOW_PROJECT},
     {"--fork-id", CLI_ALLOW_FORK_ID},
     {"--accept-number", CLI_ALLOW_ACCEPT},
@@ -132,6 +133,8 @@ static int take_value(const char *command, const char *name, const char *value, 
         stored = push(arguments->accept_home, &arguments->accept_home_count, value);
     } else if (strcmp(name, "--accept-org") == 0) {
         stored = push(arguments->accept_org, &arguments->accept_org_count, value);
+    } else if (strcmp(name, "--accept-account") == 0) {
+        stored = push(arguments->accept_account, &arguments->accept_account_count, value);
     } else {
         uint64_t number = 0;
         if (!read_number(value, &number)) {
