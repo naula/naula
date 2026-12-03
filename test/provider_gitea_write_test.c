@@ -446,10 +446,103 @@ static void create_never_posts_for_an_account_that_is_neither_an_org_nor_the_tok
     naula_memory_release(log);
 }
 
+#define OWN_USER "{\"id\":7,\"login\":\"finn\"}"
+#define ORG_ANSWER "{\"id\":40,\"name\":\"spisor\",\"username\":\"spisor\"}"
+
+static uint32_t role_answered(const http_route *routes, size_t count, const char *account, char **log) {
+    http_fixture *server = serve(routes, count);
+    naula_refusal refusal = fresh_refusal();
+    uint32_t role = 99;
+    CHECK(forgejo()->account_role(forgejo()->context, HOST, account, TOKEN_TEXT, &role, &refusal) == NAULA_OK);
+    *log = finish(server);
+    return role;
+}
+
+static void account_role_reads_an_organisations_permissions_for_the_token_user(void) {
+    char *log = NULL;
+    http_route owner[3] = {route("/user", 200, OWN_USER), route("/orgs/spisor", 200, ORG_ANSWER),
+                           route("/users/finn/orgs/spisor/permissions", 200,
+                                 "{\"is_owner\":true,\"is_admin\":true,\"can_write\":true,\"can_read\":true,"
+                                 "\"can_create_repository\":true}")};
+    CHECK(role_answered(owner, 3, "spisor", &log) == NAULA_ACCOUNT_OWNER);
+    CHECK(log != NULL && strstr(log, "GET /users/finn/orgs/spisor/permissions HTTP/1.1\r\n") != NULL);
+    naula_memory_release(log);
+    http_route member[3] = {route("/user", 200, OWN_USER), route("/orgs/spisor", 200, ORG_ANSWER),
+                            route("/users/finn/orgs/spisor/permissions", 200,
+                                  "{\"is_owner\":false,\"is_admin\":false,\"can_write\":true,\"can_read\":true,"
+                                  "\"can_create_repository\":false}")};
+    CHECK(role_answered(member, 3, "spisor", &log) == NAULA_ACCOUNT_MEMBER);
+    naula_memory_release(log);
+    http_route reader[3] = {route("/user", 200, OWN_USER), route("/orgs/spisor", 200, ORG_ANSWER),
+                            route("/users/finn/orgs/spisor/permissions", 200,
+                                  "{\"is_owner\":false,\"is_admin\":false,\"can_write\":false,\"can_read\":true,"
+                                  "\"can_create_repository\":false}")};
+    CHECK(role_answered(reader, 3, "spisor", &log) == NAULA_ACCOUNT_NONE);
+    naula_memory_release(log);
+}
+
+static void account_role_tells_a_missing_account_from_a_user_and_owns_his_own(void) {
+    char *log = NULL;
+    http_route missing[1] = {route("/user", 200, OWN_USER)};
+    CHECK(role_answered(missing, 1, "weivel", &log) == NAULA_ACCOUNT_ABSENT);
+    CHECK(log != NULL && strstr(log, "GET /users/weivel HTTP/1.1\r\n") != NULL);
+    naula_memory_release(log);
+    http_route user[2] = {route("/user", 200, OWN_USER), route("/users/weivel", 200, "{\"id\":9,\"login\":\"weivel\"}")};
+    CHECK(role_answered(user, 2, "weivel", &log) == NAULA_ACCOUNT_NONE);
+    naula_memory_release(log);
+    http_route own[1] = {route("/user", 200, OWN_USER)};
+    CHECK(role_answered(own, 1, "Finn", &log) == NAULA_ACCOUNT_OWNER);
+    CHECK(log != NULL && strstr(log, "/orgs/") == NULL);
+    naula_memory_release(log);
+}
+
+static void rename_account_posts_the_new_name_and_a_host_without_the_route_is_unsupported(void) {
+    http_route renamed[1] = {route("/orgs/spisor/rename", 204, "")};
+    http_fixture *server = serve(renamed, 1);
+    naula_refusal refusal = fresh_refusal();
+    CHECK(forgejo()->rename_account(forgejo()->context, HOST, "spisor", "weivel", TOKEN_TEXT, &refusal) == NAULA_OK);
+    char *log = finish(server);
+    CHECK(log != NULL && strstr(log, "POST /orgs/spisor/rename HTTP/1.1\r\n") != NULL);
+    CHECK(log != NULL && ends_with(log, "\r\n\r\n{\"new_name\":\"weivel\"}"));
+    naula_memory_release(log);
+    http_route older[1] = {route("/orgs/spisor", 200, ORG_ANSWER)};
+    server = serve(older, 1);
+    refusal = fresh_refusal();
+    CHECK(forgejo()->rename_account(forgejo()->context, HOST, "spisor", "weivel", TOKEN_TEXT, &refusal) ==
+          NAULA_REFUSED);
+    check_text(refusal.code, "unsupported_operation", "a host without the rename route");
+    naula_memory_release(finish(server));
+    uint32_t supported = 0;
+    int anonymous = 0;
+    CHECK(forgejo()->describe(forgejo()->context, &supported, &anonymous) == NAULA_OK);
+    CHECK((supported & (NAULA_OP_ACCOUNT_ROLE | NAULA_OP_CREATE_ACCOUNT | NAULA_OP_RENAME_ACCOUNT)) ==
+          (NAULA_OP_ACCOUNT_ROLE | NAULA_OP_CREATE_ACCOUNT | NAULA_OP_RENAME_ACCOUNT));
+    CHECK((supported & NAULA_OP_NESTED_ACCOUNT) == 0);
+}
+
+static void create_account_posts_the_username_and_needs_a_token(void) {
+    http_route created[1] = {route("/orgs", 201, ORG_ANSWER)};
+    http_fixture *server = serve(created, 1);
+    naula_refusal refusal = fresh_refusal();
+    CHECK(forgejo()->create_account(forgejo()->context, HOST, "weivel", TOKEN_TEXT, &refusal) == NAULA_OK);
+    char *log = finish(server);
+    CHECK(log != NULL && strstr(log, "POST /orgs HTTP/1.1\r\n") != NULL);
+    CHECK(log != NULL && ends_with(log, "\r\n\r\n{\"username\":\"weivel\"}"));
+    naula_memory_release(log);
+    refusal = fresh_refusal();
+    CHECK(forgejo()->create_account(forgejo()->context, HOST, "weivel", NULL, &refusal) == NAULA_REFUSED);
+    refusal = fresh_refusal();
+    CHECK(forgejo()->create_account(forgejo()->context, HOST, "-weivel", TOKEN_TEXT, &refusal) == NAULA_REFUSED);
+}
+
 int main(void) {
     naula_json_use_allocator();
     naula_fetch_allow_plain_http(1);
     repository_body = load("repository.json");
+    account_role_reads_an_organisations_permissions_for_the_token_user();
+    account_role_tells_a_missing_account_from_a_user_and_owns_his_own();
+    rename_account_posts_the_new_name_and_a_host_without_the_route_is_unsupported();
+    create_account_posts_the_username_and_needs_a_token();
     rename_patches_the_name_by_the_names_the_number_answers();
     a_422_on_rename_is_refused_with_the_name_taken();
     a_host_older_than_gitea_1_20_is_refused_before_any_write();

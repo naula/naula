@@ -490,20 +490,64 @@ static void a_provider_of_the_first_shape_offers_no_writes(void) {
     naula_providers_close(providers);
 }
 
-static void an_account_rename_is_unsupported_and_names_the_website(void) {
+static void an_account_rename_is_unsupported_and_reading_a_role_is_offered(void) {
     naula_refusal refusal = fresh_refusal();
-    CHECK(naula_refuse_account_rename("github", &refusal) == NAULA_REFUSED);
+    CHECK(naula_provider_offers_accounts(github()));
+    CHECK(github()->rename_account(NULL, NULL, "spisor", "renamed", "token", &refusal) == NAULA_REFUSED);
     check_text(refusal.code, "unsupported_operation", "account rename");
-    check_text(refusal.fix, NAULA_ACCOUNT_RENAME_FIX, "account rename fix");
+    refusal = fresh_refusal();
+    CHECK(github()->create_account(NULL, NULL, "spisor", "token", &refusal) == NAULA_REFUSED);
+    check_text(refusal.code, "unsupported_operation", "account creation");
     uint32_t supported = 0;
     int anonymous = 0;
     CHECK(github()->describe(github()->context, &supported, &anonymous) == NAULA_OK);
     CHECK((supported & NAULA_OP_RENAME) != 0 && (supported & NAULA_OP_WRITE_METADATA) != 0);
+    CHECK((supported & NAULA_OP_ACCOUNT_ROLE) != 0);
+    CHECK((supported & (NAULA_OP_CREATE_ACCOUNT | NAULA_OP_RENAME_ACCOUNT | NAULA_OP_NESTED_ACCOUNT)) == 0);
+}
+
+#define OWN_USER "{\"id\":7,\"login\":\"finn\"}"
+
+static uint32_t role_answered(const http_route *routes, size_t count, const char *account, char **log) {
+    http_fixture *server = serve(routes, count);
+    naula_refusal refusal = fresh_refusal();
+    uint32_t role = 99;
+    CHECK(github()->account_role(github()->context, NULL, account, TOKEN_TEXT, &role, &refusal) == NAULA_OK);
+    *log = finish(server);
+    return role;
+}
+
+static void account_role_reads_the_token_users_membership(void) {
+    char *log = NULL;
+    http_route admin[2] = {route("/user", 200, OWN_USER),
+                           route("/user/memberships/orgs/spisor", 200, "{\"state\":\"active\",\"role\":\"admin\"}")};
+    CHECK(role_answered(admin, 2, "spisor", &log) == NAULA_ACCOUNT_OWNER);
+    naula_memory_release(log);
+    http_route member[2] = {route("/user", 200, OWN_USER),
+                            route("/user/memberships/orgs/spisor", 200, "{\"state\":\"active\",\"role\":\"member\"}")};
+    CHECK(role_answered(member, 2, "spisor", &log) == NAULA_ACCOUNT_MEMBER);
+    naula_memory_release(log);
+    http_route invited[2] = {route("/user", 200, OWN_USER),
+                             route("/user/memberships/orgs/spisor", 200, "{\"state\":\"pending\",\"role\":\"admin\"}")};
+    CHECK(role_answered(invited, 2, "spisor", &log) == NAULA_ACCOUNT_NONE);
+    naula_memory_release(log);
+    http_route stranger[2] = {route("/user", 200, OWN_USER), route("/users/weivel", 200, "{\"login\":\"weivel\"}")};
+    CHECK(role_answered(stranger, 2, "weivel", &log) == NAULA_ACCOUNT_NONE);
+    naula_memory_release(log);
+    http_route missing[1] = {route("/user", 200, OWN_USER)};
+    CHECK(role_answered(missing, 1, "weivel", &log) == NAULA_ACCOUNT_ABSENT);
+    CHECK(log != NULL && strstr(log, "GET /users/weivel HTTP/1.1\r\n") != NULL);
+    naula_memory_release(log);
+    http_route own[1] = {route("/user", 200, OWN_USER)};
+    CHECK(role_answered(own, 1, "FINN", &log) == NAULA_ACCOUNT_OWNER);
+    CHECK(log != NULL && strstr(log, "memberships") == NULL);
+    naula_memory_release(log);
 }
 
 int main(void) {
     naula_json_use_allocator();
     naula_fetch_allow_plain_http(1);
+    account_role_reads_the_token_users_membership();
     rename_patches_the_name_keeping_the_number();
     a_409_on_rename_is_the_name_taken_and_a_422_is_refused_by_validation();
     a_308_on_a_write_is_redirected_and_never_followed();
@@ -522,6 +566,6 @@ int main(void) {
     write_metadata_reports_topics_unsupported_on_a_provider_without_them();
     read_metadata_reads_every_member();
     a_provider_of_the_first_shape_offers_no_writes();
-    an_account_rename_is_unsupported_and_names_the_website();
+    an_account_rename_is_unsupported_and_reading_a_role_is_offered();
     return check_summary("provider_github_write_test");
 }

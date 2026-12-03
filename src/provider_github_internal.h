@@ -28,4 +28,11 @@ naula_status naula_github_write_metadata(void *context, const char *host, uint64
                                          const naula_metadata *wanted, const char *token, uint32_t *applied,
                                          naula_refusal *refusal);
 
+naula_status naula_github_account_role(void *context, const char *host, const char *account, const char *token,
+                                      uint32_t *role, naula_refusal *refusal);
+naula_status naula_github_create_account(void *context, const char *host, const char *account, const char *token,
+                                         naula_refusal *refusal);
+naula_status naula_github_rename_account(void *context, const char *host, const char *account, const char *name,
+                                         const char *token, naula_refusal *refusal);
+
 #endif

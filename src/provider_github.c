@@ -487,7 +487,7 @@ static naula_status github_describe(void *context, uint32_t *supported, int *ano
     (void)context;
     *supported = NAULA_OP_LOOKUP | NAULA_OP_FIND | NAULA_OP_READ_FILE | NAULA_OP_CONTAINS | NAULA_OP_COMMIT |
                  NAULA_OP_LIST_REPOS | NAULA_OP_RELEASE_INDEX | NAULA_OP_CREATE | NAULA_OP_RENAME | NAULA_OP_TRANSFER |
-                 NAULA_OP_ARCHIVE | NAULA_OP_READ_METADATA | NAULA_OP_WRITE_METADATA;
+                 NAULA_OP_ARCHIVE | NAULA_OP_READ_METADATA | NAULA_OP_WRITE_METADATA | NAULA_OP_ACCOUNT_ROLE;
     *anonymous_lookup = 1;
     return NAULA_OK;
 }
@@ -500,7 +500,10 @@ static const naula_provider github_provider = {sizeof(naula_provider), "github",
                                                github_release_index,   naula_github_create,
                                                naula_github_rename,    naula_github_transfer,
                                                naula_github_archive,   naula_github_read_metadata,
-                                               naula_github_write_metadata};
+                                               naula_github_write_metadata,
+                                               naula_github_account_role,
+                                               naula_github_create_account,
+                                               naula_github_rename_account};
 
 const naula_provider *naula_provider_github(void) {
     return &github_provider;

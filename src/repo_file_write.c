@@ -403,6 +403,11 @@ static void write_accounts(container *into, const naula_org_declaration *org) {
         write_text_member(&object, REPO_FILE_HOME_HOST, account->host);
         write_text_member(&object, REPO_FILE_HOME_ACCOUNT, stated ? account->account : NULL);
         write_text_member(&object, "in", index < placement_count && placements[index].in_parent ? "parent" : NULL);
+        uint32_t rename = index < placement_count ? placements[index].rename : NAULA_PLACEMENT_RENAME_DEFAULT;
+        write_text_member(&object, "rename",
+                          rename == NAULA_PLACEMENT_RENAME_ACCOUNT    ? "account"
+                          : rename == NAULA_PLACEMENT_RENAME_TRANSFER ? "transfer"
+                                                                      : NULL);
         close_container(&object);
     }
     close_container(&list);

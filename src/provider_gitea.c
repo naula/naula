@@ -620,7 +620,8 @@ static naula_status gitea_describe(void *context, uint32_t *supported, int *anon
     (void)context;
     *supported = NAULA_OP_LOOKUP | NAULA_OP_FIND | NAULA_OP_READ_FILE | NAULA_OP_CONTAINS | NAULA_OP_COMMIT |
                  NAULA_OP_LIST_REPOS | NAULA_OP_RELEASE_INDEX | NAULA_OP_CREATE | NAULA_OP_RENAME | NAULA_OP_TRANSFER |
-                 NAULA_OP_ARCHIVE | NAULA_OP_READ_METADATA | NAULA_OP_WRITE_METADATA;
+                 NAULA_OP_ARCHIVE | NAULA_OP_READ_METADATA | NAULA_OP_WRITE_METADATA | NAULA_OP_ACCOUNT_ROLE |
+                 NAULA_OP_CREATE_ACCOUNT | NAULA_OP_RENAME_ACCOUNT;
     *anonymous_lookup = 0;
     return NAULA_OK;
 }
@@ -630,7 +631,8 @@ static naula_status gitea_describe(void *context, uint32_t *supported, int *anon
      gitea_lookup,           gitea_find,           gitea_read_file,      gitea_contains,                            \
      gitea_commit,     gitea_list_repos,     gitea_release_index,  naula_gitea_create,                        \
      naula_gitea_rename,     naula_gitea_transfer, naula_gitea_archive,  naula_gitea_read_metadata,                 \
-     naula_gitea_write_metadata}
+     naula_gitea_write_metadata, naula_gitea_account_role, naula_gitea_create_account,                          \
+     naula_gitea_rename_account}
 
 static const naula_provider gitea_provider = GITEA_PROVIDER("gitea", gitea_edition_gitea);
 static const naula_provider forgejo_provider = GITEA_PROVIDER("forgejo", gitea_edition_forgejo);

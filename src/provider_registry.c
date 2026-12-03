@@ -25,17 +25,20 @@ static int has_every_write(const naula_provider *provider) {
            provider->archive != NULL && provider->read_metadata != NULL && provider->write_metadata != NULL;
 }
 
+int naula_provider_offers_accounts(const naula_provider *provider) {
+    return provider->size >= offsetof(naula_provider, rename_account) + sizeof provider->rename_account;
+}
+
+static int has_every_account_call(const naula_provider *provider) {
+    return provider->account_role != NULL && provider->create_account != NULL && provider->rename_account != NULL;
+}
+
 static int has_every_function(const naula_provider *provider) {
     return provider->describe != NULL && provider->lookup != NULL && provider->find != NULL &&
            provider->read_file != NULL && provider->contains != NULL && provider->commit != NULL &&
            provider->list_repos != NULL && provider->release_index != NULL &&
-           (!naula_provider_offers_writes(provider) || has_every_write(provider));
-}
-
-naula_status naula_refuse_account_rename(const char *word, naula_refusal *refusal) {
-    naula_refuse(refusal, "unsupported_operation", NAULA_ACCOUNT_RENAME_FIX,
-                 "the %s provider cannot rename an account over its API", word);
-    return NAULA_REFUSED;
+           (!naula_provider_offers_writes(provider) || has_every_write(provider)) &&
+           (!naula_provider_offers_accounts(provider) || has_every_account_call(provider));
 }
 
 static const naula_provider *entry_for(const naula_providers *providers, const char *word) {

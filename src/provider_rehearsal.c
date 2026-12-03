@@ -18,11 +18,20 @@ typedef struct rehearsed_repo {
     int archived;
 } rehearsed_repo;
 
+/** An account the rehearsal made (`from` NULL) or renamed from `from` to `account`, instead of sending it. */
+typedef struct rehearsed_account {
+    char *host;
+    char *from;
+    char *account;
+} rehearsed_account;
+
 typedef struct rehearsal {
     naula_provider real;
     rehearsed_repo *repos;
     size_t count;
     uint64_t next_number;
+    rehearsed_account *accounts;
+    size_t account_count;
 } rehearsal;
 
 static int same_host(const char *left, const char *right) {
@@ -143,7 +152,14 @@ static naula_status rehearse_lookup(void *context, const char *host, uint64_t nu
         return made_repository(repo, out);
     }
     naula_status status = subject->real.lookup(subject->real.context, host, number, token, out, refusal);
-    return status == NAULA_OK && repo != NULL ? patch(repo, out) : status;
+    status = status == NAULA_OK && repo != NULL ? patch(repo, out) : status;
+    for (size_t index = 0; status == NAULA_OK && index < subject->account_count; index++) {
+        const rehearsed_account *account = &subject->accounts[index];
+        if (account->from != NULL && same_host(account->host, host) && same_account(account->from, out->account)) {
+            status = replace_text(&out->account, account->account);
+        }
+    }
+    return status;
 }
 
 static int is_named(const rehearsed_repo *repo, const char *account, const char *name) {
@@ -356,6 +372,67 @@ static naula_status rehearse_write_metadata(void *context, const char *host, uin
     return NAULA_OK;
 }
 
+static const rehearsed_account *rehearsed_account_named(const rehearsal *subject, const char *host,
+                                                       const char *account, int as_old_name) {
+    for (size_t index = 0; index < subject->account_count; index++) {
+        const rehearsed_account *entry = &subject->accounts[index];
+        const char *name = as_old_name ? entry->from : entry->account;
+        if (same_host(entry->host, host) && same_account(name, account)) {
+            return entry;
+        }
+    }
+    return NULL;
+}
+
+static naula_status rehearse_account_role(void *context, const char *host, const char *account, const char *token,
+                                          uint32_t *role, naula_refusal *refusal) {
+    rehearsal *subject = context;
+    const rehearsed_account *made = rehearsed_account_named(subject, host, account, 0);
+    if (made != NULL && made->from == NULL) {
+        *role = NAULA_ACCOUNT_OWNER;
+        return NAULA_OK;
+    }
+    if (made == NULL && rehearsed_account_named(subject, host, account, 1) != NULL) {
+        *role = NAULA_ACCOUNT_ABSENT;
+        return NAULA_OK;
+    }
+    return subject->real.account_role(subject->real.context, host, made != NULL ? made->from : account, token, role,
+                                      refusal);
+}
+
+static naula_status keep_account(rehearsal *subject, const char *host, const char *from, const char *account) {
+    rehearsed_account *grown =
+        naula_memory_reallocate(subject->accounts, (subject->account_count + 1) * sizeof *subject->accounts);
+    if (grown == NULL) {
+        return NAULA_OUT_OF_MEMORY;
+    }
+    subject->accounts = grown;
+    rehearsed_account *entry = &grown[subject->account_count];
+    memset(entry, 0, sizeof *entry);
+    entry->host = host == NULL ? NULL : naula_memory_duplicate_text(host);
+    entry->from = from == NULL ? NULL : naula_memory_duplicate_text(from);
+    entry->account = naula_memory_duplicate_text(account);
+    subject->account_count++;
+    if ((host != NULL && entry->host == NULL) || (from != NULL && entry->from == NULL) || entry->account == NULL) {
+        return NAULA_OUT_OF_MEMORY;
+    }
+    return NAULA_OK;
+}
+
+static naula_status rehearse_create_account(void *context, const char *host, const char *account, const char *token,
+                                            naula_refusal *refusal) {
+    (void)token;
+    (void)refusal;
+    return keep_account(context, host, NULL, account);
+}
+
+static naula_status rehearse_rename_account(void *context, const char *host, const char *account, const char *name,
+                                            const char *token, naula_refusal *refusal) {
+    (void)token;
+    (void)refusal;
+    return keep_account(context, host, account, name);
+}
+
 void naula_rehearsal_release(void *owned) {
     rehearsal *subject = owned;
     if (subject == NULL) {
@@ -367,6 +444,12 @@ void naula_rehearsal_release(void *owned) {
         naula_memory_release(subject->repos[index].name);
     }
     naula_memory_release(subject->repos);
+    for (size_t index = 0; index < subject->account_count; index++) {
+        naula_memory_release(subject->accounts[index].host);
+        naula_memory_release(subject->accounts[index].from);
+        naula_memory_release(subject->accounts[index].account);
+    }
+    naula_memory_release(subject->accounts);
     naula_memory_release(subject);
 }
 
@@ -399,6 +482,11 @@ naula_status naula_rehearsal_wrap(naula_provider *entry, void **owned) {
         entry->archive = rehearse_archive;
         entry->read_metadata = rehearse_read_metadata;
         entry->write_metadata = rehearse_write_metadata;
+    }
+    if (naula_provider_offers_accounts(entry)) {
+        entry->account_role = rehearse_account_role;
+        entry->create_account = rehearse_create_account;
+        entry->rename_account = rehearse_rename_account;
     }
     *owned = subject;
     return NAULA_OK;

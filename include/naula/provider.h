@@ -31,9 +31,20 @@ extern "C" {
 #define NAULA_OP_ARCHIVE (1u << 10)
 #define NAULA_OP_READ_METADATA (1u << 11)
 #define NAULA_OP_WRITE_METADATA (1u << 12)
+#define NAULA_OP_ACCOUNT_ROLE (1u << 13)
+#define NAULA_OP_CREATE_ACCOUNT (1u << 14)
+#define NAULA_OP_RENAME_ACCOUNT (1u << 15)
+#define NAULA_OP_NESTED_ACCOUNT (1u << 16)
 
 #define NAULA_UNKNOWN_PROVIDER_FIX "install a plugin that provides a resolver"
-#define NAULA_ACCOUNT_RENAME_FIX "rename the account on the host's website, then change the account in homes"
+
+/** What `account_role` answers of an account for the token's person: absent, or there and his to what degree. */
+typedef enum naula_account_role {
+    NAULA_ACCOUNT_ABSENT = 0,
+    NAULA_ACCOUNT_NONE = 1,
+    NAULA_ACCOUNT_MEMBER = 2,
+    NAULA_ACCOUNT_OWNER = 3
+} naula_account_role;
 
 /**
  * What a provider knows of one repo. `fork_parent` is 0 for a repo that is no fork, `etag` NULL when the answer
@@ -103,6 +114,13 @@ typedef struct naula_commit {
  * member it cannot write, such as a setting the host lacks, is left out of `applied` and is not an error. The codes
  * are listed in docs/providers.md. `read_metadata` fills `out`, its `size` set by the caller,
  * released with naula_metadata_release.
+ *
+ * The account calls, `account_role` to `rename_account`, were appended after the writes and are read only when `size`
+ * covers `rename_account` (naula_provider_offers_accounts); `describe` says which of them the host offers, and one it
+ * lacks is refused `unsupported_operation`. `account_role` answers a naula_account_role for the token's person, the
+ * person's own user account counting as owned. `create_account` makes an organisation the token's person owns, and
+ * `rename_account` renames one, keeping every repository's number; a name another account holds is refused
+ * `name_taken`.
  */
 typedef struct naula_provider {
     uint32_t size;
@@ -137,17 +155,19 @@ typedef struct naula_provider {
                                   naula_metadata *out, naula_refusal *refusal);
     naula_status (*write_metadata)(void *context, const char *host, uint64_t number, const naula_metadata *wanted,
                                    const char *token, uint32_t *applied, naula_refusal *refusal);
+    naula_status (*account_role)(void *context, const char *host, const char *account, const char *token,
+                                 uint32_t *role, naula_refusal *refusal);
+    naula_status (*create_account)(void *context, const char *host, const char *account, const char *token,
+                                   naula_refusal *refusal);
+    naula_status (*rename_account)(void *context, const char *host, const char *account, const char *name,
+                                   const char *token, naula_refusal *refusal);
 } naula_provider;
 
 /** Whether provider's size covers the writes, so its write members may be read. */
 int naula_provider_offers_writes(const naula_provider *provider);
 
-/**
- * Refuses renaming the account word's homes live under, `unsupported_operation` with NAULA_ACCOUNT_RENAME_FIX: naula
- * renames no account (spec 7.4, which leaves unmeasured whether every provider's API could), so the person renames
- * it on the website.
- */
-naula_status naula_refuse_account_rename(const char *word, naula_refusal *refusal);
+/** Whether provider's size covers the account calls, so they may be read. */
+int naula_provider_offers_accounts(const naula_provider *provider);
 
 typedef struct naula_providers naula_providers;
 

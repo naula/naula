@@ -226,12 +226,23 @@ static naula_status read_placement(const cJSON *json, const member_path *path, c
         return repo_file_refuse(refusal, &in_path, "write \"in\": \"parent\", or leave in out", "is not \"parent\"");
     }
     placement->in_parent = in != NULL;
+    const cJSON *rename = cJSON_GetObjectItemCaseSensitive(json, "rename");
+    const char *chosen = cJSON_IsString(rename) ? rename->valuestring : NULL;
+    if (rename != NULL && (chosen == NULL || (strcmp(chosen, "account") != 0 && strcmp(chosen, "transfer") != 0))) {
+        member_path rename_path = member_path_child(path, "rename");
+        return repo_file_refuse(refusal, &rename_path, "write \"rename\": \"account\" or \"transfer\", or leave it out",
+                                "is neither \"account\" nor \"transfer\"");
+    }
+    placement->rename = chosen == NULL                   ? NAULA_PLACEMENT_RENAME_DEFAULT
+                        : strcmp(chosen, "account") == 0 ? NAULA_PLACEMENT_RENAME_ACCOUNT
+                                                         : NAULA_PLACEMENT_RENAME_TRANSFER;
     placement->account_stated = cJSON_GetObjectItemCaseSensitive(json, "account") != NULL;
     cJSON *filled = cJSON_Duplicate(json, 1);
     if (filled == NULL) {
         return NAULA_OUT_OF_MEMORY;
     }
     cJSON_DeleteItemFromObjectCaseSensitive(filled, "in");
+    cJSON_DeleteItemFromObjectCaseSensitive(filled, "rename");
     if (!placement->account_stated && cJSON_AddStringToObject(filled, "account", org_name) == NULL) {
         cJSON_Delete(filled);
         return NAULA_OUT_OF_MEMORY;
