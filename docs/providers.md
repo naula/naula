@@ -90,8 +90,7 @@ live proof (plan task 20) is the first real write.
 `account_role`, `create_account` and `rename_account` are appended after the writes and read only when the provider's
 `size` covers `rename_account` (`naula_provider_offers_accounts`); `describe` answers `NAULA_OP_ACCOUNT_ROLE`,
 `NAULA_OP_CREATE_ACCOUNT` and `NAULA_OP_RENAME_ACCOUNT` for what the host offers, and a call it lacks is refused
-`unsupported_operation`. `NAULA_OP_NESTED_ACCOUNT` is a provider whose accounts nest (a GitLab subgroup, spec 8.2.1);
-no built-in provider answers it. Each call needs a token and refuses an account that is not a plain name before any
+`unsupported_operation`. Each call needs a token and refuses an account that is not a plain name before any
 request. `account_role` counts the token's own user as owned. What each host offers, measured 2026-12-03 from the
 documentation alone (no live call made, no account created or renamed):
 

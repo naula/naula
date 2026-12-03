@@ -517,7 +517,6 @@ static void rename_account_posts_the_new_name_and_a_host_without_the_route_is_un
     CHECK(forgejo()->describe(forgejo()->context, &supported, &anonymous) == NAULA_OK);
     CHECK((supported & (NAULA_OP_ACCOUNT_ROLE | NAULA_OP_CREATE_ACCOUNT | NAULA_OP_RENAME_ACCOUNT)) ==
           (NAULA_OP_ACCOUNT_ROLE | NAULA_OP_CREATE_ACCOUNT | NAULA_OP_RENAME_ACCOUNT));
-    CHECK((supported & NAULA_OP_NESTED_ACCOUNT) == 0);
 }
 
 static void create_account_posts_the_username_and_needs_a_token(void) {

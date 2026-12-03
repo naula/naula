@@ -34,7 +34,6 @@ extern "C" {
 #define NAULA_OP_ACCOUNT_ROLE (1u << 13)
 #define NAULA_OP_CREATE_ACCOUNT (1u << 14)
 #define NAULA_OP_RENAME_ACCOUNT (1u << 15)
-#define NAULA_OP_NESTED_ACCOUNT (1u << 16)
 
 #define NAULA_UNKNOWN_PROVIDER_FIX "install a plugin that provides a resolver"
 

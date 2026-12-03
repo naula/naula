@@ -503,7 +503,7 @@ static void an_account_rename_is_unsupported_and_reading_a_role_is_offered(void)
     CHECK(github()->describe(github()->context, &supported, &anonymous) == NAULA_OK);
     CHECK((supported & NAULA_OP_RENAME) != 0 && (supported & NAULA_OP_WRITE_METADATA) != 0);
     CHECK((supported & NAULA_OP_ACCOUNT_ROLE) != 0);
-    CHECK((supported & (NAULA_OP_CREATE_ACCOUNT | NAULA_OP_RENAME_ACCOUNT | NAULA_OP_NESTED_ACCOUNT)) == 0);
+    CHECK((supported & (NAULA_OP_CREATE_ACCOUNT | NAULA_OP_RENAME_ACCOUNT)) == 0);
 }
 
 #define OWN_USER "{\"id\":7,\"login\":\"finn\"}"
