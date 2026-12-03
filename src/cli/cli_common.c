@@ -31,7 +31,8 @@ static const char usage_text[] =
     "A home is a place: github:<number>, gitea@<host>:<number>, web:<domain> or a git url.\n"
     "Options: --root <folder>, --json (resolve, check, repos),--offline, --accept-rewrite <commit>,\n"
     "  --accept-home <provider>[@<host>]:<account> (sync, new: write to a home in an account no held org owns),\n"
-    "  --accept-org <org> (sync: apply an org change no listed key signed), --accept-number <number>.\n"
+    "  --accept-org <org> (sync: apply an org change no listed key signed), --accept-number <number>,\n"
+    "  --accept-account <provider>[@<host>]:<account> (sync: move an org into the account its new name gives).\n"
     "  Exit 0 done, 1 refused, 2 usage.\n";
 
 void cli_usage(void) {
