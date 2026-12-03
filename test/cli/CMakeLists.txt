@@ -198,7 +198,15 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         an_org_move_refuses_while_a_moving_repo_is_reached_by_a_literal
         an_unaccepted_rename_keeps_defaulted_accounts_where_they_are_served
         a_recorded_acceptance_never_covers_an_account_change
-        a_stated_account_does_not_follow_the_org_name)
+        a_stated_account_does_not_follow_the_org_name
+        hosts_match_only_when_every_repo_of_the_org_is_served_at_the_tip
+        an_org_move_reads_the_workflows_of_a_repo_the_root_never_laid_out
+        an_org_move_refuses_while_a_moving_repos_workflows_cannot_be_read
+        an_account_acceptance_opens_only_a_change_naming_every_account_it_moves_into
+        a_failed_listing_of_a_moving_account_refuses_the_move
+        a_journalled_move_stops_when_the_true_tip_no_longer_asks_for_it
+        an_org_change_beyond_the_move_limit_refuses_before_any_write
+        an_org_rename_removes_the_old_folders_generated_rules)
     add_test(NAME cli/${name} COMMAND cli_test ${name})
     set_tests_properties(cli/${name} PROPERTIES TIMEOUT 300 ENVIRONMENT "${NAULA_CLI_ENVIRONMENT}")
 endforeach()

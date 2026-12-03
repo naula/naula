@@ -16,8 +16,10 @@
 /**
  * A provider named `forge` whose repositories a test describes in the JSON file `NAULA_TEST_FORGE`: `{ "repos": [
  * { "number", "account", "name", "path", "default_branch"?, "archived"?, "fork_parent"?, "gone"?, "topics"?,
- * "timed_out"?, "contents_forbidden"?, "refuse_rename"?, "topics_shown_for_reads"?, "private"? } ], "log"?: [] }`, each served from the local git repository at `path`. Every write
- * it takes is applied to the file and appended to `log`, and a repo it creates is a bare repository beside the file.
+ * "timed_out"?, "contents_forbidden"?, "refuse_rename"?, "refuse_transfer"?, "topics_shown_for_reads"?,
+ * "private"? } ], "log"?: [] }`, each served from the local git repository at `path`. Every write it takes is applied
+ * to the file and appended to `log`, and a repo it creates is a bare repository beside the file. A run's listing
+ * numbered `NAULA_TEST_LIST_FAILS_AT` (from 1) times out.
  * It lets a test drive the naula program end to end with no host, and exists only in a test build.
  */
 static cJSON *forge;
@@ -201,9 +203,15 @@ static naula_status forge_list_repos(void *context, const char *host, const char
                                      naula_repository **out, size_t *count, naula_refusal *refusal) {
     (void)context;
     (void)host;
-    (void)refusal;
     *out = NULL;
     *count = 0;
+    static unsigned listed;
+    char *failing = cli_environment("NAULA_TEST_LIST_FAILS_AT");
+    int fails = failing != NULL && ++listed == (unsigned)strtoul(failing, NULL, 10);
+    naula_memory_release(failing);
+    if (fails) {
+        return refuse(refusal, NAULA_TIMED_OUT, "timed_out", "the listing too slowly");
+    }
     size_t total = (size_t)cJSON_GetArraySize(repos_of());
     naula_repository *list = naula_memory_allocate((total + 1) * sizeof *list);
     if (list == NULL) {
@@ -400,6 +408,9 @@ static naula_status forge_transfer(void *context, const char *host, uint64_t num
     cJSON *repo = writable(number, refusal, &status);
     if (repo == NULL) {
         return status;
+    }
+    if (flag_of(repo, "refuse_transfer")) {
+        return refuse(refusal, NAULA_REFUSED, "refused_by_validation", "422 for the transfer");
     }
     if (name_is_taken(account, text_of(repo, "name"))) {
         return refuse(refusal, NAULA_REFUSED, "name_taken", "the name is taken");

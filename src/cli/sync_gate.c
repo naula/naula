@@ -3,6 +3,7 @@
 
 #include "naula/git.h"
 #include "naula/memory.h"
+#include "naula/org.h"
 #include "naula/org_change.h"
 #include "sync_internal.h"
 
@@ -113,10 +114,11 @@ static int account_is_owned(void *opaque, const naula_home *account) {
 }
 
 /**
- * Whether the hosts already hold the tip's placements: the declaring repo, which every rename or transfer of its org
- * moves with it, is served at the tip's account on every provider the tip places the org on.
+ * Whether the hosts already hold the tip's placements: the declaring repo is served at the tip's account on every
+ * provider the tip places the org on, and no source account of a move from the applied placements still holds a repo
+ * that move would carry, so every repo of the org is served where the tip says.
  */
-static int hosts_hold_the_tip(void *opaque, const naula_org_declaration *tip) {
+static int hosts_hold_the_tip(void *opaque, const naula_org_declaration *applied, const naula_org_declaration *tip) {
     host_question *question = opaque;
     const naula_resolution *resolution = question->resolution;
     for (size_t index = 0; index < tip->account_count; index++) {
@@ -132,7 +134,7 @@ static int hosts_hold_the_tip(void *opaque, const naula_org_declaration *tip) {
             return 0;
         }
     }
-    return 1;
+    return sync_org_hosts_hold(question->context, applied, tip);
 }
 
 static int git_succeeds(const char *repository, const char *const *arguments) {
@@ -259,16 +261,21 @@ static naula_status copy_tip_file(const naula_resolution *resolution, sync_gate_
     return status == NAULA_OUT_OF_MEMORY ? status : NAULA_OK;
 }
 
-static void print_outcome(FILE *say, const sync_gate_org *org, const naula_org_change *change) {
+static void print_outcome(FILE *say, const sync_gate_org *org, const naula_org_change *change, int carries) {
+    const char *why = change->outcome == NAULA_ORG_CHANGE_SIGNED     ? "signed"
+                      : change->outcome == NAULA_ORG_CHANGE_ACCEPTED ? "accepted"
+                                                                     : "hosts already match";
     if (change->outcome == NAULA_ORG_CHANGE_PENDING) {
         fprintf(say, "note org-change-pending: org %s: %s\n", org->name == NULL ? org->id : org->name,
                 change->pending == NULL ? "" : change->pending);
+    } else if (carries && (change->outcome == NAULA_ORG_CHANGE_SIGNED || change->outcome == NAULA_ORG_CHANGE_ACCEPTED ||
+                           change->outcome == NAULA_ORG_CHANGE_HOSTS_MATCH)) {
+        fprintf(say, "org %s: applying %s (%s)\n", org->name == NULL ? org->id : org->name, change->tip, why);
     } else if (change->outcome == NAULA_ORG_CHANGE_SIGNED || change->outcome == NAULA_ORG_CHANGE_ACCEPTED ||
                change->outcome == NAULA_ORG_CHANGE_HOSTS_MATCH) {
-        fprintf(say, "org %s: applying %s (%s)\n", org->name == NULL ? org->id : org->name, change->tip,
-                change->outcome == NAULA_ORG_CHANGE_SIGNED     ? "signed"
-                : change->outcome == NAULA_ORG_CHANGE_ACCEPTED ? "accepted"
-                                                               : "hosts already match");
+        fprintf(say, "note org-change-uncarried: org %s: %s (%s) applies once naula sync carries it; this works from "
+                     "the applied state\n",
+                org->name == NULL ? org->id : org->name, change->tip, why);
     }
 }
 
@@ -367,6 +374,118 @@ static int trusts_first_use(const sync_request *request, const char *id, const c
            strcmp(request->trusted_org, id) == 0 && applied[0] == '\0';
 }
 
+/** Whether `named`, `<provider>[@<host>]:<account>` as --accept-account takes it, names `account`. */
+static int names_account(const char *named, const naula_home *account) {
+    const char *colon = strrchr(named, ':');
+    const char *at = colon == NULL ? NULL : memchr(named, '@', (size_t)(colon - named));
+    if (colon == NULL) {
+        return 0;
+    }
+    char provider[128];
+    char host[256];
+    char name[256];
+    snprintf(provider, sizeof provider, "%.*s", (int)((at != NULL ? at : colon) - named), named);
+    snprintf(host, sizeof host, "%.*s", at == NULL ? 0 : (int)(colon - at - 1), at == NULL ? "" : at + 1);
+    snprintf(name, sizeof name, "%s", colon + 1);
+    naula_home home;
+    memset(&home, 0, sizeof home);
+    home.size = sizeof home;
+    home.kind = NAULA_HOME_PROVIDER;
+    home.provider = provider;
+    home.host = at == NULL ? NULL : host;
+    home.account = name;
+    return naula_home_same_account(&home, account);
+}
+
+static int in_parent_at(const naula_org_declaration *org, size_t index) {
+    size_t count = 0;
+    const naula_placement *placements = naula_org_placements(org, &count);
+    return index < count && placements[index].in_parent;
+}
+
+/** Whether `before` holds `after`'s entry `index` as it is: the same account, inside its parent or not alike. */
+static int keeps_account(const naula_org_declaration *before, const naula_org_declaration *after, size_t index) {
+    for (size_t earlier = 0; before != NULL && earlier < before->account_count; earlier++) {
+        if (naula_home_same_account(&before->accounts[earlier], &after->accounts[index]) &&
+            in_parent_at(before, earlier) == in_parent_at(after, index)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static const naula_org_declaration *suborg_of(const naula_org_declaration *org, const char *name) {
+    for (size_t index = 0; org != NULL && name != NULL && index < org->suborg_count; index++) {
+        if (org->suborgs[index].name != NULL && strcmp(org->suborgs[index].name, name) == 0) {
+            return &org->suborgs[index];
+        }
+    }
+    return NULL;
+}
+
+/**
+ * Every account the change from `before` to `after` renames, fills, adds or moves a placement into, counted in
+ * `required`; those no --accept-account names are listed in `unnamed`, one `<provider>[@<host>]:<account>` each.
+ */
+static void accounts_to_name(const cli_arguments *arguments, const naula_org_declaration *before,
+                             const naula_org_declaration *after, char *unnamed, size_t capacity, size_t *required) {
+    for (size_t index = 0; index < after->account_count; index++) {
+        const naula_home *account = &after->accounts[index];
+        if (account->kind != NAULA_HOME_PROVIDER || keeps_account(before, after, index)) {
+            continue;
+        }
+        (*required)++;
+        int named = 0;
+        for (size_t each = 0; !named && each < arguments->accept_account_count; each++) {
+            named = names_account(arguments->accept_account[each], account);
+        }
+        size_t used = strlen(unnamed);
+        if (!named && used + 1 < capacity) {
+            snprintf(unnamed + used, capacity - used, "%s%s%s%s:%s", used == 0 ? "" : ", ", account->provider,
+                     account->host == NULL ? "" : "@", account->host == NULL ? "" : account->host,
+                     account->account == NULL ? "" : account->account);
+        }
+    }
+    for (size_t index = 0; index < after->suborg_count; index++) {
+        accounts_to_name(arguments, suborg_of(before, after->suborgs[index].name), &after->suborgs[index], unnamed,
+                         capacity, required);
+    }
+}
+
+/**
+ * The outcome of a change --accept-account named accounts for while --accept-org did not accept its org: it applies
+ * only while it changes the org's name or accounts alone, and it waits naming the accounts still to name otherwise.
+ */
+static naula_status judge_by_account(sync_gate_org *org, naula_org_change *change, const char *unnamed,
+                                     size_t required) {
+    char why[1400];
+    if (change->outcome == NAULA_ORG_CHANGE_ACCEPTED) {
+        org->by_account = 1;
+        if ((change->gated & ~(NAULA_ORG_GATED_NAME | NAULA_ORG_GATED_ACCOUNTS)) == 0) {
+            return NAULA_OK;
+        }
+        snprintf(why, sizeof why, "--accept-account accepts a change of the org's name or accounts alone; run naula "
+                                  "sync --accept-org <org> for the rest");
+    } else if (change->outcome != NAULA_ORG_CHANGE_PENDING) {
+        return NAULA_OK;
+    } else if (required == 0) {
+        snprintf(why, sizeof why, "org-change-pending: the change moves no placement into an account, so "
+                                  "--accept-account cannot accept it; run naula sync --accept-org <org>");
+    } else {
+        snprintf(why, sizeof why, "org-change-pending: --accept-account accepts a change only naming every account it "
+                                  "renames, fills, adds or moves into; still to name: %s", unnamed);
+    }
+    change->outcome = NAULA_ORG_CHANGE_PENDING;
+    naula_memory_release(change->pending);
+    change->pending = naula_memory_duplicate_text(why);
+    return change->pending == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+}
+
+static int applies(int outcome) {
+    return outcome == NAULA_ORG_CHANGE_SIGNED || outcome == NAULA_ORG_CHANGE_ACCEPTED ||
+           outcome == NAULA_ORG_CHANGE_HOSTS_MATCH;
+}
+
 static naula_status judge_fetched(cli_context *context, const sync_request *request, sync_gate *gate,
                                   sync_gate_org *org, const char *repository, const char *branch,
                                   const naula_resolution *resolution, const char *applied, naula_refusal *refusal) {
@@ -383,18 +502,17 @@ static naula_status judge_fetched(cli_context *context, const sync_request *requ
     change.account_owned = account_is_owned;
     change.context = &question;
     int org_accepted = is_accepted(context, org, applied_name);
+    int by_account = !org_accepted && context->arguments->accept_account_count > 0;
+    char unnamed[1024] = "";
+    size_t required = 0;
+    if (by_account && applied_read) {
+        accounts_to_name(context->arguments, applied_file.org, org->tip_file.org, unnamed, sizeof unnamed, &required);
+    }
+    int accounts_accepted = by_account && applied_read && required > 0 && unnamed[0] == '\0';
     naula_status status = naula_org_change_applicable(repository, org->id, branch, gate->secrets,
-                                                      org_accepted || context->arguments->accept_account_count > 0,
-                                                      &change, refusal);
-    if (status == NAULA_OK && change.outcome == NAULA_ORG_CHANGE_ACCEPTED && !org_accepted) {
-        org->by_account = 1;
-        if ((change.gated & ~(NAULA_ORG_GATED_NAME | NAULA_ORG_GATED_ACCOUNTS)) != 0) {
-            change.outcome = NAULA_ORG_CHANGE_PENDING;
-            naula_memory_release(change.pending);
-            change.pending = naula_memory_duplicate_text(
-                "--accept-account accepts a change of the org's name or accounts alone; run naula sync "
-                "--accept-org <org> for the rest");
-        }
+                                                      org_accepted || accounts_accepted, &change, refusal);
+    if (status == NAULA_OK && by_account) {
+        status = judge_by_account(org, &change, unnamed, required);
     }
     if (applied_read) {
         naula_repo_file_release(&applied_file);
@@ -403,14 +521,12 @@ static naula_status judge_fetched(cli_context *context, const sync_request *requ
         org->outcome = change.outcome;
         snprintf(org->tip, sizeof org->tip, "%s", change.tip);
         snprintf(org->applied, sizeof org->applied, "%s", change.applied);
-        print_outcome(gate->say, org, &change);
-        if (change.outcome == NAULA_ORG_CHANGE_PENDING || change.outcome == NAULA_ORG_CHANGE_SIGNED ||
-            change.outcome == NAULA_ORG_CHANGE_ACCEPTED) {
+        print_outcome(gate->say, org, &change, request->carries_org_changes);
+        if (change.outcome == NAULA_ORG_CHANGE_PENDING || applies(change.outcome)) {
             org->applied_read = read_file_at(repository, org->applied, &org->applied_file);
         }
     }
     naula_org_change_release(&change);
-    (void)request;
     return status;
 }
 
@@ -487,6 +603,10 @@ static naula_status judge_resolution(cli_context *context, const sync_request *r
         status = NAULA_REFUSED;
     }
     if (status == NAULA_OK && org->outcome == NAULA_ORG_CHANGE_PENDING) {
+        status = make_held(org);
+    }
+    if (status == NAULA_OK && applies(org->outcome) && !request->carries_org_changes) {
+        org->viewing_applied = 1;
         status = make_held(org);
     }
     naula_memory_release(branch);
@@ -568,6 +688,20 @@ int sync_gate_moving(const sync_gate *gate, size_t index, const char **declaring
     *applied = org->applied_file.org;
     *tip = org->tip_file.org;
     *signed_change = !org->by_account;
+    return 1;
+}
+
+int sync_gate_org_at(const sync_gate *gate, size_t index, const char **declaring_id,
+                     const naula_org_declaration **applied, const naula_org_declaration **tip) {
+    const sync_gate_org *org = &gate->orgs[index];
+    if (org->unjudged || !org->tip_read || org->tip_file.org == NULL) {
+        return 0;
+    }
+    int asks = org->outcome == NAULA_ORG_CHANGE_PENDING || org->outcome == NAULA_ORG_CHANGE_SIGNED ||
+               org->outcome == NAULA_ORG_CHANGE_ACCEPTED;
+    *declaring_id = org->id;
+    *applied = asks && org->applied_read ? org->applied_file.org : NULL;
+    *tip = org->tip_file.org;
     return 1;
 }
 

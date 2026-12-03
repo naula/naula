@@ -207,7 +207,8 @@ typedef struct hosts_answer {
     int owned;
 } hosts_answer;
 
-static int hosts_match(void *context, const naula_org_declaration *tip) {
+static int hosts_match(void *context, const naula_org_declaration *applied, const naula_org_declaration *tip) {
+    (void)applied;
     (void)tip;
     return ((const hosts_answer *)context)->match;
 }

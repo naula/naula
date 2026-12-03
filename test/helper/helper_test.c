@@ -719,6 +719,75 @@ static void a_change_signed_by_a_listed_key_runs_after_his_push_without_asking(v
     expect_output("org-move-incomplete", 1, "the helper says the move did not finish");
 }
 
+static int forge_serves(const char *account, const char *name) {
+    read_forge();
+    for (size_t index = 0; index < here.repo_count; index++) {
+        if (strcmp(here.repos[index].account, account) == 0 && strcmp(here.repos[index].name, name) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/**
+ * The signed rename reaches the declaring repo's host without the helper, and the checkout forgets it, so the fetch
+ * through the helper brings it as the true tip. `before` is the applied state the root held.
+ */
+static void fetch_a_fresh_signed_rename(char *root, char *checkout, char before[41]) {
+    make_signed_alpha(root, checkout);
+    applied_state(before);
+    sign_the_rename(root, checkout);
+    git(checkout, "push", "--quiet", served(101)->path, "HEAD:main", NULL);
+    git(checkout, "reset", "--quiet", "--hard", "HEAD~1", NULL);
+    git(checkout, "reflog", "expire", "--expire=now", "--all", NULL);
+    git(checkout, "gc", "--quiet", "--prune=now", NULL);
+    expect_git(git_through_helper(checkout, "fetch", "--quiet", "origin", NULL), 1, "a fetch of the signed rename");
+}
+
+/** Only naula sync and his push carry a move: a fetch that sees the signed rename as the true tip moves nothing. */
+static void a_fetch_of_a_fresh_signed_rename_moves_no_repo(void) {
+    char root[1024];
+    char checkout[1200];
+    char before[41];
+    char after[41];
+    fetch_a_fresh_signed_rename(root, checkout, before);
+    check_text(account_now(102), "alpha", "a fetch moves no repo");
+    check_text(account_now(101), "alpha", "a fetch moves not even the declaring repo");
+    applied_state(after);
+    check_text(after, before, "a fetch records nothing");
+}
+
+/** The fetch's relink lays the root out from the applied org, alpha, where its repos are still served. */
+static void a_fetch_lays_out_from_the_applied_org_while_a_signed_rename_is_not_carried(void) {
+    char root[1024];
+    char checkout[1200];
+    char before[41];
+    fetch_a_fresh_signed_rename(root, checkout, before);
+    expect_path(root, "docs", 1, "docs stays linked");
+    expect_path(root, "tool", 1, "tool stays linked");
+}
+
+/**
+ * The signed rename is on the host and no sync carried it: naula new works from the applied org, alpha, and knows no
+ * org omega yet.
+ */
+static void new_works_from_the_applied_org_while_a_signed_rename_is_not_carried(void) {
+    char root[1024];
+    char checkout[1200];
+    char before[41];
+    char after[41];
+    make_signed_alpha(root, checkout);
+    applied_state(before);
+    sign_the_rename(root, checkout);
+    git(checkout, "push", "--quiet", served(101)->path, "HEAD:main", NULL);
+    expect_exit(naula("new", "alpha", "widget", "--root", root, NULL), 0, "naula new in the applied org");
+    CHECK(forge_serves("alpha", "widget") && !forge_serves("omega", "widget"));
+    expect_exit(naula("new", "omega", "gadget", "--root", root, NULL), 1, "naula new in the org the tip names");
+    expect_output("org-not-held", 1, "the tip's name is no org of the root yet");
+    applied_state(after);
+    check_text(after, before, "naula new records nothing");
+}
+
 static void clone_never_serves_from_a_copy_its_at_names(void) {
     start_case();
     char root[1024];
@@ -772,6 +841,10 @@ static const test_entry tests[] = {
     {"helper_lets_a_push_that_drops_the_pending_move_through", helper_lets_a_push_that_drops_the_pending_move_through},
     {"clone_never_serves_from_a_copy_its_at_names", clone_never_serves_from_a_copy_its_at_names},
     {"a_fetch_never_moves_an_org", a_fetch_never_moves_an_org},
+    {"a_fetch_of_a_fresh_signed_rename_moves_no_repo", a_fetch_of_a_fresh_signed_rename_moves_no_repo},
+    {"a_fetch_lays_out_from_the_applied_org_while_a_signed_rename_is_not_carried",
+     a_fetch_lays_out_from_the_applied_org_while_a_signed_rename_is_not_carried},
+    {"new_works_from_the_applied_org_while_a_signed_rename_is_not_carried", new_works_from_the_applied_org_while_a_signed_rename_is_not_carried},
     {"a_change_signed_by_a_listed_key_runs_after_his_push_without_asking",
      a_change_signed_by_a_listed_key_runs_after_his_push_without_asking},
 };

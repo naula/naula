@@ -64,8 +64,8 @@ static int is_set(const char *name) {
 }
 
 /** @implNote GitHub Actions and Gitea and Forgejo Actions all set both; either one is enough to refuse. */
-static int runs_in_ci(void) {
-    return is_set("CI") || is_set("GITHUB_ACTIONS");
+int naula_org_moves_run_here(void) {
+    return !is_set("CI") && !is_set("GITHUB_ACTIONS");
 }
 
 static void account_text(const naula_org_move *move, const char *account, char *text, size_t capacity) {
@@ -530,7 +530,7 @@ static naula_status preflight(org_run *run, naula_refusal *refusal) {
 }
 
 static naula_status check_gates(const org_run *run, naula_refusal *refusal) {
-    if (runs_in_ci()) {
+    if (!naula_org_moves_run_here()) {
         return refuse_pending(run, refusal, "and CI never moves an org: only his own machine does");
     }
     if (run->options->literal_consumer_count > 0) {
@@ -561,6 +561,25 @@ static void release_run(org_run *run) {
     }
     naula_memory_release(run->planned);
     cJSON_Delete(run->journal);
+}
+
+naula_status naula_reconcile_org_forget(const char *root, const char *org, const naula_reconcile_options *options,
+                                        naula_refusal *refusal) {
+    if (root == NULL || org == NULL || !options_are_shaped(options)) {
+        naula_refuse(refusal, "invalid_options", "give the root, the org and sized options",
+                     "naula_reconcile_org_forget was called without what it needs");
+        return NAULA_REFUSED;
+    }
+    naula_reconcile_report report;
+    memset(&report, 0, sizeof report);
+    report.size = sizeof report;
+    org_run run = {NULL, root, org, options, &report, NULL, options->org_move_count, NULL};
+    naula_status status = journal_read(&run, refusal);
+    if (status == NAULA_OK) {
+        status = end_unasked(&run, refusal);
+    }
+    cJSON_Delete(run.journal);
+    return status;
 }
 
 naula_status naula_reconcile_org(naula_session *session, const char *root, const char *org,

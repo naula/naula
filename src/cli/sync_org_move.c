@@ -8,8 +8,12 @@
 #include "sync_internal.h"
 
 #define MOVE_LIMIT 32
+#define READ_FOLDER "org-move-read"
 
-/** The moves one org change asks for, each owning the repos it lists at its source account. */
+/**
+ * The moves one org change asks for, each owning the repos it lists at its source account. `overflowed` says the
+ * change asks for more than MOVE_LIMIT moves, which no run carries.
+ */
 typedef struct org_moves {
     naula_org_move moves[MOVE_LIMIT];
     naula_repository *listed[MOVE_LIMIT];
@@ -18,8 +22,8 @@ typedef struct org_moves {
     const char **names[MOVE_LIMIT];
     const char *suborgs[MOVE_LIMIT];
     size_t count;
-    char *consumers[MOVE_LIMIT];
-    size_t consumer_count;
+    int overflowed;
+    char *consumer;
 } org_moves;
 
 static int same_word(const char *left, const char *right) {
@@ -88,7 +92,7 @@ static int kind_of(const naula_placement *before, const naula_placement *after) 
 /** Every placement of `tip` whose account differs from the applied placement on its provider and host is a move. */
 static void plan_level(org_moves *planned, const naula_org_declaration *applied, const naula_org_declaration *tip,
                        const char *suborg) {
-    for (size_t index = 0; index < tip->account_count && planned->count < MOVE_LIMIT; index++) {
+    for (size_t index = 0; index < tip->account_count; index++) {
         const naula_home *to = &tip->accounts[index];
         size_t before = 0;
         size_t first = index;
@@ -99,6 +103,10 @@ static void plan_level(org_moves *planned, const naula_org_declaration *applied,
         const naula_home *from = &applied->accounts[before];
         if (same_word(from->account, to->account) || already_planned(planned, from, to)) {
             continue;
+        }
+        if (planned->count == MOVE_LIMIT) {
+            planned->overflowed = 1;
+            return;
         }
         planned->suborgs[planned->count] = suborg;
         naula_org_move *move = &planned->moves[planned->count++];
@@ -172,27 +180,62 @@ static int is_member(const sync_model *model, const naula_org_declaration *tip, 
     return 0;
 }
 
+/** Whether the provider says the move's source account no longer exists, as after a rename on the website. */
+static int source_is_gone(const naula_provider *provider, const naula_org_move *move, const char *token) {
+    uint32_t supported = 0;
+    int anonymous = 0;
+    uint32_t role = NAULA_ACCOUNT_OWNER;
+    return naula_provider_offers_accounts(provider) &&
+           provider->describe(provider->context, &supported, &anonymous) == NAULA_OK &&
+           (supported & NAULA_OP_ACCOUNT_ROLE) != 0 &&
+           provider->account_role(provider->context, move->host, move->from_account, token, &role, NULL) == NAULA_OK &&
+           role == NAULA_ACCOUNT_ABSENT;
+}
+
 /**
- * The repos a move takes: every repo its source account lists, and for a toggle only those the sub-org's membership
- * gives it. A source account that no longer answers (renamed on
- * the website) lists none, and the move is then found done by number.
+ * Every repo the move's source account lists. A source account that no longer exists lists none, and the move is then
+ * found done by number; one the host does not answer for refuses `home-unheard`, so a move is never found done from a
+ * listing that failed. A provider the session lacks lists none, and the move waits for it.
  */
+static naula_status list_source(cli_context *context, const naula_org_move *move, naula_repository **listed,
+                                size_t *count, naula_refusal *refusal) {
+    *listed = NULL;
+    *count = 0;
+    const naula_provider *provider = naula_providers_find(context->providers, move->provider, NULL);
+    if (provider == NULL) {
+        return NAULA_OK;
+    }
+    const char *token = cli_credentials_token(context->credentials, move->provider, move->host);
+    naula_refusal heard = cli_fresh_refusal();
+    naula_status status =
+        provider->list_repos(provider->context, move->host, move->from_account, token, listed, count, &heard);
+    if (status == NAULA_OK || status == NAULA_OUT_OF_MEMORY) {
+        return status;
+    }
+    *listed = NULL;
+    *count = 0;
+    if (source_is_gone(provider, move, token)) {
+        return NAULA_OK;
+    }
+    naula_refuse(refusal, "home-unheard", "run naula sync again once the host answers",
+                 "%s could not list the repos of %s that the move to %s takes: %s: %s", move->provider,
+                 move->from_account, move->to_account, heard.code, heard.detail);
+    return NAULA_REFUSED;
+}
+
+/** The repos each move takes: every repo its source account lists, and for a toggle only those of the sub-org. */
 static naula_status list_sources(cli_context *context, org_moves *planned, const sync_model *model,
-                                 const naula_org_declaration *tip) {
-    for (size_t index = 0; index < planned->count; index++) {
+                                 const naula_org_declaration *tip, naula_refusal *refusal) {
+    naula_status status = NAULA_OK;
+    for (size_t index = 0; status == NAULA_OK && index < planned->count; index++) {
         naula_org_move *move = &planned->moves[index];
-        const naula_provider *provider = naula_providers_find(context->providers, move->provider, NULL);
-        const char *token = cli_credentials_token(context->credentials, move->provider, move->host);
-        naula_repository *listed = NULL;
         size_t count = 0;
-        if (provider != NULL &&
-            provider->list_repos(provider->context, move->host, move->from_account, token, &listed, &count, NULL) !=
-                NAULA_OK) {
-            listed = NULL;
-            count = 0;
-        }
-        planned->listed[index] = listed;
+        status = list_source(context, move, &planned->listed[index], &count, refusal);
         planned->listed_count[index] = count;
+        if (status != NAULA_OK) {
+            break;
+        }
+        const naula_repository *listed = planned->listed[index];
         planned->numbers[index] = naula_memory_allocate((count + 1) * sizeof(uint64_t));
         planned->names[index] = naula_memory_allocate((count + 1) * sizeof(const char *));
         if (planned->numbers[index] == NULL || planned->names[index] == NULL) {
@@ -211,43 +254,68 @@ static naula_status list_sources(cli_context *context, org_moves *planned, const
         move->names = planned->names[index];
         move->repo_count = kept;
     }
-    return NAULA_OK;
+    return status;
 }
 
-static int is_workflow_name(const char *name) {
-    size_t length = strlen(name);
-    return (length > 4 && strcmp(name + length - 4, ".yml") == 0) ||
-           (length > 5 && strcmp(name + length - 5, ".yaml") == 0);
+static int is_workflow_name(const char *name, size_t length) {
+    return (length > 4 && strncmp(name + length - 4, ".yml", 4) == 0) ||
+           (length > 5 && strncmp(name + length - 5, ".yaml", 5) == 0);
 }
 
-/** Whether the checkout at `path` holds a `workflow_call` workflow, which callers reach by owner and name (spec 7.5). */
-static int holds_reusable_workflow(const char *path) {
-    char *folder = cli_format("%s/.github/workflows", path);
-    char **names = NULL;
-    size_t count = 0;
-    unsigned long error = 0;
-    int found = 0;
-    if (folder != NULL && disk_names(folder, &names, &count, &error) == NAULA_OK) {
-        for (size_t index = 0; !found && index < count; index++) {
-            char *file = is_workflow_name(names[index]) ? cli_join(folder, names[index]) : NULL;
-            uint8_t *bytes = NULL;
-            size_t length = 0;
-            if (file != NULL && cli_read_file(file, &bytes, &length, NULL) == NAULA_OK) {
-                char *text = naula_memory_allocate(length + 1);
-                if (text != NULL) {
-                    memcpy(text, bytes, length);
-                    text[length] = '\0';
-                    found = strstr(text, "workflow_call") != NULL;
-                }
-                naula_memory_release(text);
-            }
-            naula_memory_release(bytes);
-            naula_memory_release(file);
-        }
-        disk_names_release(names, count);
+/** Whether the blob `object` in `repository` names `workflow_call`, which callers reach by owner and name. */
+static naula_status blob_is_reusable(const char *repository, const char *object, int *reusable,
+                                     naula_refusal *refusal) {
+    const char *show[] = {"cat-file", "blob", object, NULL};
+    naula_run_result result;
+    naula_status status = cli_git(repository, show, &result, refusal);
+    if (status != NAULA_OK) {
+        return status;
     }
-    naula_memory_release(folder);
-    return found;
+    char *text = naula_memory_allocate(result.output_length + 1);
+    if (text != NULL) {
+        memcpy(text, result.output, result.output_length);
+        text[result.output_length] = '\0';
+        *reusable = *reusable || strstr(text, "workflow_call") != NULL;
+    }
+    naula_memory_release(text);
+    naula_run_result_release(&result);
+    return text == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+}
+
+/**
+ * Whether the workflows at `commit` in `repository` hold a `workflow_call` one (spec 7.5). A workflow that is not a
+ * file, such as a link to another commit, cannot be read, and refuses as the listing of the folder does.
+ */
+static naula_status workflows_at(const char *repository, const char *commit, int *reusable, naula_refusal *refusal) {
+    *reusable = 0;
+    const char *list[] = {"ls-tree", "--end-of-options", commit, ".github/workflows/", NULL};
+    naula_run_result result;
+    naula_status status = cli_git(repository, list, &result, refusal);
+    if (status != NAULA_OK) {
+        return status;
+    }
+    for (char *line = result.output; status == NAULA_OK && line != NULL && *line != '\0';) {
+        char *end = strchr(line, '\n');
+        char *tab = strchr(line, '\t');
+        size_t length = end == NULL ? strlen(line) : (size_t)(end - line);
+        if (tab != NULL && (end == NULL || tab < end)) {
+            size_t name_length = length - (size_t)(tab + 1 - line);
+            char mode[16] = "";
+            char type[16] = "";
+            char object[80] = "";
+            int fields = sscanf(line, "%15s %15s %79s", mode, type, object);
+            if (is_workflow_name(tab + 1, name_length) && (fields != 3 || strcmp(type, "blob") != 0)) {
+                naula_refuse(refusal, "workflow-unreadable", "make every workflow a file",
+                             "%.*s is a %s, not a file naula can read", (int)name_length, tab + 1, type);
+                status = NAULA_REFUSED;
+            } else if (is_workflow_name(tab + 1, name_length)) {
+                status = blob_is_reusable(repository, object, reusable, refusal);
+            }
+        }
+        line = end == NULL ? NULL : end + 1;
+    }
+    naula_run_result_release(&result);
+    return status;
 }
 
 static const char *checkout_of(const sync_model *model, const naula_id *id) {
@@ -259,29 +327,115 @@ static const char *checkout_of(const sync_model *model, const naula_id *id) {
     return NULL;
 }
 
+/** A checkout under the root holding the commit its host serves as the repo numbered `number`'s true tip. */
+static const char *checkout_at_tip(const sync_model *model, const naula_org_move *move, uint64_t number,
+                                   const char **tip) {
+    for (size_t index = 0; index < model->repo_count; index++) {
+        const sync_repo *repo = &model->repos[index];
+        const char *path = number_at_source(repo, move) == number && repo->resolved && repo->resolution.true_tip[0]
+                               ? checkout_of(model, &repo->layout.id)
+                               : NULL;
+        if (path == NULL) {
+            continue;
+        }
+        char object[80];
+        snprintf(object, sizeof object, "%s^{commit}", repo->resolution.true_tip);
+        const char *holds[] = {"cat-file", "-e", object, NULL};
+        naula_run_result result;
+        naula_refusal ignored = cli_fresh_refusal();
+        if (cli_git(path, holds, &result, &ignored) == NAULA_OK) {
+            naula_run_result_release(&result);
+            *tip = repo->resolution.true_tip;
+            return path;
+        }
+    }
+    return NULL;
+}
+
 /**
- * Every moving repo that consumers reach by a literal, by the rule the per-repo check uses for a rename or transfer:
- * it holds a `workflow_call` workflow. The `github-gradle` coordinates spec 7.5 also names move to registries in the
- * wave, so only `uses:` is read here, from the repo's checkout under the root.
+ * Reads the workflows the repo numbered `number` holds at its default branch on its host, fetched into a folder of
+ * naula's cache that is removed again whatever the read found.
  */
-static naula_status find_literal_consumers(org_moves *planned, const sync_model *model) {
+static naula_status workflows_on_host(cli_context *context, const naula_repository *listed, int *reusable,
+                                      naula_refusal *refusal) {
+    if (!cli_clone_url_is_allowed(listed->clone_url) || listed->default_branch == NULL) {
+        naula_refuse(refusal, "clone-url-refused", "serve the repo over https",
+                     "the host gives %s no clone url naula fetches from", listed->name);
+        return NAULA_REFUSED;
+    }
+    char below[100];
+    snprintf(below, sizeof below, READ_FOLDER "/%llu", (unsigned long long)listed->number);
+    char *folder = cli_join(context->cache_directory, below);
+    disk_removal_refusal reason = DISK_REMOVAL_REFUSED;
+    unsigned long error = 0;
+    if (folder != NULL && cli_exists(folder)) {
+        disk_tree_remove(context->cache_directory, below, &reason, &error);
+    }
+    char *refspec = cli_format("+refs/heads/%s:refs/heads/read", listed->default_branch);
+    naula_status status = folder == NULL || refspec == NULL ? NAULA_OUT_OF_MEMORY : cli_make_folders(folder, refusal);
+    naula_run_result result;
+    const char *init[] = {"init", "--quiet", "--bare", NULL};
+    const char *fetch[] = {"fetch", "--quiet", "--no-tags", "--depth", "1", "--end-of-options", listed->clone_url,
+                           refspec, NULL};
+    if (status == NAULA_OK && (status = cli_git(folder, init, &result, refusal)) == NAULA_OK) {
+        naula_run_result_release(&result);
+        status = cli_git(folder, fetch, &result, refusal);
+    }
+    if (status == NAULA_OK) {
+        naula_run_result_release(&result);
+        status = workflows_at(folder, "refs/heads/read", reusable, refusal);
+    }
+    if (folder != NULL) {
+        disk_tree_remove(context->cache_directory, below, &reason, &error);
+    }
+    naula_memory_release(refspec);
+    naula_memory_release(folder);
+    return status;
+}
+
+static naula_status refuse_unread(naula_refusal *refusal, const char *name, const naula_refusal *why) {
+    naula_refuse(refusal, "literal-unread",
+                 "make the repo's workflows readable (its host answering, every workflow a file), then run naula "
+                 "sync again",
+                 "the workflows of %s could not be read, so whether consumers reach it by a literal is unknown and "
+                 "nothing moves: %s: %s",
+                 name, why->code, why->detail);
+    return NAULA_REFUSED;
+}
+
+/**
+ * The first moving repo consumers reach by a literal, by the rule the per-repo check uses for a rename or transfer: it
+ * holds a `workflow_call` workflow. Every moving repo is read at the commit the move carries, from its checkout under
+ * the root where that holds the true tip, else from its host, before any write. The `github-gradle` coordinates spec
+ * 7.5 also names move to registries in the wave, so only `uses:` is read.
+ */
+static naula_status find_literal_consumer(cli_context *context, org_moves *planned, const sync_model *model,
+                                          naula_refusal *refusal) {
     for (size_t index = 0; index < planned->count; index++) {
         const naula_org_move *move = &planned->moves[index];
-        for (size_t repo = 0; repo < move->repo_count && planned->consumer_count < MOVE_LIMIT; repo++) {
-            for (size_t known = 0; known < model->repo_count; known++) {
-                const sync_repo *candidate = &model->repos[known];
-                const char *path = number_at_source(candidate, move) == move->numbers[repo]
-                                       ? checkout_of(model, &candidate->layout.id)
-                                       : NULL;
-                if (path != NULL && holds_reusable_workflow(path)) {
-                    planned->consumers[planned->consumer_count] =
-                        cli_format("%s, which holds a workflow_call workflow callers reach by owner and name",
-                                   move->names[repo]);
-                    if (planned->consumers[planned->consumer_count++] == NULL) {
-                        return NAULA_OUT_OF_MEMORY;
-                    }
-                    break;
-                }
+        for (size_t repo = 0; repo < planned->listed_count[index]; repo++) {
+            const naula_repository *listed = &planned->listed[index][repo];
+            int moves = 0;
+            for (size_t kept = 0; kept < move->repo_count; kept++) {
+                moves = moves || move->numbers[kept] == listed->number;
+            }
+            const char *tip = NULL;
+            const char *path = moves ? checkout_at_tip(model, move, listed->number, &tip) : NULL;
+            int reusable = 0;
+            naula_refusal why = cli_fresh_refusal();
+            naula_status status = !moves        ? NAULA_OK
+                                  : path != NULL ? workflows_at(path, tip, &reusable, &why)
+                                                 : workflows_on_host(context, listed, &reusable, &why);
+            if (status == NAULA_OUT_OF_MEMORY) {
+                return status;
+            }
+            if (status != NAULA_OK) {
+                return refuse_unread(refusal, listed->name, &why);
+            }
+            if (reusable) {
+                planned->consumer =
+                    cli_format("%s, which holds a workflow_call workflow callers reach by owner and name", listed->name);
+                return planned->consumer == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
             }
         }
     }
@@ -289,14 +443,13 @@ static naula_status find_literal_consumers(org_moves *planned, const sync_model 
 }
 
 static void release_moves(org_moves *planned) {
-    for (size_t index = 0; index < planned->consumer_count; index++) {
-        naula_memory_release(planned->consumers[index]);
-    }
+    naula_memory_release(planned->consumer);
     for (size_t index = 0; index < planned->count; index++) {
         naula_repository_list_release(planned->listed[index], planned->listed_count[index]);
         naula_memory_release(planned->numbers[index]);
         naula_memory_release(planned->names[index]);
     }
+    memset(planned, 0, sizeof *planned);
 }
 
 /** The moves were computed from the tip judged this run, so a move is asked for exactly while it is among them. */
@@ -312,23 +465,39 @@ static int asked_this_run(void *opaque, const naula_org_move *move) {
     return 0;
 }
 
+/** Names the refusal on standard error and holds the org at its applied state, its moves not carried. */
+static naula_status refuse_org(const sync_request *request, const char *declaring_id, const char *name,
+                               const naula_refusal *refusal, int *incomplete) {
+    *incomplete = 1;
+    fprintf(stderr, "naula: org %s: %s: %s\n", name, refusal->code, refusal->detail);
+    if (refusal->fix != NULL) {
+        fprintf(stderr, "  fix: %s\n", refusal->fix);
+    }
+    return sync_gate_hold_back(request->gate, declaring_id);
+}
+
+static void start_options(naula_reconcile_options *options, move_context *callbacks) {
+    memset(options, 0, sizeof *options);
+    options->size = sizeof *options;
+    options->say = print_line;
+    options->context = callbacks;
+    options->org_moves = callbacks->planned->moves;
+    options->org_move_count = callbacks->planned->count;
+    options->still_asked = asked_this_run;
+}
+
 static naula_status move_org(cli_context *context, const sync_request *request, const char *declaring_id,
                              const char *name, org_moves *planned, int signed_change, FILE *say, int *incomplete) {
     move_context callbacks = {planned, say};
     naula_reconcile_options options;
-    memset(&options, 0, sizeof options);
-    options.size = sizeof options;
-    options.say = print_line;
-    options.context = &callbacks;
+    start_options(&options, &callbacks);
     options.dry_run = context->arguments->dry_run;
     options.accepted_accounts = context->arguments->accept_account;
     options.accepted_account_count = context->arguments->accept_account_count;
     options.signed_change = signed_change;
-    options.org_moves = planned->moves;
-    options.org_move_count = planned->count;
-    options.still_asked = asked_this_run;
-    options.literal_consumers = (const char *const *)planned->consumers;
-    options.literal_consumer_count = planned->consumer_count;
+    const char *const consumers[] = {planned->consumer};
+    options.literal_consumers = planned->consumer == NULL ? NULL : consumers;
+    options.literal_consumer_count = planned->consumer == NULL ? 0 : 1;
     naula_reconcile_report report;
     memset(&report, 0, sizeof report);
     report.size = sizeof report;
@@ -343,62 +512,119 @@ static naula_status move_org(cli_context *context, const sync_request *request, 
     if (status != NAULA_OK && strcmp(refusal.code, "org-move-pending") == 0) {
         fprintf(say, "note org-move-pending: %s\n", refusal.detail);
     } else if (status != NAULA_OK) {
-        *incomplete = 1;
-        fprintf(stderr, "naula: org %s: %s: %s\n", name, refusal.code, refusal.detail);
-        if (refusal.fix != NULL) {
-            fprintf(stderr, "  fix: %s\n", refusal.fix);
-        }
+        return refuse_org(request, declaring_id, name, &refusal, incomplete);
     }
     return sync_gate_hold_back(request->gate, declaring_id);
+}
+
+/**
+ * Ends every journalled move of the org at `index` that its declaring repo's true tip, as the gate judged it, no
+ * longer asks for, whether or not the change applies this run.
+ */
+static naula_status forget_unasked(cli_context *context, const sync_request *request, size_t index, FILE *say) {
+    const char *declaring_id = NULL;
+    const naula_org_declaration *applied = NULL;
+    const naula_org_declaration *tip = NULL;
+    if (context->arguments->dry_run || !sync_gate_org_at(request->gate, index, &declaring_id, &applied, &tip) ||
+        (applied != NULL ? applied->name : tip->name) == NULL) {
+        return NAULA_OK;
+    }
+    org_moves planned;
+    memset(&planned, 0, sizeof planned);
+    if (applied != NULL) {
+        plan_org(&planned, applied, tip);
+    }
+    move_context callbacks = {&planned, say};
+    naula_reconcile_options options;
+    start_options(&options, &callbacks);
+    naula_refusal refusal = cli_fresh_refusal();
+    naula_status status =
+        naula_reconcile_org_forget(request->root, applied != NULL ? applied->name : tip->name, &options, &refusal);
+    if (status == NAULA_REFUSED) {
+        fprintf(stderr, "naula: warning %s: %s\n", refusal.code, refusal.detail);
+        status = NAULA_OK;
+    }
+    return status;
+}
+
+/** Gathers the root with the org read at its applied state, so its repos are seen where they are served before a move. */
+static naula_status gather_applied(cli_context *context, const sync_request *request, const char *declaring_id,
+                                   sync_model *model, naula_refusal *unread, int *gathered) {
+    naula_status status = sync_gate_view_applied(request->gate, declaring_id, 1);
+    *gathered = status == NAULA_OK && sync_gather(context, request, model, unread) == NAULA_OK;
+    naula_status restored = sync_gate_view_applied(request->gate, declaring_id, 0);
+    return status == NAULA_OK ? restored : status;
+}
+
+static naula_status carry_org(cli_context *context, const sync_request *request, size_t index, FILE *say,
+                              int *incomplete) {
+    const char *declaring_id = NULL;
+    const naula_org_declaration *applied = NULL;
+    const naula_org_declaration *tip = NULL;
+    int signed_change = 0;
+    if (!sync_gate_moving(request->gate, index, &declaring_id, &applied, &tip, &signed_change)) {
+        return NAULA_OK;
+    }
+    org_moves planned;
+    memset(&planned, 0, sizeof planned);
+    plan_org(&planned, applied, tip);
+    naula_refusal refusal = cli_fresh_refusal();
+    if (planned.overflowed) {
+        naula_refuse(&refusal, "org-move-limit", "make the change in parts of at most 32 moves, one sync each",
+                     "org %s asks for more than %d account moves, more than one run carries, so none is made",
+                     applied->name, MOVE_LIMIT);
+        return refuse_org(request, declaring_id, applied->name, &refusal, incomplete);
+    }
+    if (planned.count == 0) {
+        return NAULA_OK;
+    }
+    sync_model model;
+    memset(&model, 0, sizeof model);
+    int gathered = 0;
+    naula_status status = gather_applied(context, request, declaring_id, &model, &refusal, &gathered);
+    if (status == NAULA_OK && !gathered) {
+        fprintf(say, "note org-move-pending: org %s waits to move, since its repos could not all be read: %s: %s\n",
+                applied->name, refusal.code, refusal.detail);
+        status = sync_gate_hold_back(request->gate, declaring_id);
+    } else if (status == NAULA_OK) {
+        status = list_sources(context, &planned, &model, tip, &refusal);
+        if (status == NAULA_OK && naula_org_moves_run_here()) {
+            status = find_literal_consumer(context, &planned, &model, &refusal);
+        }
+        if (status == NAULA_REFUSED) {
+            status = refuse_org(request, declaring_id, applied->name, &refusal, incomplete);
+        } else if (status == NAULA_OK) {
+            status = move_org(context, request, declaring_id, applied->name, &planned, signed_change, say, incomplete);
+        }
+    }
+    release_moves(&planned);
+    sync_model_release(&model);
+    return status;
 }
 
 naula_status sync_org_moves(cli_context *context, const sync_request *request, FILE *say, int *incomplete) {
     naula_status status = NAULA_OK;
     for (size_t index = 0; status == NAULA_OK && index < sync_gate_org_count(request->gate); index++) {
-        const char *declaring_id = NULL;
-        const naula_org_declaration *applied = NULL;
-        const naula_org_declaration *tip = NULL;
-        int signed_change = 0;
-        if (!sync_gate_moving(request->gate, index, &declaring_id, &applied, &tip, &signed_change)) {
-            continue;
+        status = forget_unasked(context, request, index, say);
+        if (status == NAULA_OK) {
+            status = carry_org(context, request, index, say, incomplete);
         }
-        org_moves planned;
-        memset(&planned, 0, sizeof planned);
-        plan_org(&planned, applied, tip);
-        sync_model model;
-        memset(&model, 0, sizeof model);
-        int gathered = 0;
-        if (planned.count > 0) {
-            naula_refusal unread = cli_fresh_refusal();
-            status = sync_gate_view_applied(request->gate, declaring_id, 1);
-            gathered = status == NAULA_OK && sync_gather(context, request, &model, &unread) == NAULA_OK;
-            sync_gate_view_applied(request->gate, declaring_id, 0);
-            if (status != NAULA_OK) {
-                sync_model_release(&model);
-                release_moves(&planned);
-                break;
-            }
-            if (!gathered) {
-                fprintf(say, "note org-move-pending: org %s waits to move, since its repos could not all be read: "
-                             "%s: %s\n",
-                        applied->name, unread.code, unread.detail);
-                sync_model_release(&model);
-                release_moves(&planned);
-                status = sync_gate_hold_back(request->gate, declaring_id);
-                continue;
-            }
-        }
-        if (planned.count > 0) {
-            status = list_sources(context, &planned, gathered ? &model : NULL, tip);
-        }
-        if (status == NAULA_OK && planned.count > 0) {
-            status = find_literal_consumers(&planned, &model);
-        }
-        if (status == NAULA_OK && planned.count > 0) {
-            status = move_org(context, request, declaring_id, applied->name, &planned, signed_change, say, incomplete);
-        }
-        release_moves(&planned);
-        sync_model_release(&model);
     }
     return status;
+}
+
+int sync_org_hosts_hold(cli_context *context, const naula_org_declaration *applied, const naula_org_declaration *tip) {
+    org_moves planned;
+    memset(&planned, 0, sizeof planned);
+    plan_org(&planned, applied, tip);
+    int held = !planned.overflowed;
+    for (size_t index = 0; held && index < planned.count; index++) {
+        naula_refusal ignored = cli_fresh_refusal();
+        held = planned.moves[index].kind != NAULA_ORG_MOVE_TOGGLE &&
+               list_source(context, &planned.moves[index], &planned.listed[index], &planned.listed_count[index],
+                           &ignored) == NAULA_OK &&
+               planned.listed_count[index] == 0;
+    }
+    release_moves(&planned);
+    return held;
 }

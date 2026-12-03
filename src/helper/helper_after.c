@@ -47,6 +47,7 @@ static void reconcile(helper *session, const char *root) {
     sync_held *held = NULL;
     cli_history_forget_fetches(session->context.history);
     int opened = root != NULL && helper_open_request(root, &request, &refusal) == NAULA_OK;
+    request.carries_org_changes = opened;
     sync_gate *gate = NULL;
     if (root != NULL && (!opened || sync_gate_open(&session->context, &request, stderr, &gate, &refusal) != NAULA_OK)) {
         warn(&refusal);

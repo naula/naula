@@ -24,6 +24,8 @@ typedef struct sync_gate sync_gate;
  * org whose missing repos are cloned (NULL for all), and the org change gate's judgement while a sync runs it. With
  * `relink_only` the run moves no checkout, resumes no journal, clones nothing and removes no clone, except that it
  * clones the missing repos and removes the clean archived clones of the org `relink_org` names, when it names one.
+ * `carries_org_changes` says the run carries an applied org change to the hosts (naula sync's own run, and the helper's
+ * after his push); every other run works from each org's applied state, whatever its change (spec 7.6).
  */
 typedef struct sync_request {
     char *root;
@@ -39,6 +41,7 @@ typedef struct sync_request {
     int relink_only;
     int dry_run;
     const char *relink_org;
+    int carries_org_changes;
     char **rules_files;
     char **rules_contents;
     size_t rules_file_count;
@@ -179,6 +182,14 @@ naula_status sync_run(cli_context *context, sync_request *request, naula_refusal
 
 void sync_rules_files_release(sync_request *request);
 
+/**
+ * After `plan` is applied: every org folder its checkouts all moved out of, for another org folder, and that the plan
+ * no longer lays anything out in, loses the CLAUDE.md naula wrote there, its empty `repos` and, once empty, itself;
+ * anything else in it stays and is named. `request->rules_files` holds what the plan wrote.
+ */
+naula_status sync_clear_left_org_folders(const sync_request *request, const naula_layout_plan *plan,
+                                         naula_refusal *refusal);
+
 /** The root a command acts on: `--root`, or the nearest folder above the working one holding `.naula.json`. */
 naula_status sync_find_root(const cli_arguments *arguments, char **root, naula_refusal *refusal);
 
@@ -252,6 +263,21 @@ int sync_gate_moving(const sync_gate *gate, size_t index, const char **declaring
  * placements keep resolving where its repos are served and the tip is not recorded as applied (spec 7.4 gate 6).
  */
 naula_status sync_gate_hold_back(sync_gate *gate, const char *declaring_id);
+
+/**
+ * The org the gate judged at `index`: its declaring repo's id, the declaration at the tip, and at the applied state
+ * where the tip may still ask for moves from it (a pending, signed or accepted change), else NULL. 0 for an org taken
+ * on first use, or whose tip the gate could not keep.
+ */
+int sync_gate_org_at(const sync_gate *gate, size_t index, const char **declaring_id,
+                     const naula_org_declaration **applied, const naula_org_declaration **tip);
+
+/**
+ * Whether every repo the org's placements at `tip` take is served there: no source account of a move from the
+ * placements at `applied` still lists a repo that move would carry, one that no longer exists listing none. A source
+ * the host does not answer for, a toggle, or more moves than a run carries answer no.
+ */
+int sync_org_hosts_hold(cli_context *context, const naula_org_declaration *applied, const naula_org_declaration *tip);
 
 /**
  * While `viewing`, the org `declaring_id` declares is read at its applied state as a pending one is, so a gather sees its

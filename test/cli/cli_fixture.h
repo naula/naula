@@ -28,6 +28,7 @@ typedef struct forge_repo {
     int timed_out;
     int contents_forbidden;
     int refuse_rename;
+    int refuse_transfer;
     unsigned topics_shown_for_reads;
     unsigned fork_parent;
     int is_private;

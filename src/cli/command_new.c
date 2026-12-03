@@ -34,22 +34,24 @@ static const naula_org_declaration *suborg_named(const naula_org_declaration *or
 }
 
 /**
- * The org of that name the root holds by reference, or a `suborgs` entry of one: its declaring repo's homes, or the
- * sub-org's placements, are where the new repo lives.
+ * The org of that name the root holds by reference, or a `suborgs` entry of one, named as the gate judged it, so an
+ * org whose rename is not yet carried is found by its applied name: its declaring repo's homes, or the sub-org's
+ * placements, are where the new repo lives.
  */
 static naula_status find_org(creation *run, const char *name, naula_refusal *refusal) {
     const naula_root_file *root = &run->request.root_file;
     for (size_t index = 0; index <= root->added_count; index++) {
         const naula_reference *reference = index == 0 ? &root->top : &root->added[index - 1];
         naula_status status = cli_resolve(&run->context, reference, &run->declaring, refusal);
-        if (status == NAULA_OK && run->declaring.file.org != NULL && run->declaring.file.org->name != NULL &&
-            strcmp(run->declaring.file.org->name, name) == 0) {
+        const naula_org_declaration *judged =
+            status == NAULA_OK ? sync_gate_declaration(run->gate, reference->id, run->declaring.file.org) : NULL;
+        if (judged != NULL && judged->name != NULL && strcmp(judged->name, name) == 0) {
             run->declaring_reference = reference;
             return NAULA_OK;
         }
-        if (status == NAULA_OK && suborg_named(run->declaring.file.org, name) != NULL && reference->id != NULL) {
+        if (judged != NULL && suborg_named(judged, name) != NULL && reference->id != NULL) {
             run->declaring_reference = reference;
-            run->suborg = suborg_named(run->declaring.file.org, name);
+            run->suborg = suborg_named(judged, name);
             return NAULA_OK;
         }
         if (status != NAULA_OK && status != NAULA_REFUSED) {

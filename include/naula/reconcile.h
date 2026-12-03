@@ -144,6 +144,18 @@ naula_status naula_reconcile_org(naula_session *session, const char *root, const
                                  const naula_reconcile_options *options, naula_reconcile_report *report,
                                  naula_refusal *refusal);
 
+/**
+ * Ends every move of the org `org` journalled under `root` that `options->still_asked` no longer asks for, as
+ * naula_reconcile_org does before it moves anything, saying each through `options->say`; it sends nothing to a host,
+ * and a root holding no journal of the org is left as it is. A run calls it for every org whose declaring repo's tip it
+ * judged, so a journal the tip stopped asking for ends even when no move of the org runs.
+ */
+naula_status naula_reconcile_org_forget(const char *root, const char *org, const naula_reconcile_options *options,
+                                        naula_refusal *refusal);
+
+/** Whether this process may move an org: never in CI, the `CI` or `GITHUB_ACTIONS` variable set. */
+int naula_org_moves_run_here(void);
+
 #ifdef __cplusplus
 }
 #endif
