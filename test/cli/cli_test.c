@@ -3751,6 +3751,39 @@ static void siblings_finds_a_checked_out_dependency_offline(void) {
     expect_output("kept siblings/kit", 1, "found at its pinned commit on disk");
 }
 
+static void siblings_never_reads_a_replaced_commit_under_siblings(void) {
+    start_case();
+    char lib_root[65];
+    char first[65];
+    make_renamed_import_lib(lib_root, first);
+    char dependencies[1024];
+    snprintf(dependencies, sizeof dependencies,
+             ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[\"forge:401\"],\"commit\":\"%s\"}]", lib_root, first);
+    char file[TEXT_SIZE];
+    app_file(file, "app", "gamma", dependencies);
+    const char *files[] = {"repo.json", file, NULL};
+    make_repo("app", files);
+    char app[1024];
+    char url[1100];
+    char planted[1200];
+    path_in(app, "app");
+    forge_url("lib", url);
+    snprintf(planted, sizeof planted, "%s/siblings/evil", app);
+    git(NULL, "clone", "--quiet", url, planted, NULL);
+    git(planted, "checkout", "--quiet", "-b", "fake", first, NULL);
+    commit_file("app/siblings/evil", "repo.json", "{\"format\":2,\"name\":\"evil\"}\n");
+    char fake[65];
+    revision(planted, "HEAD", fake);
+    git(planted, "checkout", "--quiet", "--detach", first, NULL);
+    git(planted, "replace", first, fake, NULL);
+    served(401)->timed_out = 1;
+    naula("siblings", "--offline", "--repo", app, NULL);
+    expect_output("kept siblings/evil", 0, "a replace ref never names a checkout");
+    char path[1300];
+    snprintf(path, sizeof path, "%s/siblings/kit", app);
+    CHECK(!exists(path));
+}
+
 static void an_all_zero_previous_falls_back_to_the_merge_base(void) {
     start_case();
     char dependency[TEXT_SIZE];
@@ -4713,6 +4746,7 @@ static const test_entry tests[] = {
     {"new_leaves_derivable_homes_unwritten", new_leaves_derivable_homes_unwritten},
     {"a_change_is_never_name_taken_at_the_place_it_was_pushed_to", a_change_is_never_name_taken_at_the_place_it_was_pushed_to},
     {"siblings_finds_a_checked_out_dependency_offline", siblings_finds_a_checked_out_dependency_offline},
+    {"siblings_never_reads_a_replaced_commit_under_siblings", siblings_never_reads_a_replaced_commit_under_siblings},
 };
 
 int main(int count, char **values) {

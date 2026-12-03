@@ -17,7 +17,8 @@ extern "C" {
  * prompt, and ssh in batch mode. Every variable git documents as choosing another repository, object store,
  * configuration, program or transport than the one named (GIT_DIR, GIT_WORK_TREE, GIT_CONFIG_*, GIT_EXEC_PATH,
  * GIT_SSH, GIT_SSL_NO_VERIFY and the like) is removed, so a hook or CI step that set one never redirects naula.
- * NULL-terminated, for naula_run.
+ * Replacement is off (GIT_NO_REPLACE_OBJECTS=1): a `refs/replace` ref in a repository naula reads could otherwise
+ * make any commit, tree or file read as another. NULL-terminated, for naula_run.
  */
 typedef struct naula_git_environment_entries {
     const char *list[48];

@@ -153,6 +153,7 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         new_leaves_derivable_homes_unwritten
         a_change_is_never_name_taken_at_the_place_it_was_pushed_to
         siblings_finds_a_checked_out_dependency_offline
+        siblings_never_reads_a_replaced_commit_under_siblings
         moving_out_of_shared_keeps_the_rule_for_that_push
         repos_merges_an_orgs_repos_by_id_across_its_accounts
         repos_leaves_out_an_account_the_org_does_not_hold
