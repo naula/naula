@@ -10,6 +10,11 @@
 
 typedef struct sync_gate sync_gate;
 
+/** sync_request's `trust_first_use`: none, an org the root has no applied state of, or every org of a new root. */
+#define SYNC_TRUST_NONE 0
+#define SYNC_TRUST_UNKNOWN_ORGS 1
+#define SYNC_TRUST_NEW_ROOT 2
+
 /**
  * What one layout command asks of a root: the root, what `.naula.json` holds once the command is done, whether the
  * command changed that, whether it records the applied org state of an org it lays out first (`trust_first_use`), the

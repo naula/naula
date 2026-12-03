@@ -637,9 +637,9 @@ static int holds_org_named(const sync_model *model, const char *name) {
 }
 
 /**
- * Trust on first use (spec 7.6), at `naula init` and `naula hold`: the true tip of every org's declaring repo it laid
- * out, held by reference, that this root has no applied state of yet becomes that state, recorded in the secrets place
- * and printed.
+ * Trust on first use (spec 7.6): the true tip of every org's declaring repo it laid out, held by reference, becomes the
+ * state this root applied, recorded in the secrets place and printed. `naula init` trusts every one, since a root made
+ * where another once stood starts again; `naula hold` only an org this root has no applied state of yet.
  */
 static naula_status record_applied(const sync_request *request, const sync_model *model, naula_refusal *refusal) {
     char *secrets = NULL;
@@ -653,7 +653,7 @@ static naula_status record_applied(const sync_request *request, const sync_model
         char applied[65];
         snprintf(id, sizeof id, "git:%s", org->id.commit);
         status = naula_org_applied_read(secrets, request->root, id, applied, refusal);
-        if (status != NAULA_OK || applied[0] != 0) {
+        if (status != NAULA_OK || (applied[0] != 0 && request->trust_first_use != SYNC_TRUST_NEW_ROOT)) {
             continue;
         }
         status = naula_org_applied_record(secrets, request->root, id, org->resolution.true_tip, refusal);

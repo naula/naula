@@ -43,13 +43,15 @@ static int git_through_helper_with(const char *directory, const char *first, va_
     char forge[1100];
     char cache_entry[1100];
     char banks[1100];
+    char secrets[1100];
     snprintf(path, sizeof path, "PATH=%s" PATH_SEPARATOR "%s", NAULA_HELPER_FOLDER, inherited == NULL ? "" : inherited);
+    snprintf(secrets, sizeof secrets, "NAULA_SECRETS=%s/secrets", here.folder);
     snprintf(forge, sizeof forge, "NAULA_TEST_FORGE=%s/forge.json", here.folder);
     snprintf(cache_entry, sizeof cache_entry, "NAULA_CACHE=%s/cache", here.folder);
     snprintf(banks, sizeof banks, "NAULA_MEMORY_BANKS=%s/banks", here.folder);
-    const char *environment[12] = {path, forge, cache_entry, banks, FIXTURE_GIT_CEILING, "GIT_TERMINAL_PROMPT=0"};
+    const char *environment[12] = {path, forge, cache_entry, banks, secrets, FIXTURE_GIT_CEILING, "GIT_TERMINAL_PROMPT=0"};
     for (size_t index = 0; index < 4 && here.environment[index] != NULL; index++) {
-        environment[6 + index] = here.environment[index];
+        environment[7 + index] = here.environment[index];
     }
     naula_run_result_release(&here.last);
     if (!run_in(directory, arguments, environment, &here.last)) {
