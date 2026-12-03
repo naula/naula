@@ -267,6 +267,11 @@ static naula_status propose_members(const sync_model *model) {
                        repo->name == NULL ? id : repo->name, membership.suborg->name, declaration->name,
                        membership.suborg->name, id);
             }
+            if (status == NAULA_OK && (membership.findings & NAULA_MEMBER_MISPLACED) != 0) {
+                printf("note member-misplaced: %s is %s's, and is served where %s does not place its repos; only a "
+                       "gated change moves it\n",
+                       repo->name == NULL ? id : repo->name, membership.suborg->name, membership.suborg->name);
+            }
         }
     }
     return NAULA_OK;

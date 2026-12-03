@@ -37,6 +37,7 @@ struct sync_gate {
     size_t count;
     char *secrets;
     char *root_key;
+    int root_key_provisional;
     FILE *say;
 };
 
@@ -284,11 +285,12 @@ static sync_gate_org *judged(const sync_gate *gate, const char *id) {
 
 /** The root's key in the secrets place, made once the root exists (`naula init` makes it during the run). */
 static naula_status root_key(sync_gate *gate, const sync_request *request, naula_refusal *refusal) {
-    if (gate->root_key != NULL && cli_is_folder(request->root)) {
+    if (gate->root_key != NULL && !gate->root_key_provisional) {
         return NAULA_OK;
     }
     naula_memory_release(gate->root_key);
     gate->root_key = NULL;
+    gate->root_key_provisional = !cli_is_folder(request->root);
     return cli_root_key(request->root, &gate->root_key, refusal);
 }
 
@@ -390,11 +392,17 @@ static naula_status judge_resolution(cli_context *context, const sync_request *r
         status = NAULA_REFUSED;
     }
     if (status == NAULA_OK && org->outcome == NAULA_ORG_CHANGE_PENDING && !org->applied_read) {
+        char object[80];
+        snprintf(object, sizeof object, "%s^{commit}", org->applied);
+        const char *exists[] = {"cat-file", "-e", object, NULL};
+        int rewritten = repository != NULL && org->applied[0] != '\0' && !git_succeeds(repository, exists);
         naula_refuse(refusal, "applied-state-missing",
                      "run naula sync --accept-org <org> once you trust its declaring repo's tip",
-                     "the applied state of org %s (%s) cannot be read from its declaring repo's history, so nothing of "
-                     "the root is laid out or written this run",
-                     org->name == NULL ? "?" : org->name, id);
+                     rewritten ? "the applied state %s of org %s (%s) is no longer in its declaring repo's history, "
+                                 "which was rewritten, so nothing of the root is laid out or written this run"
+                               : "the applied state %s of org %s (%s) cannot be read from its declaring repo's "
+                                 "history, so nothing of the root is laid out or written this run",
+                     org->applied, org->name == NULL ? "?" : org->name, id);
         status = NAULA_REFUSED;
     }
     if (status == NAULA_OK && org->outcome == NAULA_ORG_CHANGE_PENDING) {
