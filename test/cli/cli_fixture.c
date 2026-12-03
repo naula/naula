@@ -278,6 +278,17 @@ size_t log_holds(const char *entry) {
 }
 
 /** Runs the naula program with the case's forge and cache; the answer stays in `here.last` until the next run. */
+/** Whether one of the case's own variables sets the variable `entry` (`NAME=value`) names, so it takes its place. */
+static int names_variable(const char **entries, const char *entry) {
+    size_t length = strcspn(entry, "=");
+    for (size_t index = 0; index < 4 && entries[index] != NULL; index++) {
+        if (strncmp(entries[index], entry, length) == 0 && entries[index][length] == '=') {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 int naula(const char *first, ...) {
     const char *arguments[24] = {NAULA_PROGRAM, first};
     size_t count = 2;
@@ -297,11 +308,18 @@ int naula(const char *first, ...) {
     snprintf(cache, sizeof cache, "NAULA_CACHE=%s/cache", here.folder);
     snprintf(banks, sizeof banks, "NAULA_MEMORY_BANKS=%s/banks", here.folder);
     snprintf(secrets, sizeof secrets, "NAULA_SECRETS=%s/secrets", here.folder);
-    const char *environment[9] = {forge, cache, banks, secrets, NULL};
+    const char *environment[9] = {NULL};
+    size_t entry_count = 0;
     for (size_t index = 0; index < 4 && here.environment[index] != NULL; index++) {
-        environment[4 + index] = here.environment[index];
-        environment[5 + index] = NULL;
+        environment[entry_count++] = here.environment[index];
     }
+    const char *defaults[] = {forge, cache, banks, secrets};
+    for (size_t index = 0; index < 4; index++) {
+        if (!names_variable(here.environment, defaults[index])) {
+            environment[entry_count++] = defaults[index];
+        }
+    }
+    environment[entry_count] = NULL;
     naula_run_result_release(&here.last);
     if (!run_in(NULL, arguments, environment, &here.last)) {
         return -1;
