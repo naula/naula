@@ -5492,8 +5492,9 @@ static void the_true_tip_must_be_on_the_fetched_working_branch(void) {
 }
 
 /**
- * The parent folder of a root, under another spelling of it that the system resolves to the same folder: the 8.3
- * short name on Windows, a link to it elsewhere. Answers 0 where the volume keeps no short names.
+ * Another spelling of `folder` that the system resolves to it: the 8.3 short name on Windows, elsewhere a link to its
+ * parent, since naula makes no root directly beneath a link and folds a step out and back in away. Answers 0 where the
+ * volume keeps no short names.
  */
 static int alias_of_folder(const char *folder, char *alias, size_t capacity) {
 #if defined(_WIN32)
@@ -5509,9 +5510,17 @@ static int alias_of_folder(const char *folder, char *alias, size_t capacity) {
     }
     return _stricmp(alias, folder) != 0;
 #else
-    snprintf(alias, capacity, "%s-alias", folder);
-    unlink(alias);
-    return symlink(folder, alias) == 0;
+    const char *name = strrchr(folder, '/');
+    if (name == NULL) {
+        return 0;
+    }
+    char parent[1024];
+    char link[1100];
+    snprintf(parent, sizeof parent, "%.*s", (int)(name - folder), folder);
+    snprintf(link, sizeof link, "%s-alias", parent);
+    unlink(link);
+    snprintf(alias, capacity, "%s%s", link, name);
+    return symlink(parent, link) == 0;
 #endif
 }
 
@@ -5574,7 +5583,8 @@ static void sync_notes_a_misplaced_member(void) {
     root_commit(tool_path, tool);
     char extra[TEXT_SIZE];
     snprintf(extra, sizeof extra,
-             ",\"suborgs\":{\"kit\":{\"accounts\":[{\"provider\":\"forge\",\"account\":\"kit\"}],\"members\":[\"git:%s\"]}}",
+             ",\"suborgs\":{\"kit\":{\"accounts\":[{\"provider\":\"forge\",\"account\":\"kit\"}],"
+             "\"members\":[\"git:%s\"]}}",
              tool);
     char alpha[65];
     make_declaring("alpha-docs", 101, "alpha", extra, alpha);
