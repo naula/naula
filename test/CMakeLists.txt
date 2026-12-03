@@ -65,6 +65,14 @@ set_tests_properties(git_fixtures_remove PROPERTIES FIXTURES_CLEANUP git_fixture
 set_tests_properties(git_test PROPERTIES FIXTURES_REQUIRED git_fixtures
     ENVIRONMENT "HOME=${NAULA_FIXTURE_ROOT}/home;USERPROFILE=${NAULA_FIXTURE_ROOT}/home;XDG_CONFIG_HOME=${NAULA_FIXTURE_ROOT}/home/xdg;GIT_CONFIG_GLOBAL=${NAULA_FIXTURE_ROOT}/home/gitconfig;GIT_CONFIG_NOSYSTEM=1")
 
+set(NAULA_ORG_CHANGE_HOME "${CMAKE_CURRENT_BINARY_DIR}/org_change_home")
+file(MAKE_DIRECTORY "${NAULA_ORG_CHANGE_HOME}")
+naula_test(org_change_test)
+target_link_libraries(org_change_test PRIVATE naula_git naula naula_allocator)
+target_compile_definitions(org_change_test PRIVATE NAULA_TEST_SCRATCH="${CMAKE_CURRENT_BINARY_DIR}" NAULA_CMAKE="${CMAKE_COMMAND}")
+set_tests_properties(org_change_test PROPERTIES TIMEOUT 300
+    ENVIRONMENT "HOME=${NAULA_ORG_CHANGE_HOME};USERPROFILE=${NAULA_ORG_CHANGE_HOME};XDG_CONFIG_HOME=${NAULA_ORG_CHANGE_HOME}/xdg;GIT_CONFIG_GLOBAL=${NAULA_ORG_CHANGE_HOME}/gitconfig;GIT_CONFIG_NOSYSTEM=1")
+
 naula_test(home_test)
 target_link_libraries(home_test PRIVATE naula naula_allocator)
 
@@ -103,6 +111,10 @@ naula_test(repo_file_test)
 target_link_libraries(repo_file_test PRIVATE naula naula_allocator_counting)
 target_compile_definitions(repo_file_test PRIVATE NAULA_REPO_FILE_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/repo-file"
     NAULA_REPO_FILE_FORMAT_ONE="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/repo-file-format-one/repo.json")
+
+naula_test(org_test)
+target_link_libraries(org_test PRIVATE naula naula_allocator)
+target_compile_definitions(org_test PRIVATE NAULA_REPO_FILE_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/repo-file")
 
 naula_test(repo_file_schema_parity_test schema_json.c schema_pattern.c schema_validate.c)
 target_include_directories(repo_file_schema_parity_test PRIVATE ${PROJECT_SOURCE_DIR}/src)

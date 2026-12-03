@@ -3537,5 +3537,192 @@
       "format": 2,
       "name": "api.http"
     }
+  },
+  {
+    "name": "a suborg placement in its parent",
+    "accepted": true,
+    "document": {
+      "format": 2,
+      "name": "a",
+      "org": {
+        "name": "x",
+        "accounts": [
+          {
+            "provider": "github"
+          }
+        ],
+        "suborgs": {
+          "y": {
+            "accounts": [
+              {
+                "provider": "github",
+                "in": "parent"
+              }
+            ]
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "an org's own placement in its parent",
+    "accepted": true,
+    "document": {
+      "format": 2,
+      "name": "a",
+      "org": {
+        "name": "x",
+        "parent": {
+          "id": "git:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "at": [
+            "github:1"
+          ]
+        },
+        "accounts": [
+          {
+            "provider": "github",
+            "in": "parent"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "a placement in something other than its parent",
+    "accepted": false,
+    "document": {
+      "format": 2,
+      "name": "a",
+      "org": {
+        "name": "x",
+        "accounts": [
+          {
+            "provider": "github",
+            "in": "child"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "a placement in parent as true",
+    "accepted": false,
+    "document": {
+      "format": 2,
+      "name": "a",
+      "org": {
+        "name": "x",
+        "accounts": [
+          {
+            "provider": "github",
+            "in": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "a suborg's members",
+    "accepted": true,
+    "document": {
+      "format": 2,
+      "name": "a",
+      "org": {
+        "name": "x",
+        "suborgs": {
+          "y": {
+            "members": [
+              "git:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "git:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            ]
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "a suborg's members empty",
+    "accepted": false,
+    "document": {
+      "format": 2,
+      "name": "a",
+      "org": {
+        "name": "x",
+        "suborgs": {
+          "y": {
+            "members": []
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "a suborg's members naming a repo twice",
+    "accepted": false,
+    "document": {
+      "format": 2,
+      "name": "a",
+      "org": {
+        "name": "x",
+        "suborgs": {
+          "y": {
+            "members": [
+              "git:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "git:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            ]
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "a suborg's members naming a part of a repo",
+    "accepted": false,
+    "document": {
+      "format": 2,
+      "name": "a",
+      "org": {
+        "name": "x",
+        "suborgs": {
+          "y": {
+            "members": [
+              "git:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/part"
+            ]
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "a suborg's members naming a local repo",
+    "accepted": false,
+    "document": {
+      "format": 2,
+      "name": "a",
+      "org": {
+        "name": "x",
+        "suborgs": {
+          "y": {
+            "members": [
+              "local:z"
+            ]
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "members in a top org",
+    "accepted": false,
+    "document": {
+      "format": 2,
+      "name": "a",
+      "org": {
+        "name": "x",
+        "members": [
+          "git:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        ]
+      }
+    }
   }
 ]

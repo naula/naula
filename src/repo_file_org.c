@@ -209,8 +209,8 @@ static const char *const PLACEMENT_FIX =
     "it is not the org's name";
 
 /**
- * An `accounts` entry, its `account` defaulting to the org's name: the entry is read with that name filled in, so it
- * meets every rule a stated account does.
+ * An `accounts` entry, its `account` defaulting to the org's name: the entry is read with that name filled in and its
+ * `in` taken out, so it meets every rule a stated account does.
  */
 static naula_status read_placement(const cJSON *json, const member_path *path, const char *org_name,
                                    naula_home *account, naula_placement *placement, naula_refusal *refusal) {
@@ -220,12 +220,19 @@ static naula_status read_placement(const cJSON *json, const member_path *path, c
     if (status != NAULA_OK) {
         return status;
     }
-    placement->account_stated = cJSON_GetObjectItemCaseSensitive(json, "account") != NULL;
-    if (placement->account_stated) {
-        return read_account(json, path, account, refusal);
+    const cJSON *in = cJSON_GetObjectItemCaseSensitive(json, "in");
+    if (in != NULL && (!cJSON_IsString(in) || in->valuestring == NULL || strcmp(in->valuestring, "parent") != 0)) {
+        member_path in_path = member_path_child(path, "in");
+        return repo_file_refuse(refusal, &in_path, "write \"in\": \"parent\", or leave in out", "is not \"parent\"");
     }
+    placement->in_parent = in != NULL;
+    placement->account_stated = cJSON_GetObjectItemCaseSensitive(json, "account") != NULL;
     cJSON *filled = cJSON_Duplicate(json, 1);
-    if (filled == NULL || cJSON_AddStringToObject(filled, "account", org_name) == NULL) {
+    if (filled == NULL) {
+        return NAULA_OUT_OF_MEMORY;
+    }
+    cJSON_DeleteItemFromObjectCaseSensitive(filled, "in");
+    if (!placement->account_stated && cJSON_AddStringToObject(filled, "account", org_name) == NULL) {
         cJSON_Delete(filled);
         return NAULA_OUT_OF_MEMORY;
     }
@@ -502,6 +509,38 @@ static naula_status read_incoming(const cJSON *incoming, const member_path *path
     return status;
 }
 
+static const char *const MEMBERS_FIX = "list the ids (git:<hex>) of the parent's repos that belong to this sub-org, each once";
+
+static naula_status read_members(const cJSON *members, const member_path *path, naula_org_declaration *org,
+                                 naula_refusal *refusal) {
+    if (!cJSON_IsArray(members)) {
+        return repo_file_refuse(refusal, path, MEMBERS_FIX, "is not a list");
+    }
+    size_t count = (size_t)cJSON_GetArraySize(members);
+    if (count == 0) {
+        return repo_file_refuse(refusal, path, MEMBERS_FIX, "is empty; leave members out instead");
+    }
+    org->members = repo_file_allocate_array(count, sizeof *org->members);
+    if (org->members == NULL) {
+        return NAULA_OUT_OF_MEMORY;
+    }
+    size_t index = 0;
+    for (const cJSON *item = members->child; item != NULL; item = item->next, index++) {
+        member_path item_path = member_path_index(path, index);
+        if (!cJSON_IsString(item) || item->valuestring == NULL || !repo_file_is_org_reference_id(item->valuestring)) {
+            return repo_file_refuse(refusal, &item_path, MEMBERS_FIX, "is not a repo's id");
+        }
+        if (is_listed_earlier(members, item)) {
+            return repo_file_refuse(refusal, &item_path, MEMBERS_FIX, "repeats an entry listed before it");
+        }
+        org->members[org->member_count] = naula_memory_duplicate_text(item->valuestring);
+        if (org->members[org->member_count++] == NULL) {
+            return NAULA_OUT_OF_MEMORY;
+        }
+    }
+    return NAULA_OK;
+}
+
 typedef naula_status (*org_member_reader)(const cJSON *member, const member_path *path, naula_org_declaration *org,
                                           naula_refusal *refusal);
 
@@ -572,6 +611,9 @@ naula_status repo_file_read_org(const cJSON *json, const member_path *path, cons
     }
     if (status == NAULA_OK) {
         status = read_optional(json, path, "hold", read_hold, org, refusal);
+    }
+    if (status == NAULA_OK) {
+        status = read_optional(json, path, "members", read_members, org, refusal);
     }
     return status;
 }
