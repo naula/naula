@@ -92,9 +92,10 @@ typedef struct naula_naming {
 /**
  * What one entry of an org's `accounts` is: `accounts[account_index]`, whose `account` the file wrote when
  * `account_stated` and which is otherwise the org's name (a sub-org's key). The first entry per provider and host is
- * where the org places its repos (spec 8.2.1). `in_parent` is `"in": "parent"`: a sub-org's repos on that provider
- * live in its parent's account, which only the parent's own file may grant (naula_homes_derive). `rename` stays 0
- * until the format states it. First shape ends at `rename`.
+ * where the org places its repos (spec 8.2.1). `in_parent` is `"in": "parent"`: a sub-org's repos on that provider live
+ * in its parent's account, which only the parent's own file may grant (naula_homes_derive); in a `suborgs` entry such a
+ * placement that states no account is read as the parent's account on that provider and host. `rename` stays 0 until
+ * the format states it. First shape ends at `rename`.
  */
 typedef struct naula_placement {
     uint32_t size;

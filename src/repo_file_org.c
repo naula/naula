@@ -543,7 +543,8 @@ static naula_status read_incoming(const cJSON *incoming, const member_path *path
     return status;
 }
 
-static const char *const MEMBERS_FIX = "list the ids (git:<hex>) of the parent's repos that belong to this sub-org, each once";
+static const char *const MEMBERS_FIX =
+    "list the ids (git:<hex>) of the parent's repos that belong to this sub-org, each once";
 
 static naula_status read_members(const cJSON *members, const member_path *path, naula_org_declaration *org,
                                  naula_refusal *refusal) {
