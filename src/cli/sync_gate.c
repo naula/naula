@@ -104,11 +104,22 @@ static int fetch_into_gate(cli_context *context, const char *id, const naula_res
     if (*path == NULL || cli_make_folders(*path, &ignored) != NAULA_OK) {
         return 0;
     }
+    char *head = cli_join(*path, "HEAD");
+    int made = head != NULL && cli_exists(head);
+    naula_memory_release(head);
     const char *init[] = {"init", "--quiet", "--bare", NULL};
-    if (!git_succeeds(*path, init)) {
+    if (!made && !git_succeeds(*path, init)) {
         return 0;
     }
     const char *candidates[] = {"development", serving->default_branch};
+    for (size_t index = 0; made && index < 2 && *branch == NULL; index++) {
+        char reference[300];
+        snprintf(reference, sizeof reference, "refs/heads/%s", candidates[index] == NULL ? "" : candidates[index]);
+        const char *held[] = {"merge-base", "--is-ancestor", resolution->true_tip, reference, NULL};
+        if (candidates[index] != NULL && git_succeeds(*path, held)) {
+            *branch = naula_memory_duplicate_text(candidates[index]);
+        }
+    }
     for (size_t index = 0; index < 2 && *branch == NULL; index++) {
         if (candidates[index] == NULL) {
             continue;
