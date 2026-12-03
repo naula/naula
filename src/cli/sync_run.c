@@ -218,6 +218,16 @@ static int lists_member(const naula_org_declaration *suborg, const char *id) {
     return 0;
 }
 
+/** A sub-org's own declaring repo is the org itself, never a member to list. */
+static int declares_an_org(const sync_model *model, const naula_id *id) {
+    for (size_t index = 0; index < model->org_count; index++) {
+        if (naula_id_compare(&model->orgs[index].id, id) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 /**
  * Spec 8.2.1 rule 2: a repo found in an account only one sub-org holds is that sub-org's already, so sync only
  * proposes its id for the parent's `members` list and never commits it; the person runs `naula org commit`.
@@ -232,7 +242,7 @@ static naula_status propose_members(const sync_model *model) {
         naula_org_chain chain = {sizeof chain, levels, 1};
         for (size_t index = 0; index < model->repo_count; index++) {
             const naula_layout_repo *repo = &model->repos[index].layout;
-            if (repo->id.kind != NAULA_ID_GIT || repo->home_count == 0) {
+            if (repo->id.kind != NAULA_ID_GIT || repo->home_count == 0 || declares_an_org(model, &repo->id)) {
                 continue;
             }
             char id[80];

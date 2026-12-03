@@ -4961,6 +4961,7 @@ static void the_gate_judges_a_suborg_declared_by_its_own_repo(void) {
     commit_file("beta-docs", "repo.json", file);
     expect_exit(naula("sync", "--root", root, NULL), 0, "a sync while beta's change is unsigned");
     expect_output("note org-change-pending: org beta", 1, "beta's change waits");
+    expect_output("member-proposed", 0, "beta's own declaring repo is never proposed as its member");
     char rules[TEXT_SIZE];
     read_root_file(root, "beta/CLAUDE.md", rules, sizeof rules);
     expect_text(rules, "records", 0, "beta's applied rules stay");
