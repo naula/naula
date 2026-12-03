@@ -413,6 +413,36 @@ static void release_org_members(naula_org_declaration *org) {
         }
         naula_memory_release(org->resources);
     }
+    if (org->size >= offsetof(naula_org_declaration, rules_repo) + sizeof org->rules_repo) {
+        naula_memory_release(org->placements);
+        naula_memory_release(org->registry_npm);
+        naula_memory_release(org->registry_maven);
+        if (org->rules_repo != NULL) {
+            repo_file_release_reference(org->rules_repo);
+            naula_memory_release(org->rules_repo);
+        }
+    }
+}
+
+static int carries_appended_members(const naula_org_declaration *org) {
+    return org != NULL && org->size >= offsetof(naula_org_declaration, rules_repo) + sizeof org->rules_repo;
+}
+
+const naula_placement *naula_org_placements(const naula_org_declaration *org, size_t *count) {
+    *count = carries_appended_members(org) ? org->placement_count : 0;
+    return *count == 0 ? NULL : org->placements;
+}
+
+const char *naula_org_registry_npm(const naula_org_declaration *org) {
+    return carries_appended_members(org) ? org->registry_npm : NULL;
+}
+
+const char *naula_org_registry_maven(const naula_org_declaration *org) {
+    return carries_appended_members(org) ? org->registry_maven : NULL;
+}
+
+const naula_reference *naula_org_rules_repo(const naula_org_declaration *org) {
+    return carries_appended_members(org) ? org->rules_repo : NULL;
 }
 
 int naula_org_adoption_required(const naula_org_declaration *org) {
@@ -503,7 +533,6 @@ void naula_repo_file_release(naula_repo_file *file) {
     naula_memory_release(file->registry_maven);
     for (size_t index = 0; index < file->dependency_count; index++) {
         repo_file_release_reference(&file->dependencies[index].reference);
-        naula_memory_release(file->dependencies[index].import_name);
         naula_memory_release(file->dependencies[index].commit);
         naula_memory_release(file->dependencies[index].path);
     }

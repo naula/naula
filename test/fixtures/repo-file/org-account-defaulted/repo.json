@@ -1,0 +1,37 @@
+{
+  "format": 2,
+  "name": "docs",
+  "org": {
+    "name": "intisy",
+    "accounts": [
+      {
+        "provider": "github"
+      },
+      {
+        "provider": "github",
+        "account": "intisy-archive"
+      },
+      {
+        "provider": "forgejo",
+        "host": "codeberg.org"
+      }
+    ],
+    "suborgs": {
+      "compose": {
+        "accounts": [
+          {
+            "provider": "github",
+            "account": "intisy-compose"
+          }
+        ]
+      },
+      "forebay": {
+        "accounts": [
+          {
+            "provider": "github"
+          }
+        ]
+      }
+    }
+  }
+}

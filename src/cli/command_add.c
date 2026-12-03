@@ -20,21 +20,24 @@ static naula_status grow_dependencies(naula_repo_file *file, naula_dependency **
 }
 
 static naula_status refuse_present(const naula_repo_file *file, const char *id, const char *url,
-                                   const char *import_name, naula_refusal *refusal) {
+                                   naula_refusal *refusal) {
     for (size_t index = 0; index < file->dependency_count; index++) {
         const naula_dependency *each = &file->dependencies[index];
         int same_repo = (id != NULL && each->reference.id != NULL && strcmp(each->reference.id, id) == 0) ||
                         (url != NULL && each->reference.url != NULL && strcmp(each->reference.url, url) == 0);
-        if (same_repo && strcmp(each->import_name, import_name) == 0) {
+        if (same_repo) {
             naula_refuse(refusal, "dependency-present", "edit the dependency's commit by hand instead",
-                         "dependencies[%zu] already names %s as %s", index, id != NULL ? id : url, import_name);
+                         "dependencies[%zu] already names %s", index, id != NULL ? id : url);
             return NAULA_REFUSED;
         }
     }
     return NAULA_OK;
 }
 
-/** `{ id, at, importName, commit }`: `at` from every home admitted at the true tip, `commit` that true tip. */
+/**
+ * `{ id, at, commit }`: `at` from every home admitted at the true tip, `commit` that true tip, whose own repo.json
+ * gives the import name, so the entry writes none.
+ */
 static naula_status add_by_home(cli_context *context, naula_repo_file *file, const char *text,
                                 naula_refusal *refusal) {
     naula_reference reference;
@@ -46,7 +49,7 @@ static naula_status add_by_home(cli_context *context, naula_repo_file *file, con
     status = cli_resolve(context, &reference, &resolution, refusal);
     const char *tip = resolution.true_tip;
     if (status == NAULA_OK) {
-        status = refuse_present(file, reference.id, NULL, resolution.file.import_name, refusal);
+        status = refuse_present(file, reference.id, NULL, refusal);
     }
     naula_dependency *added = NULL;
     if (status == NAULA_OK) {
@@ -54,11 +57,10 @@ static naula_status add_by_home(cli_context *context, naula_repo_file *file, con
     }
     if (status == NAULA_OK) {
         added->reference.id = naula_memory_duplicate_text(reference.id);
-        added->import_name = naula_memory_duplicate_text(resolution.file.import_name);
         added->commit = naula_memory_duplicate_text(tip);
         added->reference.at = naula_memory_allocate(resolution.home_count * sizeof *added->reference.at);
         file->dependency_count++;
-        status = added->reference.id == NULL || added->import_name == NULL || added->commit == NULL ||
+        status = added->reference.id == NULL || added->commit == NULL ||
                          added->reference.at == NULL
                      ? NAULA_OUT_OF_MEMORY
                      : NAULA_OK;
@@ -77,7 +79,7 @@ static naula_status add_by_home(cli_context *context, naula_repo_file *file, con
         }
     }
     if (status == NAULA_OK) {
-        printf("add %s as %s at %s\n", reference.id, resolution.file.import_name, tip);
+        printf("add %s as %s at %s\n", reference.id, naula_repo_file_import_name(&resolution.file), tip);
     } else {
         cli_print_verdicts(&resolution);
     }
@@ -86,7 +88,10 @@ static naula_status add_by_home(cli_context *context, naula_repo_file *file, con
     return status;
 }
 
-/** A dependency by url, the warned form: its import name is the url's last segment, its commit the one its HEAD names. */
+/**
+ * A dependency by url, the warned form: naula reads no file from a url before checking it out, so its `path` is written,
+ * `siblings/<the url's last segment>`, and its commit is the one its HEAD names.
+ */
 static naula_status add_by_url(naula_repo_file *file, const char *url, naula_refusal *refusal) {
     const char *slash = strrchr(url, '/');
     size_t length = slash == NULL ? 0 : strlen(slash + 1);
@@ -107,7 +112,7 @@ static naula_status add_by_url(naula_repo_file *file, const char *url, naula_ref
         status = cli_remote_tip(url, NULL, tip, refusal);
     }
     if (status == NAULA_OK) {
-        status = refuse_present(file, NULL, url, import_name, refusal);
+        status = refuse_present(file, NULL, url, refusal);
     }
     naula_dependency *added = NULL;
     if (status == NAULA_OK) {
@@ -115,11 +120,11 @@ static naula_status add_by_url(naula_repo_file *file, const char *url, naula_ref
     }
     if (status == NAULA_OK) {
         added->reference.url = naula_memory_duplicate_text(url);
-        added->import_name = import_name;
-        import_name = NULL;
+        added->path = cli_format("siblings/%s", import_name);
         added->commit = naula_memory_duplicate_text(tip);
         file->dependency_count++;
-        status = added->reference.url == NULL || added->commit == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+        status = added->reference.url == NULL || added->path == NULL || added->commit == NULL ? NAULA_OUT_OF_MEMORY
+                                                                                               : NAULA_OK;
     }
     if (status == NAULA_OK) {
         printf("add %s at %s\nwarning url-dependency: a rename or move of it cannot be followed\n", url, tip);

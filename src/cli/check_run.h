@@ -6,6 +6,7 @@
 
 #include "check_internal.h"
 #include "cli.h"
+#include "naula/org.h"
 
 /** The versions the change adds, kept while the homes they propose are borrowed from them. */
 typedef struct version_list {
@@ -53,6 +54,8 @@ typedef struct check_run {
     check_naming_chain naming;
     check_account_orgs home_orgs;
     int home_orgs_read;
+    naula_home *derived;
+    size_t derived_count;
     check_findings findings;
 } check_run;
 
@@ -74,6 +77,27 @@ void check_collect_proposals(check_run *run);
 void check_read_orgs(check_run *run, cli_context *context);
 void check_missing_file(check_run *run);
 void check_run_release_base(check_run *run);
+
+/** The levels `--home`'s account climbs, its own org first, as the library's chain over `levels`; answers the count. */
+size_t check_home_chain(const check_run *run, const naula_org_declaration **levels, size_t capacity,
+                        naula_org_chain *chain);
+
+/** The homes the run judges the repo by: those its file states, else those its org derives. */
+const naula_home *check_homes_of(const check_run *run, size_t *count);
+
+/**
+ * The org of the place the change was pushed to, found from its host and never from the file's text, derives the
+ * repo's homes (spec 8.2.1): a file stating none is confirmed only where that org places it in the pushed place's
+ * account (`homes-underivable`, `home-not-placed`), and a file stating exactly those is noted `homes-derivable`, unless
+ * some version of its history states a home the list drops.
+ */
+void check_derived_homes(check_run *run);
+
+/**
+ * A rename keeps the import name (spec 7.1): one that changes the import name, which is `name` where the base leaves
+ * `importName` out, is `import-name-would-change`, with the line that keeps it.
+ */
+void check_import_name_kept(check_run *run);
 
 /** The id rules of spec 12.3 step 5; `context` NULL judges only what the clone's own history can. */
 void check_identity(check_run *run, cli_context *context);

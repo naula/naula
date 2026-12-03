@@ -4,6 +4,7 @@
 #include "cJSON.h"
 #include "naula/git.h"
 #include "naula/memory.h"
+#include "naula/org.h"
 #include "repo_file_internal.h"
 #include "sync_internal.h"
 
@@ -55,6 +56,24 @@ static naula_status copy_home(const naula_home *from, naula_home *to) {
     return NAULA_OK;
 }
 
+/** The declaring repo's homes: those its file states, else those its org's placements derive for it. */
+static naula_status take_declaring_homes(creation *run, naula_refusal *refusal) {
+    const naula_repo_file *declaring = &run->declaring.file;
+    naula_repo_file *file = &run->file;
+    if (declaring->home_count == 0) {
+        const naula_org_declaration *levels[] = {declaring->org};
+        naula_org_chain chain = {sizeof chain, levels, 1};
+        return naula_homes_derive(&chain, declaring->name, &file->homes, &file->home_count, refusal);
+    }
+    file->homes = naula_memory_allocate(declaring->home_count * sizeof *file->homes);
+    naula_status status = file->homes == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+    for (size_t index = 0; status == NAULA_OK && index < declaring->home_count; index++) {
+        status = copy_home(&declaring->homes[index], &file->homes[index]);
+        file->home_count++;
+    }
+    return status;
+}
+
 static naula_status make_file(creation *run, const char *name, naula_refusal *refusal) {
     const naula_org_declaration *org = run->declaring.file.org;
     const char *project = run->arguments->project;
@@ -75,14 +94,9 @@ static naula_status make_file(creation *run, const char *name, naula_refusal *re
     naula_repo_file *file = &run->file;
     file->format = 2;
     file->name = naula_memory_duplicate_text(name);
-    file->import_name = naula_memory_duplicate_text(name);
-    const naula_repo_file *declaring = &run->declaring.file;
-    file->homes = naula_memory_allocate(declaring->home_count * sizeof *file->homes);
-    naula_status status = file->name == NULL || file->import_name == NULL || file->homes == NULL ? NAULA_OUT_OF_MEMORY
-                                                                                                 : NAULA_OK;
-    for (size_t index = 0; status == NAULA_OK && index < declaring->home_count; index++) {
-        status = copy_home(&declaring->homes[index], &file->homes[index]);
-        file->home_count++;
+    naula_status status = file->name == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+    if (status == NAULA_OK) {
+        status = take_declaring_homes(run, refusal);
     }
     if (status == NAULA_OK && project != NULL) {
         file->metadata.topics = naula_memory_allocate(sizeof *file->metadata.topics);
@@ -199,10 +213,28 @@ static naula_status git_in_scratch(creation *run, const char *const *arguments, 
  * The first commit, made with git's plumbing in a bare repo in the cache so no working tree is written: it holds the
  * repo.json alone, and its hash is the repo's id.
  */
+/** Whether the new repo's homes are exactly those its org's placements give it, so its file need not state them. */
+static int homes_are_derivable(const creation *run) {
+    const naula_org_declaration *levels[] = {run->declaring.file.org};
+    naula_org_chain chain = {sizeof chain, levels, 1};
+    naula_home *derived = NULL;
+    size_t count = 0;
+    naula_refusal ignored = cli_fresh_refusal();
+    int same = naula_homes_derive(&chain, run->file.name, &derived, &count, &ignored) == NAULA_OK &&
+               naula_homes_equal(run->file.homes, run->file.home_count, derived, count);
+    naula_homes_release(derived, count);
+    return same;
+}
+
 static naula_status make_first_commit(creation *run, naula_refusal *refusal) {
     char *text = NULL;
     size_t length = 0;
-    naula_status status = naula_repo_file_write(&run->file, &text, &length);
+    naula_repo_file written = run->file;
+    if (homes_are_derivable(run)) {
+        written.homes = NULL;
+        written.home_count = 0;
+    }
+    naula_status status = naula_repo_file_write(&written, &text, &length);
     if (status != NAULA_OK) {
         return status;
     }

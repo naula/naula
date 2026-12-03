@@ -497,6 +497,73 @@ static void org_without_rules_gets_no_claude_file(void) {
     naula_layout_plan_release(&plan);
 }
 
+static naula_place handbook_place = {sizeof(naula_place), NAULA_HOME_PROVIDER, "github", NULL, 8, NULL, NULL};
+static naula_reference handbook_reference = {sizeof(naula_reference), "git:8888888888888888888888888888888888888888",
+                                             NULL, &handbook_place, 1};
+
+/** weivel's rules live in `handbook`, a repo of its own beside its declaring repo, homed in `account`. */
+static void rules_in_handbook(scenario *world, const char *account) {
+    world->orgs[1].rules_repo = &handbook_reference;
+    add_repo(world, repo_at(hex_of('8'), "handbook", account, NULL));
+}
+
+static void rules_import_through_another_repo_of_the_org(void) {
+    scenario world;
+    start_world(&world);
+    rules_in_handbook(&world, "weivel");
+    naula_layout_plan plan;
+    naula_refusal refusal;
+    CHECK(plan_world(&world, &plan, &refusal) == NAULA_OK);
+    CHECK(writes(&plan, ROOT "/weivel/CLAUDE.md", "@handbook/RULES.md\n"));
+    CHECK(find_report(&plan, "rules-repo-foreign", NULL) == NULL);
+    naula_layout_plan_release(&plan);
+}
+
+static void rules_repo_in_a_foreign_account_gets_no_claude_file(void) {
+    scenario world;
+    start_world(&world);
+    rules_in_handbook(&world, "spisor");
+    naula_layout_plan plan;
+    naula_refusal refusal;
+    CHECK(plan_world(&world, &plan, &refusal) == NAULA_OK);
+    CHECK(find_step(&plan, NAULA_WRITE_FILE, ROOT "/weivel/CLAUDE.md") == NULL);
+    CHECK(find_report(&plan, "rules-repo-foreign", ROOT "/weivel") != NULL);
+    CHECK(writes(&plan, ROOT "/spisor/CLAUDE.md", "@docs/RULES.md\n"));
+    naula_layout_plan_release(&plan);
+}
+
+static void one_repo_declaring_an_org_twice_with_other_rules_is_refused(void) {
+    scenario world;
+    start_world(&world);
+    rules_in_handbook(&world, "weivel");
+    world.orgs[world.org_count] = world.orgs[1];
+    world.orgs[world.org_count].rules_repo = NULL;
+    world.org_repositories[world.org_count++] = world.org_repositories[1];
+    naula_layout_plan plan;
+    naula_refusal refusal;
+    CHECK(plan_world(&world, &plan, &refusal) == NAULA_REFUSED);
+    CHECK(strcmp(refusal.code, "layout-input-invalid") == 0);
+    naula_layout_plan_release(&plan);
+    start_world(&world);
+    world.orgs[world.org_count] = world.orgs[1];
+    world.org_repositories[world.org_count++] = world.org_repositories[1];
+    CHECK(plan_world(&world, &plan, &refusal) == NAULA_OK);
+    naula_layout_plan_release(&plan);
+}
+
+static void a_rules_repo_homed_in_the_org_wins_over_a_copy_found_first(void) {
+    scenario world;
+    start_world(&world);
+    world.orgs[1].rules_repo = &handbook_reference;
+    add_repo(&world, repo_at(hex_of('8'), "handbook-copy", "spisor", NULL));
+    add_repo(&world, repo_at(hex_of('8'), "handbook", "weivel", NULL));
+    naula_layout_plan plan;
+    naula_refusal refusal;
+    plan_world(&world, &plan, &refusal);
+    CHECK(find_report(&plan, "rules-repo-foreign", NULL) == NULL);
+    naula_layout_plan_release(&plan);
+}
+
 static void a_listed_suborg_declaring_itself_takes_its_members_from_its_own_declaration(void) {
     scenario world;
     start_world(&world);
@@ -2382,6 +2449,10 @@ int main(void) {
     generates_one_import_line_per_org_with_rules();
     forebay_suborg_imports_through_its_parents_docs();
     org_without_rules_gets_no_claude_file();
+    rules_import_through_another_repo_of_the_org();
+    rules_repo_in_a_foreign_account_gets_no_claude_file();
+    one_repo_declaring_an_org_twice_with_other_rules_is_refused();
+    a_rules_repo_homed_in_the_org_wins_over_a_copy_found_first();
     a_listed_suborg_declaring_itself_takes_its_members_from_its_own_declaration();
     links_by_the_one_project_topic();
     links_at_the_org_top_with_no_project_topic();

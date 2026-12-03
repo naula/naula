@@ -134,6 +134,7 @@ naula_status repo_file_read_reference(const cJSON *object, const member_path *pa
 
 static naula_status read_reference_object(const cJSON *json, const member_path *path, naula_reference *reference,
                                           naula_refusal *refusal) {
+    reference->size = sizeof *reference;
     naula_status status = repo_file_check_schema_members(json, path, REPO_FILE_ORG_REFERENCE, refusal);
     if (status == NAULA_OK) {
         status = repo_file_read_reference(json, path, reference, refusal);
@@ -203,27 +204,115 @@ static naula_status read_account(const cJSON *json, const member_path *path, nau
     return NAULA_OK;
 }
 
+static const char *const PLACEMENT_FIX =
+    "name an account as { \"provider\" }, adding \"host\" off the provider's own host and \"account\" only where "
+    "it is not the org's name";
+
+/**
+ * An `accounts` entry, its `account` defaulting to the org's name: the entry is read with that name filled in, so it
+ * meets every rule a stated account does.
+ */
+static naula_status read_placement(const cJSON *json, const member_path *path, const char *org_name,
+                                   naula_home *account, naula_placement *placement, naula_refusal *refusal) {
+    placement->size = sizeof *placement;
+    account->size = sizeof *account;
+    naula_status status = repo_file_check_schema_members(json, path, REPO_FILE_PLACEMENT, refusal);
+    if (status != NAULA_OK) {
+        return status;
+    }
+    placement->account_stated = cJSON_GetObjectItemCaseSensitive(json, "account") != NULL;
+    if (placement->account_stated) {
+        return read_account(json, path, account, refusal);
+    }
+    cJSON *filled = cJSON_Duplicate(json, 1);
+    if (filled == NULL || cJSON_AddStringToObject(filled, "account", org_name) == NULL) {
+        cJSON_Delete(filled);
+        return NAULA_OUT_OF_MEMORY;
+    }
+    status = read_account(filled, path, account, refusal);
+    cJSON_Delete(filled);
+    return status;
+}
+
 static naula_status read_accounts(const cJSON *accounts, const member_path *path, naula_org_declaration *org,
                                   naula_refusal *refusal) {
     int count = cJSON_GetArraySize(accounts);
     if (!cJSON_IsArray(accounts)) {
-        return repo_file_refuse(refusal, path, "list the accounts as { \"provider\", \"account\" } objects",
-                                "is not a list");
+        return repo_file_refuse(refusal, path, PLACEMENT_FIX, "is not a list");
     }
     org->accounts = repo_file_allocate_array((size_t)count, sizeof *org->accounts);
-    if (count > 0 && org->accounts == NULL) {
+    org->placements = repo_file_allocate_array((size_t)count, sizeof *org->placements);
+    if (count > 0 && (org->accounts == NULL || org->placements == NULL)) {
         return NAULA_OUT_OF_MEMORY;
     }
     org->account_count = (size_t)count;
+    org->placement_count = (size_t)count;
     size_t index = 0;
     for (const cJSON *account = accounts->child; account != NULL; account = account->next, index++) {
         member_path account_path = member_path_index(path, index);
-        naula_status status = read_account(account, &account_path, &org->accounts[index], refusal);
+        org->placements[index].account_index = index;
+        naula_status status = read_placement(account, &account_path, org->name, &org->accounts[index],
+                                             &org->placements[index], refusal);
         if (status != NAULA_OK) {
             return status;
         }
     }
     return NAULA_OK;
+}
+
+static const char *const REGISTRY_FIX =
+    "name the npm scope and the maven group the org publishes under, for example \"@spisor\" and \"com.spisor\"";
+
+static naula_status read_org_registries(const cJSON *registries, const member_path *path, naula_org_declaration *org,
+                                        naula_refusal *refusal) {
+    naula_status status = repo_file_check_schema_members(registries, path, REPO_FILE_REGISTRIES, refusal);
+    if (status == NAULA_OK) {
+        status = repo_file_read_text(registries, path, "npm", repo_file_is_registry, REGISTRY_FIX, &org->registry_npm,
+                                     refusal);
+    }
+    if (status == NAULA_OK) {
+        status = repo_file_read_text(registries, path, "maven", repo_file_is_registry, REGISTRY_FIX,
+                                     &org->registry_maven, refusal);
+    }
+    return status;
+}
+
+static const char *const RULES_FIX =
+    "write the rules file's path inside this repo, for example \"RULES.md\", or { \"repo\": { \"id\", \"at\" }, "
+    "\"path\" } for a file in another repo of the org";
+
+static naula_status read_reference_object(const cJSON *json, const member_path *path, naula_reference *reference,
+                                          naula_refusal *refusal);
+
+static naula_status read_rules(const cJSON *rules, const member_path *path, naula_org_declaration *org,
+                               naula_refusal *refusal) {
+    if (cJSON_IsString(rules)) {
+        if (rules->valuestring == NULL || !repo_file_is_relative_path(rules->valuestring)) {
+            return repo_file_refuse(refusal, path, RULES_FIX, "is not a relative path");
+        }
+        org->rules = naula_memory_duplicate_text(rules->valuestring);
+        return org->rules == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+    }
+    naula_status status = repo_file_check_schema_members(rules, path, REPO_FILE_RULES_IN_REPO, refusal);
+    if (status == NAULA_OK) {
+        status = repo_file_require(rules, path, "repo", RULES_FIX, refusal);
+    }
+    if (status == NAULA_OK) {
+        status = repo_file_require(rules, path, "path", RULES_FIX, refusal);
+    }
+    if (status == NAULA_OK) {
+        status = repo_file_read_text(rules, path, "path", repo_file_is_relative_path, RULES_FIX, &org->rules, refusal);
+    }
+    if (status == NAULA_OK) {
+        org->rules_repo = repo_file_allocate_array(1, sizeof *org->rules_repo);
+        status = org->rules_repo == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+    }
+    if (status == NAULA_OK) {
+        member_path repo_path = member_path_child(path, "repo");
+        status = read_reference_object(cJSON_GetObjectItemCaseSensitive(rules, "repo"), &repo_path, org->rules_repo,
+                                       refusal);
+    }
+    return status;
 }
 
 static naula_status read_hold(const cJSON *hold, const member_path *path, naula_org_declaration *org,
@@ -455,9 +544,10 @@ naula_status repo_file_read_org(const cJSON *json, const member_path *path, cons
         status = read_optional(json, path, "accounts", read_accounts, org, refusal);
     }
     if (status == NAULA_OK) {
-        status = repo_file_read_text(json, path, "rules", repo_file_is_relative_path,
-                                     "write the rules file's path inside this repo, for example \"RULES.md\"",
-                                     &org->rules, refusal);
+        status = read_optional(json, path, "registries", read_org_registries, org, refusal);
+    }
+    if (status == NAULA_OK) {
+        status = read_optional(json, path, "rules", read_rules, org, refusal);
     }
     if (status == NAULA_OK) {
         status = read_optional(json, path, "projects", repo_file_read_projects, org, refusal);

@@ -466,6 +466,56 @@ static void helper_lets_a_push_that_drops_the_pending_move_through(void) {
 }
 
 /**
+ * naula's own shape: `app` of alpha was on format 1 and its adopting version names only gamma, where nothing exists
+ * yet; the root clones it through `naula::` while the move is pending. Then a further version from the old account,
+ * or with `drop` 1 one taking the move back to alpha, is pushed through the helper.
+ */
+static int push_beside_a_first_homes_move(int drop, char *checkout_out) {
+    char root[1024];
+    char hex[65];
+    char file[TEXT_SIZE];
+    char app[1024];
+    make_alpha_docs(NULL);
+    const char *files[] = {"repo.json", "{\"format\":1,\"importName\":\"app\"}\n", NULL};
+    make_repo("app", files);
+    path_in(app, "app");
+    git(app, "config", "receive.denyCurrentBranch", "updateInstead", NULL);
+    root_commit(app, hex);
+    homes_file(file, "app", "gamma", NULL, NULL);
+    commit_in(app, "repo.json", file);
+    serve(501, "alpha", "app", "app", NULL);
+    init_root(root);
+    char relative[128];
+    checkout_of(hex, relative, NULL);
+    snprintf(checkout_out, 1200, "%s/%s", root, relative);
+    if (drop) {
+        homes_file(file, "app", "alpha", NULL, NULL);
+        commit_in(checkout_out, "repo.json", file);
+    } else {
+        commit_in(checkout_out, "notes.txt", "more from the old account\n");
+    }
+    return git_through_helper(checkout_out, "push", "origin", "main", NULL);
+}
+
+static void helper_refuses_a_push_keeping_a_first_homes_move(void) {
+    start_case();
+    char checkout[1200];
+    int code = push_beside_a_first_homes_move(0, checkout);
+    expect_git(code, 0, "a further version from the old account");
+    expect_output("move-pending", 1, "the pending move is named");
+    expect_same_revision(checkout, "refs/heads/main", served(501)->path, "refs/heads/main", 0,
+                         "nothing further was published from alpha");
+}
+
+static void helper_lets_a_push_dropping_a_first_homes_move_through(void) {
+    start_case();
+    char checkout[1200];
+    int code = push_beside_a_first_homes_move(1, checkout);
+    expect_git(code, 1, "a version taking the move back");
+    expect_same_revision(checkout, "refs/heads/main", served(501)->path, "refs/heads/main", 1, "alpha has it");
+}
+
+/**
  * A copy of the app in mallory's account, holding the app's history plus a version listing itself, is named in the
  * remote's `naula-at` beside the app's own home: the clone still comes from the home admitted at the true tip.
  */
@@ -516,6 +566,8 @@ static const test_entry tests[] = {
      helper_push_refuses_while_a_home_holds_a_commit_the_branch_lacks},
     {"an_unheard_home_warns_and_never_blocks_a_push", an_unheard_home_warns_and_never_blocks_a_push},
     {"helper_refuses_only_a_push_that_keeps_the_pending_move", helper_refuses_only_a_push_that_keeps_the_pending_move},
+    {"helper_refuses_a_push_keeping_a_first_homes_move", helper_refuses_a_push_keeping_a_first_homes_move},
+    {"helper_lets_a_push_dropping_a_first_homes_move_through", helper_lets_a_push_dropping_a_first_homes_move_through},
     {"helper_lets_a_push_that_drops_the_pending_move_through", helper_lets_a_push_that_drops_the_pending_move_through},
     {"clone_never_serves_from_a_copy_its_at_names", clone_never_serves_from_a_copy_its_at_names},
 };

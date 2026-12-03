@@ -95,6 +95,9 @@ static naula_status collect_verdicts(const resolver *subject, naula_resolution *
         verdict->admitted = home->admitted;
         snprintf(verdict->code, sizeof verdict->code, "%s", home->code);
         snprintf(verdict->detail, sizeof verdict->detail, "%s", home->detail);
+        if (strcmp(home->code, "move-pending") == 0 && home->pending_account != NULL) {
+            snprintf(verdict->moves_to, sizeof verdict->moves_to, "%s", home->pending_account);
+        }
     }
     return NAULA_OK;
 }

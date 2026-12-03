@@ -47,7 +47,9 @@ typedef enum naula_trust_start {
  * `unverifiable`, `number-changed`, `number-disputed` or `home-unheard`. `number-disputed` marks a stated account the
  * records its `at` grew from hold different numbers for, none of which the session's `accept_number` took. A home
  * known only by the account a version states it under, whose number was never learned, has `number` 0 and names the
- * account in `detail`. First shape ends at `detail`.
+ * account in `detail`. `moves_to` names the account a `move-pending` home moves to, empty otherwise; read it only
+ * when `size` covers it. First shape ends at `detail`. An array the library allocates, as `resolution->verdicts`,
+ * grows only with a pin bump: an element's `size` does not make it readable by a build that knows a smaller one.
  */
 typedef struct naula_verdict {
     uint32_t size;
@@ -55,6 +57,7 @@ typedef struct naula_verdict {
     int admitted;
     char code[64];
     char detail[256];
+    char moves_to[256];
 } naula_verdict;
 
 /**

@@ -260,14 +260,14 @@ static void write_metadata(container *into, const naula_metadata *metadata) {
     }
 }
 
-static void write_registries(container *into, const naula_repo_file *file) {
-    if (file->registry_npm == NULL && file->registry_maven == NULL) {
+static void write_registries(container *into, const char *npm, const char *maven) {
+    if (npm == NULL && maven == NULL) {
         return;
     }
     next_key(into, "registries");
     container object = open_container(into->builder, into->level + 1, '{');
-    write_text_member(&object, "npm", file->registry_npm);
-    write_text_member(&object, "maven", file->registry_maven);
+    write_text_member(&object, "npm", npm);
+    write_text_member(&object, "maven", maven);
     close_container(&object);
 }
 
@@ -282,7 +282,6 @@ static void write_dependencies(container *into, const naula_repo_file *file) {
         next_entry(&list);
         container object = open_container(into->builder, into->level + 2, '{');
         write_reference_members(&object, &dependency->reference);
-        write_text_member(&object, "importName", dependency->import_name);
         write_text_member(&object, "commit", dependency->commit);
         write_text_member(&object, "path", dependency->path);
         close_container(&object);
@@ -386,6 +385,42 @@ static void write_incoming(container *into, const naula_org_declaration *org) {
     close_container(&list);
 }
 
+/** An entry's `account` is written only where the file stated it, so a defaulted one stays unwritten. */
+static void write_accounts(container *into, const naula_org_declaration *org) {
+    if (org->account_count == 0) {
+        return;
+    }
+    size_t placement_count = 0;
+    const naula_placement *placements = naula_org_placements(org, &placement_count);
+    next_key(into, "accounts");
+    container list = open_container(into->builder, into->level + 1, '[');
+    for (size_t index = 0; index < org->account_count; index++) {
+        const naula_home *account = &org->accounts[index];
+        int stated = index >= placement_count || placements[index].account_stated;
+        next_entry(&list);
+        container object = open_container(into->builder, into->level + 2, '{');
+        write_text_member(&object, REPO_FILE_HOME_PROVIDER, account->provider);
+        write_text_member(&object, REPO_FILE_HOME_HOST, account->host);
+        write_text_member(&object, REPO_FILE_HOME_ACCOUNT, stated ? account->account : NULL);
+        close_container(&object);
+    }
+    close_container(&list);
+}
+
+static void write_rules(container *into, const naula_org_declaration *org) {
+    const naula_reference *repo = naula_org_rules_repo(org);
+    if (repo == NULL) {
+        write_text_member(into, "rules", org->rules);
+        return;
+    }
+    next_key(into, "rules");
+    container object = open_container(into->builder, into->level + 1, '{');
+    next_key(&object, "repo");
+    write_reference(into->builder, into->level + 2, repo);
+    write_text_member(&object, "path", org->rules);
+    close_container(&object);
+}
+
 static void write_org(text_builder *builder, int level, const naula_org_declaration *org, int is_suborg) {
     container object = open_container(builder, level, '{');
     if (!is_suborg) {
@@ -395,8 +430,9 @@ static void write_org(text_builder *builder, int level, const naula_org_declarat
         next_key(&object, "parent");
         write_reference(builder, level + 1, org->parent);
     }
-    write_homes(&object, "accounts", org->accounts, org->account_count);
-    write_text_member(&object, "rules", org->rules);
+    write_accounts(&object, org);
+    write_registries(&object, naula_org_registry_npm(org), naula_org_registry_maven(org));
+    write_rules(&object, org);
     write_projects(&object, org);
     write_naming(&object, naula_org_naming(org));
     write_text_member(&object, "adoption", naula_org_adoption_required(org) ? "required" : NULL);
@@ -432,7 +468,7 @@ static void write_file(text_builder *builder, const naula_repo_file *file) {
     write_homes(&object, "homes", file->homes, file->home_count);
     write_text_member(&object, "id", file->id);
     write_metadata(&object, &file->metadata);
-    write_registries(&object, file);
+    write_registries(&object, file->registry_npm, file->registry_maven);
     write_dependencies(&object, file);
     if (file->org != NULL) {
         next_key(&object, "org");

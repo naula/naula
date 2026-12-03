@@ -662,6 +662,137 @@ static void a_pending_move_keeps_its_home_admitted_until_it_lands(void) {
     naula_resolution_release(&resolution);
 }
 
+/**
+ * naula's own shape: no version before the adoption states `homes`, and the adopting version names only `gamma`,
+ * where no repo exists yet. The home the reader reached through its own `at` pairs with it, `move-pending`, for a
+ * reader meeting the repo first at that tip and for one whose record holds the tip before it.
+ */
+static void a_first_homes_version_moving_to_a_new_account_keeps_the_at_home_pending(void) {
+    char cache[512];
+    char fresh[512];
+    fake_cache_folder("custody-first-move", cache, sizeof cache);
+    fake_cache_folder("custody-first-move-fresh", fresh, sizeof fresh);
+    fake_forge_reset();
+    const char *first = fake_grow("first", fake_root(), "{\"format\":1,\"importName\":\"lib\"}\n");
+    fake_repo *moving = fake_add_repo(NULL, 1, "alpha", NAME, first);
+    resolve_and_expect(cache, "forge:1", NULL, first);
+    const char *adopts = fake_grow("adopts", first, fake_repo_file(NAME, GAMMA, NULL));
+    moving->development = adopts;
+    naula_resolution resolution;
+    naula_refusal refusal;
+    CHECK(resolve_at(cache, "forge:1", NULL, &resolution, &refusal) == NAULA_OK);
+    CHECK(tip_is(&resolution, adopts));
+    CHECK(verdict_is(&resolution, 1, "move-pending", 1));
+    naula_resolution_release(&resolution);
+    CHECK(resolve_at(fresh, "forge:1", NULL, &resolution, &refusal) == NAULA_OK);
+    CHECK(tip_is(&resolution, adopts));
+    CHECK(verdict_is(&resolution, 1, "move-pending", 1));
+    const naula_verdict *moving_verdict = verdict_for(&resolution, 1);
+    CHECK(moving_verdict != NULL && strcmp(moving_verdict->moves_to, "gamma") == 0);
+    naula_resolution_release(&resolution);
+}
+
+/**
+ * alpha and beta are admitted at `first`; beta alone serves a version naming only an empty gamma. A version may move
+ * its publisher only, and that version pairs gamma with alpha, so beta's version is not taken.
+ */
+static void an_admitted_home_moves_only_itself(void) {
+    char cache[512];
+    fake_cache_folder("custody-moves-only-itself", cache, sizeof cache);
+    fake_forge_reset();
+    const char *first = fake_grow("first", fake_root(), fake_repo_file(NAME, ALPHA "," BETA, NULL));
+    fake_add_repo(NULL, 1, "alpha", NAME, first);
+    fake_repo *beta = fake_add_repo(NULL, 2, "beta", NAME, first);
+    resolve_and_expect(cache, "forge:1", NULL, first);
+    beta->development = fake_grow("hijack", first, fake_repo_file(NAME, GAMMA, NULL));
+    naula_resolution resolution;
+    naula_refusal refusal;
+    CHECK(resolve_at(cache, "forge:1", NULL, &resolution, &refusal) == NAULA_OK);
+    CHECK(tip_is(&resolution, first));
+    CHECK(verdict_is(&resolution, 2, "copy-of", 0));
+    CHECK(verdict_is(&resolution, 1, "admitted", 1));
+    const naula_verdict *alpha_verdict = verdict_for(&resolution, 1);
+    CHECK(alpha_verdict != NULL && alpha_verdict->moves_to[0] == 0);
+    naula_resolution_release(&resolution);
+}
+
+/** The original named in `at` cannot be heard, the copy publishes an adoption naming empty gamma: nothing pairs. */
+static void an_unheard_at_home_keeps_a_copy_from_pairing(void) {
+    char cache[512];
+    fake_cache_folder("custody-unheard-at-home", cache, sizeof cache);
+    fake_forge_reset();
+    const char *first = fake_grow("first", fake_root(), "{\"format\":1,\"importName\":\"lib\"}\n");
+    fake_repo *original = fake_add_repo(NULL, 1, "alpha", NAME, first);
+    fake_repo *copy = fake_add_repo(NULL, 9, "mallory", NAME, first);
+    resolve_and_expect(cache, "forge:1", "forge:9", first);
+    copy->development = fake_grow("adopts", first, fake_repo_file(NAME, GAMMA, NULL));
+    original->times_out = 1;
+    naula_resolution resolution;
+    naula_refusal refusal;
+    resolve_at(cache, "forge:1", "forge:9", &resolution, &refusal);
+    CHECK(!has_home(&resolution, 9));
+    const naula_verdict *copied = verdict_for(&resolution, 9);
+    CHECK(copied == NULL || strcmp(copied->code, "move-pending") != 0);
+    naula_resolution_release(&resolution);
+}
+
+/** The transfer lands: the stated account serves the repo, so it is admitted as stated and the pairing ends. */
+static void a_first_homes_move_ends_once_the_transfer_lands(void) {
+    char cache[512];
+    fake_cache_folder("custody-first-move-lands", cache, sizeof cache);
+    fake_forge_reset();
+    const char *first = fake_grow("first", fake_root(), "{\"format\":1,\"importName\":\"lib\"}\n");
+    const char *adopts = fake_grow("adopts", first, fake_repo_file(NAME, GAMMA, NULL));
+    fake_repo *moving = fake_add_repo(NULL, 1, "alpha", NAME, adopts);
+    resolve_and_expect(cache, "forge:1", NULL, adopts);
+    moving->account = "gamma";
+    naula_resolution resolution;
+    naula_refusal refusal;
+    CHECK(resolve_at(cache, "forge:1", NULL, &resolution, &refusal) == NAULA_OK);
+    CHECK(tip_is(&resolution, adopts));
+    CHECK(verdict_is(&resolution, 1, "admitted", 1));
+    naula_resolution_release(&resolution);
+}
+
+/**
+ * A copy the reader also named in `at` adopts on top of the original's history and names `gamma`, an account it does
+ * not hold: it stays a copy, and the move is never paired with the original's home, which never asked for it.
+ */
+static void a_copy_adopting_and_naming_an_account_it_does_not_hold_is_a_copy(void) {
+    char cache[512];
+    fake_cache_folder("custody-first-move-copy", cache, sizeof cache);
+    fake_forge_reset();
+    const char *first = fake_grow("first", fake_root(), "{\"format\":1,\"importName\":\"lib\"}\n");
+    fake_add_repo(NULL, 1, "alpha", NAME, first);
+    resolve_and_expect(cache, "forge:1", NULL, first);
+    const char *adopts = fake_grow("adopts", first, fake_repo_file(NAME, GAMMA, NULL));
+    fake_add_repo(NULL, 9, "mallory", NAME, adopts);
+    naula_resolution resolution;
+    naula_refusal refusal;
+    resolve_at(cache, "forge:1", "forge:9", &resolution, &refusal);
+    CHECK(verdict_is(&resolution, 9, "copy-of", 0));
+    CHECK(!has_home(&resolution, 9));
+    const naula_verdict *original = verdict_for(&resolution, 1);
+    CHECK(original == NULL || strcmp(original->code, "move-pending") != 0);
+    CHECK(!has_home(&resolution, 1) || strcmp(resolution.true_tip, first) == 0);
+    naula_resolution_release(&resolution);
+}
+
+/** A stated account that already holds another repo of that name is no pending move, so nothing pairs with it. */
+static void a_stated_account_serving_another_repo_is_no_pending_move(void) {
+    char cache[512];
+    fake_cache_folder("custody-first-move-taken", cache, sizeof cache);
+    fake_forge_reset();
+    const char *first = fake_grow("first", fake_root(), "{\"format\":1,\"importName\":\"lib\"}\n");
+    const char *adopts = fake_grow("adopts", first, fake_repo_file(NAME, GAMMA, NULL));
+    fake_add_repo(NULL, 1, "alpha", NAME, adopts);
+    fake_add_repo(NULL, 5, "gamma", NAME, fake_grow("other", NULL, fake_repo_file(NAME, GAMMA, NULL)));
+    naula_resolution resolution;
+    naula_refusal refusal;
+    CHECK(resolve_at(cache, "forge:1", NULL, &resolution, &refusal) != NAULA_OK || !has_home(&resolution, 1));
+    naula_resolution_release(&resolution);
+}
+
 static void an_unaccepted_org_rename_leaves_every_derived_home_where_it_is(void) {
     char cache[512];
     fake_cache_folder("custody-org-rename", cache, sizeof cache);
@@ -710,6 +841,12 @@ int main(void) {
     a_rewrite_every_live_home_serves_asks_accept_rewrite();
     a_refused_rewrite_fails_closed();
     a_pending_move_keeps_its_home_admitted_until_it_lands();
+    a_first_homes_version_moving_to_a_new_account_keeps_the_at_home_pending();
+    a_first_homes_move_ends_once_the_transfer_lands();
+    an_admitted_home_moves_only_itself();
+    an_unheard_at_home_keeps_a_copy_from_pairing();
+    a_copy_adopting_and_naming_an_account_it_does_not_hold_is_a_copy();
+    a_stated_account_serving_another_repo_is_no_pending_move();
     an_unaccepted_org_rename_leaves_every_derived_home_where_it_is();
     naula_providers_close(registry);
     return check_summary("custody_test");

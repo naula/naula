@@ -1,0 +1,10 @@
+{
+  "format": 2,
+  "name": "claude-code-proxy",
+  "homes": [
+    {
+      "provider": "github",
+      "account": "forebay"
+    }
+  ]
+}

@@ -776,8 +776,70 @@ static naula_status try_hinted_serving(reconciler *subject, const home_hint *hin
                                                                                                   : NAULA_OK;
 }
 
+static int file_lists(const naula_repo_file *file, const char *word, const char *host, const char *account);
+
 /**
- * The first home of the local file found holding this repo, else a hinted home of an account the checkout's history
+ * A place of the checkout's own `remote.origin.naula-at`, the `at` naula cloned it with, taken as the serving home
+ * once it holds the id under an account the local file no longer states and a run may write to: the reader's own
+ * trust anchor, which finds a repo whose every `homes` version names only an account it has not moved into yet
+ * (spec 7.2). A place under an account the file still states is found by the file's homes or not at all.
+ */
+static naula_status try_at_serving(reconciler *subject, const naula_repo_file *local, int *located,
+                                   naula_refusal *refusal) {
+    *located = 0;
+    const char *list[] = {"config", "--get-all", "remote.origin.naula-at", NULL};
+    char *output = NULL;
+    naula_refusal ignored = fresh_refusal();
+    if (git_output(subject->repository, list, &output, &ignored) != NAULA_OK) {
+        return NAULA_OK;
+    }
+    naula_status status = NAULA_OK;
+    for (char *line = output; status == NAULA_OK && !*located && line != NULL && *line != 0;) {
+        char *end = strchr(line, 10);
+        if (end != NULL) {
+            *end = 0;
+        }
+        line[strcspn(line, "\r")] = 0;
+        naula_place place;
+        memset(&place, 0, sizeof place);
+        place.size = sizeof place;
+        const naula_provider *provider = NULL;
+        if (naula_place_parse(line, &place, NULL) == NAULA_OK && place.kind == NAULA_HOME_PROVIDER && place.number != 0) {
+            provider = naula_providers_find(subject->session->providers, place.provider, NULL);
+        }
+        int ours = 0;
+        if (provider != NULL) {
+            status = examine(subject, provider, place.provider, place.host, place.number, &subject->serving, &ours,
+                             refusal);
+            const char *account = status == NAULA_OK && ours ? subject->serving.repository.account : NULL;
+            int moving_away = account != NULL && !file_lists(local, place.provider, place.host, account) &&
+                              account_is_allowed(subject, place.provider, place.host, account);
+            if (status == NAULA_NOT_FOUND || (status == NAULA_OK && !moving_away)) {
+                release_found(&subject->serving);
+                status = NAULA_OK;
+            } else if (status != NAULA_OK) {
+                release_found(&subject->serving);
+                status = refuse_unheard(place.provider, line, status, refusal);
+            } else {
+                *located = 1;
+                subject->serving_provider = provider;
+                subject->serving_word = naula_memory_duplicate_text(place.provider);
+                subject->serving_host = copy_or_null(place.host);
+                status = subject->serving_word == NULL || (place.host != NULL && subject->serving_host == NULL)
+                             ? NAULA_OUT_OF_MEMORY
+                             : NAULA_OK;
+            }
+        }
+        naula_place_release(&place);
+        line = end == NULL ? NULL : end + 1;
+    }
+    naula_memory_release(output);
+    return status;
+}
+
+/**
+ * The first home of the local file found holding this repo, else a place of the checkout's own `naula-at`, else a
+ * hinted home of an account the checkout's history
  * listed and a run may write to, since a checkout not pulled since a transfer still names the old account. A hint for
  * any other account is never a serving home (`serving-unproven`): the file it serves would steer every write, and an
  * account the history listed once and dropped since proves nothing on its own.
@@ -790,6 +852,9 @@ static naula_status find_serving(reconciler *subject, const naula_repo_file *loc
         if (home->kind == NAULA_HOME_PROVIDER) {
             status = try_serving(subject, home->provider, home->host, home->account, &located, refusal);
         }
+    }
+    if (status == NAULA_OK && !located) {
+        status = try_at_serving(subject, local, &located, refusal);
     }
     size_t unproven = 0;
     for (size_t index = 0; status == NAULA_OK && !located && index < subject->hint_count; index++) {
@@ -1005,6 +1070,39 @@ static naula_status locate_transferred(reconciler *subject, planned_home *home, 
     return NAULA_OK;
 }
 
+/**
+ * A home custody keeps admitted as `move-pending` toward this account, of the same provider and host: where a transfer
+ * starts when no version of the file ever listed the account it moves from, as when a repo adopts and moves in one
+ * version (spec 7.2). Only custody's verdict names it, never the file or a hint.
+ */
+static naula_status locate_pending_move(reconciler *subject, planned_home *home, size_t index, int *located,
+                                        naula_refusal *refusal) {
+    const naula_home *wanted = home->wanted;
+    for (size_t entry = 0; entry < subject->resolution.verdict_count && !*located; entry++) {
+        const naula_verdict *verdict = &subject->resolution.verdicts[entry];
+        if (verdict->home.kind != NAULA_HOME_PROVIDER || strcmp(verdict->code, "move-pending") != 0 ||
+            !same_text(verdict->moves_to, wanted->account) ||
+            strcmp(verdict->home.provider, wanted->provider) != 0 || !same_text(verdict->home.host, wanted->host) ||
+            number_is_planned(subject, verdict->home.number, wanted->provider, index)) {
+            continue;
+        }
+        int ours = 0;
+        naula_status status = examine(subject, home->provider, wanted->provider, wanted->host, verdict->home.number,
+                                      &home->found, &ours, refusal);
+        if (status != NAULA_OK && status != NAULA_NOT_FOUND) {
+            return refuse_unheard(wanted->provider, wanted->account, status, refusal);
+        }
+        if (status == NAULA_OK && ours && home->found.repository.account != NULL &&
+            !same_text(home->found.repository.account, wanted->account)) {
+            home->old_account = naula_memory_duplicate_text(home->found.repository.account);
+            *located = 1;
+            return home->old_account == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+        }
+        release_found(&home->found);
+    }
+    return NAULA_OK;
+}
+
 static naula_status plan_homes(reconciler *subject, naula_refusal *refusal) {
     subject->planned = naula_memory_allocate((subject->file.home_count + 1) * sizeof *subject->planned);
     if (subject->planned == NULL) {
@@ -1037,6 +1135,12 @@ static naula_status plan_homes(reconciler *subject, naula_refusal *refusal) {
         }
         if (!located) {
             status = locate_transferred(subject, home, subject->planned_count - 1, &located, refusal);
+            if (status != NAULA_OK) {
+                return status;
+            }
+        }
+        if (!located) {
+            status = locate_pending_move(subject, home, subject->planned_count - 1, &located, refusal);
             if (status != NAULA_OK) {
                 return status;
             }

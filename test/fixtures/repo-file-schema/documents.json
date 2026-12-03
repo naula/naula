@@ -88,8 +88,8 @@
     }
   },
   {
-    "name": "no importName",
-    "accepted": false,
+    "name": "no importName, which means the name",
+    "accepted": true,
     "document": {
       "format": 2,
       "name": "a",
@@ -750,7 +750,6 @@
           "at": [
             "github:1"
           ],
-          "importName": "libs",
           "commit": "dd92836cca7c292258635112ecfe1acb7b4f6ecd"
         }
       ]
@@ -791,7 +790,6 @@
           "at": [
             "github:1"
           ],
-          "importName": "libs",
           "commit": "dd92836cca7c292258635112ecfe1acb7b4f6ecd",
           "url": "https://x/y"
         }
@@ -813,7 +811,6 @@
       ],
       "dependencies": [
         {
-          "importName": "libs",
           "commit": "dd92836cca7c292258635112ecfe1acb7b4f6ecd"
         }
       ]
@@ -835,7 +832,6 @@
       "dependencies": [
         {
           "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
-          "importName": "libs",
           "commit": "dd92836cca7c292258635112ecfe1acb7b4f6ecd"
         }
       ]
@@ -859,7 +855,6 @@
           "at": [
             "github:1"
           ],
-          "importName": "libs",
           "commit": "dd92836cca7c292258635112ecfe1acb7b4f6ecd",
           "url": "https://x/y"
         }
@@ -881,7 +876,6 @@
       ],
       "dependencies": [
         {
-          "importName": "libs",
           "commit": "dd92836cca7c292258635112ecfe1acb7b4f6ecd",
           "url": "https://x/y"
         }
@@ -907,7 +901,6 @@
           "at": [
             "github:1"
           ],
-          "importName": "libs",
           "commit": "dd92836cca7c292258635112ecfe1acb7b4f6ecd"
         }
       ]
@@ -929,7 +922,6 @@
       "dependencies": [
         {
           "id": "local:x",
-          "importName": "libs",
           "commit": "dd92836cca7c292258635112ecfe1acb7b4f6ecd"
         }
       ]
@@ -952,7 +944,6 @@
         {
           "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
           "at": [],
-          "importName": "libs",
           "commit": "dd92836cca7c292258635112ecfe1acb7b4f6ecd"
         }
       ]
@@ -977,7 +968,6 @@
           "at": [
             "github:0"
           ],
-          "importName": "libs",
           "commit": "dd92836cca7c292258635112ecfe1acb7b4f6ecd"
         }
       ]
@@ -1005,7 +995,6 @@
             "web:naula.dev",
             "https://x/y"
           ],
-          "importName": "libs",
           "commit": "dd92836cca7c292258635112ecfe1acb7b4f6ecd"
         }
       ]
@@ -1029,15 +1018,14 @@
           "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
           "at": [
             "github:1"
-          ],
-          "importName": "libs"
+          ]
         }
       ]
     }
   },
   {
-    "name": "a dependency with no importName",
-    "accepted": false,
+    "name": "a dependency naming no importName, read from its own file",
+    "accepted": true,
     "document": {
       "format": 2,
       "name": "a",
@@ -1078,7 +1066,6 @@
           "at": [
             "github:1"
           ],
-          "importName": "libs",
           "commit": "dd92836cca7c"
         }
       ]
@@ -1103,7 +1090,6 @@
           "at": [
             "github:1"
           ],
-          "importName": "libs",
           "commit": "dd92836cca7c292258635112ecfe1acb7b4f6ecd",
           "path": "../x"
         }
@@ -1129,7 +1115,6 @@
           "at": [
             "github:1"
           ],
-          "importName": "libs",
           "commit": "dd92836cca7c292258635112ecfe1acb7b4f6ecd",
           "path": "a/.GIT/x"
         }
@@ -1155,7 +1140,6 @@
           "at": [
             "github:1"
           ],
-          "importName": "libs",
           "commit": "dd92836cca7c292258635112ecfe1acb7b4f6ecd",
           "path": "a/nul.txt"
         }
@@ -1181,7 +1165,6 @@
           "at": [
             "github:1"
           ],
-          "importName": "libs",
           "commit": "dd92836cca7c292258635112ecfe1acb7b4f6ecd",
           "path": ".daukle"
         }
@@ -1207,7 +1190,6 @@
           "at": [
             "github:1"
           ],
-          "importName": "libs",
           "commit": "dd92836cca7c292258635112ecfe1acb7b4f6ecd",
           "sha256": "x"
         }
@@ -1233,7 +1215,6 @@
           "at": [
             "github:1"
           ],
-          "importName": "libs",
           "commit": "dd92836cca7c292258635112ecfe1acb7b4f6ecd"
         }
       ]
@@ -1258,7 +1239,6 @@
           "at": [
             "github:1"
           ],
-          "importName": "libs",
           "commit": "dd92836cca7c292258635112ecfe1acb7b4f6ecd"
         }
       ]
@@ -3304,6 +3284,258 @@
           }
         ]
       }
+    }
+  },
+  {
+    "name": "a dependency stating importName",
+    "accepted": false,
+    "document": {
+      "format": 2,
+      "name": "a",
+      "dependencies": [
+        {
+          "id": "git:0d62d7fd7ac5127a0ad5613bd9fa3643acb3cb39",
+          "at": [
+            "github:1"
+          ],
+          "importName": "b",
+          "commit": "0d62d7fd7ac5127a0ad5613bd9fa3643acb3cb39"
+        }
+      ]
+    }
+  },
+  {
+    "name": "a file with no homes, placed by its org",
+    "accepted": true,
+    "document": {
+      "format": 2,
+      "name": "a"
+    }
+  },
+  {
+    "name": "an org account left to the org name",
+    "accepted": true,
+    "document": {
+      "format": 2,
+      "name": "a",
+      "org": {
+        "name": "x",
+        "accounts": [
+          {
+            "provider": "github"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "an org account with no provider",
+    "accepted": false,
+    "document": {
+      "format": 2,
+      "name": "a",
+      "org": {
+        "name": "x",
+        "accounts": [
+          {
+            "account": "x"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "an org account by domain",
+    "accepted": false,
+    "document": {
+      "format": 2,
+      "name": "a",
+      "org": {
+        "name": "x",
+        "accounts": [
+          {
+            "provider": "github",
+            "domain": "x.dev"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "an org account out of shape",
+    "accepted": false,
+    "document": {
+      "format": 2,
+      "name": "a",
+      "org": {
+        "name": "x",
+        "accounts": [
+          {
+            "provider": "github",
+            "account": ".."
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "org registries",
+    "accepted": true,
+    "document": {
+      "format": 2,
+      "name": "a",
+      "org": {
+        "name": "x",
+        "registries": {
+          "npm": "@x",
+          "maven": "com.x"
+        },
+        "suborgs": {
+          "y": {
+            "registries": {
+              "npm": "@y"
+            }
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "an org registry naula does not know",
+    "accepted": false,
+    "document": {
+      "format": 2,
+      "name": "a",
+      "org": {
+        "name": "x",
+        "registries": {
+          "pypi": "x"
+        }
+      }
+    }
+  },
+  {
+    "name": "rules in another repo",
+    "accepted": true,
+    "document": {
+      "format": 2,
+      "name": "a",
+      "org": {
+        "name": "x",
+        "rules": {
+          "repo": {
+            "id": "git:0d62d7fd7ac5127a0ad5613bd9fa3643acb3cb39",
+            "at": [
+              "github:1"
+            ]
+          },
+          "path": "RULES.md"
+        },
+        "suborgs": {
+          "y": {
+            "rules": {
+              "repo": {
+                "url": "https://github.com/x/docs"
+              },
+              "path": "y/CLAUDE.md"
+            }
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "rules in another repo with no path",
+    "accepted": false,
+    "document": {
+      "format": 2,
+      "name": "a",
+      "org": {
+        "name": "x",
+        "rules": {
+          "repo": {
+            "id": "git:0d62d7fd7ac5127a0ad5613bd9fa3643acb3cb39",
+            "at": [
+              "github:1"
+            ]
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "rules in a local repo",
+    "accepted": false,
+    "document": {
+      "format": 2,
+      "name": "a",
+      "org": {
+        "name": "x",
+        "rules": {
+          "repo": {
+            "id": "local:x"
+          },
+          "path": "RULES.md"
+        }
+      }
+    }
+  },
+  {
+    "name": "rules in another repo with a member naula does not know",
+    "accepted": false,
+    "document": {
+      "format": 2,
+      "name": "a",
+      "org": {
+        "name": "x",
+        "rules": {
+          "repo": {
+            "id": "git:0d62d7fd7ac5127a0ad5613bd9fa3643acb3cb39",
+            "at": [
+              "github:1"
+            ]
+          },
+          "path": "RULES.md",
+          "branch": "main"
+        }
+      }
+    }
+  },
+  {
+    "name": "rules as a path out of the repo",
+    "accepted": false,
+    "document": {
+      "format": 2,
+      "name": "a",
+      "org": {
+        "name": "x",
+        "rules": "../RULES.md"
+      }
+    }
+  },
+  {
+    "name": "a name that is no import name, with importName left out",
+    "accepted": false,
+    "document": {
+      "format": 2,
+      "name": "Foo_Bar"
+    }
+  },
+  {
+    "name": "a name that is no import name, beside its importName",
+    "accepted": true,
+    "document": {
+      "format": 2,
+      "name": "Foo_Bar",
+      "importName": "foo-bar"
+    }
+  },
+  {
+    "name": "a dotted lowercase name standing for its import name",
+    "accepted": true,
+    "document": {
+      "format": 2,
+      "name": "api.http"
     }
   }
 ]

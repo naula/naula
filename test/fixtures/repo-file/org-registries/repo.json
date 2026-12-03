@@ -1,0 +1,28 @@
+{
+  "format": 2,
+  "name": "docs",
+  "org": {
+    "name": "spisor",
+    "accounts": [
+      {
+        "provider": "github"
+      }
+    ],
+    "registries": {
+      "npm": "@spisor",
+      "maven": "com.spisor"
+    },
+    "suborgs": {
+      "forebay": {
+        "accounts": [
+          {
+            "provider": "github"
+          }
+        ],
+        "registries": {
+          "npm": "@forebay"
+        }
+      }
+    }
+  }
+}

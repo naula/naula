@@ -141,16 +141,19 @@ static void check_url_forms(check_run *run) {
         if (dependency->reference.url != NULL) {
             check_add(&run->findings, CHECK_WARNING, "url-dependency", "name the dependency by its id and at",
                       "dependencies[%zu] (%s) names the url %s, which a rename cannot follow", index,
-                      dependency->import_name, dependency->reference.url);
+                      cli_dependency_label(dependency), dependency->reference.url);
         }
     }
 }
 
-static size_t collect_accounts(const naula_repo_file *file, const char **accounts) {
+static size_t collect_accounts(const check_run *run, const char **accounts) {
+    const naula_repo_file *file = &run->file;
     size_t count = 0;
-    for (size_t index = 0; index < file->home_count && count < ACCOUNT_LIMIT; index++) {
-        if (file->homes[index].kind == NAULA_HOME_PROVIDER) {
-            accounts[count++] = file->homes[index].account;
+    size_t home_count = 0;
+    const naula_home *homes = check_homes_of(run, &home_count);
+    for (size_t index = 0; index < home_count && count < ACCOUNT_LIMIT; index++) {
+        if (homes[index].kind == NAULA_HOME_PROVIDER) {
+            accounts[count++] = homes[index].account;
         }
     }
     for (size_t index = 0; file->org != NULL && index < file->org->account_count && count < ACCOUNT_LIMIT; index++) {
@@ -192,7 +195,7 @@ static void weigh_resolution(check_run *run, size_t index, const naula_resolutio
     const naula_dependency *dependency = &run->file.dependencies[index];
     if (resolution->state == NAULA_STALE) {
         check_add(&run->findings, CHECK_WARNING, "dependency-stale", "run the check again once its homes answer",
-                  "dependencies[%zu] (%s) answered only from the cache", index, dependency->import_name);
+                  "dependencies[%zu] (%s) answered only from the cache", index, cli_dependency_label(dependency));
         return;
     }
     size_t named = 0;
@@ -203,7 +206,7 @@ static void weigh_resolution(check_run *run, size_t index, const naula_resolutio
     }
     if (named < resolution->home_count) {
         check_add(&run->findings, CHECK_WARNING, "at-narrow", "commit the line below in that dependency",
-                  "dependencies[%zu] (%s) names %zu of its %zu admitted homes in at", index, dependency->import_name,
+                  "dependencies[%zu] (%s) names %zu of its %zu admitted homes in at", index, cli_dependency_label(dependency),
                   named, resolution->home_count);
         check_attach_line(&run->findings, at_line(resolution));
     }
@@ -226,13 +229,13 @@ static void check_dependencies(check_run *run, cli_context *context) {
             weigh_resolution(run, index, &resolution);
         } else if (status == NAULA_TIMED_OUT || status == NAULA_UNREACHABLE) {
             check_add(&run->findings, CHECK_WARNING, "dependency-unverifiable", "run the check again once its homes answer",
-                      "dependencies[%zu] (%s) could not be heard: %s: %s", index, dependency->import_name, refusal.code,
+                      "dependencies[%zu] (%s) could not be heard: %s: %s", index, cli_dependency_label(dependency), refusal.code,
                       refusal.detail);
         } else if (status == NAULA_OUT_OF_MEMORY) {
             run->findings.out_of_memory = 1;
         } else {
             check_add(&run->findings, CHECK_ERROR, "dependency-unresolved", refusal.fix,
-                      "dependencies[%zu] (%s): %s: %s", index, dependency->import_name, refusal.code, refusal.detail);
+                      "dependencies[%zu] (%s): %s: %s", index, cli_dependency_label(dependency), refusal.code, refusal.detail);
         }
         if (placing) {
             check_naming_dependency(context, &run->naming, dependency, index, status, &resolution, &run->findings);
@@ -325,9 +328,18 @@ static repo_match is_this_repo(check_run *run, cli_context *context, const naula
     return check_is_unheard(status) ? MATCH_UNHEARD : compare_unadopted(run, context, &place);
 }
 
+/** The repository the change was pushed to holds it, whatever id its other branches give. */
+static int is_pushed_place(const check_run *run, const naula_home *home, uint64_t number) {
+    return run->home_known && run->home.number == number && strcmp(run->home.provider, home->provider) == 0 &&
+           ((run->home.host == NULL && home->host == NULL) ||
+            (run->home.host != NULL && home->host != NULL && strcmp(run->home.host, home->host) == 0));
+}
+
 static void check_name_free(check_run *run, cli_context *context) {
-    for (size_t index = 0; index < run->file.home_count; index++) {
-        const naula_home *home = &run->file.homes[index];
+    size_t home_count = 0;
+    const naula_home *homes = check_homes_of(run, &home_count);
+    for (size_t index = 0; index < home_count; index++) {
+        const naula_home *home = &homes[index];
         if (home->kind != NAULA_HOME_PROVIDER) {
             continue;
         }
@@ -340,7 +352,9 @@ static void check_name_free(check_run *run, cli_context *context) {
                                                                 cli_credentials_token(context->credentials,
                                                                                       home->provider, home->host),
                                                                 &number, &refusal);
-        repo_match match = status == NAULA_OK && number != 0 ? is_this_repo(run, context, home, number) : MATCH_THIS_REPO;
+        repo_match match = status != NAULA_OK || number == 0 || is_pushed_place(run, home, number)
+                               ? MATCH_THIS_REPO
+                               : is_this_repo(run, context, home, number);
         if (status != NAULA_OK) {
             check_add(&run->findings, CHECK_WARNING, "name-unverifiable", "run the check again once the home answers",
                       "whether homes[%zu] already holds the name %s is unknown: %s: %s", index, run->file.name,
@@ -421,6 +435,8 @@ static void check_homes(check_run *run, cli_context *context) {
         return;
     }
     check_identity(run, context);
+    check_derived_homes(run);
+    check_import_name_kept(run);
     if (run->naming.complete) {
         check_naming_name(&run->naming, &run->file, &run->findings);
     }
@@ -501,9 +517,11 @@ static void collect_names(check_run *run, cli_context *context, held_names *name
     int out_of_memory = 0;
     add_name(names, run->file.name, &out_of_memory);
     int unlisted = 0;
-    for (size_t index = 0; context != NULL && index < run->file.home_count; index++) {
-        if (run->file.homes[index].kind == NAULA_HOME_PROVIDER) {
-            unlisted += !list_names(context, &run->file.homes[index], names, &out_of_memory);
+    size_t home_count = 0;
+    const naula_home *homes = check_homes_of(run, &home_count);
+    for (size_t index = 0; context != NULL && index < home_count; index++) {
+        if (homes[index].kind == NAULA_HOME_PROVIDER) {
+            unlisted += !list_names(context, &homes[index], names, &out_of_memory);
         }
     }
     for (size_t index = 0; context != NULL && run->file.org != NULL && index < run->file.org->account_count; index++) {
@@ -522,7 +540,7 @@ static void collect_names(check_run *run, cli_context *context, held_names *name
 static void check_text(check_run *run, cli_context *context) {
     check_url_forms(run);
     const char *accounts[ACCOUNT_LIMIT];
-    size_t account_count = collect_accounts(&run->file, accounts);
+    size_t account_count = collect_accounts(run, accounts);
     held_names names = {NULL, 0};
     collect_names(run, context, &names);
     naula_refusal refusal = cli_fresh_refusal();
@@ -571,10 +589,10 @@ static void run_checks(check_run *run) {
         check_add_refusal(&run->findings, status, &refusal);
         return;
     }
+    check_homes(run, &context);
     if (run->has_file) {
         check_text(run, &context);
     }
-    check_homes(run, &context);
     for (size_t index = 0; index < context.question_count; index++) {
         check_add(&run->findings, CHECK_WARNING, "needs-acceptance", NULL, "%s", context.questions[index]);
     }
@@ -650,6 +668,7 @@ static void release_run(check_run *run) {
         naula_repository_release(&run->home_repository);
     }
     check_run_release_base(run);
+    naula_homes_release(run->derived, run->derived_count);
     naula_repo_file_release(&run->file);
     naula_memory_release(run->repository);
 }

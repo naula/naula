@@ -92,7 +92,74 @@ naula_status cli_folder_bytes(const char *folder, uint64_t *bytes) {
     FindClose(search);
     return NAULA_OK;
 }
+static char *narrow(const wchar_t *wide);
+
+naula_status cli_folder_names(const char *folder, char ***names, size_t *count) {
+    *names = NULL;
+    *count = 0;
+    char *pattern = cli_join(folder, "*");
+    wchar_t *wide = pattern == NULL ? NULL : widen(pattern);
+    naula_memory_release(pattern);
+    if (wide == NULL) {
+        return NAULA_OUT_OF_MEMORY;
+    }
+    WIN32_FIND_DATAW found;
+    HANDLE search = FindFirstFileW(wide, &found);
+    naula_memory_release(wide);
+    if (search == INVALID_HANDLE_VALUE) {
+        return NAULA_OK;
+    }
+    naula_status status = NAULA_OK;
+    do {
+        int is_folder = (found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0 &&
+                        (found.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) == 0;
+        if (!is_folder || wcscmp(found.cFileName, L".") == 0 || wcscmp(found.cFileName, L"..") == 0) {
+            continue;
+        }
+        char **grown = naula_memory_reallocate(*names, (*count + 1) * sizeof *grown);
+        char *name = grown == NULL ? NULL : narrow(found.cFileName);
+        if (grown != NULL) {
+            *names = grown;
+        }
+        if (name == NULL) {
+            status = NAULA_OUT_OF_MEMORY;
+            break;
+        }
+        (*names)[(*count)++] = name;
+    } while (FindNextFileW(search, &found));
+    FindClose(search);
+    return status;
+}
 #else
+naula_status cli_folder_names(const char *folder, char ***names, size_t *count) {
+    *names = NULL;
+    *count = 0;
+    DIR *listing = opendir(folder);
+    if (listing == NULL) {
+        return NAULA_OK;
+    }
+    int descriptor = dirfd(listing);
+    naula_status status = NAULA_OK;
+    for (struct dirent *entry = readdir(listing); entry != NULL && status == NAULA_OK; entry = readdir(listing)) {
+        struct stat facts;
+        if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0 ||
+            fstatat(descriptor, entry->d_name, &facts, AT_SYMLINK_NOFOLLOW) != 0 || !S_ISDIR(facts.st_mode)) {
+            continue;
+        }
+        char **grown = naula_memory_reallocate(*names, (*count + 1) * sizeof *grown);
+        char *name = grown == NULL ? NULL : naula_memory_duplicate_text(entry->d_name);
+        if (grown != NULL) {
+            *names = grown;
+        }
+        status = name == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+        if (name != NULL) {
+            (*names)[(*count)++] = name;
+        }
+    }
+    closedir(listing);
+    return status;
+}
+
 naula_status cli_folder_bytes(const char *folder, uint64_t *bytes) {
     *bytes = 0;
     DIR *listing = opendir(folder);

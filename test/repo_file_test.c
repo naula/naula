@@ -7,8 +7,9 @@
 #include "cJSON.h"
 #include "home_internal.h"
 #include "memory_testing.h"
-#include "naula/repo_file.h"
 #include "naula/json.h"
+#include "naula/org.h"
+#include "naula/repo_file.h"
 
 #ifndef NAULA_REPO_FILE_FIXTURES
 #error "NAULA_REPO_FILE_FIXTURES names test/fixtures/repo-file"
@@ -17,8 +18,13 @@
 #error "NAULA_REPO_FILE_FORMAT_ONE names the format 1 fixture"
 #endif
 
-static const char *const VALID_FIXTURES[] = {"valid",         "valid-fork",        "valid-local",   "valid-org",
-                                             "valid-top-org", "org-without-rules", "url-dependency", "valid-member-of"};
+static const char *const VALID_FIXTURES[] = {"valid",           "valid-fork",
+                                             "valid-local",     "valid-org",
+                                             "valid-top-org",   "org-without-rules",
+                                             "url-dependency",  "valid-member-of",
+                                             "derived-homes",   "derived-import-name",
+                                             "org-registries",  "rules-in-another-repo",
+                                             "org-account-defaulted", "dependency-without-import-name"};
 #define VALID_FIXTURE_COUNT (sizeof VALID_FIXTURES / sizeof VALID_FIXTURES[0])
 
 typedef struct file_bytes {
@@ -78,7 +84,7 @@ static void every_valid_fixture_parses(void) {
         naula_repo_file file;
         naula_refusal refusal;
         CHECK(parse_fixture(VALID_FIXTURES[index], &file, &refusal) == NAULA_OK);
-        CHECK(file.format == 2 && file.name != NULL && file.import_name != NULL);
+        CHECK(file.format == 2 && file.name != NULL && naula_repo_file_import_name(&file) != NULL);
         naula_repo_file_release(&file);
     }
 }
@@ -379,27 +385,27 @@ static void members_out_of_shape_are_refused(void) {
 
 static void dependencies_out_of_shape_are_refused(void) {
     expect_text_refused(FILE_HEAD GITHUB_HOME ", \"dependencies\": [ { \"id\": " GIT_ID
-                                              ", \"importName\": \"b\", \"commit\": \"" HEX40 "\" } ] }",
+                                              ", \"commit\": \"" HEX40 "\" } ] }",
                         "dependencies[0].at", "a git id with no at");
     expect_text_refused(FILE_HEAD GITHUB_HOME ", \"dependencies\": [ { \"id\": \"local:b\", \"at\": [ \"github:1\" ], "
-                                              "\"importName\": \"b\", \"commit\": \"" HEX40 "\" } ] }",
+                                              "\"commit\": \"" HEX40 "\" } ] }",
                         "dependencies[0].at", "a local id with an at");
     expect_text_refused(FILE_HEAD GITHUB_HOME ", \"dependencies\": [ { \"id\": " GIT_ID ", \"url\": "
                                               "\"https://github.com/a/b\", \"at\": [ \"github:1\" ], "
-                                              "\"importName\": \"b\", \"commit\": \"" HEX40 "\" } ] }",
+                                              "\"commit\": \"" HEX40 "\" } ] }",
                         "dependencies[0]", "an id beside a url");
     expect_text_refused(FILE_HEAD GITHUB_HOME ", \"dependencies\": [ { \"id\": " GIT_ID ", \"at\": [ \"github:x\" ], "
-                                              "\"importName\": \"b\", \"commit\": \"" HEX40 "\" } ] }",
+                                              "\"commit\": \"" HEX40 "\" } ] }",
                         "dependencies[0].at[0]", "a place with no number");
     expect_text_refused(FILE_HEAD GITHUB_HOME ", \"dependencies\": [ { \"id\": " GIT_ID ", \"at\": [ \"github:1\" ], "
-                                              "\"importName\": \"b\", \"commit\": \"0D62D7FD7AC5127A0AD5613BD9FA3643ACB3CB39\" } ] }",
+                                              "\"commit\": \"0D62D7FD7AC5127A0AD5613BD9FA3643ACB3CB39\" } ] }",
                         "dependencies[0].commit", "an uppercase commit");
     expect_text_refused(FILE_HEAD GITHUB_HOME ", \"dependencies\": [ { \"id\": " GIT_ID ", \"at\": [ \"github:1\" ], "
-                                              "\"importName\": \"b\", \"commit\": \"" HEX40 "\", \"path\": "
+                                              "\"commit\": \"" HEX40 "\", \"path\": "
                                               "\"siblings/../../b\" } ] }",
                         "dependencies[0].path", "a path out of the repo");
     expect_text_refused(FILE_HEAD GITHUB_HOME ", \"dependencies\": [ { \"id\": " GIT_ID ", \"at\": [ \"github:1\" ], "
-                                              "\"importName\": \"b\", \"commit\": \"" HEX40 "\", \"path\": \"/b\" } ] }",
+                                              "\"commit\": \"" HEX40 "\", \"path\": \"/b\" } ] }",
                         "dependencies[0].path", "an absolute path");
 }
 
@@ -471,8 +477,8 @@ static void bytes_not_held_to_json_are_malformed(void) {
 }
 
 #define DEPENDENCY_WITH_PATH(path)                                                                                    \
-    FILE_HEAD GITHUB_HOME ", \"dependencies\": [ { \"id\": " GIT_ID ", \"at\": [ \"github:1\" ], \"importName\": "   \
-                          "\"b\", \"commit\": \"" HEX40 "\", \"path\": \"" path "\" } ] }"
+    FILE_HEAD GITHUB_HOME ", \"dependencies\": [ { \"id\": " GIT_ID ", \"at\": [ \"github:1\" ], "                     \
+                          "\"commit\": \"" HEX40 "\", \"path\": \"" path "\" } ] }"
 
 static void expect_text_accepted(const char *text, const char *label) {
     naula_repo_file file;
@@ -535,11 +541,11 @@ static void a_parent_or_hold_naming_a_part_of_a_repo_is_refused(void) {
 
 static void references_by_url_or_local_id(void) {
     expect_text_refused(FILE_HEAD GITHUB_HOME ", \"dependencies\": [ { \"url\": \"https://github.com/a/b\", \"at\": [ "
-                                              "\"github:1\" ], \"importName\": \"b\", \"commit\": \"" HEX40 "\" } ] }",
+                                              "\"github:1\" ], \"commit\": \"" HEX40 "\" } ] }",
                         "dependencies[0].at", "a url with an at");
     naula_repo_file file;
     naula_refusal refusal;
-    const char *local = FILE_HEAD GITHUB_HOME ", \"dependencies\": [ { \"id\": \"local:b\", \"importName\": \"b\", "
+    const char *local = FILE_HEAD GITHUB_HOME ", \"dependencies\": [ { \"id\": \"local:b\", "
                                               "\"commit\": \"" HEX40 "\" } ] }";
     if (parse_text(local, &file, &refusal) != NAULA_OK) {
         fprintf(stderr, "a local dependency: refused: %s\n", refusal.detail);
@@ -555,7 +561,7 @@ static void a_url_out_of_shape_is_named_with_the_place_fix(void) {
     naula_repo_file file;
     naula_refusal refusal;
     const char *text = FILE_HEAD GITHUB_HOME ", \"dependencies\": [ { \"url\": \"http://github.com/a/b\", "
-                                             "\"importName\": \"b\", \"commit\": \"" HEX40 "\" } ] }";
+                                             "\"commit\": \"" HEX40 "\" } ] }";
     CHECK(parse_text(text, &file, &refusal) == NAULA_REFUSED);
     CHECK(strstr(refusal.detail, "dependencies[0].url: \"http://github.com/a/b\" is not an https or ssh git url") !=
           NULL);
@@ -631,9 +637,30 @@ static int same_org_parent(const naula_org_declaration *left, const naula_org_de
     return same_reference(left->parent, right->parent);
 }
 
+static int same_placements(const naula_org_declaration *left, const naula_org_declaration *right) {
+    size_t left_count = 0;
+    size_t right_count = 0;
+    const naula_placement *left_placements = naula_org_placements(left, &left_count);
+    const naula_placement *right_placements = naula_org_placements(right, &right_count);
+    for (size_t index = 0; left_count == right_count && index < left_count; index++) {
+        if (left_placements[index].account_stated != right_placements[index].account_stated) {
+            return 0;
+        }
+    }
+    const naula_reference *left_rules = naula_org_rules_repo(left);
+    const naula_reference *right_rules = naula_org_rules_repo(right);
+    return left_count == right_count && same_text(naula_org_registry_npm(left), naula_org_registry_npm(right)) &&
+           same_text(naula_org_registry_maven(left), naula_org_registry_maven(right)) &&
+           ((left_rules == NULL && right_rules == NULL) ||
+            (left_rules != NULL && right_rules != NULL && same_reference(left_rules, right_rules)));
+}
+
 static int same_org(const naula_org_declaration *left, const naula_org_declaration *right) {
     if (left == NULL || right == NULL) {
         return left == right;
+    }
+    if (!same_placements(left, right)) {
+        return 0;
     }
     if (!same_text(left->name, right->name) || !same_org_parent(left, right) ||
         left->account_count != right->account_count || !same_homes(left->accounts, right->accounts, left->account_count) ||
@@ -664,8 +691,8 @@ static int same_member_of(const naula_reference *left, const naula_reference *ri
 }
 
 static int same_dependency(const naula_dependency *left, const naula_dependency *right) {
-    return same_reference(&left->reference, &right->reference) && same_text(left->import_name, right->import_name) &&
-           same_text(left->commit, right->commit) && same_text(left->path, right->path);
+    return same_reference(&left->reference, &right->reference) && same_text(left->commit, right->commit) &&
+           same_text(left->path, right->path);
 }
 
 static int same_json(const cJSON *left, const cJSON *right) {
@@ -775,7 +802,8 @@ static void format_one_reads_paths_and_github_ids(void) {
         check_text(reference->at[0].provider, "github", "format one place");
         with_path += file.dependencies[index].path != NULL;
     }
-    CHECK(with_path == 10);
+    CHECK(with_path == 13);
+    check_text(file.dependencies[0].path, "siblings/typescript", "an importName becomes the default path");
     check_text(file.dependencies[0].reference.id, "github:1427561829", "first id");
     CHECK(file.dependencies[0].reference.at[0].number == 1427561829u);
     check_text(file.dependencies[3].path, "siblings/typescript/siblings/conformance", "fourth path");
@@ -914,6 +942,219 @@ static void write_refuses_a_declaration_beside_a_member_of(void) {
     naula_repo_file_release(&declared);
 }
 
+
+static void repo_file_without_homes_parses(void) {
+    naula_repo_file file;
+    naula_refusal refusal;
+    if (parse_fixture("derived-homes", &file, &refusal) != NAULA_OK) {
+        check_failures++;
+        return;
+    }
+    CHECK(file.home_count == 0 && file.homes == NULL && file.id == NULL);
+    check_text(file.name, "library", "the name");
+    naula_repo_file_release(&file);
+}
+
+static void import_name_defaults_to_name(void) {
+    naula_repo_file file;
+    naula_refusal refusal;
+    if (parse_fixture("derived-import-name", &file, &refusal) != NAULA_OK) {
+        check_failures++;
+        return;
+    }
+    CHECK(file.import_name == NULL);
+    check_text(naula_repo_file_import_name(&file), "claude-code-proxy", "the defaulted import name");
+    file.import_name = "old-proxy";
+    check_text(naula_repo_file_import_name(&file), "old-proxy", "a stated import name");
+    file.import_name = NULL;
+    naula_repo_file_release(&file);
+}
+
+static void dependency_import_name_is_refused(void) {
+    const char *text = "{\"format\":2,\"name\":\"a\",\"dependencies\":[{\"id\":\"git:" HEX40 "\",\"at\":[\"github:1\"],"
+                       "\"importName\":\"b\",\"commit\":\"" HEX40 "\"}]}";
+    naula_repo_file file;
+    naula_refusal refusal;
+    CHECK(parse_text(text, &file, &refusal) == NAULA_REFUSED);
+    check_text(refusal.code, "repo-file-invalid", "the code");
+    CHECK(strstr(refusal.detail, "dependencies[0].importName") != NULL);
+    CHECK(refusal.fix != NULL && strstr(refusal.fix, "at commit") != NULL);
+    naula_dependency *dependency = NULL;
+    CHECK(parse_fixture("dependency-without-import-name", &file, &refusal) == NAULA_OK);
+    dependency = file.dependency_count == 2 ? &file.dependencies[0] : NULL;
+    CHECK(dependency != NULL && dependency->path == NULL);
+    naula_repo_file_release(&file);
+}
+
+static void expect_account(const naula_org_declaration *org, size_t index, const char *account, int stated,
+                           const char *label) {
+    size_t count = 0;
+    const naula_placement *placements = naula_org_placements(org, &count);
+    CHECK(index < org->account_count && count == org->account_count);
+    if (index < org->account_count && index < count) {
+        check_text(org->accounts[index].account, account, label);
+        CHECK(placements[index].account_stated == stated && placements[index].account_index == index);
+        CHECK(placements[index].in_parent == 0 && placements[index].rename == 0);
+    }
+}
+
+static void account_defaults_to_the_org_name(void) {
+    naula_repo_file file;
+    naula_refusal refusal;
+    if (parse_fixture("org-account-defaulted", &file, &refusal) != NAULA_OK) {
+        check_failures++;
+        return;
+    }
+    expect_account(file.org, 0, "intisy", 0, "a defaulted account");
+    expect_account(file.org, 1, "intisy-archive", 1, "a second account, stated");
+    expect_account(file.org, 2, "intisy", 0, "a defaulted account on another host");
+    check_text(file.org->accounts[2].host, "codeberg.org", "its host");
+    naula_repo_file_release(&file);
+    const char *text = "{\"format\":2,\"name\":\"a\",\"org\":{\"name\":\"x\",\"accounts\":[{\"account\":\"x\"}]}}";
+    CHECK(parse_text(text, &file, &refusal) == NAULA_REFUSED);
+    text = "{\"format\":2,\"name\":\"a\",\"org\":{\"name\":\"x\",\"accounts\":[{\"provider\":\"web\",\"domain\":\"x.dev\"}]}}";
+    CHECK(parse_text(text, &file, &refusal) == NAULA_REFUSED);
+}
+
+static void suborg_account_defaults_to_its_key(void) {
+    naula_repo_file file;
+    naula_refusal refusal;
+    if (parse_fixture("org-account-defaulted", &file, &refusal) != NAULA_OK) {
+        check_failures++;
+        return;
+    }
+    CHECK(file.org->suborg_count == 2);
+    if (file.org->suborg_count == 2) {
+        expect_account(&file.org->suborgs[0], 0, "intisy-compose", 1, "a forced spelling");
+        expect_account(&file.org->suborgs[1], 0, "forebay", 0, "the sub-org's key");
+    }
+    naula_repo_file_release(&file);
+}
+
+static void expect_home(const naula_home *home, const char *provider, const char *host, const char *account,
+                        const char *label) {
+    CHECK(home->kind == NAULA_HOME_PROVIDER && home->domain == NULL && home->url == NULL);
+    check_text(home->provider, provider, label);
+    CHECK((home->host == NULL) == (host == NULL));
+    if (host != NULL && home->host != NULL) {
+        check_text(home->host, host, label);
+    }
+    check_text(home->account, account, label);
+}
+
+static void homes_derive_from_the_org_placements_in_order(void) {
+    naula_repo_file file;
+    naula_refusal refusal;
+    if (parse_fixture("org-account-defaulted", &file, &refusal) != NAULA_OK) {
+        check_failures++;
+        return;
+    }
+    const naula_org_declaration *levels[] = {file.org};
+    naula_org_chain chain = {sizeof chain, levels, 1};
+    naula_home *homes = NULL;
+    size_t count = 0;
+    CHECK(naula_homes_derive(&chain, "library", &homes, &count, &refusal) == NAULA_OK);
+    CHECK(count == 2);
+    if (count == 2) {
+        expect_home(&homes[0], "github", NULL, "intisy", "the first placement");
+        expect_home(&homes[1], "forgejo", "codeberg.org", "intisy", "the next provider's placement");
+        CHECK(naula_homes_equal(homes, count, homes, count));
+        naula_home swapped[2] = {homes[1], homes[0]};
+        CHECK(naula_homes_equal(swapped, 2, homes, count));
+        CHECK(!naula_homes_equal(homes, 1, homes, count));
+        naula_home twice[2] = {homes[0], homes[0]};
+        CHECK(!naula_homes_equal(twice, 2, homes, count));
+    }
+    naula_homes_release(homes, count);
+    const naula_org_declaration *suborg[] = {&file.org->suborgs[1], file.org};
+    chain.levels = suborg;
+    chain.level_count = 2;
+    CHECK(naula_homes_derive(&chain, "proxy", &homes, &count, &refusal) == NAULA_OK && count == 1);
+    if (count == 1) {
+        expect_home(&homes[0], "github", NULL, "forebay", "a sub-org's own placement");
+    }
+    naula_homes_release(homes, count);
+    chain.level_count = 0;
+    CHECK(naula_homes_derive(&chain, "proxy", &homes, &count, &refusal) == NAULA_REFUSED && count == 0);
+    check_text(refusal.code, "homes-underivable", "no org");
+    naula_repo_file_release(&file);
+}
+
+static void registries_inherit_from_the_org_chain(void) {
+    naula_repo_file declaring;
+    naula_repo_file member;
+    naula_refusal refusal;
+    if (parse_fixture("org-registries", &declaring, &refusal) != NAULA_OK) {
+        check_failures++;
+        return;
+    }
+    check_text(naula_org_registry_npm(declaring.org), "@spisor", "the org's npm scope");
+    check_text(naula_org_registry_maven(declaring.org), "com.spisor", "the org's maven group");
+    const naula_org_declaration *levels[] = {&declaring.org->suborgs[0], declaring.org};
+    naula_org_chain chain = {sizeof chain, levels, 2};
+    const char *npm = NULL;
+    const char *maven = NULL;
+    CHECK(parse_fixture("derived-homes", &member, &refusal) == NAULA_OK);
+    naula_registries_inherit(&member, &chain, &npm, &maven);
+    check_text(npm, "@forebay", "the nearest level's scope");
+    check_text(maven, "com.spisor", "the group from the level above");
+    member.registry_maven = "com.example";
+    naula_registries_inherit(&member, &chain, &npm, &maven);
+    check_text(maven, "com.example", "the repo's own group first");
+    member.registry_maven = NULL;
+    chain.level_count = 0;
+    naula_registries_inherit(&member, &chain, &npm, &maven);
+    CHECK(npm == NULL && maven == NULL);
+    naula_repo_file_release(&member);
+    naula_repo_file_release(&declaring);
+}
+
+static void rules_name_a_file_in_another_repo(void) {
+    naula_repo_file file;
+    naula_refusal refusal;
+    if (parse_fixture("rules-in-another-repo", &file, &refusal) != NAULA_OK) {
+        check_failures++;
+        return;
+    }
+    check_text(file.org->rules, "RULES.md", "the path");
+    const naula_reference *repo = naula_org_rules_repo(file.org);
+    CHECK(repo != NULL && repo->at_count == 1);
+    check_text(repo == NULL ? NULL : repo->id, "git:8cd1eb2f40e5c0c2a4e3a1f0b6d7c8e9f0a1b2c3", "the repo");
+    check_text(file.org->suborgs[0].rules, "forebay/CLAUDE.md", "the sub-org's path");
+    CHECK(naula_org_rules_repo(&file.org->suborgs[0]) != NULL);
+    naula_repo_file_release(&file);
+    const char *text = "{\"format\":2,\"name\":\"a\",\"org\":{\"name\":\"x\",\"rules\":{\"path\":\"RULES.md\"}}}";
+    CHECK(parse_text(text, &file, &refusal) == NAULA_REFUSED);
+    text = "{\"format\":2,\"name\":\"a\",\"org\":{\"name\":\"x\",\"rules\":{\"repo\":{\"id\":\"local:x\"},\"path\":\"R\"}}}";
+    CHECK(parse_text(text, &file, &refusal) == NAULA_REFUSED);
+}
+
+static void a_defaulted_import_name_must_be_import_shaped(void) {
+    naula_repo_file file;
+    naula_refusal refusal;
+    CHECK(parse_text("{\"format\":2,\"name\":\"Foo_Bar\"}", &file, &refusal) == NAULA_REFUSED);
+    check_text(refusal.code, "repo-file-invalid", "the code");
+    CHECK(strstr(refusal.detail, "name") != NULL && strstr(refusal.detail, "Foo_Bar") != NULL);
+    CHECK(refusal.fix != NULL && strstr(refusal.fix, "\"importName\"") != NULL);
+    CHECK(parse_text("{\"format\":2,\"name\":\"Foo_Bar\",\"importName\":\"foo-bar\"}", &file, &refusal) == NAULA_OK);
+    naula_repo_file_release(&file);
+    CHECK(parse_text("{\"format\":2,\"name\":\"api.http\"}", &file, &refusal) == NAULA_OK);
+    naula_repo_file_release(&file);
+}
+
+static void accounts_compare_ignoring_case(void) {
+    naula_home lower = {sizeof lower, NAULA_HOME_PROVIDER, "github", NULL, "alpha", NULL, NULL};
+    naula_home upper = {sizeof upper, NAULA_HOME_PROVIDER, "github", NULL, "Alpha", NULL, NULL};
+    naula_home other = {sizeof other, NAULA_HOME_PROVIDER, "gitea", NULL, "alpha", NULL, NULL};
+    naula_home hosted = {sizeof hosted, NAULA_HOME_PROVIDER, "github", "GitHub.example", "alpha", NULL, NULL};
+    naula_home hosted_lower = {sizeof hosted_lower, NAULA_HOME_PROVIDER, "github", "github.example", "ALPHA", NULL, NULL};
+    CHECK(naula_home_same_account(&lower, &upper));
+    CHECK(!naula_home_same_account(&lower, &other));
+    CHECK(naula_home_same_account(&hosted, &hosted_lower));
+    CHECK(!naula_home_same_account(&lower, &hosted));
+    CHECK(naula_homes_equal(&lower, 1, &upper, 1));
+}
+
 int main(void) {
     naula_json_use_allocator();
     every_valid_fixture_parses();
@@ -950,6 +1191,16 @@ int main(void) {
     format_one_reads_a_forge_id_from_the_left();
     a_member_of_out_of_shape_is_refused();
     write_refuses_a_declaration_beside_a_member_of();
+    repo_file_without_homes_parses();
+    import_name_defaults_to_name();
+    dependency_import_name_is_refused();
+    account_defaults_to_the_org_name();
+    suborg_account_defaults_to_its_key();
+    homes_derive_from_the_org_placements_in_order();
+    registries_inherit_from_the_org_chain();
+    rules_name_a_file_in_another_repo();
+    a_defaulted_import_name_must_be_import_shaped();
+    accounts_compare_ignoring_case();
     out_of_memory_is_answered_at_every_allocation();
     return check_summary("repo_file_test");
 }

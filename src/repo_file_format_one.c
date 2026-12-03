@@ -1,3 +1,4 @@
+#include <stdio.h>
 #include <string.h>
 
 #include "naula/memory.h"
@@ -124,12 +125,13 @@ static naula_status read_dependency(const cJSON *json, const member_path *path, 
     if (status == NAULA_OK) {
         status = read_format_one_id(json, path, &dependency->reference, refusal);
     }
+    char *import_name = NULL;
     if (status == NAULA_OK) {
         status = repo_file_require(json, path, "importName", FORMAT_ONE_FIX, refusal);
     }
     if (status == NAULA_OK) {
-        status = repo_file_read_text(json, path, "importName", repo_file_is_import_name, FORMAT_ONE_FIX,
-                                     &dependency->import_name, refusal);
+        status = repo_file_read_text(json, path, "importName", repo_file_is_import_name, FORMAT_ONE_FIX, &import_name,
+                                     refusal);
     }
     if (status == NAULA_OK) {
         status = repo_file_require(json, path, "commit", FORMAT_ONE_FIX, refusal);
@@ -142,6 +144,15 @@ static naula_status read_dependency(const cJSON *json, const member_path *path, 
         status = repo_file_read_text(json, path, "path", repo_file_is_relative_path, FORMAT_ONE_FIX, &dependency->path,
                                      refusal);
     }
+    if (status == NAULA_OK && dependency->path == NULL) {
+        size_t length = strlen("siblings/") + strlen(import_name) + 1;
+        dependency->path = naula_memory_allocate(length);
+        status = dependency->path == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+        if (status == NAULA_OK) {
+            snprintf(dependency->path, length, "siblings/%s", import_name);
+        }
+    }
+    naula_memory_release(import_name);
     return status;
 }
 

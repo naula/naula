@@ -6,9 +6,14 @@
 #include "cli.h"
 #include "naula/memory.h"
 
-/** One dependency to check out: where, from which url, at which commit, and whether it is already there. */
+/**
+ * One dependency to check out: where, from which url, at which commit, and whether it is already there. `label` names
+ * it in a message: its id, else its url.
+ */
 typedef struct sibling {
     const naula_dependency *dependency;
+    const char *repository;
+    const char *label;
     char *relative;
     char *path;
     char *url;
@@ -83,19 +88,126 @@ static naula_status judge_existing(sibling *item, naula_refusal *refusal) {
     }
     if (!item->kept) {
         naula_refuse(refusal, "sibling-occupied", "remove what is there, or check the repo out afresh",
-                     "%s already holds something other than %s at %s", item->relative,
-                     item->dependency->import_name, item->dependency->commit);
+                     "%s already holds something other than %s at %s", item->relative, item->label,
+                     item->dependency->commit);
         return NAULA_REFUSED;
     }
     return NAULA_OK;
 }
 
+static const char *const IMPORT_NAME_UNKNOWN_FIX =
+    "write the dependency's path, siblings/<its import name>, in its entry, as naula adopt does for a pin made before "
+    "the dependency adopted";
+
+static naula_status refuse_unknown_name(const sibling *item, const char *why, naula_refusal *refusal) {
+    naula_refuse(refusal, "import-name-unknown", IMPORT_NAME_UNKNOWN_FIX,
+                 "%s states no path, and %s, so naula does not know where to check it out", item->label, why);
+    return NAULA_REFUSED;
+}
+
+static int set_relative(sibling *item, const char *name);
+
+/** `siblings/<importName>`, the import name the dependency's own repo.json gives at the pinned commit. */
+static naula_status name_from_commit(cli_context *context, sibling *item, const naula_place *place,
+                                     naula_refusal *refusal) {
+    uint8_t *bytes = NULL;
+    size_t length = 0;
+    naula_status status = cli_read_home_file(context, place, item->dependency->commit, &bytes, &length, refusal);
+    if (status == NAULA_NOT_FOUND) {
+        return refuse_unknown_name(item, "its commit carries no repo.json", refusal);
+    }
+    if (status != NAULA_OK) {
+        return status;
+    }
+    naula_repo_file file;
+    memset(&file, 0, sizeof file);
+    file.size = sizeof file;
+    naula_refusal parsed = cli_fresh_refusal();
+    status = naula_repo_file_parse(bytes, length, &file, &parsed);
+    naula_memory_release(bytes);
+    if (status == NAULA_OUT_OF_MEMORY) {
+        return status;
+    }
+    if (status != NAULA_OK) {
+        return refuse_unknown_name(item, "its repo.json at its commit is not one naula reads", refusal);
+    }
+    int made = set_relative(item, naula_repo_file_import_name(&file));
+    naula_repo_file_release(&file);
+    return made ? NAULA_OK : NAULA_OUT_OF_MEMORY;
+}
+
+static int set_relative(sibling *item, const char *name) {
+    item->relative = cli_format("siblings/%s", name);
+    item->path = item->relative == NULL ? NULL : cli_join(item->repository, item->relative);
+    item->depth = item->relative == NULL ? 0 : depth_of(item->relative);
+    return item->path != NULL;
+}
+
+/** The import name `checkout`'s own repo.json gives at `commit`, read from the checkout; NULL where it gives none. */
+static char *local_import_name(const char *checkout, const char *commit) {
+    const char *head[] = {"rev-parse", "--verify", "--quiet", "HEAD", NULL};
+    naula_run_result result;
+    naula_refusal ignored = cli_fresh_refusal();
+    if (cli_git(checkout, head, &result, &ignored) != NAULA_OK) {
+        return NULL;
+    }
+    int at_commit = strncmp(result.output, commit, strlen(commit)) == 0;
+    naula_run_result_release(&result);
+    char *object = at_commit ? cli_format("%s:repo.json", commit) : NULL;
+    const char *show[] = {"show", object, NULL};
+    if (object == NULL || cli_git(checkout, show, &result, &ignored) != NAULA_OK) {
+        naula_memory_release(object);
+        return NULL;
+    }
+    naula_memory_release(object);
+    naula_repo_file file;
+    memset(&file, 0, sizeof file);
+    file.size = sizeof file;
+    char *name = NULL;
+    if (naula_repo_file_parse((const uint8_t *)result.output, strlen(result.output), &file, &ignored) == NAULA_OK) {
+        name = naula_memory_duplicate_text(naula_repo_file_import_name(&file));
+        naula_repo_file_release(&file);
+    }
+    naula_run_result_release(&result);
+    return name;
+}
+
+/**
+ * A dependency stating no `path` that is already checked out at its pinned commit, in the folder its own file there
+ * names, is found on disk, so siblings reaches no home for it.
+ */
+static naula_status find_checked_out(sibling *item) {
+    char *folder = cli_join(item->repository, "siblings");
+    char **names = NULL;
+    size_t count = 0;
+    naula_status status = folder == NULL ? NAULA_OUT_OF_MEMORY : cli_folder_names(folder, &names, &count);
+    for (size_t index = 0; status == NAULA_OK && item->relative == NULL && index < count; index++) {
+        char *checkout = cli_join(folder, names[index]);
+        char *name = checkout == NULL ? NULL : local_import_name(checkout, item->dependency->commit);
+        if (name != NULL && strcmp(name, names[index]) == 0 && !set_relative(item, name)) {
+            status = NAULA_OUT_OF_MEMORY;
+        }
+        naula_memory_release(name);
+        naula_memory_release(checkout);
+    }
+    for (size_t index = 0; index < count; index++) {
+        naula_memory_release(names[index]);
+    }
+    naula_memory_release(names);
+    naula_memory_release(folder);
+    return status;
+}
+
 static naula_status locate(cli_context *context, sibling *item, naula_refusal *refusal) {
     const naula_dependency *dependency = item->dependency;
     if (dependency->reference.url != NULL) {
+        if (item->relative == NULL) {
+            return refuse_unknown_name(item, "a dependency named by url has no home naula reads its file from",
+                                       refusal);
+        }
         if (!cli_clone_url_is_allowed(dependency->reference.url)) {
             naula_refuse(refusal, "clone-url-refused", "name the dependency by its id and at",
-                         "%s is named by %s, which naula does not hand to git", dependency->import_name,
+                         "%s is named by %s, which naula does not hand to git", item->label,
                          dependency->reference.url);
             return NAULA_REFUSED;
         }
@@ -104,7 +216,7 @@ static naula_status locate(cli_context *context, sibling *item, naula_refusal *r
         if (checked != NAULA_OK) {
             return checked;
         }
-        fprintf(stdout, "warning url-dependency: %s is checked out by url, unconfirmed\n", dependency->import_name);
+        fprintf(stdout, "warning url-dependency: %s is checked out by url, unconfirmed\n", item->label);
         item->url = naula_memory_duplicate_text(dependency->reference.url);
         return item->url == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
     }
@@ -115,12 +227,15 @@ static naula_status locate(cli_context *context, sibling *item, naula_refusal *r
     if (status == NAULA_OK && (resolution.state != NAULA_CURRENT || serving == NULL ||
                                !cli_clone_url_is_allowed(serving->clone_url))) {
         naula_refuse(refusal, "true-tip-unreadable", "run again once a home serving the true tip answers",
-                     "%s has no home serving its true tip naula can clone from in this run", dependency->import_name);
+                     "%s has no home serving its true tip naula can clone from in this run", item->label);
         status = NAULA_REFUSED;
     }
     if (status == NAULA_OK) {
         status = cli_history_check_commit(context->history, serving->clone_url, dependency->commit,
                                           dependency->reference.id, refusal);
+    }
+    if (status == NAULA_OK && item->relative == NULL) {
+        status = name_from_commit(context, item, &resolution.homes[cli_serving_home(&resolution)], refusal);
     }
     if (status == NAULA_OK) {
         item->url = naula_memory_duplicate_text(serving->clone_url);
@@ -133,7 +248,8 @@ static naula_status locate(cli_context *context, sibling *item, naula_refusal *r
     return status;
 }
 
-static naula_status prepare(siblings_run *run, naula_refusal *refusal) {
+/** Each dependency with its `path`; one without waits for its own file to name it, read when it is located. */
+static naula_status prepare(siblings_run *run) {
     run->items = naula_memory_allocate((run->file.dependency_count + 1) * sizeof *run->items);
     if (run->items == NULL) {
         return NAULA_OUT_OF_MEMORY;
@@ -142,14 +258,23 @@ static naula_status prepare(siblings_run *run, naula_refusal *refusal) {
         sibling *item = &run->items[run->count++];
         memset(item, 0, sizeof *item);
         item->dependency = &run->file.dependencies[index];
-        item->relative = item->dependency->path != NULL ? naula_memory_duplicate_text(item->dependency->path)
-                                                        : cli_format("siblings/%s", item->dependency->import_name);
+        item->repository = run->repository;
+        item->label = item->dependency->reference.id != NULL ? item->dependency->reference.id
+                                                             : item->dependency->reference.url;
+        if (item->dependency->path == NULL) {
+            continue;
+        }
+        item->relative = naula_memory_duplicate_text(item->dependency->path);
         item->path = item->relative == NULL ? NULL : cli_join(run->repository, item->relative);
         if (item->path == NULL) {
             return NAULA_OUT_OF_MEMORY;
         }
         item->depth = depth_of(item->relative);
     }
+    return NAULA_OK;
+}
+
+static naula_status order(siblings_run *run, naula_refusal *refusal) {
     qsort(run->items, run->count, sizeof *run->items, by_depth);
     for (size_t index = 1; index < run->count; index++) {
         if (compare_paths(run->items[index].relative, run->items[index - 1].relative) == 0) {
@@ -161,20 +286,29 @@ static naula_status prepare(siblings_run *run, naula_refusal *refusal) {
     return NAULA_OK;
 }
 
+/** A dependency with no `path` is located first, since only its file at the pinned commit says where it goes. */
 static naula_status locate_all(siblings_run *run, cli_context *context, naula_refusal *refusal) {
     for (size_t index = 0; index < run->count; index++) {
-        naula_status status = cli_refuse_links_below(run->repository, run->items[index].relative, refusal);
-        if (status == NAULA_OK) {
-            status = judge_existing(&run->items[index], refusal);
+        sibling *item = &run->items[index];
+        naula_status status = item->relative == NULL ? find_checked_out(item) : NAULA_OK;
+        int located = status == NAULA_OK && item->relative == NULL;
+        if (located) {
+            status = locate(context, item, refusal);
         }
-        if (status == NAULA_OK && !run->items[index].kept) {
-            status = locate(context, &run->items[index], refusal);
+        if (status == NAULA_OK) {
+            status = cli_refuse_links_below(run->repository, item->relative, refusal);
+        }
+        if (status == NAULA_OK) {
+            status = judge_existing(item, refusal);
+        }
+        if (status == NAULA_OK && !item->kept && !located) {
+            status = locate(context, item, refusal);
         }
         if (status != NAULA_OK) {
             return status;
         }
     }
-    return NAULA_OK;
+    return order(run, refusal);
 }
 
 static naula_status check_out(const char *repository, const sibling *item, naula_refusal *refusal) {
@@ -217,7 +351,7 @@ static naula_status run_siblings(siblings_run *run, const cli_arguments *argumen
         }
         return status;
     }
-    status = prepare(run, refusal);
+    status = prepare(run);
     if (status != NAULA_OK) {
         return status;
     }

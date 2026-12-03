@@ -1028,7 +1028,7 @@ void check_naming_dependency(cli_context *context, const check_naming_chain *cha
             check_add(findings, CHECK_ERROR, "naming-unverifiable", PLACE_FIX,
                       "the naming of %s: this shared repo's dependencies[%zu] (%s) could not be placed, so whether it "
                       "is an application repo is unknown",
-                      level->org->name, index, dependency->import_name);
+                      level->org->name, index, cli_dependency_label(dependency));
             continue;
         }
         check_accounts accounts;
@@ -1048,13 +1048,13 @@ void check_naming_dependency(cli_context *context, const check_naming_chain *cha
         if (!placed) {
             check_add(findings, CHECK_ERROR, "naming-unverifiable", UNREAD_FIX,
                       "the naming of %s: the org of dependencies[%zu] (%s) could not be read", level->org->name, index,
-                      dependency->import_name);
+                      cli_dependency_label(dependency));
         } else if (part[0] != '\0' && is_listed(naming->applications, naming->application_count, part)) {
             check_add(findings, CHECK_ERROR, "shared-depends-on-application", APPLICATION_FIX,
                       "the naming of %s: this repo is in %s, which is shared, and dependencies[%zu] (%s) is in the "
                       "application %s",
                       level->org->name, level->part == NULL ? level->served_part : level->part, index,
-                      dependency->import_name, part);
+                      cli_dependency_label(dependency), part);
         }
     }
 }

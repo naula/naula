@@ -41,6 +41,8 @@
 #define ORG_MEMBERSHIP REPO_FILE_ORG_MEMBERSHIP
 #define SUBORG REPO_FILE_SUBORG
 #define NAMING REPO_FILE_NAMING
+#define PLACEMENT REPO_FILE_PLACEMENT
+#define RULES_IN_REPO REPO_FILE_RULES_IN_REPO
 #define DEFINITION "/definitions/"
 
 #define VALUE(location, expected) {location, REPO_FILE_RULE_VALUE, expected, NULL}
@@ -55,7 +57,6 @@ const repo_file_rule REPO_FILE_RULES[] = {
     VALUE("/additionalProperties", "false"),
     REQUIRED("/required/format"),
     REQUIRED("/required/name"),
-    REQUIRED("/required/importName"),
     MEMBER("/properties/format"),
     VALUE("/properties/format/const", TEXT_OF(REPO_FILE_FORMAT)),
     MEMBER_OF("/properties/name", "repoName"),
@@ -84,7 +85,7 @@ const repo_file_rule REPO_FILE_RULES[] = {
     MEMBER(SETTINGS "/properties/wiki"),
     VALUE(SETTINGS "/properties/wiki/type", "boolean"),
 
-    MEMBER(REGISTRIES),
+    MEMBER_OF("/properties/registries", "registries"),
     VALUE(REGISTRIES "/type", "object"),
     VALUE(REGISTRIES "/additionalProperties", "false"),
     MEMBER_OF(REGISTRIES "/properties/npm", "registry"),
@@ -94,12 +95,10 @@ const repo_file_rule REPO_FILE_RULES[] = {
     VALUE("/properties/dependencies/type", "array"),
     VALUE(DEPENDENCY "/type", "object"),
     VALUE(DEPENDENCY "/additionalProperties", "false"),
-    REQUIRED(DEPENDENCY "/required/importName"),
     REQUIRED(DEPENDENCY "/required/commit"),
     MEMBER_OF(DEPENDENCY "/properties/id", "referenceId"),
     MEMBER_OF(DEPENDENCY "/properties/url", "gitUrl"),
     MEMBER_OF(DEPENDENCY "/properties/at", "at"),
-    MEMBER_OF(DEPENDENCY "/properties/importName", "importName"),
     MEMBER_OF(DEPENDENCY "/properties/commit", "commit"),
     MEMBER_OF(DEPENDENCY "/properties/path", "relativePath"),
     REFERENCE(DEPENDENCY "/allOf/0", "idOrUrl"),
@@ -113,7 +112,8 @@ const repo_file_rule REPO_FILE_RULES[] = {
     MEMBER_OF(ORG "/properties/name", "importName"),
     MEMBER_OF(ORG "/properties/parent", "orgReference"),
     MEMBER_OF(ORG "/properties/accounts", "accounts"),
-    MEMBER_OF(ORG "/properties/rules", "relativePath"),
+    MEMBER_OF(ORG "/properties/registries", "registries"),
+    MEMBER_OF(ORG "/properties/rules", "rules"),
     MEMBER_OF(ORG "/properties/projects", "projects"),
     MEMBER_OF(ORG "/properties/suborgs", "suborgs"),
     MEMBER_OF(ORG "/properties/naming", "naming"),
@@ -139,6 +139,9 @@ const repo_file_rule REPO_FILE_RULES[] = {
     MEMBER_OF(ORG_MEMBERSHIP "/properties/memberOf", "orgReference"),
 
     MEMBER("/properties/access"),
+
+    REQUIRED("/anyOf/0/required/importName"),
+    MEMBER_OF("/anyOf/1/properties/name", "importName"),
 
     VALUE("/if/type", "object"),
     REQUIRED("/if/required/id"),
@@ -246,7 +249,21 @@ const repo_file_rule REPO_FILE_RULES[] = {
     REFERENCE(ORG_REFERENCE "/allOf/0", "idOrUrl"),
 
     VALUE(DEFINITION "accounts/type", "array"),
-    REFERENCE(DEFINITION "accounts/items", "providerHome"),
+    REFERENCE(DEFINITION "accounts/items", "placement"),
+    VALUE(PLACEMENT "/type", "object"),
+    VALUE(PLACEMENT "/additionalProperties", "false"),
+    REQUIRED(PLACEMENT "/required/" REPO_FILE_HOME_PROVIDER),
+    MEMBER_OF(PLACEMENT "/properties/" REPO_FILE_HOME_PROVIDER, "provider"),
+    MEMBER_OF(PLACEMENT "/properties/" REPO_FILE_HOME_HOST, "host"),
+    MEMBER_OF(PLACEMENT "/properties/" REPO_FILE_HOME_ACCOUNT, "account"),
+    REFERENCE(DEFINITION "rules/oneOf/0", "relativePath"),
+    REFERENCE(DEFINITION "rules/oneOf/1", "rulesInRepo"),
+    VALUE(RULES_IN_REPO "/type", "object"),
+    VALUE(RULES_IN_REPO "/additionalProperties", "false"),
+    REQUIRED(RULES_IN_REPO "/required/repo"),
+    REQUIRED(RULES_IN_REPO "/required/path"),
+    MEMBER_OF(RULES_IN_REPO "/properties/repo", "orgReference"),
+    MEMBER_OF(RULES_IN_REPO "/properties/path", "relativePath"),
     VALUE(DEFINITION "projectDescription/type", "string"),
     PATTERN(DEFINITION "projectDescription/pattern", "^[^\\x00\\r\\n]+$", repo_file_is_one_line),
     VALUE(DEFINITION "projects/type", "object"),
@@ -258,7 +275,8 @@ const repo_file_rule REPO_FILE_RULES[] = {
     VALUE(SUBORG "/type", "object"),
     VALUE(SUBORG "/additionalProperties", "false"),
     MEMBER_OF(SUBORG "/properties/accounts", "accounts"),
-    MEMBER_OF(SUBORG "/properties/rules", "relativePath"),
+    MEMBER_OF(SUBORG "/properties/registries", "registries"),
+    MEMBER_OF(SUBORG "/properties/rules", "rules"),
     MEMBER_OF(SUBORG "/properties/projects", "projects"),
     MEMBER_OF(SUBORG "/properties/suborgs", "suborgs"),
     MEMBER_OF(SUBORG "/properties/naming", "naming"),

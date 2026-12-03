@@ -102,6 +102,12 @@ naula_status cli_git(const char *repository, const char *const *arguments, naula
 /** Fills `refusal` as `git-failed` for a git that ran and exited other than 0, naming its first argument. */
 void cli_git_refusal(const char *const *arguments, const naula_run_result *result, naula_refusal *refusal);
 
+/**
+ * The names of the folders directly in `folder`, never a link or other reparse point; none for a folder that is
+ * missing. Release each name and the list with naula_memory_release.
+ */
+naula_status cli_folder_names(const char *folder, char ***names, size_t *count);
+
 /** The bytes of the regular files directly in `folder`, never following a link; 0 for a folder that is missing. */
 naula_status cli_folder_bytes(const char *folder, uint64_t *bytes);
 
@@ -233,6 +239,9 @@ naula_status cli_working_branch(const char *repository, char **branch, naula_ref
 /** Writes `file` canonically as `<repository>/repo.json`, through a temporary beside it; `changed` 0 for same bytes. */
 naula_status cli_write_repo_file(const char *repository, const naula_repo_file *file, int *changed,
                                  naula_refusal *refusal);
+
+/** What names a dependency in a message: its id, else its url. */
+const char *cli_dependency_label(const naula_dependency *dependency);
 
 /** The repo.json in the working tree of `repository`, format 2; NAULA_NOT_FOUND when there is none. */
 naula_status cli_read_repo_file(const char *repository, naula_repo_file *file, naula_refusal *refusal);
