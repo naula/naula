@@ -17,7 +17,10 @@
 #include "naula/run.h"
 #include "naula/sha256.h"
 
-#if !defined(_WIN32)
+#if defined(_WIN32)
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#else
 #include <sys/stat.h>
 #include <unistd.h>
 #endif
@@ -5488,6 +5491,99 @@ static void the_true_tip_must_be_on_the_fetched_working_branch(void) {
     here.environment[0] = NULL;
 }
 
+/**
+ * The parent folder of a root, under another spelling of it that the system resolves to the same folder: the 8.3
+ * short name on Windows, a link to it elsewhere. Answers 0 where the volume keeps no short names.
+ */
+static int alias_of_folder(const char *folder, char *alias, size_t capacity) {
+#if defined(_WIN32)
+    wchar_t wide[1024];
+    wchar_t short_wide[1024];
+    if (MultiByteToWideChar(CP_UTF8, 0, folder, -1, wide, 1024) == 0 ||
+        GetShortPathNameW(wide, short_wide, 1024) == 0 ||
+        WideCharToMultiByte(CP_UTF8, 0, short_wide, -1, alias, (int)capacity, NULL, NULL) == 0) {
+        return 0;
+    }
+    for (char *cursor = alias; *cursor != 0; cursor++) {
+        *cursor = *cursor == 92 ? '/' : *cursor;
+    }
+    return _stricmp(alias, folder) != 0;
+#else
+    snprintf(alias, capacity, "%s-alias", folder);
+    unlink(alias);
+    return symlink(folder, alias) == 0;
+#endif
+}
+
+static void init_through_an_alias_records_the_root_it_made(void) {
+    start_case();
+    char alpha[65];
+    make_declaring("alpha-docs", 101, "alpha", ",\"rules\":\"RULES.md\"", alpha);
+    char parent[1024];
+    path_in(parent, "a-long-parent-folder");
+    make_folder(parent);
+    char alias[1024];
+    if (!alias_of_folder(parent, alias, sizeof alias)) {
+        fprintf(stderr, "skipped: the volume of %s keeps no short names\n", parent);
+        return;
+    }
+    char aliased_root[1100];
+    char root[1100];
+    snprintf(aliased_root, sizeof aliased_root, "%s/sroot", alias);
+    snprintf(root, sizeof root, "%s/sroot", parent);
+    expect_exit(naula("init", aliased_root, "forge:101", NULL), 0, "init through an alias of the root's parent");
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync by the root's real path");
+    expect_output("applied-state-missing", 0, "the applied state init recorded is found by the real path");
+    expect_exit(naula("sync", "--root", aliased_root, NULL), 0, "a sync by the spelling init was given");
+    expect_output("applied-state-missing", 0, "the applied state init recorded is found by the alias");
+}
+
+static void a_rewritten_declaring_history_is_named_rewritten(void) {
+    start_case();
+    char alpha[65];
+    make_declaring("alpha-docs", 101, "alpha", NULL, alpha);
+    commit_rules_change(NULL);
+    char docs[1024];
+    path_in(docs, "alpha-docs");
+    char applied[65];
+    revision(docs, "HEAD", applied);
+    char root[1024];
+    init_root(root);
+    git(docs, "reset", "--quiet", "--hard", "HEAD~1", NULL);
+    commit_rules_change(",\"projects\":{\"tools\":\"Programs.\"}");
+    char rewritten[65];
+    revision(docs, "HEAD", rewritten);
+    expect_exit(naula("sync", "--root", root, "--accept-rewrite", rewritten, NULL), 1,
+                "a sync once the applied state is rewritten away");
+    char line[512];
+    snprintf(line, sizeof line,
+             "the applied state %s of org alpha (git:%s) is no longer in its declaring repo's history, which was "
+             "rewritten",
+             applied, alpha);
+    expect_output("applied-state-missing", 1, "refused for the applied state");
+    expect_output(line, 1, "named as a rewritten history");
+}
+
+static void sync_notes_a_misplaced_member(void) {
+    start_case();
+    char tool_path[1024];
+    char tool_file[TEXT_SIZE];
+    app_file(tool_file, "tool", "alpha", NULL);
+    served_file("alpha-tool", 102, "alpha", "tool", tool_file, tool_path);
+    char tool[65];
+    root_commit(tool_path, tool);
+    char extra[TEXT_SIZE];
+    snprintf(extra, sizeof extra,
+             ",\"suborgs\":{\"kit\":{\"accounts\":[{\"provider\":\"forge\",\"account\":\"kit\"}],\"members\":[\"git:%s\"]}}",
+             tool);
+    char alpha[65];
+    make_declaring("alpha-docs", 101, "alpha", extra, alpha);
+    char root[1024];
+    init_root(root);
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync of a member served outside its sub-org's placement");
+    expect_output("note member-misplaced: tool is kit's", 1, "sync notes it as check does");
+}
+
 typedef struct test_entry {
     const char *name;
     void (*run)(void);
@@ -5707,6 +5803,9 @@ static const test_entry tests[] = {
     {"hold_trusts_only_the_org_it_adds", hold_trusts_only_the_org_it_adds},
     {"a_missing_applied_state_refuses_and_removes_nothing", a_missing_applied_state_refuses_and_removes_nothing},
     {"the_true_tip_must_be_on_the_fetched_working_branch", the_true_tip_must_be_on_the_fetched_working_branch},
+    {"init_through_an_alias_records_the_root_it_made", init_through_an_alias_records_the_root_it_made},
+    {"a_rewritten_declaring_history_is_named_rewritten", a_rewritten_declaring_history_is_named_rewritten},
+    {"sync_notes_a_misplaced_member", sync_notes_a_misplaced_member},
 };
 
 int main(int count, char **values) {
