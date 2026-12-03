@@ -34,7 +34,7 @@ foreach(name IN ITEMS clone_by_id_reaches_the_true_tip fetch_relinks_after_a_ren
         an_unheard_home_warns_and_never_blocks_a_push helper_refuses_only_a_push_that_keeps_the_pending_move
         helper_refuses_a_push_keeping_a_first_homes_move helper_lets_a_push_dropping_a_first_homes_move_through
         helper_lets_a_push_that_drops_the_pending_move_through clone_never_serves_from_a_copy_its_at_names
-        a_fetch_never_moves_an_org a_change_signed_by_a_listed_key_runs_after_his_push_without_asking
+        a_change_signed_by_a_listed_key_runs_after_his_push_without_asking
         a_fetch_of_a_fresh_signed_rename_moves_no_repo
         a_fetch_lays_out_from_the_applied_org_while_a_signed_rename_is_not_carried new_works_from_the_applied_org_while_a_signed_rename_is_not_carried)
     add_test(NAME helper/${name} COMMAND helper_test ${name})

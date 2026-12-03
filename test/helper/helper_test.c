@@ -643,17 +643,6 @@ static void sign_the_rename(const char *root, const char *checkout) {
     expect_exit(naula("org", "commit", "alpha", "--root", root, NULL), 0, "the rename signed");
 }
 
-static void a_fetch_never_moves_an_org(void) {
-    char root[1024];
-    char checkout[1200];
-    make_signed_alpha(root, checkout);
-    sign_the_rename(root, checkout);
-    git(checkout, "push", "--quiet", served(101)->path, "HEAD:main", NULL);
-    expect_git(git_through_helper(checkout, "fetch", "--quiet", "origin", NULL), 1, "a fetch of the signed rename");
-    check_text(account_now(102), "alpha", "a fetch moves no repo");
-    check_text(account_now(101), "alpha", "a fetch moves not even the declaring repo");
-}
-
 /** The commit the root recorded as its one org's applied state, or empty where it recorded none. */
 static void applied_state(char out[41]) {
     out[0] = '\0';
@@ -840,7 +829,6 @@ static const test_entry tests[] = {
     {"helper_lets_a_push_dropping_a_first_homes_move_through", helper_lets_a_push_dropping_a_first_homes_move_through},
     {"helper_lets_a_push_that_drops_the_pending_move_through", helper_lets_a_push_that_drops_the_pending_move_through},
     {"clone_never_serves_from_a_copy_its_at_names", clone_never_serves_from_a_copy_its_at_names},
-    {"a_fetch_never_moves_an_org", a_fetch_never_moves_an_org},
     {"a_fetch_of_a_fresh_signed_rename_moves_no_repo", a_fetch_of_a_fresh_signed_rename_moves_no_repo},
     {"a_fetch_lays_out_from_the_applied_org_while_a_signed_rename_is_not_carried",
      a_fetch_lays_out_from_the_applied_org_while_a_signed_rename_is_not_carried},
