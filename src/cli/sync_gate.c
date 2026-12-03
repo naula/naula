@@ -56,7 +56,10 @@ naula_status sync_find_checkout(const char *root, const char *id_text, char **pa
     return status == NAULA_OK && *path == NULL ? NAULA_NOT_FOUND : status;
 }
 
-/** `--accept-org` names an org by its declaring repo's id or by the name its applied state gives it, never the tip's. */
+/**
+ * `--accept-org` names an org by its declaring repo's id or by the name its applied state gives it, never the tip's;
+ * an org with no applied state has only the tip's name to be accepted by.
+ */
 static int is_accepted(const cli_context *context, const sync_gate_org *org, const char *applied_name) {
     for (size_t index = 0; index < context->arguments->accept_org_count; index++) {
         const char *named = context->arguments->accept_org[index];
@@ -112,6 +115,17 @@ static int fetch_into_gate(cli_context *context, const char *id, const naula_res
         return 0;
     }
     const char *candidates[] = {"development", serving->default_branch};
+#if defined(NAULA_TEST_HOOKS)
+    char forced_branch[200] = "";
+    char *forced = cli_environment("NAULA_TEST_GATE_BRANCH");
+    if (forced != NULL) {
+        snprintf(forced_branch, sizeof forced_branch, "%s", forced);
+        candidates[0] = forced_branch;
+        candidates[1] = NULL;
+        made = 0;
+    }
+    naula_memory_release(forced);
+#endif
     for (size_t index = 0; made && index < 2 && *branch == NULL; index++) {
         char reference[300];
         snprintf(reference, sizeof reference, "refs/heads/%s", candidates[index] == NULL ? "" : candidates[index]);
@@ -292,7 +306,7 @@ static naula_status judge_fetched(cli_context *context, const sync_request *requ
                                   const naula_resolution *resolution, const char *applied, naula_refusal *refusal) {
     naula_repo_file applied_file;
     int applied_read = read_file_at(repository, applied, &applied_file);
-    const char *applied_name = applied_read ? applied_file.org->name : NULL;
+    const char *applied_name = applied_read ? applied_file.org->name : applied[0] == 0 ? org->name : NULL;
     naula_org_change change;
     memset(&change, 0, sizeof change);
     change.size = sizeof change;
@@ -352,6 +366,16 @@ static naula_status judge_resolution(cli_context *context, const sync_request *r
     }
     char *repository = NULL;
     char *branch = NULL;
+    if (status == NAULA_OK && applied[0] == '\0' && !trusts_first_use(request, id, applied) &&
+        !is_accepted(context, org, org->name)) {
+        naula_refuse(refusal, "applied-state-missing",
+                     "run naula hold <org home> for an org this root should hold, or naula sync --accept-org <org> "
+                     "once you trust its declaring repo's tip",
+                     "this root has no applied state of org %s (%s), so nothing of the root is laid out or written "
+                     "this run",
+                     org->name == NULL ? "?" : org->name, id);
+        status = NAULA_REFUSED;
+    }
     if (status == NAULA_OK && trusts_first_use(request, id, applied)) {
         org->outcome = NAULA_ORG_CHANGE_CURRENT;
         org->unjudged = 1;
@@ -363,6 +387,14 @@ static naula_status judge_resolution(cli_context *context, const sync_request *r
                      "the declaring repo %s of org %s could not be fetched with its true tip on its working branch for "
                      "the org change gate, so nothing of the root is laid out or written this run",
                      id, org->name == NULL ? "?" : org->name);
+        status = NAULA_REFUSED;
+    }
+    if (status == NAULA_OK && org->outcome == NAULA_ORG_CHANGE_PENDING && !org->applied_read) {
+        naula_refuse(refusal, "applied-state-missing",
+                     "run naula sync --accept-org <org> once you trust its declaring repo's tip",
+                     "the applied state of org %s (%s) cannot be read from its declaring repo's history, so nothing of "
+                     "the root is laid out or written this run",
+                     org->name == NULL ? "?" : org->name, id);
         status = NAULA_REFUSED;
     }
     if (status == NAULA_OK && org->outcome == NAULA_ORG_CHANGE_PENDING) {

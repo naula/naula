@@ -5441,9 +5441,51 @@ static void hold_trusts_only_the_org_it_adds(void) {
              "\"alpha\"}],\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\",\"account\":\"alpha\"}],"
              "\"rules\":\"records/RULES.md\",\"projects\":{\"tools\":\"Programs.\"}}}\n");
     commit_file("alpha-docs", "repo.json", file);
-    naula("hold", "forge:201", "--root", root, NULL);
-    expect_output("trust on first use: org beta", 1, "the org hold adds is trusted on first use");
+    expect_exit(naula("hold", "forge:201", "--root", root, NULL), 1, "a hold while the top org has no applied state");
+    expect_output("applied-state-missing", 1, "refused for the top org's missing record");
     expect_output("trust on first use: org alpha", 0, "the top org is never trusted again by a hold");
+}
+
+static void a_missing_applied_state_refuses_and_removes_nothing(void) {
+    start_case();
+    char alpha[65];
+    make_declaring("alpha-docs", 101, "alpha", NULL, alpha);
+    char tool[TEXT_SIZE];
+    homes_file(tool, "tool", "alpha", NULL, NULL);
+    const char *tool_files[] = {"repo.json", tool, NULL};
+    make_repo("alpha-tool", tool_files);
+    serve(102, "alpha", "tool", "alpha-tool", NULL);
+    char root[1024];
+    init_root(root);
+    char applied[1200];
+    snprintf(applied, sizeof applied, "%s/secrets/applied", here.folder);
+    const char *remove[] = {NAULA_CMAKE, "-E", "rm", "-rf", applied, NULL};
+    naula_run_result result;
+    if (run_in(NULL, remove, NULL, &result)) {
+        naula_run_result_release(&result);
+    }
+    expect_exit(naula("sync", "--root", root, NULL), 1, "a sync with no applied state recorded");
+    expect_output("applied-state-missing", 1, "refused, never laid out from nothing");
+    expect_path(root, "tool", 1, "tool's link stays");
+    expect_path(root, "docs", 1, "docs' link stays");
+    expect_exit(naula("sync", "--root", root, "--accept-org", "alpha", NULL), 0, "the tip accepted");
+    expect_path(root, "tool", 1, "tool's link after the acceptance");
+}
+
+static void the_true_tip_must_be_on_the_fetched_working_branch(void) {
+    start_case();
+    char alpha[65];
+    make_declaring("alpha-docs", 101, "alpha", NULL, alpha);
+    char root[1024];
+    init_root(root);
+    char docs[1024];
+    path_in(docs, "alpha-docs");
+    git(docs, "branch", "stale", NULL);
+    commit_rules_change(NULL);
+    here.environment[0] = "NAULA_TEST_GATE_BRANCH=stale";
+    expect_exit(naula("sync", "--root", root, NULL), 1, "a branch that does not hold the true tip");
+    expect_output("org-gate-unread", 1, "never judged from a branch the tip is not on");
+    here.environment[0] = NULL;
 }
 
 typedef struct test_entry {
@@ -5663,6 +5705,8 @@ static const test_entry tests[] = {
     {"accept_org_names_the_applied_org", accept_org_names_the_applied_org},
     {"a_root_reached_by_another_spelling_keeps_its_applied_state", a_root_reached_by_another_spelling_keeps_its_applied_state},
     {"hold_trusts_only_the_org_it_adds", hold_trusts_only_the_org_it_adds},
+    {"a_missing_applied_state_refuses_and_removes_nothing", a_missing_applied_state_refuses_and_removes_nothing},
+    {"the_true_tip_must_be_on_the_fetched_working_branch", the_true_tip_must_be_on_the_fetched_working_branch},
 };
 
 int main(int count, char **values) {
