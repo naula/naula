@@ -5,6 +5,8 @@
 #include "naula/git.h"
 #include "naula/memory.h"
 #include "repo_file_internal.h"
+#include "naula/org.h"
+#include "naula/org_change.h"
 #include "sync_internal.h"
 
 static const char *const note_codes[] = {"unadopted", "not-held", "path-outside-root", "suborg-declares-itself"};
@@ -204,6 +206,57 @@ static void print_reports(const naula_layout_plan *plan) {
                    step->target == NULL ? "" : step->target, step->content == NULL ? "" : step->content);
         }
     }
+}
+
+static int lists_member(const naula_org_declaration *suborg, const char *id) {
+    size_t count = 0;
+    char *const *members = naula_org_members(suborg, &count);
+    for (size_t index = 0; index < count; index++) {
+        if (strcmp(members[index], id) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/**
+ * Spec 8.2.1 rule 2: a repo found in an account only one sub-org holds is that sub-org's already, so sync only
+ * proposes its id for the parent's `members` list and never commits it; the person runs `naula org commit`.
+ */
+static naula_status propose_members(const sync_model *model) {
+    for (size_t org = 0; org < model->org_count; org++) {
+        const naula_org_declaration *declaration = model->orgs[org].declaration;
+        if (declaration == NULL || declaration->suborg_count == 0) {
+            continue;
+        }
+        const naula_org_declaration *levels[] = {declaration};
+        naula_org_chain chain = {sizeof chain, levels, 1};
+        for (size_t index = 0; index < model->repo_count; index++) {
+            const naula_layout_repo *repo = &model->repos[index].layout;
+            if (repo->id.kind != NAULA_ID_GIT || repo->home_count == 0) {
+                continue;
+            }
+            char id[80];
+            snprintf(id, sizeof id, "git:%s", repo->id.commit);
+            naula_member_query query = {sizeof query, id, repo->homes, repo->home_count, 0};
+            naula_membership membership;
+            memset(&membership, 0, sizeof membership);
+            membership.size = sizeof membership;
+            naula_refusal refusal = cli_fresh_refusal();
+            naula_status status = naula_org_member_of(&chain, &query, &membership, &refusal);
+            if (status == NAULA_OUT_OF_MEMORY) {
+                return status;
+            }
+            if (status == NAULA_OK && membership.suborg != NULL && membership.findings == 0 &&
+                !lists_member(membership.suborg, id)) {
+                printf("note member-proposed: %s sits in an account only %s holds; to list it, run naula org commit "
+                       "%s %s %s\n",
+                       repo->name == NULL ? id : repo->name, membership.suborg->name, declaration->name,
+                       membership.suborg->name, id);
+            }
+        }
+    }
+    return NAULA_OK;
 }
 
 static int ends_with_checkout(const char *path, const char *ending) {
@@ -583,6 +636,37 @@ static int holds_org_named(const sync_model *model, const char *name) {
     return 0;
 }
 
+/**
+ * Trust on first use (spec 7.6), at `naula init` and `naula hold`: the true tip of every org's declaring repo it laid
+ * out, held by reference, that this root has no applied state of yet becomes that state, recorded in the secrets place
+ * and printed.
+ */
+static naula_status record_applied(const sync_request *request, const sync_model *model, naula_refusal *refusal) {
+    char *secrets = NULL;
+    naula_status status = cli_open_secrets_place(&secrets, refusal);
+    for (size_t index = 0; status == NAULA_OK && index < model->org_count; index++) {
+        const sync_org *org = &model->orgs[index];
+        if (!org->owns_resolution || org->id.kind != NAULA_ID_GIT || org->resolution.true_tip[0] == '\0') {
+            continue;
+        }
+        char id[80];
+        char applied[65];
+        snprintf(id, sizeof id, "git:%s", org->id.commit);
+        status = naula_org_applied_read(secrets, request->root, id, applied, refusal);
+        if (status != NAULA_OK || applied[0] != 0) {
+            continue;
+        }
+        status = naula_org_applied_record(secrets, request->root, id, org->resolution.true_tip, refusal);
+        if (status == NAULA_OK) {
+            printf("trust on first use: org %s applied at %s (%s)\n",
+                   org->declaration == NULL || org->declaration->name == NULL ? "?" : org->declaration->name,
+                   org->resolution.true_tip, id);
+        }
+    }
+    naula_memory_release(secrets);
+    return status;
+}
+
 static naula_status lay_out(cli_context *context, sync_request *request, sync_model *model, int *held,
                             naula_refusal *refusal) {
     naula_status status = sync_gather(context, request, model, refusal);
@@ -629,10 +713,16 @@ static naula_status lay_out(cli_context *context, sync_request *request, sync_mo
     }
     if (status == NAULA_OK) {
         print_reports(&plan);
+        status = propose_members(model);
+    }
+    if (status == NAULA_OK) {
         status = apply(request, &plan, refusal);
     }
     if (status == NAULA_OK) {
         status = collect_rules_files(request, &plan);
+    }
+    if (status == NAULA_OK && request->write_root_file && request->trust_first_use) {
+        status = record_applied(request, model, refusal);
     }
     naula_layout_plan_release(&plan);
     return status;
@@ -649,6 +739,11 @@ naula_status sync_run(cli_context *context, sync_request *request, naula_refusal
         status = resume_unfinished(request, refusal);
     }
     int incomplete = 0;
+    sync_gate *gate = NULL;
+    if (status == NAULA_OK && request->reconcile) {
+        status = sync_gate_open(context, request, stdout, &gate, refusal);
+        request->gate = gate;
+    }
     if (status == NAULA_OK && request->reconcile) {
         status = sync_push_half(context, request, &incomplete);
     }
@@ -662,6 +757,11 @@ naula_status sync_run(cli_context *context, sync_request *request, naula_refusal
                      "the root is laid out, and the hosts of at least one repo do not match its repo.json yet");
         status = NAULA_REFUSED;
     }
+    if (status == NAULA_OK && gate != NULL && !request->dry_run) {
+        status = sync_gate_record(gate, request, refusal);
+    }
+    request->gate = NULL;
+    sync_gate_release(gate);
     if (status != NAULA_OK) {
         cli_print_questions(context);
     }

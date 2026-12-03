@@ -13,6 +13,7 @@
 #include "naula/json.h"
 #include "naula/layout_apply.h"
 #include "naula/memory.h"
+#include "naula/org_change.h"
 #include "naula/run.h"
 #include "naula/sha256.h"
 
@@ -4558,6 +4559,275 @@ static void every_naula_remote_naula_sets_carries_naula_at(void) {
     }
 }
 
+#define KIT_SUBORG ",\"suborgs\":{\"kit\":{\"accounts\":[{\"provider\":\"forge\",\"account\":\"alpha\",\"in\":\"parent\"}," \
+                   "{\"provider\":\"forge\",\"account\":\"kit\"}]}}"
+
+/** The root's checkout of the declaring repo whose root commit is `hex`. */
+static void declaring_checkout(const char *root, const char *hex, char *path) {
+    char relative[128];
+    checkout_of(hex, relative, NULL);
+    snprintf(path, 1100, "%s/%s", root, relative);
+}
+
+/** A throwaway ssh key made in the case folder, set as the signing key of `repository` alone. */
+static void sign_with_a_throwaway_key(const char *repository) {
+    char key[1100];
+    snprintf(key, sizeof key, "%s/signing_key", here.folder);
+    const char *make[] = {"ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "fixture", "-f", key, NULL};
+    naula_run_result result;
+    if (run_in(NULL, make, NULL, &result)) {
+        CHECK(result.exit_code == 0);
+        naula_run_result_release(&result);
+    }
+    git(repository, "config", "gpg.format", "ssh", NULL);
+    git(repository, "config", "user.signingkey", key, NULL);
+}
+
+static void head_message(const char *repository, char *out, size_t capacity) {
+    const char *show[] = {"git", "cat-file", "commit", "HEAD", NULL};
+    naula_run_result result;
+    out[0] = '\0';
+    if (run_in(repository, show, NULL, &result)) {
+        snprintf(out, capacity, "%s", result.output == NULL ? "" : result.output);
+        naula_run_result_release(&result);
+    }
+}
+
+static void head_file(const char *repository, char *out, size_t capacity) {
+    const char *show[] = {"git", "show", "HEAD:repo.json", NULL};
+    naula_run_result result;
+    out[0] = '\0';
+    if (run_in(repository, show, NULL, &result)) {
+        snprintf(out, capacity, "%s", result.output == NULL ? "" : result.output);
+        naula_run_result_release(&result);
+    }
+}
+
+/** alpha, whose sub-org kit lives inside alpha on forge and also owns forge account kit, laid out in a root. */
+static void make_kit_root(char alpha[65], char *root, char *checkout) {
+    make_declaring("alpha-docs", 101, "alpha", KIT_SUBORG, alpha);
+    init_root(root);
+    declaring_checkout(root, alpha, checkout);
+}
+
+static void init_records_the_laid_out_tip_as_applied_and_prints_it(void) {
+    start_case();
+    char alpha[65];
+    make_declaring("alpha-docs", 101, "alpha", NULL, alpha);
+    char docs[1024];
+    char tip[65];
+    path_in(docs, "alpha-docs");
+    revision(docs, "HEAD", tip);
+    char root[1024];
+    init_root(root);
+    char line[256];
+    snprintf(line, sizeof line, "trust on first use: org alpha applied at %s (git:%s)", tip, alpha);
+    expect_output(line, 1, "init prints the tip it trusts");
+    char checkout[1100];
+    declaring_checkout(root, alpha, checkout);
+    char secrets[1100];
+    char id[80];
+    snprintf(secrets, sizeof secrets, "%s/secrets", here.folder);
+    snprintf(id, sizeof id, "git:%s", alpha);
+    naula_org_change change;
+    memset(&change, 0, sizeof change);
+    change.size = sizeof change;
+    change.root = root;
+    naula_refusal refusal;
+    memset(&refusal, 0, sizeof refusal);
+    refusal.size = sizeof refusal;
+    CHECK(naula_org_change_applicable(checkout, id, "main", secrets, 0, &change, &refusal) == NAULA_OK);
+    CHECK(change.outcome == NAULA_ORG_CHANGE_CURRENT && strcmp(change.applied, tip) == 0);
+    naula_org_change_release(&change);
+    expect_absent(root, "applied", "nothing of the org state in the root");
+}
+
+static void only_naula_org_commit_writes_the_trailer(void) {
+    start_case();
+    char alpha[65];
+    char root[1024];
+    char checkout[1100];
+    make_kit_root(alpha, root, checkout);
+    sign_with_a_throwaway_key(checkout);
+    char before[TEXT_SIZE];
+    head_message(checkout, before, sizeof before);
+    char file[1200];
+    char text[TEXT_SIZE];
+    snprintf(file, sizeof file, "%s/repo.json", checkout);
+    snprintf(text, sizeof text,
+             "{\"format\":2,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
+             "\"alpha\"}],\"description\":\"changed by hand\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":"
+             "\"forge\",\"account\":\"alpha\"}]" KIT_SUBORG "}}\n");
+    write_text(file, text);
+    expect_exit(naula("org", "commit", "alpha", "--root", root, NULL), 1, "a change outside the org member");
+    expect_output("org-commit-outside-org", 1, "refused for the description");
+    char after[TEXT_SIZE];
+    head_message(checkout, after, sizeof after);
+    CHECK(strcmp(before, after) == 0);
+    git(checkout, "checkout", "--quiet", "--", "repo.json", NULL);
+    snprintf(text, sizeof text,
+             "{\"format\":2,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
+             "\"alpha\"}],\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\",\"account\":\"alpha\"}],"
+             "\"projects\":{\"tools\":\"Programs.\"}" KIT_SUBORG "}}\n");
+    write_text(file, text);
+    expect_exit(naula("org", "commit", "alpha", "--root", root, NULL), 0, "a change to the org member");
+    head_message(checkout, after, sizeof after);
+    char trailer[160];
+    snprintf(trailer, sizeof trailer, "Naula-Org: git:%s main", alpha);
+    expect_text(after, trailer, 1, "naula org commit writes the trailer");
+    expect_text(after, "gpgsig -----BEGIN SSH SIGNATURE-----", 1, "and signs the commit");
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync afterwards");
+    char later[TEXT_SIZE];
+    head_message(checkout, later, sizeof later);
+    CHECK(strcmp(after, later) == 0);
+}
+
+static void new_in_a_suborg_commits_its_id_to_members(void) {
+    start_case();
+    char alpha[65];
+    char root[1024];
+    char checkout[1100];
+    make_kit_root(alpha, root, checkout);
+    sign_with_a_throwaway_key(checkout);
+    expect_exit(naula("new", "kit", "widget", "--root", root, NULL), 0, "a new repo in the sub-org kit");
+    read_forge();
+    const forge_repo *created = find_served(900);
+    CHECK(created != NULL && strcmp(created->account, "alpha") == 0);
+    if (created == NULL) {
+        return;
+    }
+    char widget[65];
+    root_commit(created->path, widget);
+    char member[96];
+    snprintf(member, sizeof member, "\"git:%s\"", widget);
+    char file[TEXT_SIZE];
+    head_file(checkout, file, sizeof file);
+    expect_text(file, "\"members\"", 1, "kit's members list");
+    expect_text(file, member, 1, "names the new repo");
+    char message[TEXT_SIZE];
+    head_message(checkout, message, sizeof message);
+    char trailer[160];
+    snprintf(trailer, sizeof trailer, "Naula-Org: git:%s main", alpha);
+    expect_text(message, trailer, 1, "through naula org commit's path");
+}
+
+/** kit's own account holds gear, which confirms kit's account through memberOf and is on no members list. */
+static void make_gear(const char *alpha, char gear[65]) {
+    char file[TEXT_SIZE];
+    member_file(file, "gear", "gear", "{\"provider\":\"forge\",\"account\":\"kit\"}", alpha, 101, NULL);
+    char path[1024];
+    served_file("kit-gear", 601, "kit", "gear", file, path);
+    root_commit(path, gear);
+}
+
+static void sync_adds_a_repo_found_in_the_suborgs_own_account_to_members(void) {
+    start_case();
+    char alpha[65];
+    char gear[65];
+    char root[1024];
+    char checkout[1100];
+    make_declaring("alpha-docs", 101, "alpha", KIT_SUBORG, alpha);
+    make_gear(alpha, gear);
+    init_root(root);
+    declaring_checkout(root, alpha, checkout);
+    sign_with_a_throwaway_key(checkout);
+    expect_exit(naula("sync", "--root", root, NULL), 0, "sync");
+    char proposal[256];
+    snprintf(proposal, sizeof proposal, "naula org commit alpha kit git:%s", gear);
+    expect_output("member-proposed", 1, "sync proposes gear for kit's list");
+    expect_output(proposal, 1, "with the command that lists it");
+    char id[80];
+    snprintf(id, sizeof id, "git:%s", gear);
+    expect_exit(naula("org", "commit", "alpha", "kit", id, "--root", root, NULL), 0, "the proposed command");
+    char file[TEXT_SIZE];
+    head_file(checkout, file, sizeof file);
+    expect_text(file, id, 1, "kit's list names gear");
+    char docs[1024];
+    path_in(docs, "alpha-docs");
+    git(docs, "config", "receive.denyCurrentBranch", "updateInstead", NULL);
+    git(checkout, "push", "--quiet", docs, "HEAD:main", NULL);
+    expect_exit(naula("sync", "--root", root, NULL), 0, "sync again");
+    expect_output("member-proposed", 0, "nothing left to propose");
+}
+
+static void a_scheduled_sync_never_signs_or_commits(void) {
+    start_case();
+    char alpha[65];
+    char gear[65];
+    char root[1024];
+    char checkout[1100];
+    make_declaring("alpha-docs", 101, "alpha", KIT_SUBORG, alpha);
+    make_gear(alpha, gear);
+    init_root(root);
+    declaring_checkout(root, alpha, checkout);
+    sign_with_a_throwaway_key(checkout);
+    char before[TEXT_SIZE];
+    char after[TEXT_SIZE];
+    head_message(checkout, before, sizeof before);
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync with a member to propose");
+    expect_output("member-proposed", 1, "it proposes");
+    head_message(checkout, after, sizeof after);
+    CHECK(strcmp(before, after) == 0);
+    expect_text(after, "Naula-Org", 0, "no trailer written");
+    const char *status[] = {"git", "status", "--porcelain", NULL};
+    naula_run_result result;
+    if (run_in(checkout, status, NULL, &result)) {
+        CHECK(result.output_length == 0);
+        naula_run_result_release(&result);
+    }
+}
+
+static const forge_repo *served_as(const char *account, const char *name) {
+    for (size_t index = 0; index < here.repo_count; index++) {
+        if (strcmp(here.repos[index].account, account) == 0 && strcmp(here.repos[index].name, name) == 0) {
+            return &here.repos[index];
+        }
+    }
+    return NULL;
+}
+
+/**
+ * alpha laid out at its first version, then an unsigned version that adds the account delta, homes the declaring repo
+ * there too, and gives tool a home in delta that does not exist yet.
+ */
+static void make_alpha_adding_delta(char *root) {
+    char file[TEXT_SIZE];
+    homes_file(file, "docs", "alpha", NULL,
+               ",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\",\"account\":\"alpha\"}]}");
+    const char *docs_files[] = {"repo.json", file, NULL};
+    make_repo("alpha-docs", docs_files);
+    serve(101, "alpha", "docs", "alpha-docs", NULL);
+    char tool[TEXT_SIZE];
+    homes_file(tool, "tool", "alpha", NULL, NULL);
+    const char *tool_files[] = {"repo.json", tool, NULL};
+    make_repo("alpha-tool", tool_files);
+    serve(102, "alpha", "tool", "alpha-tool", NULL);
+    init_root(root);
+    homes_file(file, "docs", "alpha", "delta",
+               ",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\",\"account\":\"alpha\"},"
+               "{\"provider\":\"forge\",\"account\":\"delta\"}]}");
+    commit_file("alpha-docs", "repo.json", file);
+    bare_clone("alpha-docs", "alpha-docs-delta.git");
+    serve(111, "delta", "docs", "alpha-docs-delta.git", NULL);
+    homes_file(tool, "tool", "alpha", "delta", NULL);
+    commit_file("alpha-tool", "repo.json", tool);
+}
+
+static void writes_target_only_homes_admitted_under_the_applied_state(void) {
+    start_case();
+    char root[1024];
+    make_alpha_adding_delta(root);
+    expect_exit(naula("sync", "--root", root, NULL), 1, "a sync while alpha's change is unsigned");
+    expect_output("org-change-pending", 1, "alpha's change waits");
+    read_forge();
+    CHECK(served_as("delta", "tool") == NULL);
+    expect_exit(naula("sync", "--root", root, "--accept-org", "alpha", NULL), 0, "the change accepted");
+    read_forge();
+    CHECK(served_as("delta", "tool") != NULL);
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync once it applied");
+    expect_output("org-change-pending", 0, "nothing waits any more");
+}
+
 typedef struct test_entry {
     const char *name;
     void (*run)(void);
@@ -4746,7 +5016,12 @@ static const test_entry tests[] = {
     {"new_leaves_derivable_homes_unwritten", new_leaves_derivable_homes_unwritten},
     {"a_change_is_never_name_taken_at_the_place_it_was_pushed_to", a_change_is_never_name_taken_at_the_place_it_was_pushed_to},
     {"siblings_finds_a_checked_out_dependency_offline", siblings_finds_a_checked_out_dependency_offline},
-    {"siblings_never_reads_a_replaced_commit_under_siblings", siblings_never_reads_a_replaced_commit_under_siblings},
+    {"siblings_never_reads_a_replaced_commit_under_siblings", siblings_never_reads_a_replaced_commit_under_siblings},    {"init_records_the_laid_out_tip_as_applied_and_prints_it", init_records_the_laid_out_tip_as_applied_and_prints_it},
+    {"only_naula_org_commit_writes_the_trailer", only_naula_org_commit_writes_the_trailer},
+    {"new_in_a_suborg_commits_its_id_to_members", new_in_a_suborg_commits_its_id_to_members},
+    {"sync_adds_a_repo_found_in_the_suborgs_own_account_to_members", sync_adds_a_repo_found_in_the_suborgs_own_account_to_members},
+    {"a_scheduled_sync_never_signs_or_commits", a_scheduled_sync_never_signs_or_commits},
+    {"writes_target_only_homes_admitted_under_the_applied_state", writes_target_only_homes_admitted_under_the_applied_state},
 };
 
 int main(int count, char **values) {

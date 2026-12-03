@@ -727,7 +727,8 @@ typedef enum layout_claim {
 
 typedef enum layout_set_aside {
     LAYOUT_SET_ASIDE_CONTESTED = 1,
-    LAYOUT_SET_ASIDE_PARENT_ACCOUNT = 2
+    LAYOUT_SET_ASIDE_PARENT_ACCOUNT = 2,
+    LAYOUT_SET_ASIDE_IN_PARENT = 3
 } layout_set_aside;
 
 static layout_claim claim_on(const layout_tree *tree, const layout_org *org, const naula_home *account) {
@@ -767,6 +768,13 @@ static void set_aside(layout_org *org, size_t account, layout_set_aside why) {
     }
 }
 
+/** A sub-org's placement `"in": "parent"` names its parent's account by design (spec 8.2.1), so it claims nothing. */
+static int places_in_parent(const naula_org_declaration *declaration, size_t account) {
+    size_t count = 0;
+    const naula_placement *placements = naula_org_placements(declaration, &count);
+    return account < count && placements[account].in_parent;
+}
+
 static int is_entry_of_the_same_repo(const layout_org *left, const layout_org *right) {
     return left->rules_repository != NULL && right->rules_repository != NULL &&
            layout_same_repository(left->rules_repository, right->rules_repository);
@@ -787,7 +795,10 @@ static naula_status settle_pair(layout_tree *tree, size_t left, size_t left_acco
     if (first_claim == LAYOUT_CLAIM_DECLARED && second_claim == LAYOUT_CLAIM_DECLARED) {
         if (is_entry_of_the_same_repo(first, second) && (first->repository == NULL) != (second->repository == NULL)) {
             layout_org *entry = first->repository == NULL ? first : second;
-            set_aside(entry, entry == first ? left_account : right_account, LAYOUT_SET_ASIDE_PARENT_ACCOUNT);
+            size_t account = entry == first ? left_account : right_account;
+            set_aside(entry, account,
+                      places_in_parent(entry->declaration, account) ? LAYOUT_SET_ASIDE_IN_PARENT
+                                                                    : LAYOUT_SET_ASIDE_PARENT_ACCOUNT);
             return NAULA_OK;
         }
         naula_refuse(refusal, "account-held-twice", ACCOUNT_FIX,
@@ -857,6 +868,9 @@ static naula_status report_unowned_accounts(const layout_tree *tree, const layou
         const char *name = account->account == NULL ? "" : account->account;
         const char *provider = account->provider == NULL ? "" : account->provider;
         unsigned why = org->set_aside == NULL ? 0 : org->set_aside[index];
+        if (why == LAYOUT_SET_ASIDE_IN_PARENT) {
+            continue;
+        }
         if (why == LAYOUT_SET_ASIDE_CONTESTED) {
             status = layout_report(builder, "member-of-contested", org->folder, NULL,
                                    "%s holds the account %s on %s only through memberOf, and another org claims it "

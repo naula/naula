@@ -40,6 +40,7 @@ int cli_command_init(int count, char **values) {
     }
     if (status == NAULA_OK) {
         request.write_root_file = 1;
+        request.trust_first_use = 1;
         status = sync_run(&context, &request, &refusal);
     }
     sync_request_release(&request);

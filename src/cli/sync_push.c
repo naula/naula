@@ -88,10 +88,23 @@ static int is_dropped(const sync_request *request, const char *name) {
 
 /**
  * An org holds an account only where its declaring repo is homed (spisor rev 270), by every home admitted at its true
- * tip; an account it merely lists is left out, so a home there is written to only once a run accepts it.
+ * tip; an account it merely lists is left out, so a home there is written to only once a run accepts it. While its
+ * org change is pending (spec 7.6) it holds only the accounts the applied state lists too.
  */
-static void add_owned_accounts(sync_held *held, const naula_resolution *resolution) {
+static int lists_account(const naula_org_declaration *org, const naula_home *home) {
+    for (size_t index = 0; org != NULL && index < org->account_count; index++) {
+        if (same_account(&org->accounts[index], home)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static void add_owned_accounts(sync_held *held, const naula_resolution *resolution, const naula_reference *reference,
+                               const sync_request *request) {
     const naula_org_declaration *org = resolution->file.org;
+    int pending = 0;
+    const naula_org_declaration *applied = sync_gate_applied(request->gate, reference->id, &pending);
     for (size_t home = 0; org != NULL && home < resolution->home_count; home++) {
         const naula_place *place = &resolution->homes[home];
         if (place->kind != NAULA_HOME_PROVIDER || resolution->repositories[home].account == NULL) {
@@ -104,6 +117,9 @@ static void add_owned_accounts(sync_held *held, const naula_resolution *resoluti
         owned.provider = place->provider;
         owned.host = place->host;
         owned.account = resolution->repositories[home].account;
+        if (pending && !lists_account(applied, &owned)) {
+            continue;
+        }
         for (size_t index = 0; index < org->account_count && held->count < HELD_ACCOUNT_LIMIT; index++) {
             if (same_account(&org->accounts[index], &owned)) {
                 held->homes[held->count++] = owned;
@@ -131,19 +147,19 @@ static naula_resolution *hold(cli_context *context, sync_held *held, const naula
 static void gather_held(cli_context *context, const sync_request *request, sync_held *held) {
     naula_resolution *top = hold(context, held, &request->root_file.top);
     if (top != NULL) {
-        add_owned_accounts(held, top);
+        add_owned_accounts(held, top, &request->root_file.top, request);
     }
     const naula_org_declaration *declaration = top == NULL ? NULL : top->file.org;
     for (size_t index = 0; declaration != NULL && index < declaration->hold_count; index++) {
         naula_resolution *org = hold(context, held, &declaration->hold[index]);
         if (org != NULL && !(org->file.org != NULL && is_dropped(request, org->file.org->name))) {
-            add_owned_accounts(held, org);
+            add_owned_accounts(held, org, &declaration->hold[index], request);
         }
     }
     for (size_t index = 0; index < request->root_file.added_count; index++) {
         naula_resolution *org = hold(context, held, &request->root_file.added[index]);
         if (org != NULL) {
-            add_owned_accounts(held, org);
+            add_owned_accounts(held, org, &request->root_file.added[index], request);
         }
     }
 }

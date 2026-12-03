@@ -36,7 +36,7 @@ foreach(config IN ITEMS gitconfig .gitconfig)
     file(WRITE "${NAULA_CLI_HOME}/${config}"
         "[core]\n\tlongpaths = true\n[init]\n\tdefaultBranch = main\n[user]\n\tname = Fixture\n\temail = fixture@example.invalid\n")
 endforeach()
-set(NAULA_CLI_ENVIRONMENT "HOME=${NAULA_CLI_HOME};USERPROFILE=${NAULA_CLI_HOME};XDG_CONFIG_HOME=${NAULA_CLI_HOME}/xdg;GIT_CONFIG_GLOBAL=${NAULA_CLI_HOME}/gitconfig;GIT_CONFIG_NOSYSTEM=1")
+set(NAULA_CLI_ENVIRONMENT "NAULA_SECRETS=${CMAKE_CURRENT_BINARY_DIR}/secrets;HOME=${NAULA_CLI_HOME};USERPROFILE=${NAULA_CLI_HOME};XDG_CONFIG_HOME=${NAULA_CLI_HOME}/xdg;GIT_CONFIG_GLOBAL=${NAULA_CLI_HOME}/gitconfig;GIT_CONFIG_NOSYSTEM=1")
 
 foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_and_prints_the_line
         check_warns_on_a_url_dependency check_refuses_an_owner_repo_literal_outside_exempt_places
@@ -158,7 +158,13 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         repos_merges_an_orgs_repos_by_id_across_its_accounts
         repos_leaves_out_an_account_the_org_does_not_hold
         repos_lists_a_private_repo_only_with_a_credential_and_marks_it_not_visible
-        repos_finds_an_org_by_name_in_the_root)
+        repos_finds_an_org_by_name_in_the_root
+        init_records_the_laid_out_tip_as_applied_and_prints_it
+        only_naula_org_commit_writes_the_trailer
+        new_in_a_suborg_commits_its_id_to_members
+        sync_adds_a_repo_found_in_the_suborgs_own_account_to_members
+        a_scheduled_sync_never_signs_or_commits
+        writes_target_only_homes_admitted_under_the_applied_state)
     add_test(NAME cli/${name} COMMAND cli_test ${name})
     set_tests_properties(cli/${name} PROPERTIES TIMEOUT 300 ENVIRONMENT "${NAULA_CLI_ENVIRONMENT}")
 endforeach()

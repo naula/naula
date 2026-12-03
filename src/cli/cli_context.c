@@ -30,6 +30,61 @@ static char *cache_directory(void) {
     return folder;
 }
 
+static int is_absolute_path(const char *path) {
+#if defined(_WIN32)
+    int drive = ((path[0] >= 'A' && path[0] <= 'Z') || (path[0] >= 'a' && path[0] <= 'z')) && path[1] == ':' &&
+                (path[2] == '/' || path[2] == '\\');
+    return drive || ((path[0] == '/' || path[0] == '\\') && (path[1] == '/' || path[1] == '\\'));
+#else
+    return path[0] == '/';
+#endif
+}
+
+/** An environment variable naming a folder, taken only when it is absolute, as spisor's places take theirs. */
+static char *absolute_environment(const char *name) {
+    char *value = cli_environment(name);
+    if (value != NULL && !is_absolute_path(value)) {
+        naula_memory_release(value);
+        return NULL;
+    }
+    return value;
+}
+
+char *cli_secrets_place(void) {
+    char *named = absolute_environment("NAULA_SECRETS");
+    if (named != NULL) {
+        char *absolute = cli_absolute_path(named);
+        naula_memory_release(named);
+        return absolute;
+    }
+#if defined(_WIN32)
+    char *base = absolute_environment("LOCALAPPDATA");
+    char *folder = base == NULL ? NULL : cli_join(base, "naula");
+#elif defined(__APPLE__)
+    char *base = absolute_environment("HOME");
+    char *folder = base == NULL ? NULL : cli_join(base, "Library/Application Support/naula");
+#else
+    char *base = absolute_environment("XDG_STATE_HOME");
+    char *folder = base == NULL ? NULL : cli_join(base, "naula");
+    if (base == NULL) {
+        base = absolute_environment("HOME");
+        folder = base == NULL ? NULL : cli_join(base, ".local/state/naula");
+    }
+#endif
+    naula_memory_release(base);
+    return folder;
+}
+
+naula_status cli_open_secrets_place(char **secrets, naula_refusal *refusal) {
+    *secrets = cli_secrets_place();
+    if (*secrets == NULL) {
+        naula_refuse(refusal, "no-secrets-place", "set NAULA_SECRETS to a private folder for naula's org state",
+                     "no secrets place could be found for this user");
+        return NAULA_REFUSED;
+    }
+    return cli_make_folders(*secrets, refusal);
+}
+
 static void ask(cli_context *context, char *question) {
     if (question != NULL && context->question_count < CLI_LIST_LIMIT) {
         context->questions[context->question_count++] = question;

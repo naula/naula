@@ -14,7 +14,7 @@
 #define SSH_SIGNATURE_START "-----BEGIN SSH SIGNATURE-----"
 
 static const char *const SIGNERS_FIX =
-    "write one public key per line in the secrets place's naula/signers, as ssh-keygen prints it: <type> <base64>";
+    "write one public key per line in the secrets place's signers file, as ssh-keygen prints it: <type> <base64>";
 static const char *const ACCEPT_FIX = "check what the change does, then run again with --accept-org <org>";
 
 typedef struct text {
@@ -267,10 +267,10 @@ static void root_key(const char *root, char key[NAULA_SHA256_HEX_SIZE]) {
 static char *applied_below(const char *root, const char *declaring_id) {
     char key[NAULA_SHA256_HEX_SIZE];
     root_key(root, key);
-    size_t length = strlen("naula/applied/") + strlen(key) + 1 + strlen(declaring_id) + 1;
+    size_t length = strlen("applied/") + strlen(key) + 1 + strlen(declaring_id) + 1;
     char *below = naula_memory_allocate(length);
     if (below != NULL) {
-        snprintf(below, length, "naula/applied/%s/%s", key, declaring_id + 4);
+        snprintf(below, length, "applied/%s/%s", key, declaring_id + 4);
     }
     return below;
 }
@@ -337,6 +337,15 @@ static naula_status write_secret(const char *secrets_place, const char *below, c
     return status;
 }
 
+naula_status naula_org_applied_read(const char *secrets_place, const char *root, const char *declaring_id,
+                                    char applied[65], naula_refusal *refusal) {
+    applied[0] = 0;
+    if (secrets_place == NULL || root == NULL || !is_declaring_id(declaring_id)) {
+        return refuse_question(refusal, "a secrets place, a root and a git id");
+    }
+    return read_applied(secrets_place, root, declaring_id, applied);
+}
+
 naula_status naula_org_applied_record(const char *secrets_place, const char *root, const char *declaring_id,
                                       const char *commit, naula_refusal *refusal) {
     if (secrets_place == NULL || root == NULL || !is_declaring_id(declaring_id) || commit == NULL ||
@@ -351,10 +360,7 @@ naula_status naula_org_applied_record(const char *secrets_place, const char *roo
     naula_status status = folder == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
     if (status == NAULA_OK) {
         *strrchr(folder, '/') = '\0';
-        status = make_folder(secrets_place, "naula", refusal);
-    }
-    if (status == NAULA_OK) {
-        status = make_folder(secrets_place, "naula/applied", refusal);
+        status = make_folder(secrets_place, "applied", refusal);
     }
     if (status == NAULA_OK) {
         status = make_folder(secrets_place, folder, refusal);
@@ -436,10 +442,10 @@ static naula_status add_signer(text *allowed, const char *line, size_t length, s
     return allowed->failed ? NAULA_OUT_OF_MEMORY : NAULA_OK;
 }
 
-/** Writes the allowed-signers file from the secrets place's `naula/signers`; `keys` 0 is a fully manual root. */
+/** Writes the allowed-signers file from the secrets place's `signers`; `keys` 0 is a fully manual root. */
 static naula_status generate_allowed_signers(const char *secrets_place, size_t *keys, naula_refusal *refusal) {
     *keys = 0;
-    char *path = join(secrets_place, "naula/signers");
+    char *path = join(secrets_place, "signers");
     if (path == NULL) {
         return NAULA_OUT_OF_MEMORY;
     }
@@ -468,10 +474,10 @@ static naula_status generate_allowed_signers(const char *secrets_place, size_t *
     }
     naula_memory_release(bytes);
     if (status == NAULA_OK && *keys > 0) {
-        status = write_secret(secrets_place, "naula/allowed-signers", allowed.bytes, refusal);
+        status = write_secret(secrets_place, "allowed-signers", allowed.bytes, refusal);
     }
     if (status == NAULA_OK) {
-        status = write_secret(secrets_place, "naula/empty-git-config", "", refusal);
+        status = write_secret(secrets_place, "empty-git-config", "", refusal);
     }
     release_text(&allowed);
     return status;
@@ -524,8 +530,8 @@ static naula_status reads_as_signed_for(const char *repository, const char *comm
 static naula_status verifies(const char *repository, const char *secrets_place, const char *commit, int *answer,
                              naula_refusal *refusal) {
     *answer = 0;
-    char *allowed = join(secrets_place, "naula/allowed-signers");
-    char *empty = join(secrets_place, "naula/empty-git-config");
+    char *allowed = join(secrets_place, "allowed-signers");
+    char *empty = join(secrets_place, "empty-git-config");
     char *allowed_setting = allowed == NULL ? NULL : concat("gpg.ssh.allowedSignersFile=", allowed);
     char *global = empty == NULL ? NULL : concat("GIT_CONFIG_GLOBAL=", empty);
     naula_status status = allowed_setting == NULL || global == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
@@ -814,7 +820,8 @@ naula_status naula_org_change_applicable(const char *repository, const char *dec
     }
     char reference[300];
     snprintf(reference, sizeof reference, "refs/heads/%s", branch);
-    naula_status status = revision_of(repository, reference, change->tip, refusal);
+    naula_status status =
+        revision_of(repository, change->tip_revision != NULL ? change->tip_revision : reference, change->tip, refusal);
     if (status == NAULA_OK) {
         status = read_applied(secrets_place, change->root, declaring_id, change->applied);
     }

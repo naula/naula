@@ -153,11 +153,8 @@ static void commit_org(const gate_case *here, const char *json, const char *key,
 }
 
 static void signers(const gate_case *here, const char *key) {
-    char folder[1200];
-    snprintf(folder, sizeof folder, "%s/naula", here->secrets);
-    MAKE_FOLDER(folder);
     char path[1200];
-    snprintf(path, sizeof path, "%s/naula/signers", here->secrets);
+    snprintf(path, sizeof path, "%s/signers", here->secrets);
     char line[2048] = "";
     if (key != NULL) {
         public_key(key, line, sizeof line);

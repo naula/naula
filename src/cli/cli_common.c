@@ -26,10 +26,12 @@ static const char usage_text[] =
     "  add <home | url> [--repo <dir>]      add a dependency with its id, at, importName and commit\n"
     "  retire <home> [--repo <dir>]         archive an old home once every dependent reaches the new one\n"
     "  repos <org | org home> [--json]      list the org's repos merged by id, with the credentials git holds\n"
+    "  org commit <org> [<sub-org> <id>]    commit the declaring repo's org change, signed, with its Naula-Org line\n"
     "A home is a place: github:<number>, gitea@<host>:<number>, web:<domain> or a git url.\n"
     "Options: --root <folder>, --json (resolve, check, repos),--offline, --accept-rewrite <commit>,\n"
     "  --accept-home <provider>[@<host>]:<account> (sync, new: write to a home in an account no held org owns),\n"
-    "  --accept-number <number>. Exit 0 done, 1 refused, 2 usage.\n";
+    "  --accept-org <org> (sync: apply an org change no listed key signed), --accept-number <number>.\n"
+    "  Exit 0 done, 1 refused, 2 usage.\n";
 
 void cli_usage(void) {
     fputs(usage_text, stdout);
@@ -80,6 +82,7 @@ static const option_spec value_options[] = {
     {"--ref", CLI_ALLOW_REF},
     {"--accept-rewrite", CLI_ALLOW_ACCEPT},
     {"--accept-home", CLI_ALLOW_ACCEPT},
+    {"--accept-org", CLI_ALLOW_ACCEPT},
     {"--project", CLI_ALLOW_PROJECT},
     {"--fork-id", CLI_ALLOW_FORK_ID},
     {"--accept-number", CLI_ALLOW_ACCEPT},
@@ -126,6 +129,8 @@ static int take_value(const char *command, const char *name, const char *value, 
         stored = push(arguments->accept_rewrite, &arguments->accept_rewrite_count, value);
     } else if (strcmp(name, "--accept-home") == 0) {
         stored = push(arguments->accept_home, &arguments->accept_home_count, value);
+    } else if (strcmp(name, "--accept-org") == 0) {
+        stored = push(arguments->accept_org, &arguments->accept_org_count, value);
     } else {
         uint64_t number = 0;
         if (!read_number(value, &number)) {

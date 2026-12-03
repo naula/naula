@@ -149,6 +149,10 @@ static size_t push_targets(helper *session, size_t *targets) {
     naula_refusal ignored = cli_fresh_refusal();
     int opened = session->work_tree != NULL && sync_find_root_above(session->work_tree, &root) == NAULA_OK &&
                  root != NULL && helper_open_request(root, &request, &ignored) == NAULA_OK;
+    sync_gate *gate = NULL;
+    if (opened && sync_gate_open(&session->context, &request, stderr, &gate, &ignored) == NAULA_OK) {
+        request.gate = gate;
+    }
     if (opened) {
         held = sync_held_gather(&session->context, &request);
     }
@@ -173,6 +177,7 @@ static size_t push_targets(helper *session, size_t *targets) {
         }
     }
     sync_held_release(held);
+    sync_gate_release(gate);
     if (opened) {
         sync_request_release(&request);
     }

@@ -55,6 +55,7 @@ static naula_status add_org(cli_context *context, sync_request *request, const n
         status = sync_root_add_held(&request->root_file, reference);
     }
     request->write_root_file = 1;
+    request->trust_first_use = 1;
     return status;
 }
 

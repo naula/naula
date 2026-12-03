@@ -50,6 +50,8 @@ typedef struct cli_arguments {
     size_t accept_rewrite_count;
     const char *accept_home[CLI_LIST_LIMIT];
     size_t accept_home_count;
+    const char *accept_org[CLI_LIST_LIMIT];
+    size_t accept_org_count;
     uint64_t accept_number[CLI_LIST_LIMIT];
     size_t accept_number_count;
     int json;
@@ -74,6 +76,17 @@ char *cli_join(const char *folder, const char *name);
 
 /** The value of an environment variable as UTF-8, NULL when unset or empty. */
 char *cli_environment(const char *name);
+
+/**
+ * The secrets place (spisor's S-51 file store, named for naula): `NAULA_SECRETS` when it is absolute, else
+ * `%LOCALAPPDATA%/naula` on Windows, `~/Library/Application Support/naula` on macOS, and `$XDG_STATE_HOME/naula`
+ * (taken only when absolute), else `~/.local/state/naula`, elsewhere. NULL when no folder can be named or memory ran
+ * out.
+ */
+char *cli_secrets_place(void);
+
+/** cli_secrets_place made where it is missing, refused `no-secrets-place` where none can be named. */
+naula_status cli_open_secrets_place(char **secrets, naula_refusal *refusal);
 
 /** `path` made absolute against the working folder, with `/` separators and no `.` or `..` segment. */
 char *cli_absolute_path(const char *path);
@@ -273,5 +286,6 @@ int cli_command_adopt(int count, char **values);
 int cli_command_add(int count, char **values);
 int cli_command_retire(int count, char **values);
 int cli_command_repos(int count, char **values);
+int cli_command_org(int count, char **values);
 
 #endif

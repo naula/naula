@@ -292,13 +292,15 @@ int naula(const char *first, ...) {
     char forge[1100];
     char cache[1100];
     char banks[1100];
+    char secrets[1100];
     snprintf(forge, sizeof forge, "NAULA_TEST_FORGE=%s/forge.json", here.folder);
     snprintf(cache, sizeof cache, "NAULA_CACHE=%s/cache", here.folder);
     snprintf(banks, sizeof banks, "NAULA_MEMORY_BANKS=%s/banks", here.folder);
-    const char *environment[8] = {forge, cache, banks, NULL};
+    snprintf(secrets, sizeof secrets, "NAULA_SECRETS=%s/secrets", here.folder);
+    const char *environment[9] = {forge, cache, banks, secrets, NULL};
     for (size_t index = 0; index < 4 && here.environment[index] != NULL; index++) {
-        environment[3 + index] = here.environment[index];
-        environment[4 + index] = NULL;
+        environment[4 + index] = here.environment[index];
+        environment[5 + index] = NULL;
     }
     naula_run_result_release(&here.last);
     if (!run_in(NULL, arguments, environment, &here.last)) {
