@@ -80,6 +80,11 @@ static forge_repo *repo_numbered(uint64_t number) {
     return NULL;
 }
 
+static const char *account_of(uint64_t number) {
+    const forge_repo *repo = repo_numbered(number);
+    return repo == NULL ? "" : repo->account;
+}
+
 static void logged(const char *format, const char *one, const char *two) {
     size_t used = strlen(host.log);
     snprintf(host.log + used, sizeof host.log - used, format, one, two);
@@ -389,7 +394,7 @@ static void rename_renames_the_account_where_supported(void) {
     CHECK(run_org(&call) == NAULA_OK);
     check_text(host.log, "rename-account spisor weivel;", "only the account is renamed");
     CHECK(call.report.moves_waiting == 0 && call.report.changed == 1);
-    CHECK(strcmp(repo_numbered(12)->account, "weivel") == 0);
+    CHECK(strcmp(account_of(12), "weivel") == 0);
 }
 
 static void rename_transfers_every_repo_when_chosen(void) {
@@ -492,7 +497,7 @@ static void transfer_preflights_every_repo_before_the_first_write(void) {
     CHECK(run_org(&call) == NAULA_REFUSED);
     check_text(call.refusal.code, "name-taken", "the second move's repo name is another repo's there");
     check_text(host.log, "", "the first move sent nothing either");
-    CHECK(strcmp(repo_numbered(11)->account, "spisor") == 0);
+    CHECK(strcmp(account_of(11), "spisor") == 0);
 }
 
 static void transfer_resumes_after_a_refusal_halfway_and_changes_nothing_that_matches(void) {
@@ -507,7 +512,7 @@ static void transfer_resumes_after_a_refusal_halfway_and_changes_nothing_that_ma
     CHECK(run_org(&call) == NAULA_REFUSED);
     check_text(call.refusal.code, "reconcile-incomplete", "a refusal halfway");
     check_text(host.log, "transfer library weivel;", "the repo before the refusal moved and the rest stayed");
-    CHECK(strcmp(repo_numbered(13)->account, "spisor") == 0 && call.report.moves_waiting == 1);
+    CHECK(strcmp(account_of(13), "spisor") == 0 && call.report.moves_waiting == 1);
     host.log[0] = '\0';
     prepare(&call, &move, 1);
     CHECK(run_org(&call) == NAULA_OK);
@@ -568,7 +573,7 @@ static void a_journalled_move_stops_when_the_true_tip_no_longer_asks_for_it(void
     CHECK(run_org(&call) == NAULA_OK);
     check_text(host.log, "", "a move the tip no longer asks for is not resumed");
     CHECK(strstr(said, "ended") != NULL);
-    CHECK(strcmp(repo_numbered(11)->account, "weivel") == 0 && strcmp(repo_numbered(12)->account, "spisor") == 0);
+    CHECK(strcmp(account_of(11), "weivel") == 0 && strcmp(account_of(12), "spisor") == 0);
     char journal[1200];
     snprintf(journal, sizeof journal, "%s/.naula-journal/org-move-spisor.json", root);
     FILE *file = fopen(journal, "rb");
@@ -598,7 +603,7 @@ static void toggle_off_moves_every_repo_into_the_own_account_once_allowed(void) 
     call.options.accepted_account_count = 1;
     CHECK(run_org(&call) == NAULA_OK);
     check_text(host.log, "transfer library forebay;transfer docs forebay;", "the sub-org's repos move, alone");
-    CHECK(strcmp(repo_numbered(13)->account, "spisor") == 0);
+    CHECK(strcmp(account_of(13), "spisor") == 0);
 }
 
 static void toggle_waits_with_a_note_while_the_own_account_is_missing_or_not_owned(void) {
