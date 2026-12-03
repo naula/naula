@@ -5186,7 +5186,7 @@ static void new_refuses_while_its_org_change_waits(void) {
              "\"suborgs\":{\"kit\":{\"accounts\":[{\"provider\":\"forge\",\"in\":\"parent\"}]}}}}\n");
     commit_file("alpha-docs", "repo.json", file);
     expect_exit(naula("new", "kit", "widget", "--root", root, NULL), 1, "new while the placement change waits");
-    expect_output("org-change-pending", 1, "refused for the pending change");
+    expect_output("naula: org-change-pending: the org alpha waits", 1, "refused for the pending change itself");
     read_forge();
     CHECK(served_as("alpha", "widget") == NULL);
     CHECK(served_as("kit", "widget") == NULL);
