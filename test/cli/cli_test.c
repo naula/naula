@@ -5231,8 +5231,11 @@ static void an_aliased_root_never_re_trusts_a_pending_change(void) {
         }
     }
 #else
-    snprintf(alias, sizeof alias, "%s-link", root);
-    CHECK(symlink(root, alias) == 0);
+    char linked_case[1100];
+    snprintf(linked_case, sizeof linked_case, "%s-link", here.folder);
+    unlink(linked_case);
+    CHECK(symlink(here.folder, linked_case) == 0);
+    snprintf(alias, sizeof alias, "%s/root", linked_case);
 #endif
     naula("hold", "forge:101", "--root", alias, NULL);
     expect_output("trust on first use: org alpha", 0, "holding the top org again trusts nothing");
@@ -5403,8 +5406,11 @@ static void a_root_reached_by_another_spelling_keeps_its_applied_state(void) {
         }
     }
 #else
-    snprintf(alias, sizeof alias, "%s-link", root);
-    CHECK(symlink(root, alias) == 0);
+    char linked_case[1100];
+    snprintf(linked_case, sizeof linked_case, "%s-link", here.folder);
+    unlink(linked_case);
+    CHECK(symlink(here.folder, linked_case) == 0);
+    snprintf(alias, sizeof alias, "%s/root", linked_case);
 #endif
     expect_exit(naula("sync", "--root", alias, NULL), 0, "a sync through another spelling of the root");
     expect_output("org-change-pending", 0, "the applied state recorded for the root is found");
