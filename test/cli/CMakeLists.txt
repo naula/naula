@@ -164,7 +164,9 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         new_in_a_suborg_commits_its_id_to_members
         sync_adds_a_repo_found_in_the_suborgs_own_account_to_members
         a_scheduled_sync_never_signs_or_commits
-        writes_target_only_homes_admitted_under_the_applied_state)
+        writes_target_only_homes_admitted_under_the_applied_state
+        create_into_a_parent_placement_needs_no_acceptance
+        check_takes_a_members_suborg_naming_and_its_shared_names)
     add_test(NAME cli/${name} COMMAND cli_test ${name})
     set_tests_properties(cli/${name} PROPERTIES TIMEOUT 300 ENVIRONMENT "${NAULA_CLI_ENVIRONMENT}")
 endforeach()

@@ -184,6 +184,7 @@ typedef struct cli_context {
     naula_session *session;
     char *questions[CLI_LIST_LIMIT];
     size_t question_count;
+    int org_change_pending;
 } cli_context;
 
 naula_status cli_context_open(const cli_arguments *arguments, cli_context *context, naula_refusal *refusal);

@@ -355,6 +355,37 @@ static naula_status read_parent(const cJSON *parent, const member_path *path, na
     return read_reference_object(parent, path, org->parent, refusal);
 }
 
+static int same_optional_text(const char *left, const char *right) {
+    return (left == NULL && right == NULL) || (left != NULL && right != NULL && strcmp(left, right) == 0);
+}
+
+/**
+ * A `suborgs` entry's placement `"in": "parent"` that states no account lives in the parent's own account on that
+ * provider and host, so it is filled with that account and every reader of `accounts` sees where its repos are.
+ */
+static naula_status fill_parent_accounts(const naula_org_declaration *parent, naula_org_declaration *suborg) {
+    for (size_t index = 0; index < suborg->placement_count; index++) {
+        const naula_placement *placement = &suborg->placements[index];
+        naula_home *account = &suborg->accounts[placement->account_index];
+        if (!placement->in_parent || placement->account_stated) {
+            continue;
+        }
+        for (size_t entry = 0; entry < parent->account_count; entry++) {
+            const naula_home *own = &parent->accounts[entry];
+            if (same_optional_text(own->provider, account->provider) && same_optional_text(own->host, account->host)) {
+                char *copy = naula_memory_duplicate_text(own->account);
+                if (copy == NULL) {
+                    return NAULA_OUT_OF_MEMORY;
+                }
+                naula_memory_release(account->account);
+                account->account = copy;
+                break;
+            }
+        }
+    }
+    return NAULA_OK;
+}
+
 static naula_status read_suborgs(const cJSON *suborgs, const member_path *path, naula_org_declaration *org,
                                  naula_refusal *refusal) {
     naula_status status = repo_file_check_members(suborgs, path, NULL, refusal);
@@ -372,6 +403,9 @@ static naula_status read_suborgs(const cJSON *suborgs, const member_path *path, 
         member_path suborg_path = member_path_child(path, suborg->string);
         org->suborgs[index].size = sizeof org->suborgs[index];
         status = repo_file_read_org(suborg, &suborg_path, suborg->string, &org->suborgs[index], refusal);
+        if (status == NAULA_OK) {
+            status = fill_parent_accounts(org, &org->suborgs[index]);
+        }
     }
     return status;
 }

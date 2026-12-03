@@ -4828,6 +4828,74 @@ static void writes_target_only_homes_admitted_under_the_applied_state(void) {
     expect_output("org-change-pending", 0, "nothing waits any more");
 }
 
+/** kit lives inside alpha on forge: a repo made in kit lands in alpha's account, which alpha holds. */
+static void create_into_a_parent_placement_needs_no_acceptance(void) {
+    start_case();
+    char alpha[65];
+    char root[1024];
+    char checkout[1100];
+    make_declaring("alpha-docs", 101, "alpha",
+                   ",\"suborgs\":{\"kit\":{\"accounts\":[{\"provider\":\"forge\",\"in\":\"parent\"}]}}", alpha);
+    init_root(root);
+    declaring_checkout(root, alpha, checkout);
+    sign_with_a_throwaway_key(checkout);
+    expect_exit(naula("new", "kit", "widget", "--root", root, NULL), 0, "a repo made in kit, no home accepted");
+    read_forge();
+    CHECK(served_as("alpha", "widget") != NULL);
+    CHECK(served_as("kit", "widget") == NULL);
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync of the derived homes");
+    expect_output("home-unaccepted", 0, "alpha holds the account the placement names");
+    expect_output("would create", 0, "nothing more to make");
+}
+
+/**
+ * alpha, whose sub-org kit lives inside it on forge, owns forge account kit and retires the word hub; `members` lists
+ * kit's repos in alpha's account.
+ */
+static void make_kit_with_members(const char *members, char alpha[65]) {
+    char extra[TEXT_SIZE];
+    snprintf(extra, sizeof extra,
+             ",\"suborgs\":{\"kit\":{\"accounts\":[{\"provider\":\"forge\",\"in\":\"parent\"},{\"provider\":\"forge\","
+             "\"account\":\"kit\"}],\"naming\":{\"retired\":[\"hub\"]}%s}}",
+             members);
+    make_declaring("alpha-docs", 101, "alpha", extra, alpha);
+}
+
+static void check_takes_a_members_suborg_naming_and_its_shared_names(void) {
+    start_case();
+    char tool_path[1024];
+    served_file("hub-tool", 102, "alpha", "hub-tool",
+                "{\"format\":2,\"name\":\"hub-tool\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"}]}\n",
+                tool_path);
+    char tool[65];
+    root_commit(tool_path, tool);
+    char members[256];
+    snprintf(members, sizeof members, ",\"members\":[\"git:%s\"]", tool);
+    char alpha[65];
+    make_kit_with_members(members, alpha);
+    char local[1024];
+    clone_and_change("hub-tool", "local",
+                     "{\"format\":2,\"name\":\"hub-tool\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"}],"
+                     "\"description\":\"a change\"}\n",
+                     local);
+    expect_exit(naula("check", "--home", "forge:102", "--repo", local, NULL), 1, "kit's naming over a listed repo");
+    expect_output("error name-retired: the naming of kit", 1, "kit's retired word");
+    char gear_path[1024];
+    served_file("kit-gear", 601, "kit", "gear",
+                "{\"format\":2,\"name\":\"gear\",\"homes\":[{\"provider\":\"forge\",\"account\":\"kit\"}]}\n",
+                gear_path);
+    served_file("alpha-gear", 103, "alpha", "gear",
+                "{\"format\":2,\"name\":\"gear\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"}]}\n",
+                gear_path);
+    char alpha_gear[1024];
+    clone_and_change("alpha-gear", "alpha-gear-local",
+                     "{\"format\":2,\"name\":\"gear\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"}],"
+                     "\"description\":\"a change\"}\n",
+                     alpha_gear);
+    expect_exit(naula("check", "--home", "forge:103", "--repo", alpha_gear, NULL), 1, "one name in alpha and in kit");
+    expect_output("name-taken-in-parent", 1, "the shared namespace holds the name once");
+}
+
 typedef struct test_entry {
     const char *name;
     void (*run)(void);
@@ -5022,6 +5090,8 @@ static const test_entry tests[] = {
     {"sync_adds_a_repo_found_in_the_suborgs_own_account_to_members", sync_adds_a_repo_found_in_the_suborgs_own_account_to_members},
     {"a_scheduled_sync_never_signs_or_commits", a_scheduled_sync_never_signs_or_commits},
     {"writes_target_only_homes_admitted_under_the_applied_state", writes_target_only_homes_admitted_under_the_applied_state},
+    {"create_into_a_parent_placement_needs_no_acceptance", create_into_a_parent_placement_needs_no_acceptance},
+    {"check_takes_a_members_suborg_naming_and_its_shared_names", check_takes_a_members_suborg_naming_and_its_shared_names},
 };
 
 int main(int count, char **values) {

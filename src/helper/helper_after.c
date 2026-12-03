@@ -54,6 +54,7 @@ static void reconcile(helper *session, const char *root) {
     const naula_home *homes = held == NULL ? NULL : sync_held_homes(held, &held_count);
     naula_reconcile_report report;
     const char *repository = session->work_tree != NULL ? session->work_tree : session->git_dir;
+    session->context.org_change_pending = sync_gate_any_pending(gate);
     if (cli_reconcile(&session->context, repository, homes, held_count, &report, &refusal) != NAULA_OK) {
         warn(&refusal);
     } else if (opened && sync_gate_record(gate, &request, &refusal) != NAULA_OK) {

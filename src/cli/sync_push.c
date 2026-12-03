@@ -3,6 +3,8 @@
 
 #include "naula/memory.h"
 #include "naula/reconcile.h"
+#include "check_internal.h"
+#include "naula/org.h"
 #include "sync_internal.h"
 
 #define HELD_ORG_LIMIT 64
@@ -58,6 +60,47 @@ int cli_home_is_allowed(const cli_context *context, const naula_home *home, cons
     return 0;
 }
 
+/**
+ * A true file's homes from its org, found from the account serving it (never from the file's text), through the
+ * sub-org its membership gives. While an org change is pending none is derived: a placement is gated (spec 7.6), so
+ * naula writes no derived home until the change applies.
+ */
+static naula_status derive_for_reconcile(void *opaque, const char *id, const naula_repo_file *file,
+                                         const naula_home *served, naula_home **homes, size_t *count,
+                                         naula_refusal *refusal) {
+    cli_context *context = opaque;
+    if (context->org_change_pending) {
+        naula_refuse(refusal, "org-change-pending", "apply the org change first: sign it, or run naula sync --accept-org",
+                     "%s states no homes, and they are not derived while an org change of this root waits",
+                     file->name == NULL ? id : file->name);
+        return NAULA_REFUSED;
+    }
+    cli_org_chain orgs;
+    naula_status status = cli_org_of_account(context, served, &orgs);
+    if (status == NAULA_OK && orgs.chain.level_count == 0) {
+        naula_refuse(refusal, "homes-underivable", "state the repo's homes, or hold the org of the account serving it",
+                     "no org of this root holds the account %s that serves %s", served->account, id);
+        status = NAULA_REFUSED;
+    }
+    naula_membership membership;
+    memset(&membership, 0, sizeof membership);
+    membership.size = sizeof membership;
+    if (status == NAULA_OK) {
+        naula_member_query query = {sizeof query, id, served, 1, 0};
+        status = naula_org_member_of(&orgs.chain, &query, &membership, refusal);
+    }
+    const naula_org_declaration *levels[CHECK_NAMING_DEPTH + 1];
+    naula_org_chain chain = {sizeof chain, NULL, 0};
+    if (status == NAULA_OK) {
+        status = naula_org_chain_of_member(&orgs.chain, &membership, levels, CHECK_NAMING_DEPTH + 1, &chain, refusal);
+    }
+    if (status == NAULA_OK) {
+        status = naula_homes_derive(&chain, file->name, homes, count, refusal);
+    }
+    cli_org_chain_release(&orgs);
+    return status;
+}
+
 naula_status cli_reconcile(cli_context *context, const char *repository, const naula_home *held, size_t held_count,
                            naula_reconcile_report *report, naula_refusal *refusal) {
     naula_reconcile_options options;
@@ -71,6 +114,8 @@ naula_status cli_reconcile(cli_context *context, const char *repository, const n
     options.accepted_homes = context->arguments->accept_home;
     options.accepted_home_count = context->arguments->accept_home_count;
     options.dry_run = context->arguments->dry_run;
+    options.derive_homes = derive_for_reconcile;
+    options.context = context;
     cli_history_forget_fetches(context->history);
     memset(report, 0, sizeof *report);
     report->size = sizeof *report;
@@ -223,6 +268,7 @@ naula_status sync_push_half(cli_context *context, const sync_request *request, i
     if (held == NULL) {
         return NAULA_OUT_OF_MEMORY;
     }
+    context->org_change_pending = sync_gate_any_pending(request->gate);
     const char *top_name = held->resolution_count > 0 && held->resolutions[0].file.org != NULL
                                ? held->resolutions[0].file.org->name
                                : NULL;
@@ -239,6 +285,8 @@ naula_status sync_push_half(cli_context *context, const sync_request *request, i
         naula_status reconciled = cli_reconcile(context, path, held->homes, held->count, &report, &refusal);
         if (reconciled == NAULA_OUT_OF_MEMORY) {
             status = reconciled;
+        } else if (reconciled != NAULA_OK && strcmp(refusal.code, "org-change-pending") == 0) {
+            printf("note org-change-pending: %s: %s\n", path, refusal.detail);
         } else if (reconciled != NAULA_OK && strcmp(refusal.code, "unadopted") != 0) {
             *incomplete = 1;
             fprintf(stderr, "naula: %s: %s: %s\n", path, refusal.code, refusal.detail);

@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #include "naula/home.h"
+#include "naula/repo_file.h"
 #include "naula/session.h"
 #include "naula/status.h"
 
@@ -28,6 +29,8 @@ extern "C" {
  * keeps what the rehearsal answers, as a real run's keeps what the hosts answer, so a caller gives a dry run's
  * session a scratch copy of its cache (naula sync --dry-run does); the home hints are not written. A dry run's metadata
  * line names the members planned, of which a host may keep fewer; a real run's names those the host took.
+ * `derive_homes`, appended, gives the homes of a true file that states none (spec 8.2.1), the repo `id`'s, from the
+ * account `served` that serves it; NULL leaves such a file's homes empty. A refusal from it refuses the run with its code.
  * First shape ends at `accepted_home_count`.
  */
 typedef struct naula_reconcile_options {
@@ -41,6 +44,8 @@ typedef struct naula_reconcile_options {
     const char *const *accepted_homes;
     size_t accepted_home_count;
     int dry_run;
+    naula_status (*derive_homes)(void *context, const char *id, const naula_repo_file *file, const naula_home *served,
+                                 naula_home **homes, size_t *count, naula_refusal *refusal);
 } naula_reconcile_options;
 
 /**
