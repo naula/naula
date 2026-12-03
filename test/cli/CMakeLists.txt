@@ -191,7 +191,8 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         a_missing_applied_state_refuses_and_removes_nothing
         the_true_tip_must_be_on_the_fetched_working_branch
         init_through_an_alias_records_the_root_it_made a_rewritten_declaring_history_is_named_rewritten
-        sync_notes_a_misplaced_member)
+        sync_notes_a_misplaced_member stamp_prints_the_coordinates_a_release_takes
+        stamp_refuses_an_unadopted_checkout_and_an_unresolvable_home)
     add_test(NAME cli/${name} COMMAND cli_test ${name})
     set_tests_properties(cli/${name} PROPERTIES TIMEOUT 300 ENVIRONMENT "${NAULA_CLI_ENVIRONMENT}")
 endforeach()

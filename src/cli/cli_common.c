@@ -28,8 +28,9 @@ static const char usage_text[] =
     "  retire <home> [--repo <dir>]         archive an old home once every dependent reaches the new one\n"
     "  repos <org | org home> [--json]      list the org's repos merged by id, with the credentials git holds\n"
     "  org commit <org> [<sub-org> <id>]    commit the declaring repo's org change, signed, with its Naula-Org line\n"
+    "  stamp [<checkout>] [--json]          print the coordinates a release is published under, as key=value lines\n"
     "A home is a place: github:<number>, gitea@<host>:<number>, web:<domain> or a git url.\n"
-    "Options: --root <folder>, --json (resolve, check, repos),--offline, --accept-rewrite <commit>,\n"
+    "Options: --root <folder>, --json (resolve, check, repos, stamp),--offline, --accept-rewrite <commit>,\n"
     "  --accept-home <provider>[@<host>]:<account> (sync, new: write to a home in an account no held org owns),\n"
     "  --accept-org <org> (sync: apply an org change no listed key signed), --accept-number <number>.\n"
     "  Exit 0 done, 1 refused, 2 usage.\n";
