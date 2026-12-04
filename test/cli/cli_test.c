@@ -4512,9 +4512,45 @@ static void init_clones_once_a_repo_two_accounts_of_its_org_list(void) {
     path_in(root, "root");
     expect_exit(naula("init", root, "forge:401", NULL), 0, "init of an org whose two accounts list one repo");
     expect_output("already exists", 0, "the repo is cloned once");
+    expect_output("copy-skipped: forge:403: copy-of", 1, "the home its history never admitted is a copy");
     char relative[128];
     checkout_of(tool, relative, NULL);
     expect_path(root, relative, 0, "the tool's one checkout");
+}
+
+/**
+ * delta-mirror serves a fork of delta's tool under its id, one commit past it, whose repo.json lists itself: custody
+ * never admitted that home, so it is refused as a copy, neither merged as a second home nor cloned.
+ */
+static void init_refuses_a_fork_of_its_id_in_a_second_account_of_its_org(void) {
+    start_case();
+    char tool[65];
+    make_delta(tool);
+    char source[1024];
+    char fork[1024];
+    char url[1100];
+    path_in(source, "delta-tool");
+    path_in(fork, "delta-fork");
+    snprintf(url, sizeof url, "file://%s", source);
+    git(NULL, "clone", "--quiet", url, fork, NULL);
+    commit_file("delta-fork", "repo.json",
+                "{\"format\":2,\"name\":\"tool\",\"importName\":\"tool\",\"homes\":[{\"provider\":\"forge\","
+                "\"account\":\"delta\"},{\"provider\":\"forge\",\"account\":\"delta-mirror\"}]}\n");
+    path_in(served(403)->path, "delta-fork");
+    char root[1024];
+    path_in(root, "root");
+    expect_exit(naula("init", root, "forge:401", NULL), 0, "init of an org whose second account holds a fork");
+    expect_output("copy-skipped: forge:403", 1, "the fork is refused as a copy");
+    expect_output("already exists", 0, "and never cloned");
+    char relative[128];
+    char checkout[1200];
+    checkout_of(tool, relative, NULL);
+    snprintf(checkout, sizeof checkout, "%s/%s", root, relative);
+    char laid_out[65];
+    char served_tip[65];
+    revision(checkout, "HEAD", laid_out);
+    revision(source, "HEAD", served_tip);
+    check_text(laid_out, served_tip, "the checkout holds the admitted home's history, not the fork's");
 }
 
 static void repos_leaves_out_an_account_the_org_does_not_hold(void) {
@@ -6566,6 +6602,8 @@ static const test_entry tests[] = {
     {"moving_out_of_shared_keeps_the_rule_for_that_push", moving_out_of_shared_keeps_the_rule_for_that_push},
     {"repos_merges_an_orgs_repos_by_id_across_its_accounts", repos_merges_an_orgs_repos_by_id_across_its_accounts},
     {"init_clones_once_a_repo_two_accounts_of_its_org_list", init_clones_once_a_repo_two_accounts_of_its_org_list},
+    {"init_refuses_a_fork_of_its_id_in_a_second_account_of_its_org",
+     init_refuses_a_fork_of_its_id_in_a_second_account_of_its_org},
     {"repos_leaves_out_an_account_the_org_does_not_hold", repos_leaves_out_an_account_the_org_does_not_hold},
     {"repos_lists_a_private_repo_only_with_a_credential_and_marks_it_not_visible", repos_lists_a_private_repo_only_with_a_credential_and_marks_it_not_visible},
     {"repos_finds_an_org_by_name_in_the_root", repos_finds_an_org_by_name_in_the_root},

@@ -160,6 +160,7 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         moving_out_of_shared_keeps_the_rule_for_that_push
         repos_merges_an_orgs_repos_by_id_across_its_accounts
         init_clones_once_a_repo_two_accounts_of_its_org_list
+        init_refuses_a_fork_of_its_id_in_a_second_account_of_its_org
         repos_leaves_out_an_account_the_org_does_not_hold
         repos_lists_a_private_repo_only_with_a_credential_and_marks_it_not_visible
         repos_finds_an_org_by_name_in_the_root
