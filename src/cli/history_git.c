@@ -157,9 +157,23 @@ static int is_held_by_test(void) {
     failed++;
     return 1;
 }
+
+/** NAULA_TEST_PLANT_TEMPORARY_PACK names a temporary pack written once the fetch's snapshot is taken, as git would. */
+static void plant_for_test(const char *packs) {
+    char *name = cli_environment("NAULA_TEST_PLANT_TEMPORARY_PACK");
+    unsigned long error = 0;
+    if (name != NULL) {
+        disk_file_replace(packs, name, (const uint8_t *)"planted", 7, DISK_FOR_PLAN_STEP, &error);
+    }
+    naula_memory_release(name);
+}
 #else
 static int is_held_by_test(void) {
     return 0;
+}
+
+static void plant_for_test(const char *packs) {
+    (void)packs;
 }
 #endif
 
@@ -183,11 +197,22 @@ static naula_status remove_temporary_pack(const char *packs, const char *name, u
     return status;
 }
 
+static int is_named_in(char *const *names, size_t count, const char *name) {
+    for (size_t index = 0; index < count; index++) {
+        if (strcmp(names[index], name) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 /**
- * Removes every temporary pack file in `packs` once a fetch is refused, so a fetch stopped at a limit leaves none
- * behind whatever git managed before it was stopped; one still held open past the retries refuses, naming it.
+ * Removes the temporary pack files in `packs` that were not there before this fetch began, so a refused fetch leaves
+ * none of its own behind and never touches one another run's fetch into the shared cache is writing. One of its own
+ * still held open past the retries refuses, naming it.
  */
-static naula_status remove_stopped_packs(const char *packs, naula_refusal *refusal) {
+static naula_status remove_stopped_packs(const char *packs, char *const *before, size_t before_count,
+                                         naula_refusal *refusal) {
     char **names = NULL;
     size_t count = 0;
     unsigned long error = 0;
@@ -196,7 +221,7 @@ static naula_status remove_stopped_packs(const char *packs, naula_refusal *refus
     }
     naula_status status = NAULA_OK;
     for (size_t index = 0; status == NAULA_OK && index < count; index++) {
-        if (is_temporary_pack(names[index])) {
+        if (is_temporary_pack(names[index]) && !is_named_in(before, before_count, names[index])) {
             status = remove_temporary_pack(packs, names[index], &error);
             if (status == NAULA_REFUSED) {
                 naula_refuse(refusal, "temporary-pack-held", "close what holds it open, then run again",
@@ -232,6 +257,14 @@ static naula_status fetch_into(cli_history *history, fetched_home *home, naula_r
         return NAULA_OUT_OF_MEMORY;
     }
     cli_folder_bytes(budget.packs, &budget.before);
+    char **before = NULL;
+    size_t before_count = 0;
+    unsigned long error = 0;
+    if (disk_names(budget.packs, &before, &before_count, &error) != NAULA_OK) {
+        before = NULL;
+        before_count = 0;
+    }
+    plant_for_test(budget.packs);
     naula_run_limits limits = {sizeof limits, history->time_limit, within_budget, &budget};
     naula_run_result result;
     status = naula_git_run_limited(history->scratch[home->format], arguments, NULL, 0, &limits, &result, refusal);
@@ -250,9 +283,10 @@ static naula_status fetch_into(cli_history *history, fetched_home *home, naula_r
                      (unsigned long long)history->time_limit);
     }
     if (status != NAULA_OK && status != NAULA_OUT_OF_MEMORY) {
-        naula_status removed = remove_stopped_packs(budget.packs, refusal);
+        naula_status removed = remove_stopped_packs(budget.packs, before, before_count, refusal);
         status = removed == NAULA_OK ? status : removed;
     }
+    disk_names_release(before, before_count);
     naula_memory_release(budget.packs);
     return status;
 }

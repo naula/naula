@@ -97,7 +97,9 @@ A C library and command line that lays out, identifies and renames git repos fro
   from a file that variable names. One home's fetch is stopped and refused past 10 minutes (`fetch-too-slow`) or past
   1 GiB of history (`fetch-too-large`), however slowly the home trickles; `NAULA_FETCH_TIME_LIMIT_MS` and
   `NAULA_FETCH_BYTE_LIMIT` set other limits. A fetch stopped that way leaves none of git's temporary pack files
-  (`tmp_pack_*`, `tmp_idx_*`) it wrote in `<cache>/history`; naula removes those it made and no other. Exit 0 done,
+  (`tmp_pack_*`, `tmp_idx_*`) it wrote in `<cache>/history`: once its processes have all exited naula removes the
+  ones that were not there before the fetch began, never another run's, and refuses `temporary-pack-held`, naming
+  the file, when one stays held open. Exit 0 done,
   1 refused (code, detail and fix on standard error), 2 usage; `resolve` and `check` take `--json`. An acceptance the
   resolver asks for is never remembered: each run names it and `--accept-rewrite` or `--accept-number` grants it for
   that run.

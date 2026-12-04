@@ -653,8 +653,8 @@ static void siblings_stops_a_fetch_past_its_byte_limit(void) {
     expect_output("fetch-too-slow", 1, "the time limit");
 }
 
-/** A fresh history cache holding a temporary pack, as a fetch cut short by an earlier run would have left it. */
-static void prepare_cache_with_a_temporary_pack(const char *cache, const char *packs) {
+/** A fresh history cache, holding the temporary pack `name` another run's fetch is writing unless that is NULL. */
+static void prepare_cache(const char *cache, const char *packs, const char *name) {
     const char *forget[] = {NAULA_CMAKE, "-E", "remove_directory", cache, NULL};
     naula_run_result result;
     if (run_in(NULL, forget, NULL, &result)) {
@@ -663,14 +663,28 @@ static void prepare_cache_with_a_temporary_pack(const char *cache, const char *p
     char scratch[1200];
     snprintf(scratch, sizeof scratch, "%s/history/sha1.git", cache);
     git(NULL, "init", "--quiet", "--bare", scratch, NULL);
-    char planted[1300];
-    snprintf(planted, sizeof planted, "%s/tmp_pack_planted", packs);
-    write_text(planted, "left by a fetch cut short\n");
+    if (name != NULL) {
+        char planted[1300];
+        snprintf(planted, sizeof planted, "%s/%s", packs, name);
+        write_text(planted, "another run's fetch\n");
+    }
+}
+
+static int holds_file(const char *folder, const char *name) {
+    char path[1300];
+    snprintf(path, sizeof path, "%s/%s", folder, name);
+    return exists(path);
+}
+
+/** The history cache's pack folder for this case, the cache itself in `cache`. */
+static void cache_paths(char cache[1100], char packs[1200]) {
+    snprintf(cache, 1100, "%s/cache", here.folder);
+    snprintf(packs, 1200, "%s/history/sha1.git/objects/pack", cache);
 }
 
 /**
- * A fetch refused past its byte limit, with a temporary pack in the cache that something still holds open: naula
- * tries again until the file is gone and only then refuses for the limit, and names the file when it never goes.
+ * A fetch refused past its byte limit, leaving a temporary pack that something still holds open: naula tries again
+ * until the file is gone and only then refuses for the limit, and names the file when it never goes.
  */
 static void siblings_removes_a_held_temporary_pack_of_a_stopped_fetch(void) {
     start_case();
@@ -678,20 +692,46 @@ static void siblings_removes_a_held_temporary_pack_of_a_stopped_fetch(void) {
     make_app_with_lib_holding(743, NULL, 4u * 1024u * 1024u, app);
     char cache[1100];
     char packs[1200];
-    snprintf(cache, sizeof cache, "%s/cache", here.folder);
-    snprintf(packs, sizeof packs, "%s/history/sha1.git/objects/pack", cache);
-    prepare_cache_with_a_temporary_pack(cache, packs);
+    cache_paths(cache, packs);
+    prepare_cache(cache, packs, NULL);
     here.environment[0] = "NAULA_FETCH_BYTE_LIMIT=1";
-    here.environment[1] = "NAULA_TEST_TEMPORARY_PACK_HELD=3";
+    here.environment[1] = "NAULA_TEST_PLANT_TEMPORARY_PACK=tmp_pack_during";
+    here.environment[2] = "NAULA_TEST_TEMPORARY_PACK_HELD=3";
     expect_exit(naula("siblings", "--repo", app, NULL), 1, "a refused fetch whose pack is held a moment");
     expect_output("fetch-too-large", 1, "refused for the byte limit once the pack is gone");
     CHECK(!holds_a_temporary_pack(packs));
-    prepare_cache_with_a_temporary_pack(cache, packs);
+    prepare_cache(cache, packs, NULL);
     here.environment[0] = "NAULA_FETCH_BYTE_LIMIT=1";
-    here.environment[1] = "NAULA_TEST_TEMPORARY_PACK_HELD=100000";
+    here.environment[1] = "NAULA_TEST_PLANT_TEMPORARY_PACK=tmp_pack_during";
+    here.environment[2] = "NAULA_TEST_TEMPORARY_PACK_HELD=100000";
     expect_exit(naula("siblings", "--repo", app, NULL), 1, "a refused fetch whose pack stays held");
     expect_output("temporary-pack-held", 1, "refused for the file still held");
     expect_output("which cannot be removed", 1, "a file is named");
+}
+
+/** A temporary pack another run's fetch was writing before ours began survives our refused fetch; ours does not. */
+static void siblings_keeps_a_temporary_pack_that_was_there_before_the_fetch(void) {
+    start_case();
+    char app[1024];
+    make_app_with_lib_holding(744, NULL, 4u * 1024u * 1024u, app);
+    char cache[1100];
+    char packs[1200];
+    cache_paths(cache, packs);
+    prepare_cache(cache, packs, "tmp_pack_before");
+    here.environment[0] = "NAULA_FETCH_BYTE_LIMIT=1";
+    here.environment[1] = "NAULA_TEST_PLANT_TEMPORARY_PACK=tmp_pack_during";
+    here.environment[2] = "NAULA_TEST_TEMPORARY_PACK_HELD=100000";
+    expect_exit(naula("siblings", "--repo", app, NULL), 1, "a refused fetch beside another run's pack");
+    expect_output("temporary-pack-held", 1, "only the fetch's own pack is tried");
+    expect_output("tmp_pack_during", 1, "and named");
+    here.environment[2] = NULL;
+    prepare_cache(cache, packs, "tmp_pack_before");
+    here.environment[0] = "NAULA_FETCH_BYTE_LIMIT=1";
+    here.environment[1] = "NAULA_TEST_PLANT_TEMPORARY_PACK=tmp_pack_during";
+    expect_exit(naula("siblings", "--repo", app, NULL), 1, "a refused fetch beside another run's pack");
+    expect_output("fetch-too-large", 1, "refused for the byte limit");
+    CHECK(holds_file(packs, "tmp_pack_before"));
+    CHECK(!holds_file(packs, "tmp_pack_during"));
 }
 
 static void sync_refuses_while_a_listed_repo_is_unread(void) {
@@ -6432,6 +6472,8 @@ static const test_entry tests[] = {
      siblings_checks_every_commit_on_its_own_home_before_cloning},
     {"siblings_stops_a_fetch_past_its_byte_limit", siblings_stops_a_fetch_past_its_byte_limit},
     {"siblings_removes_a_held_temporary_pack_of_a_stopped_fetch", siblings_removes_a_held_temporary_pack_of_a_stopped_fetch},
+    {"siblings_keeps_a_temporary_pack_that_was_there_before_the_fetch",
+     siblings_keeps_a_temporary_pack_that_was_there_before_the_fetch},
     {"sync_refuses_while_a_listed_repo_is_unread", sync_refuses_while_a_listed_repo_is_unread},
     {"clone_of_a_refused_repo_writes_nothing", clone_of_a_refused_repo_writes_nothing},
     {"check_passes_the_adoption_of_an_existing_repo", check_passes_the_adoption_of_an_existing_repo},
