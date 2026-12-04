@@ -260,12 +260,42 @@ static naula_status web_write_metadata(void *context, const char *host, uint64_t
     return unsupported("write_metadata", refusal);
 }
 
+static naula_status web_account_role(void *context, const char *host, const char *account, const char *token,
+                                     uint32_t *role, naula_refusal *refusal) {
+    (void)context;
+    (void)host;
+    (void)account;
+    (void)token;
+    *role = NAULA_ACCOUNT_ABSENT;
+    return unsupported("account_role", refusal);
+}
+
+static naula_status web_create_account(void *context, const char *host, const char *account, const char *token,
+                                       naula_refusal *refusal) {
+    (void)context;
+    (void)host;
+    (void)account;
+    (void)token;
+    return unsupported("create_account", refusal);
+}
+
+static naula_status web_rename_account(void *context, const char *host, const char *account, const char *name,
+                                       const char *token, naula_refusal *refusal) {
+    (void)context;
+    (void)host;
+    (void)account;
+    (void)name;
+    (void)token;
+    return unsupported("rename_account", refusal);
+}
+
 static const naula_provider web_provider = {sizeof(naula_provider), "web",           NULL,
                                             web_describe,           web_lookup,      web_find,
                                             web_read_file,          web_contains,    web_commit,
                                             web_list_repos,         web_release_index, web_create,
                                             web_rename,             web_transfer,    web_archive,
-                                            web_read_metadata,      web_write_metadata};
+                                            web_read_metadata,      web_write_metadata, web_account_role,
+                                            web_create_account,     web_rename_account};
 
 const naula_provider *naula_provider_web(void) {
     return &web_provider;

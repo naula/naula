@@ -929,6 +929,117 @@ static void sync_resumes_a_move_with_its_memory_bank(void) {
     check_text(name, key, "the memory bank follows the resumed move");
 }
 
+static void names_in(const char *root, const char *below, char *out, size_t capacity);
+
+/** Makes a memory bank for the checkout at `relative` below `root`, as a session there would have. */
+static void bank_for(const char *banks, const char *root, const char *relative) {
+    char path[1300];
+    char key[400];
+    char bank[1800];
+    snprintf(path, sizeof path, "%s/%s", root, relative);
+    naula_memory_bank_key(path, key, sizeof key);
+    snprintf(bank, sizeof bank, "%s/%s", banks, key);
+    make_folder(bank);
+}
+
+static int has_bank_for(const char *banks, const char *root, const char *relative) {
+    char path[1300];
+    char key[400];
+    char bank[1800];
+    snprintf(path, sizeof path, "%s/%s", root, relative);
+    naula_memory_bank_key(path, key, sizeof key);
+    snprintf(bank, sizeof bank, "%s/%s", banks, key);
+    return exists(bank);
+}
+
+static int file_holds_text(const char *path, const char *text) {
+    uint8_t *bytes = NULL;
+    size_t length = 0;
+    unsigned long error = 0;
+    int holds = 0;
+    if (disk_file_read(path, &bytes, &length, &error) == NAULA_OK && bytes != NULL) {
+        char *terminated = naula_memory_allocate(length + 1);
+        if (terminated != NULL) {
+            memcpy(terminated, bytes, length);
+            terminated[length] = '\0';
+            holds = strstr(terminated, text) != NULL;
+        }
+        naula_memory_release(terminated);
+    }
+    naula_memory_release(bytes);
+    return holds;
+}
+
+/** Whether a journal `names` lists, one name a line, holds `text`. */
+static int journal_holds(const char *root, const char *names, const char *text) {
+    for (const char *line = names; *line != '\0';) {
+        size_t length = strcspn(line, "\n");
+        char path[1600];
+        snprintf(path, sizeof path, "%s/.naula-journal/%.*s", root, (int)length, line);
+        if (file_holds_text(path, text)) {
+            return 1;
+        }
+        line += length + (line[length] == '\n' ? 1 : 0);
+    }
+    return 0;
+}
+
+/**
+ * beta, held beside the top org, is renamed delta: its folder, unlike the top org's, is its own, so the rename moves
+ * it, journalled, and the memory banks of the checkouts inside follow them.
+ */
+static void the_org_folder_moves_journalled_with_its_memory_banks(void) {
+    start_case();
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    char beta_docs[65];
+    char root[1024];
+    char banks[1024];
+    char app_before[128];
+    char app_after[128];
+    char docs_before[128];
+    char docs_after[128];
+    make_orgs(alpha, beta_app, gamma);
+    char docs_path[1024];
+    path_in(docs_path, "beta-docs");
+    root_commit(docs_path, beta_docs);
+    init_root(root);
+    expect_exit(naula("hold", "forge:201", "--root", root, NULL), 0, "hold beta");
+    path_in(banks, "banks");
+    checkout_of(beta_app, app_before, "beta");
+    checkout_of(beta_docs, docs_before, "beta");
+    checkout_of(beta_app, app_after, "delta");
+    checkout_of(beta_docs, docs_after, "delta");
+    bank_for(banks, root, app_before);
+    bank_for(banks, root, docs_before);
+    static char journals_before[TEXT_SIZE];
+    static char journals_after[TEXT_SIZE];
+    names_in(root, ".naula-journal", journals_before, sizeof journals_before);
+    char renamed[TEXT_SIZE];
+    snprintf(renamed, sizeof renamed,
+             "{\"format\":2,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
+             "\"beta\"}],\"org\":{\"name\":\"delta\",\"parent\":{\"id\":\"git:%s\",\"at\":[\"forge:101\"]},"
+             "\"accounts\":[{\"provider\":\"forge\",\"account\":\"beta\"}],\"rules\":\"RULES.md\"}}\n",
+             alpha);
+    commit_file("beta-docs", "repo.json", renamed);
+    expect_exit(naula("sync", "--root", root, "--accept-org", "beta", NULL), 0, "the rename accepted");
+    expect_path(root, app_after, 0, "the app checkout under delta");
+    expect_path(root, docs_after, 0, "the docs checkout under delta");
+    expect_absent(root, app_before, "no app checkout left under beta");
+    expect_absent(root, docs_before, "no docs checkout left under beta");
+    expect_absent(root, "beta/app", "no app link left under beta");
+    expect_absent(root, "beta/docs", "no docs link left under beta");
+    names_in(root, ".naula-journal", journals_after, sizeof journals_after);
+    CHECK(strcmp(journals_after, journals_before) != 0);
+    char move[3000];
+    snprintf(move, sizeof move, "\"kind\":4,\"path\":\"%s/%s\",\"target\":\"%s/%s\"", root, app_before, root,
+             app_after);
+    CHECK(journal_holds(root, journals_after, move));
+    CHECK(has_bank_for(banks, root, app_after) && has_bank_for(banks, root, docs_after));
+    CHECK(!has_bank_for(banks, root, app_before) && !has_bank_for(banks, root, docs_before));
+}
+
 static void init_and_sync_take_a_root_with_a_trailing_separator(void) {
     start_case();
     char alpha[65];
@@ -5573,6 +5684,428 @@ static void a_rewritten_declaring_history_is_named_rewritten(void) {
     expect_output(line, 1, "named as a rewritten history");
 }
 
+/** alpha's repos state no homes, so they follow its one placement on forge, which moves by transfer. */
+static void make_alpha_placed_by_transfer(char *root) {
+    const char *docs = "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":"
+                       "\"forge\",\"rename\":\"transfer\"}]}}\n";
+    const char *docs_files[] = {"repo.json", docs, NULL};
+    make_repo("alpha-docs", docs_files);
+    serve(101, "alpha", "docs", "alpha-docs", NULL);
+    const char *tool_files[] = {"repo.json", "{\"format\":2,\"name\":\"tool\"}\n", NULL};
+    make_repo("alpha-tool", tool_files);
+    serve(102, "alpha", "tool", "alpha-tool", NULL);
+    init_root(root);
+}
+
+static void set_variable(const char *name, const char *value) {
+#ifdef _WIN32
+    _putenv_s(name, value);
+#else
+    if (value[0] == '\0') {
+        unsetenv(name);
+    } else {
+        setenv(name, value, 1);
+    }
+#endif
+}
+
+/**
+ * alpha is renamed omega by a commit nobody signed: it waits, CI only notes it even accepted, and one run naming the
+ * account it moves into carries every repo there.
+ */
+static void a_change_merged_on_the_website_waits_for_acceptance(void) {
+    start_case();
+    char root[1024];
+    make_alpha_placed_by_transfer(root);
+    commit_file("alpha-docs", "repo.json",
+                "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"omega\",\"accounts\":[{\"provider\":\"forge\","
+                "\"rename\":\"transfer\"}]}}\n");
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync while the rename is unsigned, nothing frozen");
+    expect_output("org-change-pending", 1, "the rename waits");
+    read_forge();
+    CHECK(served_as("omega", "tool") == NULL && served_as("alpha", "tool") != NULL);
+    expect_exit(naula("sync", "--root", root, "--accept-account", "forge:alpha", NULL), 0,
+                "an acceptance naming the old account");
+    expect_output("still to name: forge:omega", 1, "naming the old account accepts nothing");
+    read_forge();
+    CHECK(served_as("omega", "tool") == NULL);
+    set_variable("CI", "true");
+    naula("sync", "--root", root, "--accept-account", "forge:omega", NULL);
+    set_variable("CI", "");
+    expect_output("org-move-pending", 1, "CI only notes the move");
+    read_forge();
+    CHECK(served_as("omega", "tool") == NULL && served_as("omega", "docs") == NULL);
+    expect_exit(naula("sync", "--root", root, "--accept-account", "forge:omega", NULL), 0,
+                "the rename accepted by the account it moves into");
+    read_forge();
+    CHECK(served_as("omega", "tool") != NULL && served_as("omega", "docs") != NULL);
+    CHECK(served_as("alpha", "tool") == NULL);
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync once the rename applied");
+    expect_output("org-change-pending", 0, "nothing waits any more");
+    expect_output("org-move-pending", 0, "nothing moves any more");
+}
+
+/**
+ * alpha holds its own repo tool beside gear, a member of its sub-org kit placed inside alpha on forge. Taking kit's
+ * placement out of the parent moves gear, and only gear, into an account of kit's own.
+ */
+static void a_toggle_moves_only_the_suborgs_members_out_of_the_parent(void) {
+    start_case();
+    const char *gear_files[] = {"repo.json", "{\"format\":2,\"name\":\"gear\"}\n", NULL};
+    make_repo("alpha-gear", gear_files);
+    serve(103, "alpha", "gear", "alpha-gear", NULL);
+    char gear_path[1024];
+    path_in(gear_path, "alpha-gear");
+    char gear[65];
+    root_commit(gear_path, gear);
+    char docs[TEXT_SIZE];
+    snprintf(docs, sizeof docs,
+             "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\"}],"
+             "\"suborgs\":{\"kit\":{\"accounts\":[{\"provider\":\"forge\",\"in\":\"parent\"}],\"members\":["
+             "\"git:%s\"]}}}}\n",
+             gear);
+    const char *docs_files[] = {"repo.json", docs, NULL};
+    make_repo("alpha-docs", docs_files);
+    serve(101, "alpha", "docs", "alpha-docs", NULL);
+    const char *tool_files[] = {"repo.json", "{\"format\":2,\"name\":\"tool\"}\n", NULL};
+    make_repo("alpha-tool", tool_files);
+    serve(102, "alpha", "tool", "alpha-tool", NULL);
+    char root[1024];
+    init_root(root);
+    snprintf(docs, sizeof docs,
+             "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\"}],"
+             "\"suborgs\":{\"kit\":{\"accounts\":[{\"provider\":\"forge\"}],\"members\":[\"git:%s\"]}}}}\n",
+             gear);
+    commit_file("alpha-docs", "repo.json", docs);
+    naula("sync", "--root", root, "--accept-account", "forge:kit", NULL);
+    read_forge();
+    CHECK(served_as("kit", "gear") != NULL);
+    CHECK(served_as("alpha", "tool") != NULL && served_as("kit", "tool") == NULL);
+    CHECK(served_as("alpha", "docs") != NULL && served_as("kit", "docs") == NULL);
+}
+
+static const char *const OMEGA_DOCS =
+    "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"omega\",\"accounts\":[{\"provider\":\"forge\",\"rename\":"
+    "\"transfer\"}]}}\n";
+
+/** tool holds a reusable workflow, which callers name by owner and name: moving it is refused before any write. */
+static void an_org_move_refuses_while_a_moving_repo_is_reached_by_a_literal(void) {
+    start_case();
+    const char *docs_files[] = {"repo.json",
+                                "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":"
+                                "\"forge\",\"rename\":\"transfer\"}]}}\n",
+                                NULL};
+    make_repo("alpha-docs", docs_files);
+    serve(101, "alpha", "docs", "alpha-docs", NULL);
+    const char *tool_files[] = {"repo.json", "{\"format\":2,\"name\":\"tool\"}\n", ".github/workflows/call.yml",
+                                "on:\n  workflow_call:\njobs: {}\n", NULL};
+    make_repo("alpha-tool", tool_files);
+    serve(102, "alpha", "tool", "alpha-tool", NULL);
+    char root[1024];
+    init_root(root);
+    commit_file("alpha-docs", "repo.json", OMEGA_DOCS);
+    naula("sync", "--root", root, "--accept-account", "forge:omega", NULL);
+    expect_output("literal-consumers", 1, "a moving repo reached by a literal");
+    read_forge();
+    CHECK(served_as("alpha", "tool") != NULL && served_as("alpha", "docs") != NULL);
+    CHECK(served_as("omega", "tool") == NULL && served_as("omega", "docs") == NULL);
+}
+
+/** While the rename waits, tool's homes stay derived from the applied name: its topics are written where it is served. */
+static void an_unaccepted_rename_keeps_defaulted_accounts_where_they_are_served(void) {
+    start_case();
+    char root[1024];
+    make_alpha_placed_by_transfer(root);
+    commit_file("alpha-docs", "repo.json", OMEGA_DOCS);
+    commit_file("alpha-tool", "repo.json", "{\"format\":2,\"name\":\"tool\",\"topics\":[\"tools\"]}\n");
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync while the rename waits");
+    expect_output("org-change-pending", 1, "the rename waits");
+    read_forge();
+    const forge_repo *tool = served_as("alpha", "tool");
+    CHECK(tool != NULL && strstr(tool->topics, "tools") != NULL);
+    CHECK(served_as("omega", "tool") == NULL);
+}
+
+/** One acceptance moves alpha to omega; the next rename, to delta, waits again, whatever was accepted before. */
+static void a_recorded_acceptance_never_covers_an_account_change(void) {
+    start_case();
+    char root[1024];
+    make_alpha_placed_by_transfer(root);
+    commit_file("alpha-docs", "repo.json", OMEGA_DOCS);
+    expect_exit(naula("sync", "--root", root, "--accept-account", "forge:omega", NULL), 0, "the first rename accepted");
+    read_forge();
+    CHECK(served_as("omega", "tool") != NULL);
+    commit_file("alpha-docs", "repo.json",
+                "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"delta\",\"accounts\":[{\"provider\":\"forge\","
+                "\"rename\":\"transfer\"}]}}\n");
+    naula("sync", "--root", root, NULL);
+    expect_output("org-change-pending", 1, "the second rename waits");
+    naula("sync", "--root", root, "--accept-account", "forge:omega", NULL);
+    expect_output("still to name: forge:delta", 1, "the account accepted before does not accept this change");
+    read_forge();
+    CHECK(served_as("omega", "tool") != NULL && served_as("delta", "tool") == NULL);
+}
+
+/** alpha's placement states its account: renaming the org leaves every repo there. */
+static void a_stated_account_does_not_follow_the_org_name(void) {
+    start_case();
+    const char *docs_files[] = {"repo.json",
+                                "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":"
+                                "\"forge\",\"account\":\"alpha\",\"rename\":\"transfer\"}]}}\n",
+                                NULL};
+    make_repo("alpha-docs", docs_files);
+    serve(101, "alpha", "docs", "alpha-docs", NULL);
+    const char *tool_files[] = {"repo.json", "{\"format\":2,\"name\":\"tool\"}\n", NULL};
+    make_repo("alpha-tool", tool_files);
+    serve(102, "alpha", "tool", "alpha-tool", NULL);
+    char root[1024];
+    init_root(root);
+    commit_file("alpha-docs", "repo.json",
+                "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"omega\",\"accounts\":[{\"provider\":\"forge\","
+                "\"account\":\"alpha\",\"rename\":\"transfer\"}]}}\n");
+    expect_exit(naula("sync", "--root", root, "--accept-org", "alpha", NULL), 0, "the rename accepted");
+    expect_output("org-move-pending", 0, "no account moves");
+    read_forge();
+    CHECK(served_as("alpha", "tool") != NULL && served_as("alpha", "docs") != NULL);
+    CHECK(served_as("omega", "tool") == NULL);
+}
+
+/**
+ * docs alone was moved to omega by hand and tool was not: the hosts do not hold the unsigned rename, so it waits and
+ * nothing records it applied. Once tool is there too, the hosts hold it.
+ */
+static void hosts_match_only_when_every_repo_of_the_org_is_served_at_the_tip(void) {
+    start_case();
+    char root[1024];
+    make_alpha_placed_by_transfer(root);
+    commit_file("alpha-docs", "repo.json", OMEGA_DOCS);
+    snprintf(find_served(101)->account, sizeof find_served(101)->account, "omega");
+    naula("sync", "--root", root, NULL);
+    expect_output("hosts already match", 0, "tool is still served from alpha");
+    expect_output("org-change-pending", 1, "the unsigned rename waits");
+    naula("sync", "--root", root, NULL);
+    expect_output("org-change-pending", 1, "no run recorded the rename as applied");
+    CHECK(served_as("alpha", "tool") != NULL && served_as("omega", "tool") == NULL);
+    snprintf(find_served(102)->account, sizeof find_served(102)->account, "omega");
+    naula("sync", "--root", root, NULL);
+    expect_output("hosts already match", 1, "every repo of the org is served at omega");
+}
+
+/** flows, never laid out in the root, holds a reusable workflow: it is read from its host and the move refused. */
+static void an_org_move_reads_the_workflows_of_a_repo_the_root_never_laid_out(void) {
+    start_case();
+    char root[1024];
+    make_alpha_placed_by_transfer(root);
+    const char *flow_files[] = {".github/workflows/call.yml", "on:\n  workflow_call:\njobs: {}\n", NULL};
+    make_repo("alpha-flows", flow_files);
+    serve(103, "alpha", "flows", "alpha-flows", NULL);
+    commit_file("alpha-docs", "repo.json", OMEGA_DOCS);
+    naula("sync", "--root", root, "--accept-account", "forge:omega", NULL);
+    expect_output("literal-consumers", 1, "flows holds a workflow_call workflow");
+    CHECK(served_as("alpha", "flows") != NULL && served_as("alpha", "docs") != NULL);
+    CHECK(served_as("alpha", "tool") != NULL);
+}
+
+/**
+ * flows' workflow is a link to another commit, which naula cannot read, so whether consumers reach it by a literal is
+ * unknown: the move is refused before any write.
+ */
+static void an_org_move_refuses_while_a_moving_repos_workflows_cannot_be_read(void) {
+    start_case();
+    char root[1024];
+    make_alpha_placed_by_transfer(root);
+    const char *flow_files[] = {"README.md", "flows\n", NULL};
+    make_repo("alpha-flows", flow_files);
+    char flows[1024];
+    path_in(flows, "alpha-flows");
+    char inner[65];
+    revision(flows, "HEAD", inner);
+    char entry[200];
+    snprintf(entry, sizeof entry, "160000,%s,.github/workflows/call.yml", inner);
+    git(flows, "update-index", "--add", "--cacheinfo", entry, NULL);
+    git(flows, "commit", "--quiet", "-m", "a workflow naula cannot read", NULL);
+    serve(103, "alpha", "flows", "alpha-flows", NULL);
+    commit_file("alpha-docs", "repo.json", OMEGA_DOCS);
+    naula("sync", "--root", root, "--accept-account", "forge:omega", NULL);
+    expect_output("literal-unread", 1, "flows' workflows could not be read");
+    expect_output("transferred", 0, "nothing moves");
+    CHECK(served_as("alpha", "flows") != NULL && served_as("alpha", "docs") != NULL);
+    CHECK(served_as("alpha", "tool") != NULL);
+}
+
+/**
+ * An unsigned change adds two placements: --accept-account opens it only once it names both accounts, a defaulted one
+ * included, and until then it waits naming those still to name.
+ */
+static void an_account_acceptance_opens_only_a_change_naming_every_account_it_moves_into(void) {
+    start_case();
+    char root[1024];
+    const char *docs_files[] = {"repo.json",
+                                "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":"
+                                "\"forge\"}]}}\n",
+                                NULL};
+    make_repo("alpha-docs", docs_files);
+    serve(101, "alpha", "docs", "alpha-docs", NULL);
+    const char *tool_files[] = {"repo.json", "{\"format\":2,\"name\":\"tool\"}\n", NULL};
+    make_repo("alpha-tool", tool_files);
+    serve(102, "alpha", "tool", "alpha-tool", NULL);
+    init_root(root);
+    commit_file("alpha-docs", "repo.json",
+                "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\"},"
+                "{\"provider\":\"forge\",\"host\":\"mirror.example\"},{\"provider\":\"forge\",\"host\":"
+                "\"another.example\",\"account\":\"extra\"}]}}\n");
+    naula("sync", "--root", root, "--accept-account", "forge:unrelated", NULL);
+    expect_output("(accepted)", 0, "an unrelated account accepts nothing");
+    expect_output("org-change-pending", 1, "the change waits");
+    expect_output("forge@mirror.example:alpha", 1, "the added placement's defaulted account is named");
+    expect_output("forge@another.example:extra", 1, "the added account is named");
+    naula("sync", "--root", root, "--accept-account", "forge@mirror.example:alpha", NULL);
+    expect_output("(accepted)", 0, "one of the two accounts accepts nothing");
+    expect_output("forge@another.example:extra", 1, "the account still to name");
+    naula("sync", "--root", root, "--accept-account", "forge@mirror.example:alpha", "--accept-account",
+          "forge@another.example:EXTRA", NULL);
+    expect_output("(accepted)", 1, "naming every account opens the change");
+}
+
+/** The source account's listing fails after the gather read it: the move is refused, never found done with no repo. */
+static void a_failed_listing_of_a_moving_account_refuses_the_move(void) {
+    start_case();
+    char root[1024];
+    make_alpha_placed_by_transfer(root);
+    commit_file("alpha-docs", "repo.json", OMEGA_DOCS);
+    set_variable("NAULA_TEST_LIST_FAILS_AT", "2");
+    naula("sync", "--root", root, "--accept-account", "forge:omega", NULL);
+    set_variable("NAULA_TEST_LIST_FAILS_AT", "");
+    expect_output("could not all be read", 0, "the gather read every repo");
+    expect_output("home-unheard", 1, "the failed listing refuses the move");
+    CHECK(served_as("alpha", "tool") != NULL && served_as("alpha", "docs") != NULL);
+    naula("sync", "--root", root, NULL);
+    expect_output("org-change-pending", 1, "the rename is not recorded applied");
+}
+
+/**
+ * A transfer refused halfway leaves its journal; the declaring repo's tip then takes the rename back, unsigned: the
+ * next run ends the journalled move where it stands and never resumes it.
+ */
+static void a_journalled_move_stops_when_the_true_tip_no_longer_asks_for_it(void) {
+    start_case();
+    char root[1024];
+    make_alpha_placed_by_transfer(root);
+    commit_file("alpha-docs", "repo.json", OMEGA_DOCS);
+    served(102)->refuse_transfer = 1;
+    naula("sync", "--root", root, "--accept-account", "forge:omega", NULL);
+    expect_output("reconcile-incomplete", 1, "the transfer of tool is refused halfway");
+    served(102)->refuse_transfer = 0;
+    char journal[1200];
+    snprintf(journal, sizeof journal, "%s/.naula-journal/org-move-alpha.json", root);
+    char text[TEXT_SIZE];
+    read_text(journal, text, sizeof text);
+    expect_text(text, "omega", 1, "the halfway move is journalled");
+    commit_file("alpha-docs", "repo.json",
+                "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":"
+                "\"forge\",\"rename\":\"transfer\"}]}}\n");
+    naula("sync", "--root", root, NULL);
+    expect_output("ended", 1, "the move the tip no longer asks for ends");
+    CHECK(served_as("alpha", "tool") != NULL && served_as("omega", "tool") == NULL);
+    text[0] = '\0';
+    read_text(journal, text, sizeof text);
+    expect_text(text, "omega", 0, "the journal no longer holds the move");
+}
+
+/** Thirty-three sub-orgs each rename their account: more moves than one run carries refuse before any write. */
+static void an_org_change_beyond_the_move_limit_refuses_before_any_write(void) {
+    start_case();
+    char before[TEXT_SIZE];
+    char after[TEXT_SIZE];
+    size_t before_length = (size_t)snprintf(before, sizeof before,
+                                            "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{"
+                                            "\"provider\":\"forge\"}],\"suborgs\":{");
+    size_t after_length = (size_t)snprintf(after, sizeof after, "%s", before);
+    for (int index = 0; index < 33; index++) {
+        before_length += (size_t)snprintf(before + before_length, sizeof before - before_length,
+                                          "%s\"s%d\":{\"accounts\":[{\"provider\":\"forge\",\"account\":\"a%d\"}]}",
+                                          index == 0 ? "" : ",", index, index);
+        after_length += (size_t)snprintf(after + after_length, sizeof after - after_length,
+                                         "%s\"s%d\":{\"accounts\":[{\"provider\":\"forge\",\"account\":\"b%d\"}]}",
+                                         index == 0 ? "" : ",", index, index);
+    }
+    snprintf(before + before_length, sizeof before - before_length, "}}}\n");
+    snprintf(after + after_length, sizeof after - after_length, "}}}\n");
+    const char *docs_files[] = {"repo.json", before, NULL};
+    make_repo("alpha-docs", docs_files);
+    serve(101, "alpha", "docs", "alpha-docs", NULL);
+    char root[1024];
+    init_root(root);
+    commit_file("alpha-docs", "repo.json", after);
+    naula("sync", "--root", root, "--accept-org", "alpha", NULL);
+    expect_output("org-move-limit", 1, "more moves than one run carries");
+    naula("sync", "--root", root, NULL);
+    expect_output("org-change-pending", 1, "the change is not recorded applied");
+}
+
+/**
+ * beta renamed delta: its old folder loses the CLAUDE.md naula wrote and its empty repos folder, and keeps a file of
+ * the person's, named.
+ */
+static void an_org_rename_removes_the_old_folders_generated_rules(void) {
+    start_case();
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    char beta_docs[65];
+    char root[1024];
+    make_orgs(alpha, beta_app, gamma);
+    char docs_path[1024];
+    path_in(docs_path, "beta-docs");
+    root_commit(docs_path, beta_docs);
+    init_root(root);
+    expect_exit(naula("hold", "forge:201", "--root", root, NULL), 0, "hold beta");
+    expect_path(root, "beta/CLAUDE.md", 0, "beta's rules are written");
+    char notes[1100];
+    snprintf(notes, sizeof notes, "%s/beta/notes.txt", root);
+    write_text(notes, "mine\n");
+    char renamed[TEXT_SIZE];
+    snprintf(renamed, sizeof renamed,
+             "{\"format\":2,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
+             "\"beta\"}],\"org\":{\"name\":\"delta\",\"parent\":{\"id\":\"git:%s\",\"at\":[\"forge:101\"]},"
+             "\"accounts\":[{\"provider\":\"forge\",\"account\":\"beta\"}],\"rules\":\"RULES.md\"}}\n",
+             alpha);
+    commit_file("beta-docs", "repo.json", renamed);
+    expect_exit(naula("sync", "--root", root, "--accept-org", "beta", NULL), 0, "the rename");
+    expect_path(root, "delta/CLAUDE.md", 0, "delta's rules are written");
+    expect_absent(root, "beta/CLAUDE.md", "the old folder's generated rules");
+    expect_absent(root, "beta/repos", "the old folder's empty repos folder");
+    expect_path(root, "beta/notes.txt", 0, "the person's own file stays");
+    expect_output("left-alone", 1, "what stays in the old folder is named");
+}
+
+/**
+ * Callers pin a reusable workflow by any branch or tag: flows holds none on main, one on its branch v1, then, once v1
+ * is gone, one only under its tag t1. Each refuses the move before any write.
+ */
+static void an_org_move_reads_the_workflows_of_every_branch_and_tag(void) {
+    start_case();
+    char root[1024];
+    make_alpha_placed_by_transfer(root);
+    const char *flow_files[] = {"README.md", "flows\n", NULL};
+    make_repo("alpha-flows", flow_files);
+    char flows[1024];
+    path_in(flows, "alpha-flows");
+    git(flows, "checkout", "--quiet", "-b", "v1", NULL);
+    commit_file("alpha-flows", ".github/workflows/call.yml", "on:\n  workflow_call:\njobs: {}\n");
+    git(flows, "checkout", "--quiet", "main", NULL);
+    serve(103, "alpha", "flows", "alpha-flows", NULL);
+    commit_file("alpha-docs", "repo.json", OMEGA_DOCS);
+    naula("sync", "--root", root, "--accept-account", "forge:omega", NULL);
+    expect_output("literal-consumers", 1, "a workflow_call workflow on the branch v1");
+    CHECK(served_as("alpha", "flows") != NULL && served_as("alpha", "docs") != NULL);
+    git(flows, "tag", "t1", "v1", NULL);
+    git(flows, "branch", "--quiet", "-D", "v1", NULL);
+    naula("sync", "--root", root, "--accept-account", "forge:omega", NULL);
+    expect_output("literal-consumers", 1, "a workflow_call workflow under the tag t1 alone");
+    CHECK(served_as("alpha", "flows") != NULL && served_as("alpha", "tool") != NULL);
+}
+
 static void sync_notes_a_misplaced_member(void) {
     start_case();
     char tool_path[1024];
@@ -5686,6 +6219,7 @@ static const test_entry tests[] = {
     {"check_reads_a_repo_in_a_folder_named_outside_the_code_page",
      check_reads_a_repo_in_a_folder_named_outside_the_code_page},
     {"sync_resumes_a_move_with_its_memory_bank", sync_resumes_a_move_with_its_memory_bank},
+    {"the_org_folder_moves_journalled_with_its_memory_banks", the_org_folder_moves_journalled_with_its_memory_banks},
     {"check_counts_an_unheard_home_as_unverifiable", check_counts_an_unheard_home_as_unverifiable},
     {"sync_skips_a_fork_whose_parent_serves_its_id", sync_skips_a_fork_whose_parent_serves_its_id},
     {"sync_keeps_our_repo_when_a_stated_home_holds_another_repo", sync_keeps_our_repo_when_a_stated_home_holds_another_repo},
@@ -5816,6 +6350,21 @@ static const test_entry tests[] = {
     {"init_through_an_alias_records_the_root_it_made", init_through_an_alias_records_the_root_it_made},
     {"a_rewritten_declaring_history_is_named_rewritten", a_rewritten_declaring_history_is_named_rewritten},
     {"sync_notes_a_misplaced_member", sync_notes_a_misplaced_member},
+    {"a_change_merged_on_the_website_waits_for_acceptance", a_change_merged_on_the_website_waits_for_acceptance},
+    {"a_toggle_moves_only_the_suborgs_members_out_of_the_parent", a_toggle_moves_only_the_suborgs_members_out_of_the_parent},
+    {"an_org_move_refuses_while_a_moving_repo_is_reached_by_a_literal", an_org_move_refuses_while_a_moving_repo_is_reached_by_a_literal},
+    {"an_unaccepted_rename_keeps_defaulted_accounts_where_they_are_served", an_unaccepted_rename_keeps_defaulted_accounts_where_they_are_served},
+    {"a_recorded_acceptance_never_covers_an_account_change", a_recorded_acceptance_never_covers_an_account_change},
+    {"a_stated_account_does_not_follow_the_org_name", a_stated_account_does_not_follow_the_org_name},
+    {"hosts_match_only_when_every_repo_of_the_org_is_served_at_the_tip", hosts_match_only_when_every_repo_of_the_org_is_served_at_the_tip},
+    {"an_org_move_reads_the_workflows_of_a_repo_the_root_never_laid_out", an_org_move_reads_the_workflows_of_a_repo_the_root_never_laid_out},
+    {"an_org_move_refuses_while_a_moving_repos_workflows_cannot_be_read", an_org_move_refuses_while_a_moving_repos_workflows_cannot_be_read},
+    {"an_account_acceptance_opens_only_a_change_naming_every_account_it_moves_into", an_account_acceptance_opens_only_a_change_naming_every_account_it_moves_into},
+    {"a_failed_listing_of_a_moving_account_refuses_the_move", a_failed_listing_of_a_moving_account_refuses_the_move},
+    {"a_journalled_move_stops_when_the_true_tip_no_longer_asks_for_it", a_journalled_move_stops_when_the_true_tip_no_longer_asks_for_it},
+    {"an_org_change_beyond_the_move_limit_refuses_before_any_write", an_org_change_beyond_the_move_limit_refuses_before_any_write},
+    {"an_org_rename_removes_the_old_folders_generated_rules", an_org_rename_removes_the_old_folders_generated_rules},
+    {"an_org_move_reads_the_workflows_of_every_branch_and_tag", an_org_move_reads_the_workflows_of_every_branch_and_tag},
 };
 
 int main(int count, char **values) {

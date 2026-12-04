@@ -13,6 +13,8 @@
 extern "C" {
 #endif
 
+struct naula_org_move;
+
 /**
  * How naula_reconcile runs. `cache_directory` keeps, in `homes/<hex>-<anchor>.json`, the number each home was last
  * found at, `<anchor>` hashing the homes the checkout's own repo.json history listed, so another checkout of the id (a
@@ -32,6 +34,12 @@ extern "C" {
  * gives the homes of a true file that states none (spec 8.2.1), the repo `id`'s, from the account `served` that serves
  * it; NULL leaves such a file's homes empty. A refusal from it refuses the run with its code. First shape ends at
  * `accepted_home_count`.
+ *
+ * Read only by naula_reconcile_org, appended after `derive_homes`: `org_moves`, the moves an applied org change asks
+ * for; `accepted_accounts`, the accounts `--accept-account` named on that command line, each
+ * `<provider>[@<host>]:<account>`; `signed_change`, nonzero when the change applies by his signature, which needs no
+ * acceptance; `still_asked`, which answers whether the declaring repo's true tip still asks for a move (NULL answers
+ * no); and `literal_consumers`, the repos of the org that consumers reach by a literal (spec 7.5).
  */
 typedef struct naula_reconcile_options {
     uint32_t size;
@@ -46,17 +54,27 @@ typedef struct naula_reconcile_options {
     int dry_run;
     naula_status (*derive_homes)(void *context, const char *id, const naula_repo_file *file, const naula_home *served,
                                  naula_home **homes, size_t *count, naula_refusal *refusal);
+    const char *const *accepted_accounts;
+    size_t accepted_account_count;
+    int signed_change;
+    const struct naula_org_move *org_moves;
+    size_t org_move_count;
+    int (*still_asked)(void *context, const struct naula_org_move *move);
+    const char *const *literal_consumers;
+    size_t literal_consumer_count;
 } naula_reconcile_options;
 
 /**
  * What a run did: `changed` counts the writes the hosts took, `failed` the writes a host refused, and `first_failure`
- * says why the first of them failed. The caller sets `size`. First shape ends at `first_failure`.
+ * says why the first of them failed. The caller sets `size`. First shape ends at `first_failure`; `moves_waiting`,
+ * appended, counts the org moves naula_reconcile_org left unfinished, so the change is not yet applied.
  */
 typedef struct naula_reconcile_report {
     uint32_t size;
     size_t changed;
     size_t failed;
     naula_refusal first_failure;
+    size_t moves_waiting;
 } naula_reconcile_report;
 
 /**
@@ -82,6 +100,61 @@ typedef struct naula_reconcile_report {
  */
 naula_status naula_reconcile(naula_session *session, const char *repository, const naula_reconcile_options *options,
                              naula_reconcile_report *report, naula_refusal *refusal);
+
+/** naula_org_move's `kind`. */
+#define NAULA_ORG_MOVE_RENAME 0
+#define NAULA_ORG_MOVE_TRANSFER 1
+#define NAULA_ORG_MOVE_TOGGLE 2
+
+/**
+ * One placement an applied org change moves (spec 7.4, 8.2.1 rule 5): on `provider` at `host` (NULL for the
+ * provider's own), from `from_account` to `to_account`. `kind` renames the account itself, transfers every repo, or is
+ * a sub-org's toggle, which transfers and waits with a note while its account is unavailable. `numbers[i]`, named
+ * `names[i]`, are every repo the org places at `from_account` there, its sub-orgs placed inside included. First shape
+ * ends at `repo_count`.
+ */
+typedef struct naula_org_move {
+    uint32_t size;
+    const char *provider;
+    const char *host;
+    const char *from_account;
+    const char *to_account;
+    int kind;
+    const uint64_t *numbers;
+    const char *const *names;
+    size_t repo_count;
+} naula_org_move;
+
+/**
+ * Carries the org `org`'s moves (`options->org_moves`) to the hosts with the person's credentials, journalled in
+ * `<root>/.naula-journal/org-move-<org>.json`. It never runs in CI (the `CI` or `GITHUB_ACTIONS` variable set): there,
+ * and while a move is neither signed nor accepted for its target account, it changes nothing and answers NAULA_REFUSED
+ * `org-move-pending`. Every check runs for every move and repo before the first write: `literal-consumers`,
+ * `account-name-taken` (the target account is someone else's, or a rename's target exists), `name-taken` (a repo name
+ * the target account holds for another repo), `account-missing` (a transfer's account is absent where the provider
+ * creates none), `repo-elsewhere` (a repo neither at the source nor the target), and `home-unheard`. A rename the
+ * provider cannot make is reported `account-rename-unsupported` and waits, and a toggle whose account is unavailable is
+ * noted `own-account-unavailable` and waits, neither failing the run. Then each move goes one write at a time, every
+ * write journalled before it is sent and asked `still_asked` first; a repo already at its target is left alone, and a
+ * refusal halfway ends that move where it stands and answers NAULA_REFUSED `reconcile-incomplete`. A journalled move
+ * the declaring repo's tip no longer asks for is ended where it stands, never resumed. `report->moves_waiting` counts
+ * the moves not finished.
+ */
+naula_status naula_reconcile_org(naula_session *session, const char *root, const char *org,
+                                 const naula_reconcile_options *options, naula_reconcile_report *report,
+                                 naula_refusal *refusal);
+
+/**
+ * Ends every move of the org `org` journalled under `root` that `options->still_asked` no longer asks for, as
+ * naula_reconcile_org does before it moves anything, saying each through `options->say`; it sends nothing to a host,
+ * and a root holding no journal of the org is left as it is. A run calls it for every org whose declaring repo's tip it
+ * judged, so a journal the tip stopped asking for ends even when no move of the org runs.
+ */
+naula_status naula_reconcile_org_forget(const char *root, const char *org, const naula_reconcile_options *options,
+                                        naula_refusal *refusal);
+
+/** Whether this process may move an org: never in CI, the `CI` or `GITHUB_ACTIONS` variable set. */
+int naula_org_moves_run_here(void);
 
 #ifdef __cplusplus
 }

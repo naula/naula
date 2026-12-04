@@ -94,9 +94,15 @@ typedef struct naula_naming {
  * `account_stated` and which is otherwise the org's name (a sub-org's key). The first entry per provider and host is
  * where the org places its repos (spec 8.2.1). `in_parent` is `"in": "parent"`: a sub-org's repos on that provider live
  * in its parent's account, which only the parent's own file may grant (naula_homes_derive); in a `suborgs` entry such a
- * placement that states no account is read as the parent's account on that provider and host. `rename` stays 0 until
- * the format states it. First shape ends at `rename`.
+ * placement that states no account is read as the parent's account on that provider and host. `rename` is how a
+ * change of the account moves the org's repos there (spec 7.4): NAULA_PLACEMENT_RENAME_DEFAULT where the placement
+ * states none, which renames the account where the provider can, NAULA_PLACEMENT_RENAME_ACCOUNT, or
+ * NAULA_PLACEMENT_RENAME_TRANSFER, which transfers every repo. First shape ends at `rename`.
  */
+#define NAULA_PLACEMENT_RENAME_DEFAULT 0u
+#define NAULA_PLACEMENT_RENAME_ACCOUNT 1u
+#define NAULA_PLACEMENT_RENAME_TRANSFER 2u
+
 typedef struct naula_placement {
     uint32_t size;
     size_t account_index;

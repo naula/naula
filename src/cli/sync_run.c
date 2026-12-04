@@ -708,6 +708,9 @@ static naula_status lay_out(cli_context *context, sync_request *request, sync_mo
     if (status == NAULA_OK) {
         status = collect_rules_files(request, &plan);
     }
+    if (status == NAULA_OK && !request->dry_run && !request->relink_only) {
+        status = sync_clear_left_org_folders(request, &plan, refusal);
+    }
     naula_layout_plan_release(&plan);
     return status;
 }
@@ -743,6 +746,7 @@ naula_status sync_run(cli_context *context, sync_request *request, naula_refusal
     }
     int incomplete = 0;
     sync_gate *gate = NULL;
+    request->carries_org_changes = request->reconcile && !request->relink_only;
     if (status == NAULA_OK) {
         status = sync_gate_open(context, request, request->relink_only ? stderr : stdout, &gate, refusal);
         request->gate = gate;
@@ -750,8 +754,14 @@ naula_status sync_run(cli_context *context, sync_request *request, naula_refusal
 #if defined(NAULA_TEST_HOOKS)
     move_a_home_after_the_gate(context);
 #endif
+    int moves_ran = request->carries_org_changes;
+    if (status == NAULA_OK && moves_ran) {
+        status = sync_org_moves(context, request, stdout, &incomplete);
+    }
     if (status == NAULA_OK && request->reconcile) {
-        status = sync_push_half(context, request, &incomplete);
+        int pushed_incomplete = 0;
+        status = sync_push_half(context, request, &pushed_incomplete);
+        incomplete = incomplete || pushed_incomplete;
     }
     sync_model model;
     memset(&model, 0, sizeof model);
@@ -764,7 +774,7 @@ naula_status sync_run(cli_context *context, sync_request *request, naula_refusal
         status = NAULA_REFUSED;
     }
     if (status == NAULA_OK && gate != NULL && !request->dry_run) {
-        status = sync_gate_record(gate, request, refusal);
+        status = sync_gate_record(gate, request, moves_ran, refusal);
     }
     if (status != NAULA_OK) {
         cli_print_questions(context);

@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "cJSON.h"
+#include "resolve_internal.h"
 #include "cli.h"
 #include "disk.h"
 #include "naula/git.h"
@@ -15,8 +16,10 @@
 /**
  * A provider named `forge` whose repositories a test describes in the JSON file `NAULA_TEST_FORGE`: `{ "repos": [
  * { "number", "account", "name", "path", "default_branch"?, "archived"?, "fork_parent"?, "gone"?, "topics"?,
- * "timed_out"?, "contents_forbidden"?, "refuse_rename"?, "topics_shown_for_reads"?, "private"? } ], "log"?: [] }`, each served from the local git repository at `path`. Every write
- * it takes is applied to the file and appended to `log`, and a repo it creates is a bare repository beside the file.
+ * "timed_out"?, "contents_forbidden"?, "refuse_rename"?, "refuse_transfer"?, "topics_shown_for_reads"?,
+ * "private"? } ], "log"?: [] }`, each served from the local git repository at `path`. Every write it takes is applied
+ * to the file and appended to `log`, and a repo it creates is a bare repository beside the file. A run's listing
+ * numbered `NAULA_TEST_LIST_FAILS_AT` (from 1) times out.
  * It lets a test drive the naula program end to end with no host, and exists only in a test build.
  */
 static cJSON *forge;
@@ -88,7 +91,14 @@ static naula_status fill(const cJSON *repo, naula_repository *out) {
 static naula_status forge_describe(void *context, uint32_t *supported, int *anonymous_lookup) {
     (void)context;
     *supported = NAULA_OP_LOOKUP | NAULA_OP_FIND | NAULA_OP_READ_FILE | NAULA_OP_LIST_REPOS | NAULA_OP_READ_METADATA |
-                 NAULA_OP_CREATE | NAULA_OP_RENAME | NAULA_OP_TRANSFER | NAULA_OP_ARCHIVE | NAULA_OP_WRITE_METADATA;
+                 NAULA_OP_CREATE | NAULA_OP_RENAME | NAULA_OP_TRANSFER | NAULA_OP_ARCHIVE | NAULA_OP_WRITE_METADATA |
+                 NAULA_OP_ACCOUNT_ROLE;
+    if (!flag_of(forge, "creates_no_account")) {
+        *supported |= NAULA_OP_CREATE_ACCOUNT;
+    }
+    if (!flag_of(forge, "renames_no_account")) {
+        *supported |= NAULA_OP_RENAME_ACCOUNT;
+    }
     *anonymous_lookup = 1;
     return NAULA_OK;
 }
@@ -193,9 +203,15 @@ static naula_status forge_list_repos(void *context, const char *host, const char
                                      naula_repository **out, size_t *count, naula_refusal *refusal) {
     (void)context;
     (void)host;
-    (void)refusal;
     *out = NULL;
     *count = 0;
+    static unsigned listed;
+    char *failing = cli_environment("NAULA_TEST_LIST_FAILS_AT");
+    int fails = failing != NULL && ++listed == (unsigned)strtoul(failing, NULL, 10);
+    naula_memory_release(failing);
+    if (fails) {
+        return refuse(refusal, NAULA_TIMED_OUT, "timed_out", "the listing too slowly");
+    }
     size_t total = (size_t)cJSON_GetArraySize(repos_of());
     naula_repository *list = naula_memory_allocate((total + 1) * sizeof *list);
     if (list == NULL) {
@@ -393,6 +409,9 @@ static naula_status forge_transfer(void *context, const char *host, uint64_t num
     if (repo == NULL) {
         return status;
     }
+    if (flag_of(repo, "refuse_transfer")) {
+        return refuse(refusal, NAULA_REFUSED, "refused_by_validation", "422 for the transfer");
+    }
     if (name_is_taken(account, text_of(repo, "name"))) {
         return refuse(refusal, NAULA_REFUSED, "name_taken", "the name is taken");
     }
@@ -487,11 +506,111 @@ static naula_status forge_write_metadata(void *context, const char *host, uint64
     return status;
 }
 
+static cJSON *account_entry(const char *account) {
+    cJSON *entry = NULL;
+    cJSON_ArrayForEach(entry, cJSON_GetObjectItemCaseSensitive(forge, "accounts")) {
+        const char *name = text_of(entry, "account");
+        if (name != NULL && naula_resolver_equals_ignoring_case(name, account)) {
+            return entry;
+        }
+    }
+    return NULL;
+}
+
+static int account_holds_a_repo(const char *account) {
+    const cJSON *repo = NULL;
+    cJSON_ArrayForEach(repo, repos_of()) {
+        const char *each = text_of(repo, "account");
+        if (!flag_of(repo, "gone") && each != NULL && naula_resolver_equals_ignoring_case(each, account)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/** An account the forge's `accounts` lists answers its `role`; any other is owned where it holds a repo, else absent. */
+static naula_status forge_account_role(void *context, const char *host, const char *account, const char *token,
+                                       uint32_t *role, naula_refusal *refusal) {
+    (void)context;
+    (void)host;
+    (void)token;
+    (void)refusal;
+    const cJSON *entry = account_entry(account);
+    const char *answered = entry == NULL ? NULL : text_of(entry, "role");
+    if (entry == NULL) {
+        *role = account_holds_a_repo(account) ? NAULA_ACCOUNT_OWNER : NAULA_ACCOUNT_ABSENT;
+    } else if (answered == NULL || strcmp(answered, "absent") == 0) {
+        *role = NAULA_ACCOUNT_ABSENT;
+    } else {
+        *role = strcmp(answered, "owner") == 0    ? NAULA_ACCOUNT_OWNER
+                : strcmp(answered, "member") == 0 ? NAULA_ACCOUNT_MEMBER
+                                                  : NAULA_ACCOUNT_NONE;
+    }
+    return NAULA_OK;
+}
+
+static naula_status set_account_role(const char *account, const char *role) {
+    cJSON *entry = account_entry(account);
+    if (entry == NULL) {
+        cJSON *accounts = cJSON_GetObjectItemCaseSensitive(forge, "accounts");
+        if (accounts == NULL) {
+            accounts = cJSON_AddArrayToObject(forge, "accounts");
+        }
+        entry = cJSON_CreateObject();
+        if (accounts == NULL || entry == NULL || cJSON_AddStringToObject(entry, "account", account) == NULL ||
+            !cJSON_AddItemToArray(accounts, entry)) {
+            return NAULA_OUT_OF_MEMORY;
+        }
+    }
+    return set_member(entry, "role", cJSON_CreateString(role));
+}
+
+static naula_status forge_create_account(void *context, const char *host, const char *account, const char *token,
+                                         naula_refusal *refusal) {
+    (void)context;
+    (void)host;
+    (void)token;
+    uint32_t role = NAULA_ACCOUNT_ABSENT;
+    forge_account_role(NULL, NULL, account, NULL, &role, NULL);
+    if (role != NAULA_ACCOUNT_ABSENT) {
+        return refuse(refusal, NAULA_REFUSED, "name_taken", "the account exists");
+    }
+    naula_status status = set_account_role(account, "owner");
+    return status == NAULA_OK ? keep("create-account %s", account) : status;
+}
+
+static naula_status forge_rename_account(void *context, const char *host, const char *account, const char *name,
+                                         const char *token, naula_refusal *refusal) {
+    (void)context;
+    (void)host;
+    (void)token;
+    uint32_t role = NAULA_ACCOUNT_ABSENT;
+    forge_account_role(NULL, NULL, name, NULL, &role, NULL);
+    if (role != NAULA_ACCOUNT_ABSENT) {
+        return refuse(refusal, NAULA_REFUSED, "name_taken", "the account exists");
+    }
+    cJSON *repo = NULL;
+    naula_status status = NAULA_OK;
+    cJSON_ArrayForEach(repo, cJSON_GetObjectItemCaseSensitive(forge, "repos")) {
+        const char *each = text_of(repo, "account");
+        if (status == NAULA_OK && each != NULL && naula_resolver_equals_ignoring_case(each, account)) {
+            status = set_member(repo, "account", cJSON_CreateString(name));
+        }
+    }
+    if (status == NAULA_OK) {
+        status = set_account_role(account, "absent");
+    }
+    if (status == NAULA_OK) {
+        status = set_account_role(name, "owner");
+    }
+    return status == NAULA_OK ? keep("rename-account %s %s", account, name) : status;
+}
+
 static const naula_provider forge_provider = {
     sizeof(naula_provider), "forge",          NULL,           forge_describe,      forge_lookup,
     forge_find,             forge_read_file,  forge_contains, forge_commit,  forge_list_repos,
     forge_release_index,    forge_create,     forge_rename,   forge_transfer,      forge_archive,
-    forge_read_metadata,    forge_write_metadata,
+    forge_read_metadata,    forge_write_metadata, forge_account_role, forge_create_account, forge_rename_account,
 };
 
 naula_status cli_test_forge_register(naula_providers *providers, naula_refusal *refusal) {

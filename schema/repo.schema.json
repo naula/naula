@@ -264,7 +264,8 @@
         "provider": { "$ref": "#/definitions/provider" },
         "host": { "$ref": "#/definitions/host" },
         "account": { "$ref": "#/definitions/account" },
-        "in": { "description": "parent: the sub-org's repos on this provider live in its parent's account, which only the parent's own file grants.", "const": "parent" }
+        "in": { "description": "parent: the sub-org's repos on this provider live in its parent's account, which only the parent's own file grants.", "const": "parent" },
+        "rename": { "description": "How a change of this placement's account moves the org's repos: account renames the account itself (the default where the provider can), transfer moves every repo to the account the new name gives.", "enum": ["account", "transfer"] }
       }
     },
     "registries": {

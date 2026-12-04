@@ -52,6 +52,8 @@ typedef struct cli_arguments {
     size_t accept_home_count;
     const char *accept_org[CLI_LIST_LIMIT];
     size_t accept_org_count;
+    const char *accept_account[CLI_LIST_LIMIT];
+    size_t accept_account_count;
     uint64_t accept_number[CLI_LIST_LIMIT];
     size_t accept_number_count;
     int json;

@@ -258,6 +258,8 @@ const repo_file_rule REPO_FILE_RULES[] = {
     MEMBER_OF(PLACEMENT "/properties/" REPO_FILE_HOME_ACCOUNT, "account"),
     MEMBER(PLACEMENT "/properties/in"),
     VALUE(PLACEMENT "/properties/in/const", "parent"),
+    MEMBER(PLACEMENT "/properties/rename"),
+    VALUE(PLACEMENT "/properties/rename/enum", "[\"account\", \"transfer\"]"),
     REFERENCE(DEFINITION "rules/oneOf/0", "relativePath"),
     REFERENCE(DEFINITION "rules/oneOf/1", "rulesInRepo"),
     VALUE(RULES_IN_REPO "/type", "object"),

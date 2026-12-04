@@ -73,6 +73,10 @@ target_compile_definitions(org_change_test PRIVATE NAULA_TEST_SCRATCH="${CMAKE_C
 set_tests_properties(org_change_test PROPERTIES TIMEOUT 300
     ENVIRONMENT "HOME=${NAULA_ORG_CHANGE_HOME};USERPROFILE=${NAULA_ORG_CHANGE_HOME};XDG_CONFIG_HOME=${NAULA_ORG_CHANGE_HOME}/xdg;GIT_CONFIG_GLOBAL=${NAULA_ORG_CHANGE_HOME}/gitconfig;GIT_CONFIG_NOSYSTEM=1")
 
+naula_test(reconcile_org_test)
+target_link_libraries(reconcile_org_test PRIVATE naula_git naula naula_allocator)
+target_compile_definitions(reconcile_org_test PRIVATE NAULA_TEST_SCRATCH="${CMAKE_CURRENT_BINARY_DIR}")
+
 naula_test(home_test)
 target_link_libraries(home_test PRIVATE naula naula_allocator)
 

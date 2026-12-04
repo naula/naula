@@ -36,7 +36,7 @@ foreach(config IN ITEMS gitconfig .gitconfig)
     file(WRITE "${NAULA_CLI_HOME}/${config}"
         "[core]\n\tlongpaths = true\n[init]\n\tdefaultBranch = main\n[user]\n\tname = Fixture\n\temail = fixture@example.invalid\n")
 endforeach()
-set(NAULA_CLI_ENVIRONMENT "NAULA_SECRETS=${CMAKE_CURRENT_BINARY_DIR}/secrets;HOME=${NAULA_CLI_HOME};USERPROFILE=${NAULA_CLI_HOME};XDG_CONFIG_HOME=${NAULA_CLI_HOME}/xdg;GIT_CONFIG_GLOBAL=${NAULA_CLI_HOME}/gitconfig;GIT_CONFIG_NOSYSTEM=1")
+set(NAULA_CLI_ENVIRONMENT "NAULA_SECRETS=${CMAKE_CURRENT_BINARY_DIR}/secrets;HOME=${NAULA_CLI_HOME};USERPROFILE=${NAULA_CLI_HOME};XDG_CONFIG_HOME=${NAULA_CLI_HOME}/xdg;GIT_CONFIG_GLOBAL=${NAULA_CLI_HOME}/gitconfig;GIT_CONFIG_NOSYSTEM=1;CI=;GITHUB_ACTIONS=")
 
 foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_and_prints_the_line
         check_warns_on_a_url_dependency check_refuses_an_owner_repo_literal_outside_exempt_places
@@ -50,6 +50,7 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         check_fails_closed_past_its_finding_limit check_takes_zeros_as_no_previous check_ignores_an_inherited_git_dir
         check_prints_findings_as_json_with_the_verdict check_exempts_uses_only_as_a_step_key
         check_reads_a_repo_in_a_folder_named_outside_the_code_page sync_resumes_a_move_with_its_memory_bank
+        the_org_folder_moves_journalled_with_its_memory_banks
         check_counts_an_unheard_home_as_unverifiable sync_takes_the_lock_before_cloning
         init_and_sync_take_a_root_with_a_trailing_separator sync_skips_a_fork_whose_parent_serves_its_id
         sync_keeps_our_repo_when_a_stated_home_holds_another_repo sync_notes_an_empty_repo_as_unadopted
@@ -191,7 +192,22 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         a_missing_applied_state_refuses_and_removes_nothing
         the_true_tip_must_be_on_the_fetched_working_branch
         init_through_an_alias_records_the_root_it_made a_rewritten_declaring_history_is_named_rewritten
-        sync_notes_a_misplaced_member)
+        sync_notes_a_misplaced_member
+        a_change_merged_on_the_website_waits_for_acceptance
+        a_toggle_moves_only_the_suborgs_members_out_of_the_parent
+        an_org_move_refuses_while_a_moving_repo_is_reached_by_a_literal
+        an_unaccepted_rename_keeps_defaulted_accounts_where_they_are_served
+        a_recorded_acceptance_never_covers_an_account_change
+        a_stated_account_does_not_follow_the_org_name
+        hosts_match_only_when_every_repo_of_the_org_is_served_at_the_tip
+        an_org_move_reads_the_workflows_of_a_repo_the_root_never_laid_out
+        an_org_move_refuses_while_a_moving_repos_workflows_cannot_be_read
+        an_account_acceptance_opens_only_a_change_naming_every_account_it_moves_into
+        a_failed_listing_of_a_moving_account_refuses_the_move
+        a_journalled_move_stops_when_the_true_tip_no_longer_asks_for_it
+        an_org_change_beyond_the_move_limit_refuses_before_any_write
+        an_org_rename_removes_the_old_folders_generated_rules
+        an_org_move_reads_the_workflows_of_every_branch_and_tag)
     add_test(NAME cli/${name} COMMAND cli_test ${name})
     set_tests_properties(cli/${name} PROPERTIES TIMEOUT 300 ENVIRONMENT "${NAULA_CLI_ENVIRONMENT}")
 endforeach()

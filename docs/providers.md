@@ -84,9 +84,32 @@ live proof (plan task 20) is the first real write.
 | `account_not_writable` | `create` under an account that is neither an org nor the token's user |
 | `created_elsewhere` | `create` answered with another account or name |
 | `number_mismatch` | GitHub answered a write by number with another repository |
-- **An account rename** is refused `unsupported_operation` by `naula_refuse_account_rename` with the fix to rename it
-  on the website and then change `account` in `homes` (spec 7.4, whose premise that not every provider's API offers
-  it is unmeasured); naula renames no account, and `describe` has no bit for it.
+
+## Accounts, on every provider
+
+`account_role`, `create_account` and `rename_account` are appended after the writes and read only when the provider's
+`size` covers `rename_account` (`naula_provider_offers_accounts`); `describe` answers `NAULA_OP_ACCOUNT_ROLE`,
+`NAULA_OP_CREATE_ACCOUNT` and `NAULA_OP_RENAME_ACCOUNT` for what the host offers, and a call it lacks is refused
+`unsupported_operation`. Each call needs a token and refuses an account that is not a plain name before any
+request. `account_role` counts the token's own user as owned. What each host offers, measured 2026-12-03 from the
+documentation alone (no live call made, no account created or renamed):
+
+| | GitHub (github.com) | Gitea | Forgejo |
+|---|---|---|---|
+| `account_role` | `GET user`, then `GET user/memberships/orgs/{org}` (`state` `active` and `role` `admin` is owner, `member` a member, anything else none; a 404 for an org he is not in), then `GET users/{account}` to tell none from absent | `GET user`, `GET orgs/{org}`, then `GET users/{login}/orgs/{org}/permissions` (`is_owner` is owner; `is_admin`, `can_write` or `can_create_repository` a member), from Gitea 1.16 (go-gitea/gitea#17232); `GET users/{account}` tells a user from an absent account | the same routes |
+| `create_account` | **absent**: the REST reference for organizations has no create route; `POST admin/organizations` is a GitHub Enterprise Server site-admin route | `POST orgs` with `username`, 201; the host's default visibility is kept, since a private org hides even its public repos | the same route (present at Forgejo 9.0 and 10.0, measured in its router) |
+| `rename_account` | **absent**: `PATCH orgs/{org}` takes no `login`; `PATCH admin/organizations/{org}` with `login` is a GitHub Enterprise Server site-admin route | `POST orgs/{org}/rename` with `new_name`, 204, from Gitea 1.24 (go-gitea/gitea#33303) | the same route from Forgejo 11.0 (forgejo/forgejo#6763, the week's cherry pick of #33303); codeberg.org's 17.0 lists it |
+
+Sources: docs.github.com/en/rest/orgs/orgs and /orgs/members, docs.github.com/en/enterprise-server@latest/rest/enterprise-admin/orgs,
+docs.gitea.com/api (rename-org, org-create, org-get-user-permissions), the merged pull requests named, Forgejo's
+`routers/api/v1/api.go` on its v9.0, v10.0 and v11.0 branches, and codeberg.org/swagger.v1.json.
+
+- **Forgejo states the Gitea API it carries as 1.22** (`17.0.0+gitea-1.22.0`) even where it has the 1.24 rename route,
+  so no version decides `rename_account`: a 404 from `POST orgs/{org}/rename` while `GET orgs/{org}` answers is a
+  host without the route, refused `unsupported_operation`, and naula reports the move `account-rename-unsupported`.
+- **On GitHub an org rename is `"transfer"` or a rename by hand**, as spec 7.4's assumption said: `describe` answers
+  `NAULA_OP_ACCOUNT_ROLE` alone of the three, and `create_account` and `rename_account` refuse
+  `unsupported_operation` with the fix to do it on the website.
 
 ## GitHub
 

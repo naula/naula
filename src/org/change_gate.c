@@ -765,9 +765,13 @@ static const naula_org_declaration *suborg_named(const naula_org_declaration *or
 
 /**
  * Whether `after` adds a placement `before` lacks: a provider and host no entry of that org or sub-org had, or one
- * moved into or out of its parent (a toggle). A renamed account on a kept placement adds none.
+ * moved into or out of its parent (a toggle), or more accounts than it had, since a rename keeps their count and only
+ * an added account grows it. A renamed account on a kept placement adds none.
  */
 static int adds_a_placement(const naula_org_declaration *before, const naula_org_declaration *after) {
+    if (before != NULL && after->account_count > before->account_count) {
+        return 1;
+    }
     for (size_t index = 0; index < after->account_count; index++) {
         if (!keeps_placement(before, after, index)) {
             return 1;
@@ -806,9 +810,10 @@ static int hosts_already_match(naula_org_change *change, const gate_run *run, co
         tip->file->org == NULL || change->hosts_match == NULL || change->account_owned == NULL) {
         return 0;
     }
-    change->account_added = adds_a_placement(applied->file == NULL ? NULL : applied->file->org, tip->file->org);
-    return !change->account_added && change->hosts_match(change->context, tip->file->org) &&
-           every_account_owned(change, tip->file->org);
+    const naula_org_declaration *before = applied->file == NULL ? NULL : applied->file->org;
+    change->account_added = adds_a_placement(before, tip->file->org);
+    return !change->account_added && before != NULL && every_account_owned(change, tip->file->org) &&
+           change->hosts_match(change->context, before, tip->file->org);
 }
 
 static naula_status hold_back(naula_org_change *change, const char *format, const char *first, const char *second) {

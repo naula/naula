@@ -31,7 +31,8 @@ static const char usage_text[] =
     "A home is a place: github:<number>, gitea@<host>:<number>, web:<domain> or a git url.\n"
     "Options: --root <folder>, --json (resolve, check, repos),--offline, --accept-rewrite <commit>,\n"
     "  --accept-home <provider>[@<host>]:<account> (sync, new: write to a home in an account no held org owns),\n"
-    "  --accept-org <org> (sync: apply an org change no listed key signed), --accept-number <number>.\n"
+    "  --accept-org <org> (sync: apply an org change no listed key signed), --accept-number <number>,\n"
+    "  --accept-account <provider>[@<host>]:<account> (sync: move an org into the account its new name gives).\n"
     "  Exit 0 done, 1 refused, 2 usage.\n";
 
 void cli_usage(void) {
@@ -84,6 +85,7 @@ static const option_spec value_options[] = {
     {"--accept-rewrite", CLI_ALLOW_ACCEPT},
     {"--accept-home", CLI_ALLOW_ACCEPT},
     {"--accept-org", CLI_ALLOW_ACCEPT},
+    {"--accept-account", CLI_ALLOW_ACCEPT},
     {"--project", CLI_ALLOW_PROJECT},
     {"--fork-id", CLI_ALLOW_FORK_ID},
     {"--accept-number", CLI_ALLOW_ACCEPT},
@@ -132,6 +134,8 @@ static int take_value(const char *command, const char *name, const char *value, 
         stored = push(arguments->accept_home, &arguments->accept_home_count, value);
     } else if (strcmp(name, "--accept-org") == 0) {
         stored = push(arguments->accept_org, &arguments->accept_org_count, value);
+    } else if (strcmp(name, "--accept-account") == 0) {
+        stored = push(arguments->accept_account, &arguments->accept_account_count, value);
     } else {
         uint64_t number = 0;
         if (!read_number(value, &number)) {

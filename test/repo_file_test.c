@@ -645,7 +645,8 @@ static int same_placements(const naula_org_declaration *left, const naula_org_de
     const naula_placement *right_placements = naula_org_placements(right, &right_count);
     for (size_t index = 0; left_count == right_count && index < left_count; index++) {
         if (left_placements[index].account_stated != right_placements[index].account_stated ||
-            left_placements[index].in_parent != right_placements[index].in_parent) {
+            left_placements[index].in_parent != right_placements[index].in_parent ||
+            left_placements[index].rename != right_placements[index].rename) {
             return 0;
         }
     }
@@ -1025,6 +1026,34 @@ static void account_defaults_to_the_org_name(void) {
     CHECK(parse_text(text, &file, &refusal) == NAULA_REFUSED);
 }
 
+static void a_placement_states_how_a_change_of_its_account_moves_the_repos(void) {
+    naula_repo_file file;
+    naula_refusal refusal;
+    const char *text = "{\"format\":2,\"name\":\"a\",\"org\":{\"name\":\"x\",\"accounts\":[{\"provider\":\"github\","
+                       "\"rename\":\"transfer\"},{\"provider\":\"gitea\",\"host\":\"codeberg.org\",\"rename\":"
+                       "\"account\"},{\"provider\":\"forgejo\",\"host\":\"git.example\"}]}}";
+    CHECK(parse_text(text, &file, &refusal) == NAULA_OK);
+    size_t count = 0;
+    const naula_placement *placements = naula_org_placements(file.org, &count);
+    CHECK(count == 3);
+    if (count == 3) {
+        CHECK(placements[0].rename == NAULA_PLACEMENT_RENAME_TRANSFER);
+        CHECK(placements[1].rename == NAULA_PLACEMENT_RENAME_ACCOUNT);
+        CHECK(placements[2].rename == NAULA_PLACEMENT_RENAME_DEFAULT);
+    }
+    char *written = NULL;
+    size_t length = 0;
+    CHECK(naula_repo_file_write(&file, &written, &length) == NAULA_OK);
+    CHECK(written != NULL && strstr(written, "\"rename\": \"transfer\"") != NULL &&
+          strstr(written, "\"rename\": \"account\"") != NULL);
+    naula_memory_release(written);
+    naula_repo_file_release(&file);
+    text = "{\"format\":2,\"name\":\"a\",\"org\":{\"name\":\"x\",\"accounts\":[{\"provider\":\"github\",\"rename\":"
+           "\"move\"}]}}";
+    CHECK(parse_text(text, &file, &refusal) == NAULA_REFUSED);
+    CHECK(strstr(refusal.detail, "rename") != NULL);
+}
+
 static void suborg_account_defaults_to_its_key(void) {
     naula_repo_file file;
     naula_refusal refusal;
@@ -1204,6 +1233,7 @@ int main(void) {
     import_name_defaults_to_name();
     dependency_import_name_is_refused();
     account_defaults_to_the_org_name();
+    a_placement_states_how_a_change_of_its_account_moves_the_repos();
     suborg_account_defaults_to_its_key();
     homes_derive_from_the_org_placements_in_order();
     registries_inherit_from_the_org_chain();

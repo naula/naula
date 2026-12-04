@@ -35,8 +35,9 @@ extern "C" {
 
 /**
  * One question of the gate, and its answer. The caller sets `root` (the root whose applied state is asked for) and may
- * set `hosts_match`, which answers whether the hosts already hold the tip's `org` (another machine made the writes),
- * and `account_owned`, which answers whether `account_role` is owner for his credential; either left NULL answers no.
+ * set `hosts_match`, which answers whether the hosts already serve every repo of the org where the tip's `org` places
+ * it (another machine made the writes), given the org at the applied state, and `account_owned`, which answers whether
+ * `account_role` is owner for his credential; either left NULL answers no.
  * `tip_revision` names the true tip in the repository where it is not `refs/heads/<branch>` (a ref the caller fetched
  * it into), NULL otherwise.
  * The gate fills `applied` and `tip` (lowercase hex, empty where there is none), `outcome`, `gated`, `account_added`
@@ -47,7 +48,7 @@ extern "C" {
 typedef struct naula_org_change {
     uint32_t size;
     const char *root;
-    int (*hosts_match)(void *context, const naula_org_declaration *tip);
+    int (*hosts_match)(void *context, const naula_org_declaration *applied, const naula_org_declaration *tip);
     int (*account_owned)(void *context, const naula_home *account);
     void *context;
     const char *tip_revision;
