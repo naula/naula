@@ -14,10 +14,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/file.h>
 #include <sys/stat.h>
-#if defined(__APPLE__)
-#include <sys/sysctl.h>
-#endif
 #include <sys/types.h>
 #include <time.h>
 #include <unistd.h>
@@ -1113,43 +1111,48 @@ unsigned long disk_process_id(void) {
     return (unsigned long)getpid();
 }
 
-#if defined(__linux__)
-/** @implNote The start time is field 22 of `/proc/<id>/stat`, counted after the command name's closing parenthesis. */
-uint64_t disk_process_started(unsigned long process_id) {
-    char path[64];
-    char text[1024];
-    snprintf(path, sizeof path, "/proc/%lu/stat", process_id);
-    FILE *file = fopen(path, "r");
-    if (file == NULL) {
-        return 0;
+struct disk_lock {
+    int descriptor;
+};
+
+/** @implNote flock, not fcntl: an fcntl lock is the process's, so a second open of the file in it would not wait. */
+naula_status disk_lock_try(const char *root, const char *below, int *busy, disk_lock **lock, unsigned long *error) {
+    *lock = NULL;
+    *busy = 0;
+    *error = 0;
+    disk_walk walk;
+    naula_status status = disk_walk_to_parent(root, below, DISK_FOR_NAULA_FILE, &walk, error);
+    int flags = O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC;
+    int descriptor = status == NAULA_OK ? openat(walk.parent, walk.name, flags, 0666) : -1;
+    if (status == NAULA_OK && descriptor < 0) {
+        status = refused(error);
     }
-    size_t length = fread(text, 1, sizeof text - 1, file);
-    fclose(file);
-    text[length] = '\0';
-    const char *field = strrchr(text, ')');
-    for (int index = 2; field != NULL && index < 22; index++) {
-        field = strchr(field + 1, ' ');
+    disk_walk_release(&walk);
+    if (status != NAULA_OK) {
+        return status;
     }
-    return field == NULL ? 0 : strtoull(field + 1, NULL, 10);
-}
-#elif defined(__APPLE__)
-uint64_t disk_process_started(unsigned long process_id) {
-    int name[4] = {CTL_KERN, KERN_PROC, KERN_PROC_PID, (int)process_id};
-    struct kinfo_proc information;
-    size_t size = sizeof information;
-    memset(&information, 0, sizeof information);
-    if (sysctl(name, 4, &information, &size, NULL, 0) != 0 || size == 0) {
-        return 0;
+    if (flock(descriptor, LOCK_EX | LOCK_NB) != 0) {
+        *busy = errno == EWOULDBLOCK;
+        status = refused(error);
+        close(descriptor);
+        return status;
     }
-    return (uint64_t)information.kp_proc.p_starttime.tv_sec * 1000000u +
-           (uint64_t)information.kp_proc.p_starttime.tv_usec;
+    *lock = naula_memory_allocate(sizeof **lock);
+    if (*lock == NULL) {
+        close(descriptor);
+        return NAULA_OUT_OF_MEMORY;
+    }
+    (*lock)->descriptor = descriptor;
+    return NAULA_OK;
 }
-#else
-uint64_t disk_process_started(unsigned long process_id) {
-    (void)process_id;
-    return 0;
+
+void disk_lock_release(disk_lock *lock) {
+    if (lock != NULL) {
+        flock(lock->descriptor, LOCK_UN);
+        close(lock->descriptor);
+        naula_memory_release(lock);
+    }
 }
-#endif
 
 int disk_process_is_alive(unsigned long process_id) {
     if (process_id == 0 || process_id > (unsigned long)INT_MAX) {

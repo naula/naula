@@ -21,7 +21,9 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #else
+#include <pthread.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 #endif
 
@@ -735,32 +737,189 @@ static void siblings_keeps_a_temporary_pack_that_was_there_before_the_fetch(void
 }
 
 /**
- * Another naula holds the history cache's scratch repo: a fetch waits for it and then refuses, leaving that run's
- * temporary pack alone; a hold whose process no longer runs is taken over and removed once the fetch ends.
+ * Another run holds the history cache's lock, here the test itself: a fetch waits for it and then refuses, naming the
+ * lock file and leaving that run's temporary pack alone, and fetches once the lock is let go.
  */
-static void siblings_waits_for_another_runs_hold_on_the_history_cache(void) {
+static void siblings_waits_for_another_runs_lock_on_the_history_cache(void) {
     start_case();
     char app[1024];
-    make_app_with_lib_holding(745, NULL, 0, app);
+    make_app_with_lib(745, NULL, app);
+    char cache[1100];
+    char packs[1200];
+    char history[1100];
+    cache_paths(cache, packs);
+    prepare_cache(cache, packs, "tmp_pack_holder");
+    snprintf(history, sizeof history, "%s/history", cache);
+    disk_lock *lock = NULL;
+    int busy = 0;
+    unsigned long error = 0;
+    CHECK(disk_lock_try(history, "sha1.git.lock", &busy, &lock, &error) == NAULA_OK);
+    here.environment[0] = "NAULA_TEST_CACHE_WAIT_MS=1000";
+    expect_exit(naula("siblings", "--repo", app, NULL), 1, "a fetch while another run holds the cache");
+    expect_output("cache-busy", 1, "refused once the wait ends");
+    expect_output("history/sha1.git.lock in the history cache", 1, "the fix names the lock file");
+    CHECK(holds_file(packs, "tmp_pack_holder"));
+    disk_lock_release(lock);
+    expect_exit(naula("siblings", "--repo", app, NULL), 0, "a fetch once the other run let go");
+    CHECK(holds_file(packs, "tmp_pack_holder"));
+}
+
+/** A fresh history cache and no siblings laid out yet, so the next run of `app` fetches. */
+static void prepare_fetch(const char *app, const char *cache, const char *packs) {
+    char siblings[1100];
+    snprintf(siblings, sizeof siblings, "%s/siblings", app);
+    const char *forget[] = {NAULA_CMAKE, "-E", "remove_directory", siblings, NULL};
+    naula_run_result result;
+    if (run_in(NULL, forget, NULL, &result)) {
+        naula_run_result_release(&result);
+    }
+    prepare_cache(cache, packs, NULL);
+}
+
+/**
+ * The lock file stays in the cache whatever left it: empty as a crash between creating and writing it would leave it,
+ * naming a process that still runs, or locked by a run that was killed mid-fetch. None of them stops the next fetch.
+ */
+static void siblings_fetches_beside_a_lock_file_no_run_holds(void) {
+    start_case();
+    char app[1024];
+    make_app_with_lib(746, NULL, app);
     char cache[1100];
     char packs[1200];
     char lock[1200];
     char text[64];
     cache_paths(cache, packs);
     snprintf(lock, sizeof lock, "%s/history/sha1.git.lock", cache);
-    prepare_cache(cache, packs, "tmp_pack_holder");
+    here.environment[0] = "NAULA_TEST_CACHE_WAIT_MS=10000";
+    prepare_fetch(app, cache, packs);
+    write_text(lock, "");
+    expect_exit(naula("siblings", "--repo", app, NULL), 0, "a fetch beside an empty lock file");
+    prepare_fetch(app, cache, packs);
     snprintf(text, sizeof text, "%lu 0\n", disk_process_id());
     write_text(lock, text);
-    here.environment[0] = "NAULA_TEST_CACHE_WAIT_MS=1000";
-    expect_exit(naula("siblings", "--repo", app, NULL), 1, "a fetch while another run holds the cache");
-    expect_output("cache-busy", 1, "refused once the wait ends");
-    CHECK(holds_file(packs, "tmp_pack_holder"));
+    expect_exit(naula("siblings", "--repo", app, NULL), 0, "a fetch beside a lock file naming a running process");
+    prepare_fetch(app, cache, packs);
+    here.environment[1] = "NAULA_TEST_PLANT_TEMPORARY_PACK=tmp_pack_killed";
+    here.environment[2] = "NAULA_TEST_DIE_HOLDING_CACHE=1";
+    expect_exit(naula("siblings", "--repo", app, NULL), 70, "a run that dies holding the lock");
+    here.environment[1] = NULL;
+    here.environment[2] = NULL;
     CHECK(exists(lock));
-    write_text(lock, "4294967294 0\n");
-    here.environment[0] = "NAULA_TEST_CACHE_WAIT_MS=1000";
-    expect_exit(naula("siblings", "--repo", app, NULL), 0, "a fetch beside a hold its process abandoned");
-    expect_output("cache-busy", 0, "the abandoned hold is taken over");
-    CHECK(!exists(lock));
+    expect_exit(naula("siblings", "--repo", app, NULL), 0, "a fetch after the holder died");
+    expect_output("cache-busy", 0, "the dead run's lock went with it");
+    CHECK(exists(lock));
+}
+
+/** One naula run of this case on its own result and environment, so two can run at once. */
+typedef struct concurrent_run {
+    char settings[4][1100];
+    const char *environment[12];
+    const char *arguments[5];
+    naula_run_result result;
+    int ran;
+} concurrent_run;
+
+static void prepare_concurrent(concurrent_run *run, const char *app, const char *const *extra) {
+    memset(run, 0, sizeof *run);
+    snprintf(run->settings[0], sizeof run->settings[0], "NAULA_TEST_FORGE=%s/forge.json", here.folder);
+    snprintf(run->settings[1], sizeof run->settings[1], "NAULA_CACHE=%s/cache", here.folder);
+    snprintf(run->settings[2], sizeof run->settings[2], "NAULA_MEMORY_BANKS=%s/banks", here.folder);
+    snprintf(run->settings[3], sizeof run->settings[3], "NAULA_SECRETS=%s/secrets", here.folder);
+    size_t count = 0;
+    for (size_t index = 0; extra[index] != NULL; index++) {
+        run->environment[count++] = extra[index];
+    }
+    for (size_t index = 0; index < 4; index++) {
+        run->environment[count++] = run->settings[index];
+    }
+    run->environment[count] = NULL;
+    run->arguments[0] = NAULA_PROGRAM;
+    run->arguments[1] = "siblings";
+    run->arguments[2] = "--repo";
+    run->arguments[3] = app;
+}
+
+static void run_concurrent(concurrent_run *run) {
+    run->ran = run_in(NULL, run->arguments, run->environment, &run->result);
+}
+
+#if defined(_WIN32)
+static DWORD WINAPI concurrent_thread(LPVOID context) {
+    run_concurrent(context);
+    return 0;
+}
+
+static void pause_test(unsigned milliseconds) {
+    Sleep(milliseconds);
+}
+#else
+static void *concurrent_thread(void *context) {
+    run_concurrent(context);
+    return NULL;
+}
+
+static void pause_test(unsigned milliseconds) {
+    struct timespec pause = {(time_t)(milliseconds / 1000u), (long)(milliseconds % 1000u) * 1000000L};
+    nanosleep(&pause, NULL);
+}
+#endif
+
+static int concurrent_said(const concurrent_run *run, const char *text) {
+    return (run->result.output != NULL && strstr(run->result.output, text) != NULL) ||
+           (run->result.error != NULL && strstr(run->result.error, text) != NULL);
+}
+
+/**
+ * Two runs fetch into one cache at once. The first is stopped past its byte limit and removes the temporary packs it
+ * did not find; the second starts while the first holds the cache and must not fetch until it lets go, or the first
+ * would remove the pack the second is writing.
+ */
+static void siblings_fetches_into_one_cache_one_run_at_a_time(void) {
+    start_case();
+    char app[1024];
+    char second[1100];
+    make_app_with_lib(747, NULL, app);
+    snprintf(second, sizeof second, "%s-second", app);
+    git(NULL, "clone", "--quiet", app, second, NULL);
+    char cache[1100];
+    char packs[1200];
+    cache_paths(cache, packs);
+    prepare_cache(cache, packs, NULL);
+    write_forge();
+    const char *stopped_settings[] = {"NAULA_FETCH_BYTE_LIMIT=1", "NAULA_TEST_PLANT_TEMPORARY_PACK=tmp_pack_stopped",
+                                      "NAULA_TEST_CACHE_HOLD_MS=4000", NULL};
+    const char *fetched_settings[] = {"NAULA_TEST_PLANT_TEMPORARY_PACK=tmp_pack_fetched", NULL};
+    static concurrent_run stopped;
+    static concurrent_run fetched;
+    prepare_concurrent(&stopped, app, stopped_settings);
+    prepare_concurrent(&fetched, second, fetched_settings);
+#if defined(_WIN32)
+    HANDLE thread = CreateThread(NULL, 0, concurrent_thread, &stopped, 0, NULL);
+#else
+    pthread_t thread;
+    pthread_create(&thread, NULL, concurrent_thread, &stopped);
+#endif
+    for (int polls = 0; polls < 600 && !holds_file(packs, "tmp_pack_stopped"); polls++) {
+        pause_test(50);
+    }
+    run_concurrent(&fetched);
+#if defined(_WIN32)
+    WaitForSingleObject(thread, INFINITE);
+    CloseHandle(thread);
+#else
+    pthread_join(thread, NULL);
+#endif
+    CHECK(stopped.ran && stopped.result.exit_code == 1);
+    CHECK(concurrent_said(&stopped, "fetch-too-large"));
+    CHECK(fetched.ran && fetched.result.exit_code == 0);
+    if (fetched.result.exit_code != 0 || stopped.result.exit_code != 1) {
+        fprintf(stderr, "stopped:\n%s\n%s\nfetched:\n%s\n%s\n", stopped.result.output, stopped.result.error,
+                fetched.result.output, fetched.result.error);
+    }
+    CHECK(holds_file(packs, "tmp_pack_fetched"));
+    CHECK(!holds_file(packs, "tmp_pack_stopped"));
+    naula_run_result_release(&stopped.result);
+    naula_run_result_release(&fetched.result);
 }
 
 static void sync_refuses_while_a_listed_repo_is_unread(void) {
@@ -6614,8 +6773,10 @@ static const test_entry tests[] = {
     {"siblings_removes_a_held_temporary_pack_of_a_stopped_fetch", siblings_removes_a_held_temporary_pack_of_a_stopped_fetch},
     {"siblings_keeps_a_temporary_pack_that_was_there_before_the_fetch",
      siblings_keeps_a_temporary_pack_that_was_there_before_the_fetch},
-    {"siblings_waits_for_another_runs_hold_on_the_history_cache",
-     siblings_waits_for_another_runs_hold_on_the_history_cache},
+    {"siblings_waits_for_another_runs_lock_on_the_history_cache",
+     siblings_waits_for_another_runs_lock_on_the_history_cache},
+    {"siblings_fetches_beside_a_lock_file_no_run_holds", siblings_fetches_beside_a_lock_file_no_run_holds},
+    {"siblings_fetches_into_one_cache_one_run_at_a_time", siblings_fetches_into_one_cache_one_run_at_a_time},
     {"sync_refuses_while_a_listed_repo_is_unread", sync_refuses_while_a_listed_repo_is_unread},
     {"clone_of_a_refused_repo_writes_nothing", clone_of_a_refused_repo_writes_nothing},
     {"check_passes_the_adoption_of_an_existing_repo", check_passes_the_adoption_of_an_existing_repo},

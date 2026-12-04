@@ -99,9 +99,9 @@ A C library and command line that lays out, identifies and renames git repos fro
   `NAULA_FETCH_BYTE_LIMIT` set other limits. A fetch stopped that way leaves none of git's temporary pack files
   (`tmp_pack_*`, `tmp_idx_*`) it wrote in `<cache>/history`: once its processes have all exited naula removes the
   ones that were not there before the fetch began, never another run's, and refuses `temporary-pack-held`, naming
-  the file, when one stays held open. A fetch holds its scratch repo alone through a lock file beside it naming its
-  process and start; another run waits up to three minutes, then refuses `cache-busy`, and takes over a lock whose
-  process no longer runs. Exit 0 done,
+  the file, when one stays held open. A fetch holds its scratch repo alone through an operating system lock on
+  `<cache>/history/sha1.git.lock` (or `sha256.git.lock`), a file that stays in place and that the system unlocks when
+  its holder ends, however it ends; another run waits up to three minutes, then refuses `cache-busy`. Exit 0 done,
   1 refused (code, detail and fix on standard error), 2 usage; `resolve` and `check` take `--json`. An acceptance the
   resolver asks for is never remembered: each run names it and `--accept-rewrite` or `--accept-number` grants it for
   that run.
