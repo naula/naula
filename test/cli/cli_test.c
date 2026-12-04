@@ -1745,28 +1745,54 @@ static void delete_on_the_forge(unsigned number) {
  * The live proof's last sync (records/2026-12-04-naula-live-proof.md): a repo deleted on its host leaves a checkout
  * that may hold the only copy of its work. It is kept and noted every run, and no run fails for it.
  */
-static void sync_keeps_the_checkout_of_a_deleted_repo_and_passes(void) {
-    start_case();
+/** A root holding alpha whose tool was then deleted on the forge; `checkout` is the tool's checkout below the root. */
+static void delete_the_laid_out_tool(char *root, char *checkout) {
     char alpha[65];
     char beta_app[65];
     char gamma[65];
-    char root[1024];
     char tool[1024];
     char tool_root[65];
-    char checkout[128];
     make_orgs(alpha, beta_app, gamma);
     init_root(root);
     path_in(tool, "alpha-tool");
     root_commit(tool, tool_root);
     checkout_of(tool_root, checkout, NULL);
     delete_on_the_forge(102);
+}
+
+static void sync_keeps_the_checkout_of_a_deleted_repo_and_passes(void) {
+    start_case();
+    char root[1024];
+    char checkout[128];
+    delete_the_laid_out_tool(root, checkout);
+    here.environment[0] = "NAULA_TEST_FORGE_TOKEN=fixture";
     for (int run = 0; run < 2; run++) {
         expect_exit(naula("sync", "--root", root, NULL), 0, run == 0 ? "a sync after the tool was deleted" : "again");
         expect_output("note orphaned-checkout", 1, "the kept checkout is noted");
-        expect_output("delete it", 1, "the note names the fix");
+        expect_output("if the repo was deleted on purpose, copy what you need", 1, "the note names the fix");
         expect_output("no-home-found", 0, "never a refusal");
         expect_path(root, checkout, 0, "the checkout is kept");
     }
+}
+
+/**
+ * A 404 is also what a token that lost access answers (the review of 17h): a missing repo whose account was not listed
+ * with a credential, or could not be listed, stays the failure it was and is never called deleted.
+ */
+static void sync_fails_for_a_missing_repo_its_account_does_not_confirm_gone(void) {
+    start_case();
+    char root[1024];
+    char checkout[128];
+    delete_the_laid_out_tool(root, checkout);
+    expect_exit(naula("sync", "--root", root, NULL), 1, "no credential lists the account");
+    expect_output("no-home-found", 1, "the failure it was");
+    expect_output("orphaned-checkout", 0, "never called deleted");
+    here.environment[0] = "NAULA_TEST_FORGE_TOKEN=fixture";
+    here.environment[1] = "NAULA_TEST_LIST_FAILS_AT=1";
+    expect_exit(naula("sync", "--root", root, NULL), 1, "the account's listing fails");
+    expect_output("no-home-found", 1, "the failure it was");
+    expect_output("orphaned-checkout", 0, "never called deleted");
+    expect_path(root, checkout, 0, "the checkout is kept");
 }
 
 /** `app` of alpha, mirrored as a bare clone in account `mirror`, laid out in a root that holds alpha. */
@@ -7153,6 +7179,8 @@ static const test_entry tests[] = {
     {"first_contact_takes_the_id_as_the_first_parent_root", first_contact_takes_the_id_as_the_first_parent_root},
     {"sync_holds_an_id_two_repos_of_one_account_serve_and_lays_out_the_rest", sync_holds_an_id_two_repos_of_one_account_serve_and_lays_out_the_rest},
     {"sync_keeps_the_checkout_of_a_deleted_repo_and_passes", sync_keeps_the_checkout_of_a_deleted_repo_and_passes},
+    {"sync_fails_for_a_missing_repo_its_account_does_not_confirm_gone",
+     sync_fails_for_a_missing_repo_its_account_does_not_confirm_gone},
     {"new_makes_a_private_repo_in_a_public_org_and_nothing_widens", new_makes_a_private_repo_in_a_public_org_and_nothing_widens},
 };
 

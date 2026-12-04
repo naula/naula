@@ -236,6 +236,103 @@ static int is_checkout_of_org(const char *root, const char *path, const char *to
     return length - start == strlen(filter) && strncmp(path + start, filter, length - start) == 0;
 }
 
+/** The accounts a checkout's repo is looked for in on `place`'s host: those its own repo.json states, else held ones. */
+static size_t accounts_on_host(const naula_repo_file *file, const naula_home *held, size_t held_count,
+                               const naula_place *place, const naula_home **accounts, size_t capacity) {
+    size_t count = 0;
+    for (int pass = 0; pass < 2 && count == 0; pass++) {
+        const naula_home *homes = pass == 0 ? (file == NULL ? NULL : file->homes) : held;
+        size_t total = pass == 0 ? (file == NULL ? 0 : file->home_count) : held_count;
+        for (size_t index = 0; index < total && count < capacity; index++) {
+            const naula_home *home = &homes[index];
+            if (home->kind == NAULA_HOME_PROVIDER && strcmp(home->provider, place->provider) == 0 &&
+                same_text(home->host, place->host)) {
+                accounts[count++] = home;
+            }
+        }
+    }
+    return count;
+}
+
+/** Whether `account` was listed with a credential and does not hold `number`; 0 for any listing that failed. */
+static int confirms_gone(cli_context *context, const naula_provider *provider, const naula_place *place,
+                         const naula_home *account) {
+    const char *token = cli_credentials_token(context->credentials, place->provider, place->host);
+    naula_repository *listed = NULL;
+    size_t count = 0;
+    naula_refusal ignored = cli_fresh_refusal();
+    if (token == NULL ||
+        provider->list_repos(provider->context, place->host, account->account, token, &listed, &count, &ignored) !=
+            NAULA_OK) {
+        return 0;
+    }
+    int holds = 0;
+    for (size_t index = 0; index < count; index++) {
+        holds |= listed[index].number == place->number;
+    }
+    naula_repository_list_release(listed, count);
+    return !holds;
+}
+
+static naula_repo_file *read_checkout_file(const char *path, naula_repo_file *file) {
+    char *name = cli_join(path, "repo.json");
+    uint8_t *bytes = NULL;
+    size_t length = 0;
+    naula_refusal ignored = cli_fresh_refusal();
+    memset(file, 0, sizeof *file);
+    file->size = sizeof *file;
+    int read = name != NULL && cli_read_file(name, &bytes, &length, &ignored) == NAULA_OK &&
+               naula_repo_file_parse(bytes, length, file, &ignored) == NAULA_OK;
+    naula_memory_release(bytes);
+    naula_memory_release(name);
+    return read ? file : NULL;
+}
+
+/**
+ * Whether a checkout no home was found for was deleted on its host: every place its `naula-at` names is a number the
+ * account holding it, listed with the credential in use, no longer has. A 404 is also what a token that lost access
+ * or a mistyped place answers, so an account that cannot be listed, an anonymous listing or an unknown provider never
+ * confirms it.
+ */
+static int is_orphaned(cli_context *context, const char *path, const naula_home *held, size_t held_count) {
+    char *places = check_git_naula_at(path);
+    naula_repo_file stored;
+    const naula_repo_file *file = read_checkout_file(path, &stored);
+    int confirmed = 0;
+    int refuted = places == NULL;
+    for (char *line = places; !refuted && line != NULL && *line != '\0';) {
+        char *end = strchr(line, '\n');
+        if (end != NULL) {
+            *end = '\0';
+        }
+        line[strcspn(line, "\r")] = '\0';
+        naula_place place;
+        memset(&place, 0, sizeof place);
+        place.size = sizeof place;
+        const naula_home *accounts[16];
+        const naula_provider *provider = NULL;
+        size_t count = 0;
+        if (naula_place_parse(line, &place, NULL) != NAULA_OK || place.kind != NAULA_HOME_PROVIDER ||
+            (provider = naula_providers_find(context->providers, place.provider, NULL)) == NULL ||
+            (count = accounts_on_host(file, held, held_count, &place, accounts, 16)) == 0) {
+            refuted = 1;
+        }
+        for (size_t index = 0; !refuted && index < count; index++) {
+            refuted = !confirms_gone(context, provider, &place, accounts[index]);
+        }
+        confirmed |= !refuted;
+        if (place.size != 0) {
+            naula_place_release(&place);
+        }
+        line = end == NULL ? NULL : end + 1;
+    }
+    if (file != NULL) {
+        naula_repo_file_release(&stored);
+    }
+    naula_memory_release(places);
+    return confirmed && !refuted;
+}
+
 naula_status sync_push_half(cli_context *context, const sync_request *request, int *incomplete) {
     *incomplete = 0;
     sync_held *held = sync_held_gather(context, request);
@@ -262,9 +359,11 @@ naula_status sync_push_half(cli_context *context, const sync_request *request, i
             status = reconciled;
         } else if (reconciled != NAULA_OK && strcmp(refusal.code, "org-change-pending") == 0) {
             printf("note org-change-pending: %s: %s\n", path, refusal.detail);
-        } else if (reconciled != NAULA_OK && strcmp(refusal.code, "no-home-found") == 0) {
-            printf("note orphaned-checkout: %s: no home holds it any more, and naula never deletes a checkout, which "
-                   "may hold the only copy of its work\n  fix: copy what you need from the folder, then delete it\n",
+        } else if (reconciled != NAULA_OK && strcmp(refusal.code, "no-home-found") == 0 &&
+                   is_orphaned(context, path, held->homes, held->count)) {
+            printf("note orphaned-checkout: %s: its account, read with your credential, no longer holds it, and naula "
+                   "never deletes a checkout, which may hold the only copy of its work\n  fix: if the repo was deleted "
+                   "on purpose, copy what you need from the folder, then delete it\n",
                    path);
         } else if (reconciled != NAULA_OK && strcmp(refusal.code, "unadopted") != 0) {
             *incomplete = 1;

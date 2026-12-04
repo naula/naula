@@ -224,6 +224,7 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         first_contact_takes_the_id_as_the_first_parent_root
         sync_holds_an_id_two_repos_of_one_account_serve_and_lays_out_the_rest
         sync_keeps_the_checkout_of_a_deleted_repo_and_passes
+        sync_fails_for_a_missing_repo_its_account_does_not_confirm_gone
         new_makes_a_private_repo_in_a_public_org_and_nothing_widens)
     add_test(NAME cli/${name} COMMAND cli_test ${name})
     set_tests_properties(cli/${name} PROPERTIES TIMEOUT 300 ENVIRONMENT "${NAULA_CLI_ENVIRONMENT}")
