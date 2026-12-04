@@ -1,5 +1,6 @@
 #include <string.h>
 
+#include "check_internal.h"
 #include "helper.h"
 #include "naula/git.h"
 #include "naula/memory.h"
@@ -170,12 +171,52 @@ static naula_status check_name(helper *session, const pushed_tip *tip, const cha
     return status;
 }
 
+static naula_status refuse_first_error(const check_findings *findings, naula_refusal *refusal) {
+    for (size_t index = 0; index < findings->count; index++) {
+        const check_finding *finding = &findings->items[index];
+        if (finding->level == CHECK_ERROR) {
+            naula_refuse(refusal, finding->code, finding->fix, "%s; nothing was sent%s%s", finding->detail,
+                         finding->line == NULL ? "" : ": ", finding->line == NULL ? "" : finding->line);
+            return NAULA_REFUSED;
+        }
+    }
+    return NAULA_OK;
+}
+
+/** Refuses a working branch whose repo.json `naula check` refuses against the tip it replaces, with check's code. */
+static naula_status check_file_rules(const helper *session, const pushed_tip *tip, const char *previous,
+                                     naula_refusal *refusal) {
+    if (previous == NULL || !tip->has_file) {
+        return NAULA_OK;
+    }
+    pushed_tip before;
+    naula_status status = read_tip(session, previous, &before, refusal);
+    check_findings *findings = status == NAULA_OK ? naula_memory_allocate(sizeof *findings) : NULL;
+    if (status == NAULA_OK && findings == NULL) {
+        status = NAULA_OUT_OF_MEMORY;
+    }
+    if (status == NAULA_OK) {
+        memset(findings, 0, sizeof *findings);
+        if (before.has_file) {
+            check_file_change(&before.file, &tip->file, findings);
+        }
+        status = findings->out_of_memory ? NAULA_OUT_OF_MEMORY : refuse_first_error(findings, refusal);
+        check_findings_release(findings);
+    }
+    naula_memory_release(findings);
+    naula_repo_file_release(&before.file);
+    return status;
+}
+
 static naula_status check_working_branch(helper *session, const helper_push_spec *spec, naula_refusal *refusal) {
     pushed_tip tip;
     naula_status status = read_tip(session, spec->source, &tip, refusal);
     const char *previous = helper_remote_object(session, spec->destination);
     if (status == NAULA_OK) {
         status = check_id(session, &tip, previous, spec->destination, refusal);
+    }
+    if (status == NAULA_OK) {
+        status = check_file_rules(session, &tip, previous, refusal);
     }
     if (status == NAULA_OK) {
         status = check_name(session, &tip, previous, refusal);

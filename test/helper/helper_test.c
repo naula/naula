@@ -805,6 +805,34 @@ static void clone_never_serves_from_a_copy_its_at_names(void) {
     expect_same_revision(elsewhere, "HEAD", served(702)->path, "refs/heads/main", 0, "never the copy's");
 }
 
+/**
+ * The live proof's finding 1 (records/2026-12-04-naula-live-proof.md): the helper pushed a rename `naula check`
+ * refuses. It refuses what check refuses, with check's code and line, and pushes once the import name is written.
+ */
+static void helper_refuses_a_rename_check_refuses(void) {
+    start_case();
+    char root[1024];
+    char checkout[1200];
+    char hex[65];
+    char before[65];
+    char after[65];
+    make_app_root(NULL, 0, root, checkout, hex);
+    revision(served(501)->path, "refs/heads/main", before);
+    commit_in(checkout, "repo.json",
+              "{\"format\":2,\"name\":\"app-two\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"}]}\n");
+    expect_git(git_through_helper(checkout, "push", "origin", "main", NULL), 0, "a rename losing its import name");
+    expect_output("import-name-would-change", 1, "refused with check's code");
+    expect_output("\"importName\": \"app\"", 1, "with check's line");
+    revision(served(501)->path, "refs/heads/main", after);
+    check_text(after, before, "nothing reached the home");
+    commit_in(checkout, "repo.json",
+              "{\"format\":2,\"name\":\"app-two\",\"importName\":\"app\",\"homes\":[{\"provider\":\"forge\",\"account\":"
+              "\"alpha\"}]}\n");
+    expect_git(git_through_helper(checkout, "push", "--quiet", "origin", "main", NULL), 1,
+               "the rename keeping its import name");
+    expect_same_revision(checkout, "refs/heads/main", served(501)->path, "refs/heads/main", 1, "the home has it");
+}
+
 typedef struct test_entry {
     const char *name;
     void (*run)(void);
@@ -835,6 +863,7 @@ static const test_entry tests[] = {
     {"new_works_from_the_applied_org_while_a_signed_rename_is_not_carried", new_works_from_the_applied_org_while_a_signed_rename_is_not_carried},
     {"a_change_signed_by_a_listed_key_runs_after_his_push_without_asking",
      a_change_signed_by_a_listed_key_runs_after_his_push_without_asking},
+    {"helper_refuses_a_rename_check_refuses", helper_refuses_a_rename_check_refuses},
 };
 
 int main(int count, char **values) {

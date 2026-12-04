@@ -282,7 +282,9 @@ A C library and command line that lays out, identifies and renames git repos fro
   `HEAD` or a name under `refs/` that `git check-ref-format` takes is refused (`ref-name-invalid`) before any git sees
   it, and every url naula hands git comes after `--end-of-options` or `--`.
   Before a push of the working branch (`development` where the home serving the true tip has one or is given one, else its default
-  branch) it refuses a rebase or replacement across the root (`id-changed`, the fork exception allowed) and a new
+  branch) it refuses a rebase or replacement across the root (`id-changed`, the fork exception allowed), a pushed
+  `repo.json` that breaks a rule `naula check` judges between a change's file and the file at the tip it replaces,
+  with check's own code and line (a rename changing the import name is `import-name-would-change`), and a new
   `name` another repo holds under a home's account (`name-taken`, or `name-unverifiable` for a host that cannot be
   heard), sending nothing; git is told each ref's result once one admitted home has it. Then it reconciles as `naula sync`
   does, with the root's held accounts and the accounts kept as accepted, accepting none itself: a home that needs
