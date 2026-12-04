@@ -278,15 +278,14 @@ static naula_status read_accounts(const cJSON *accounts, const member_path *path
     return NAULA_OK;
 }
 
-static const char *const REGISTRY_FIX =
-    "name the npm scope and the maven group the org publishes under, for example \"@spisor\" and \"com.spisor\"";
+static const char *const REGISTRY_FIX = "name the maven group the org publishes under, for example \"com.spisor\"";
 
 static naula_status read_org_registries(const cJSON *registries, const member_path *path, naula_org_declaration *org,
                                         naula_refusal *refusal) {
     naula_status status = repo_file_check_schema_members(registries, path, REPO_FILE_REGISTRIES, refusal);
     if (status == NAULA_OK) {
-        status = repo_file_read_text(registries, path, "npm", repo_file_is_registry, REGISTRY_FIX, &org->registry_npm,
-                                     refusal);
+        status = repo_file_read_text(registries, path, "npm", repo_file_is_npm_scope, REPO_FILE_NPM_SCOPE_FIX,
+                                     &org->registry_npm, refusal);
     }
     if (status == NAULA_OK) {
         status = repo_file_read_text(registries, path, "maven", repo_file_is_registry, REGISTRY_FIX,

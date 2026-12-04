@@ -85,8 +85,8 @@ A C library and command line that lays out, identifies and renames git repos fro
   that sub-org's `members`, refused (`org-commit-unclean`) unless the file equals HEAD's and nothing is staged, so the
   signed commit carries that one id alone; pushing it is his.
 - **The command line** (`naula`, `src/cli`): `init`, `hold`, `release`, `sync` and `clone` lay a root out from the
-  orgs it holds; `resolve` prints the homes that speak for an id; `repos` lists an org's repos; `check` is the gate a
-  repo passes before a push;
+  orgs it holds; `resolve` prints the homes that speak for an id; `repos` lists an org's repos; `stamp` prints what a
+  release is published under; `check` is the gate a repo passes before a push;
   `siblings` checks every dependency out at its commit; `new`, `adopt`, `add` and `retire` are the writing half,
   below. It reads history with the `git` it runs under (2.24 or newer,
   refused below with the fix), fetching each home's commits once a run into `<cache>/history`, and takes a host's token
@@ -191,6 +191,17 @@ A C library and command line that lays out, identifies and renames git repos fro
   `archived` when every home is, `visible` when any home is, and each home. A repo whose history cannot be read is
   listed with no id and why; with it, or an account that could not be listed, the answer says `"complete": false` and
   exits 1.
+- **`stamp [<checkout>] [--json] [--offline]`** prints the coordinates a release of the checkout (the working folder
+  when none is named) is published under, writing nothing but naula's cache, for a publish workflow to pass on: `id`
+  (the id its `repo.json` states, else the first-parent root of HEAD, as `check` derives it), `name`, `importName`
+  (`name` where the file leaves it out), `npm_scope` and `maven_group` (the file's `registries` member, else the
+  nearest level of its org chain stating it, the chain read from the hosts as `check` reads it, a `members` list's
+  sub-org first; empty where none does), `package_name` and `artifact_id` (both the import name), and
+  `repository_url`, the https clone url of the first admitted home serving the true tip of the repo's own id, resolved
+  from the clone's `naula-at`, else the homes its file states, else its remotes. Plain output is one `key=value` line
+  each in that order, ready for `$GITHUB_OUTPUT`; `--json` prints one object. A checkout with no `repo.json` of format 2
+  is refused `unadopted`, an org of the serving account that cannot be read `org-unread`, and a url that cannot be
+  resolved (offline with nothing cached, or no home answering) `repository-unresolved`: no url is ever guessed.
 - **`check [--repo <dir>] [--home <place>] [--ref <ref>] [--previous <commit>]`** catches honest mistakes in a change
   before it lands. **It is not a security boundary against the repo's own pusher:** it runs from a workflow in the
   pushed repo, so whoever can push can also change what it is given or drop it; custody on the reading side (`resolve`,

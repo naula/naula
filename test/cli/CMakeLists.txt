@@ -207,7 +207,9 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         a_journalled_move_stops_when_the_true_tip_no_longer_asks_for_it
         an_org_change_beyond_the_move_limit_refuses_before_any_write
         an_org_rename_removes_the_old_folders_generated_rules
-        an_org_move_reads_the_workflows_of_every_branch_and_tag)
+        an_org_move_reads_the_workflows_of_every_branch_and_tag
+        stamp_prints_the_coordinates_a_release_takes
+        stamp_refuses_an_unadopted_checkout_and_an_unresolvable_home)
     add_test(NAME cli/${name} COMMAND cli_test ${name})
     set_tests_properties(cli/${name} PROPERTIES TIMEOUT 300 ENVIRONMENT "${NAULA_CLI_ENVIRONMENT}")
 endforeach()

@@ -9,7 +9,7 @@
       }
     ],
     "registries": {
-      "npm": "@spisor",
+      "npm": "spisor",
       "maven": "com.spisor"
     },
     "suborgs": {
@@ -20,7 +20,7 @@
           }
         ],
         "registries": {
-          "npm": "@forebay"
+          "npm": "forebay"
         }
       }
     }

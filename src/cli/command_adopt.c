@@ -8,7 +8,6 @@
 #include "repo_file_internal.h"
 #include "sync_internal.h"
 
-#define REMOTE_LIMIT 16
 #define LINE_LIMIT 100000
 
 typedef struct adoption {
@@ -23,91 +22,12 @@ typedef struct adoption {
     naula_home first_home;
 } adoption;
 
-/** A remote's account and name, from the host its url names; the test build also knows its own forge. */
-static int home_for_url(const char *url, naula_home *home, char **name) {
-    memset(home, 0, sizeof *home);
-    home->size = sizeof *home;
-    home->kind = NAULA_HOME_PROVIDER;
-    *name = NULL;
-#if defined(NAULA_TEST_HOOKS)
-    if (cli_test_forge_repo_for_url(url, &home->account, name)) {
-        home->provider = naula_memory_duplicate_text("forge");
-        return home->provider != NULL;
-    }
-    naula_memory_release(home->account);
-    naula_memory_release(*name);
-    home->account = NULL;
-    *name = NULL;
-#endif
-    static const char *const hosts[][2] = {{"https://github.com/", "github"}, {"https://codeberg.org/", "forgejo"}};
-    for (size_t index = 0; index < sizeof hosts / sizeof hosts[0]; index++) {
-        size_t prefix = strlen(hosts[index][0]);
-        const char *path = url;
-        if (strncmp(url, hosts[index][0], prefix) != 0) {
-            continue;
-        }
-        path += prefix;
-        const char *slash = strchr(path, '/');
-        if (slash == NULL || slash == path || slash[1] == '\0' || strchr(slash + 1, '/') != NULL) {
-            return 0;
-        }
-        size_t name_length = strlen(slash + 1);
-        if (name_length > 4 && strcmp(slash + 1 + name_length - 4, ".git") == 0) {
-            name_length -= 4;
-        }
-        home->provider = naula_memory_duplicate_text(hosts[index][1]);
-        home->host = index == 0 ? NULL : naula_memory_duplicate_text("codeberg.org");
-        home->account = cli_format("%.*s", (int)(slash - path), path);
-        *name = cli_format("%.*s", (int)name_length, slash + 1);
-        return home->provider != NULL && home->account != NULL && *name != NULL && (index == 0 || home->host != NULL);
-    }
-    return 0;
-}
-
 static int same_home(const naula_home *left, const naula_home *right) {
     return left->kind == NAULA_HOME_PROVIDER && right->kind == NAULA_HOME_PROVIDER &&
            strcmp(left->provider, right->provider) == 0 &&
            ((left->host == NULL && right->host == NULL) ||
             (left->host != NULL && right->host != NULL && strcmp(left->host, right->host) == 0)) &&
            strcmp(left->account, right->account) == 0;
-}
-
-/** Every remote's url, `origin` first, each read from git and never from a file naula parses. */
-static naula_status remote_urls(const char *repository, char **urls, size_t *count, naula_refusal *refusal) {
-    const char *list[] = {"remote", NULL};
-    naula_run_result result;
-    *count = 0;
-    naula_status status = cli_git(repository, list, &result, refusal);
-    if (status != NAULA_OK) {
-        return status;
-    }
-    char *names[REMOTE_LIMIT];
-    size_t name_count = 0;
-    for (char *line = strtok(result.output, "\r\n"); line != NULL && name_count < REMOTE_LIMIT;
-         line = strtok(NULL, "\r\n")) {
-        names[name_count++] = line;
-    }
-    for (size_t index = 1; index < name_count; index++) {
-        if (strcmp(names[index], "origin") == 0) {
-            char *first = names[0];
-            names[0] = names[index];
-            names[index] = first;
-        }
-    }
-    for (size_t index = 0; status == NAULA_OK && index < name_count; index++) {
-        const char *get[] = {"remote", "get-url", names[index], NULL};
-        naula_run_result url;
-        status = cli_git(repository, get, &url, refusal);
-        if (status == NAULA_OK) {
-            url.output[strcspn(url.output, "\r\n")] = '\0';
-            urls[*count] = naula_memory_duplicate_text(url.output);
-            status = urls[*count] == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
-            *count += status == NAULA_OK;
-            naula_run_result_release(&url);
-        }
-    }
-    naula_run_result_release(&result);
-    return status;
 }
 
 static naula_status add_home(naula_repo_file *file, naula_home *home) {
@@ -126,14 +46,14 @@ static naula_status add_home(naula_repo_file *file, naula_home *home) {
  * remote whose host naula cannot tell is left out, and no home at all is refused.
  */
 static naula_status take_homes_and_name(adoption *run, naula_refusal *refusal) {
-    char *urls[REMOTE_LIMIT];
+    char *urls[CLI_REMOTE_LIMIT];
     size_t url_count = 0;
-    naula_status status = remote_urls(run->repository, urls, &url_count, refusal);
-    char *names[REMOTE_LIMIT];
-    naula_home found[REMOTE_LIMIT];
+    naula_status status = cli_remote_urls(run->repository, urls, &url_count, refusal);
+    char *names[CLI_REMOTE_LIMIT];
+    naula_home found[CLI_REMOTE_LIMIT];
     size_t found_count = 0;
     for (size_t index = 0; status == NAULA_OK && index < url_count; index++) {
-        if (home_for_url(urls[index], &found[found_count], &names[found_count])) {
+        if (cli_home_for_url(urls[index], &found[found_count], &names[found_count])) {
             found_count++;
         } else {
             naula_home_release(&found[found_count]);

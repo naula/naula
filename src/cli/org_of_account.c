@@ -31,6 +31,7 @@ naula_status cli_org_of_account(cli_context *context, const naula_home *account,
     if (read && orgs.length > 0) {
         snprintf(out->declaring_id, sizeof out->declaring_id, "%s", out->naming->levels[orgs.path[0]].declaring_id);
     }
+    out->read = read;
     check_findings_release(findings);
     naula_memory_release(findings);
     return status;

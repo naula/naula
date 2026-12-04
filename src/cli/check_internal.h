@@ -158,10 +158,12 @@ void check_naming_dependency(cli_context *context, const check_naming_chain *cha
 
 /**
  * The orgs holding one account, its own first, as `naula check` reads them (spec 8.2): found from the hosts, never from
- * a repo's own text. `chain` holds no level when no org holds the account or one could not be read or trusted.
+ * a repo's own text. `chain` holds no level when no org holds the account or one could not be read or trusted, and
+ * `read` tells the two apart.
  */
 typedef struct cli_org_chain {
     check_naming_chain *naming;
+    int read;
     const naula_org_declaration *levels[CHECK_NAMING_DEPTH];
     naula_org_chain chain;
     char declaring_id[80];

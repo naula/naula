@@ -21,7 +21,7 @@
     "wiki": false
   },
   "registries": {
-    "npm": "@intisy",
+    "npm": "intisy",
     "maven": "com.intisy"
   },
   "dependencies": [

@@ -249,6 +249,18 @@ void *repo_file_allocate_array(size_t count, size_t element_size) {
     return block;
 }
 
+int repo_file_is_npm_scope(const char *text) {
+    if (!is_lowercase_or_digit(text[0])) {
+        return 0;
+    }
+    for (const char *character = text + 1; *character != '\0'; character++) {
+        if (!is_lowercase_or_digit(*character) && *character != '.' && *character != '_' && *character != '-') {
+            return 0;
+        }
+    }
+    return 1;
+}
+
 int repo_file_is_topic(const char *text) {
     size_t length = strlen(text);
     if (length == 0 || length > REPO_FILE_TOPIC_LENGTH_LIMIT || !is_lowercase_or_digit(text[0])) {
