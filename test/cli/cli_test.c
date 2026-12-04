@@ -402,7 +402,30 @@ static void remove_file(const char *path) {
 }
 
 /** A repo `app` of account gamma depending on `lib` of alpha, served as forge:<number>, its dependency extra appended. */
-static void make_app_with_lib(unsigned number, const char *dependency_extra, char *app) {
+/** Writes `size` bytes to `path` that no compression shrinks, so a fetch of them takes long enough to be stopped. */
+static void write_noise(const char *path, size_t size) {
+    FILE *file = fopen(path, "wb");
+    if (file == NULL) {
+        fprintf(stderr, "cannot write %s\n", path);
+        check_failures++;
+        return;
+    }
+    uint32_t state = 2463534242u;
+    unsigned char block[4096];
+    for (size_t written = 0; written < size; written += sizeof block) {
+        for (size_t index = 0; index < sizeof block; index++) {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            block[index] = (unsigned char)state;
+        }
+        fwrite(block, 1, sizeof block, file);
+    }
+    fclose(file);
+}
+
+/** An app depending on lib, served at `number`, whose history holds `noise` bytes beside its repo.json. */
+static void make_app_with_lib_holding(unsigned number, const char *dependency_extra, size_t noise, char *app) {
     char lib_file[TEXT_SIZE];
     app_file(lib_file, "lib", "alpha", NULL);
     const char *lib_files[] = {"repo.json", lib_file, "payload.txt", "written outside\n", NULL};
@@ -412,6 +435,13 @@ static void make_app_with_lib(unsigned number, const char *dependency_extra, cha
     char root[65];
     char head[65];
     path_in(lib, "lib");
+    if (noise > 0) {
+        char noise_path[1100];
+        snprintf(noise_path, sizeof noise_path, "%s/noise.bin", lib);
+        write_noise(noise_path, noise);
+        git(lib, "add", "-A", NULL);
+        git(lib, "commit", "--quiet", "-m", "noise", NULL);
+    }
     root_commit(lib, root);
     revision(lib, "HEAD", head);
     char dependency[1024];
@@ -423,6 +453,10 @@ static void make_app_with_lib(unsigned number, const char *dependency_extra, cha
     const char *files[] = {"repo.json", file, NULL};
     make_repo("app", files);
     path_in(app, "app");
+}
+
+static void make_app_with_lib(unsigned number, const char *dependency_extra, char *app) {
+    make_app_with_lib_holding(number, dependency_extra, 0, app);
 }
 
 static void siblings_refuses_a_link_in_its_own_siblings_folder(void) {
@@ -617,6 +651,47 @@ static void siblings_stops_a_fetch_past_its_byte_limit(void) {
     here.environment[0] = "NAULA_FETCH_TIME_LIMIT_MS=1";
     expect_exit(naula("siblings", "--repo", app, NULL), 1, "a fetch past its time limit");
     expect_output("fetch-too-slow", 1, "the time limit");
+}
+
+/** A fresh history cache holding a temporary pack, as a fetch cut short by an earlier run would have left it. */
+static void prepare_cache_with_a_temporary_pack(const char *cache, const char *packs) {
+    const char *forget[] = {NAULA_CMAKE, "-E", "remove_directory", cache, NULL};
+    naula_run_result result;
+    if (run_in(NULL, forget, NULL, &result)) {
+        naula_run_result_release(&result);
+    }
+    char scratch[1200];
+    snprintf(scratch, sizeof scratch, "%s/history/sha1.git", cache);
+    git(NULL, "init", "--quiet", "--bare", scratch, NULL);
+    char planted[1300];
+    snprintf(planted, sizeof planted, "%s/tmp_pack_planted", packs);
+    write_text(planted, "left by a fetch cut short\n");
+}
+
+/**
+ * A fetch refused past its byte limit, with a temporary pack in the cache that something still holds open: naula
+ * tries again until the file is gone and only then refuses for the limit, and names the file when it never goes.
+ */
+static void siblings_removes_a_held_temporary_pack_of_a_stopped_fetch(void) {
+    start_case();
+    char app[1024];
+    make_app_with_lib_holding(743, NULL, 4u * 1024u * 1024u, app);
+    char cache[1100];
+    char packs[1200];
+    snprintf(cache, sizeof cache, "%s/cache", here.folder);
+    snprintf(packs, sizeof packs, "%s/history/sha1.git/objects/pack", cache);
+    prepare_cache_with_a_temporary_pack(cache, packs);
+    here.environment[0] = "NAULA_FETCH_BYTE_LIMIT=1";
+    here.environment[1] = "NAULA_TEST_TEMPORARY_PACK_HELD=3";
+    expect_exit(naula("siblings", "--repo", app, NULL), 1, "a refused fetch whose pack is held a moment");
+    expect_output("fetch-too-large", 1, "refused for the byte limit once the pack is gone");
+    CHECK(!holds_a_temporary_pack(packs));
+    prepare_cache_with_a_temporary_pack(cache, packs);
+    here.environment[0] = "NAULA_FETCH_BYTE_LIMIT=1";
+    here.environment[1] = "NAULA_TEST_TEMPORARY_PACK_HELD=100000";
+    expect_exit(naula("siblings", "--repo", app, NULL), 1, "a refused fetch whose pack stays held");
+    expect_output("temporary-pack-held", 1, "refused for the file still held");
+    expect_output("tmp_pack_planted", 1, "the file is named");
 }
 
 static void sync_refuses_while_a_listed_repo_is_unread(void) {
@@ -4388,6 +4463,7 @@ static void repos_merges_an_orgs_repos_by_id_across_its_accounts(void) {
     expect_output("\"complete\":true", 1, "every account was read");
 }
 
+
 static void repos_leaves_out_an_account_the_org_does_not_hold(void) {
     start_case();
     char tool[65];
@@ -5969,6 +6045,7 @@ static void a_stated_account_does_not_follow_the_org_name(void) {
     CHECK(served_as("omega", "tool") == NULL);
 }
 
+
 /**
  * docs alone was moved to omega by hand and tool was not: the hosts do not hold the unsigned rename, so it waits and
  * nothing records it applied. Once tool is there too, the hosts hold it.
@@ -6306,6 +6383,7 @@ static const test_entry tests[] = {
     {"siblings_checks_every_commit_on_its_own_home_before_cloning",
      siblings_checks_every_commit_on_its_own_home_before_cloning},
     {"siblings_stops_a_fetch_past_its_byte_limit", siblings_stops_a_fetch_past_its_byte_limit},
+    {"siblings_removes_a_held_temporary_pack_of_a_stopped_fetch", siblings_removes_a_held_temporary_pack_of_a_stopped_fetch},
     {"sync_refuses_while_a_listed_repo_is_unread", sync_refuses_while_a_listed_repo_is_unread},
     {"clone_of_a_refused_repo_writes_nothing", clone_of_a_refused_repo_writes_nothing},
     {"check_passes_the_adoption_of_an_existing_repo", check_passes_the_adoption_of_an_existing_repo},

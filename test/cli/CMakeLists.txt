@@ -45,6 +45,7 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         clone_names_the_folder_by_twelve_hex siblings_refuses_a_link_in_its_own_siblings_folder
         siblings_refuses_a_link_a_dependency_tracks siblings_compares_paths_ignoring_case
         siblings_checks_every_commit_on_its_own_home_before_cloning siblings_stops_a_fetch_past_its_byte_limit
+        siblings_removes_a_held_temporary_pack_of_a_stopped_fetch
         sync_refuses_while_a_listed_repo_is_unread clone_of_a_refused_repo_writes_nothing
         check_passes_the_adoption_of_an_existing_repo check_refuses_a_shallow_checkout
         check_fails_closed_past_its_finding_limit check_takes_zeros_as_no_previous check_ignores_an_inherited_git_dir

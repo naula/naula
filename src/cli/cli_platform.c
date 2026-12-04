@@ -12,6 +12,7 @@
 #include <dirent.h>
 #include <fcntl.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 #endif
 
@@ -258,6 +259,16 @@ char *cli_absolute_path(const char *path) {
     normalise(joined, 1);
 #endif
     return joined;
+}
+
+void cli_pause_milliseconds(unsigned milliseconds) {
+#if defined(_WIN32)
+    Sleep(milliseconds);
+#else
+    struct timespec pause = {(time_t)(milliseconds / 1000u), (long)(milliseconds % 1000u) * 1000000L};
+    while (nanosleep(&pause, &pause) != 0 && errno == EINTR) {
+    }
+#endif
 }
 
 int cli_is_folder(const char *path) {

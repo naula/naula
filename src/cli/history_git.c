@@ -141,33 +141,72 @@ static int is_temporary_pack(const char *name) {
     return strncmp(name, "tmp_pack_", 9) == 0 || strncmp(name, "tmp_idx_", 8) == 0;
 }
 
-static int is_named_in(char *const *names, size_t count, const char *name) {
-    for (size_t index = 0; index < count; index++) {
-        if (strcmp(names[index], name) == 0) {
-            return 1;
+#define REMOVAL_ATTEMPTS 50
+#define REMOVAL_PAUSE_MILLISECONDS 20
+
+#ifdef NAULA_TEST_HOOKS
+/** NAULA_TEST_TEMPORARY_PACK_HELD fails that many removals of a temporary pack as if a process still held it open. */
+static int is_held_by_test(void) {
+    static unsigned long failed;
+    char *text = cli_environment("NAULA_TEST_TEMPORARY_PACK_HELD");
+    unsigned long wanted = text == NULL ? 0 : strtoul(text, NULL, 10);
+    naula_memory_release(text);
+    if (failed >= wanted) {
+        return 0;
+    }
+    failed++;
+    return 1;
+}
+#else
+static int is_held_by_test(void) {
+    return 0;
+}
+#endif
+
+/** Removes one temporary pack file, trying again a bounded number of times while something still holds it open. */
+static naula_status remove_temporary_pack(const char *packs, const char *name, unsigned long *error) {
+    char *path = cli_join(packs, name);
+    if (path == NULL) {
+        return NAULA_OUT_OF_MEMORY;
+    }
+    naula_status status = NAULA_REFUSED;
+    for (int attempt = 0; attempt < REMOVAL_ATTEMPTS && status == NAULA_REFUSED; attempt++) {
+        if (attempt > 0) {
+            cli_pause_milliseconds(REMOVAL_PAUSE_MILLISECONDS);
+        }
+        status = is_held_by_test() ? NAULA_REFUSED : disk_file_remove(packs, name, DISK_FOR_PLAN_STEP, error);
+        if (status == NAULA_NOT_FOUND || (status == NAULA_REFUSED && !cli_exists(path))) {
+            status = NAULA_OK;
         }
     }
-    return 0;
+    naula_memory_release(path);
+    return status;
 }
 
 /**
- * Removes the temporary pack files in `packs` that were not there before this fetch began, so a fetch stopped at a
- * limit leaves none of its own behind. One that cannot be removed is left: the refusal already says why the fetch
- * stopped, and git ignores such a file.
+ * Removes every temporary pack file in `packs` once a fetch is refused, so a fetch stopped at a limit leaves none
+ * behind whatever git managed before it was stopped; one still held open past the retries refuses, naming it.
  */
-static void remove_stopped_packs(const char *packs, char *const *before, size_t before_count) {
+static naula_status remove_stopped_packs(const char *packs, naula_refusal *refusal) {
     char **names = NULL;
     size_t count = 0;
     unsigned long error = 0;
     if (disk_names(packs, &names, &count, &error) != NAULA_OK) {
-        return;
+        return NAULA_OK;
     }
-    for (size_t index = 0; index < count; index++) {
-        if (is_temporary_pack(names[index]) && !is_named_in(before, before_count, names[index])) {
-            disk_file_remove(packs, names[index], DISK_FOR_PLAN_STEP, &error);
+    naula_status status = NAULA_OK;
+    for (size_t index = 0; status == NAULA_OK && index < count; index++) {
+        if (is_temporary_pack(names[index])) {
+            status = remove_temporary_pack(packs, names[index], &error);
+            if (status == NAULA_REFUSED) {
+                naula_refuse(refusal, "temporary-pack-held", "close what holds it open, then run again",
+                             "the stopped fetch left %s/%s, which cannot be removed: error %lu", packs, names[index],
+                             error);
+            }
         }
     }
     disk_names_release(names, count);
+    return status;
 }
 
 /**
@@ -193,20 +232,9 @@ static naula_status fetch_into(cli_history *history, fetched_home *home, naula_r
         return NAULA_OUT_OF_MEMORY;
     }
     cli_folder_bytes(budget.packs, &budget.before);
-    char **before = NULL;
-    size_t before_count = 0;
-    unsigned long error = 0;
-    if (disk_names(budget.packs, &before, &before_count, &error) != NAULA_OK) {
-        before = NULL;
-        before_count = 0;
-    }
     naula_run_limits limits = {sizeof limits, history->time_limit, within_budget, &budget};
     naula_run_result result;
     status = naula_git_run_limited(history->scratch[home->format], arguments, NULL, 0, &limits, &result, refusal);
-    if (status != NAULA_OK) {
-        remove_stopped_packs(budget.packs, before, before_count);
-    }
-    disk_names_release(before, before_count);
     if (status == NAULA_OK) {
         int failed = result.exit_code != 0;
         if (failed) {
@@ -220,6 +248,10 @@ static naula_status fetch_into(cli_history *history, fetched_home *home, naula_r
         naula_refuse(refusal, "fetch-too-slow", "run again once the home answers faster",
                      "fetching the history of %s took longer than %llu ms", home->url,
                      (unsigned long long)history->time_limit);
+    }
+    if (status != NAULA_OK && status != NAULA_OUT_OF_MEMORY) {
+        naula_status removed = remove_stopped_packs(budget.packs, refusal);
+        status = removed == NAULA_OK ? status : removed;
     }
     naula_memory_release(budget.packs);
     return status;
