@@ -691,7 +691,7 @@ static void siblings_removes_a_held_temporary_pack_of_a_stopped_fetch(void) {
     here.environment[1] = "NAULA_TEST_TEMPORARY_PACK_HELD=100000";
     expect_exit(naula("siblings", "--repo", app, NULL), 1, "a refused fetch whose pack stays held");
     expect_output("temporary-pack-held", 1, "refused for the file still held");
-    expect_output("tmp_pack_planted", 1, "the file is named");
+    expect_output("which cannot be removed", 1, "a file is named");
 }
 
 static void sync_refuses_while_a_listed_repo_is_unread(void) {
