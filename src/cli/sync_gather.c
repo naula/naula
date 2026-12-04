@@ -543,6 +543,75 @@ static naula_status add_empty(sync_model *model, const sync_repo *repo, const ch
     return NAULA_OK;
 }
 
+static int declares_account(const naula_org_declaration *org, const char *provider, const char *host,
+                            const char *account) {
+    for (size_t index = 0; index < org->account_count; index++) {
+        const naula_home *entry = &org->accounts[index];
+        if (entry->kind == NAULA_HOME_PROVIDER && strcmp(entry->provider, provider) == 0 &&
+            same_text(entry->host, host) && same_text(entry->account, account)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/** Whether one declaration in `org`, or in a sub-org below it, lists both `account` and the account `home` is in. */
+static int one_org_declares(const naula_org_declaration *org, const naula_home *account, const naula_home *home) {
+    if (declares_account(org, account->provider, account->host, account->account) &&
+        declares_account(org, home->provider, home->host, home->account)) {
+        return 1;
+    }
+    for (size_t suborg = 0; suborg < org->suborg_count; suborg++) {
+        if (one_org_declares(&org->suborgs[suborg], account, home)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int is_account_of_its_org(const sync_model *model, const sync_repo *repo, const naula_home *account) {
+    for (size_t home = 0; home < repo->layout.home_count; home++) {
+        for (size_t org = 0; org < model->org_count; org++) {
+            if (model->orgs[org].declaration != NULL &&
+                one_org_declares(model->orgs[org].declaration, account, &repo->layout.homes[home])) {
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
+static int has_home_in(const naula_layout_repo *layout, const naula_home *account) {
+    for (size_t index = 0; index < layout->home_count; index++) {
+        const naula_home *home = &layout->homes[index];
+        if (strcmp(home->provider, account->provider) == 0 && same_text(home->host, account->host) &&
+            same_text(home->account, account->account)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/**
+ * The repo of `id` already gathered from another account of its own org, so the listing in `account` is a second home
+ * of that one repo (5.3) and never a second repo to clone; NULL when there is none. Two repos of one id in the same
+ * account stay two, for the contested-id judgement.
+ */
+static sync_repo *holder_in_its_org(sync_model *model, const naula_id *id, const naula_home *account) {
+    for (size_t index = 0; index + 1 < model->repo_count; index++) {
+        sync_repo *repo = &model->repos[index];
+        if (naula_id_compare(&repo->layout.id, id) == 0 && !has_home_in(&repo->layout, account) &&
+            is_account_of_its_org(model, repo, account)) {
+            return repo;
+        }
+    }
+    return NULL;
+}
+
+static naula_status add_second_home(sync_repo *holder, const naula_home *account, const naula_repository *listed) {
+    return add_home(&holder->layout, account->provider, account->host, listed->account);
+}
+
 static naula_status gather_listed(cli_context *context, const sync_request *request, sync_model *model,
                                   const naula_provider *provider, const naula_home *account,
                                   const naula_repository *listed, account_list *accounts, naula_refusal *refusal) {
@@ -572,7 +641,11 @@ static naula_status gather_listed(cli_context *context, const sync_request *requ
         naula_refuse(&derived, "clone-url-refused", "ask the host for an https clone url",
                      "the host answered no clone url naula hands to git");
     }
-    if (status == NAULA_NOT_FOUND) {
+    sync_repo *holder = status == NAULA_OK && !skipped ? holder_in_its_org(model, &repo->layout.id, account) : NULL;
+    if (holder != NULL) {
+        status = add_second_home(holder, account, listed);
+        skipped = 1;
+    } else if (status == NAULA_NOT_FOUND) {
         status = add_empty(model, repo, listed->name, &derived);
         skipped = 1;
     } else if (status == NAULA_REFUSED) {

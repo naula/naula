@@ -158,6 +158,7 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         siblings_never_reads_a_replaced_commit_under_siblings
         moving_out_of_shared_keeps_the_rule_for_that_push
         repos_merges_an_orgs_repos_by_id_across_its_accounts
+        init_clones_once_a_repo_two_accounts_of_its_org_list
         repos_leaves_out_an_account_the_org_does_not_hold
         repos_lists_a_private_repo_only_with_a_credential_and_marks_it_not_visible
         repos_finds_an_org_by_name_in_the_root
@@ -200,6 +201,7 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         an_unaccepted_rename_keeps_defaulted_accounts_where_they_are_served
         a_recorded_acceptance_never_covers_an_account_change
         a_stated_account_does_not_follow_the_org_name
+        an_org_change_moves_the_repos_of_its_second_account_on_one_host
         hosts_match_only_when_every_repo_of_the_org_is_served_at_the_tip
         an_org_move_reads_the_workflows_of_a_repo_the_root_never_laid_out
         an_org_move_refuses_while_a_moving_repos_workflows_cannot_be_read

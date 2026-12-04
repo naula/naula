@@ -4463,6 +4463,19 @@ static void repos_merges_an_orgs_repos_by_id_across_its_accounts(void) {
     expect_output("\"complete\":true", 1, "every account was read");
 }
 
+/** delta's tool is served in both of its accounts: init clones it once, by its id, and lays it out. */
+static void init_clones_once_a_repo_two_accounts_of_its_org_list(void) {
+    start_case();
+    char tool[65];
+    make_delta(tool);
+    char root[1024];
+    path_in(root, "root");
+    expect_exit(naula("init", root, "forge:401", NULL), 0, "init of an org whose two accounts list one repo");
+    expect_output("already exists", 0, "the repo is cloned once");
+    char relative[128];
+    checkout_of(tool, relative, NULL);
+    expect_path(root, relative, 0, "the tool's one checkout");
+}
 
 static void repos_leaves_out_an_account_the_org_does_not_hold(void) {
     start_case();
@@ -6045,6 +6058,41 @@ static void a_stated_account_does_not_follow_the_org_name(void) {
     CHECK(served_as("omega", "tool") == NULL);
 }
 
+/**
+ * alpha holds a second account on forge, alpha-archive, which a repo there confirms: renaming it moves that account's
+ * repos like a rename of the first entry would.
+ */
+static void an_org_change_moves_the_repos_of_its_second_account_on_one_host(void) {
+    start_case();
+    const char *docs_files[] = {"repo.json",
+                                "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":"
+                                "\"forge\"},{\"provider\":\"forge\",\"account\":\"alpha-archive\",\"rename\":"
+                                "\"transfer\"}]}}\n",
+                                NULL};
+    make_repo("alpha-docs", docs_files);
+    serve(101, "alpha", "docs", "alpha-docs", NULL);
+    char path[1024];
+    path_in(path, "alpha-docs");
+    char alpha[65];
+    root_commit(path, alpha);
+    char old[TEXT_SIZE];
+    snprintf(old, sizeof old,
+             "{\"format\":2,\"name\":\"old\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha-archive\"}],"
+             "\"org\":{\"memberOf\":{\"id\":\"git:%s\",\"at\":[\"forge:101\"]}}}\n",
+             alpha);
+    const char *old_files[] = {"repo.json", old, NULL};
+    make_repo("alpha-old", old_files);
+    serve(103, "alpha-archive", "old", "alpha-old", NULL);
+    char root[1024];
+    init_root(root);
+    commit_file("alpha-docs", "repo.json",
+                "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\"},"
+                "{\"provider\":\"forge\",\"account\":\"alpha-attic\",\"rename\":\"transfer\"}]}}\n");
+    naula("sync", "--root", root, "--accept-account", "forge:alpha-attic", NULL);
+    read_forge();
+    CHECK(served_as("alpha-attic", "old") != NULL);
+    CHECK(served_as("alpha-archive", "old") == NULL);
+}
 
 /**
  * docs alone was moved to omega by hand and tool was not: the hosts do not hold the unsigned rename, so it waits and
@@ -6475,6 +6523,7 @@ static const test_entry tests[] = {
     {"a_rename_is_found_under_the_name_it_starts_from", a_rename_is_found_under_the_name_it_starts_from},
     {"moving_out_of_shared_keeps_the_rule_for_that_push", moving_out_of_shared_keeps_the_rule_for_that_push},
     {"repos_merges_an_orgs_repos_by_id_across_its_accounts", repos_merges_an_orgs_repos_by_id_across_its_accounts},
+    {"init_clones_once_a_repo_two_accounts_of_its_org_list", init_clones_once_a_repo_two_accounts_of_its_org_list},
     {"repos_leaves_out_an_account_the_org_does_not_hold", repos_leaves_out_an_account_the_org_does_not_hold},
     {"repos_lists_a_private_repo_only_with_a_credential_and_marks_it_not_visible", repos_lists_a_private_repo_only_with_a_credential_and_marks_it_not_visible},
     {"repos_finds_an_org_by_name_in_the_root", repos_finds_an_org_by_name_in_the_root},
@@ -6536,6 +6585,8 @@ static const test_entry tests[] = {
     {"an_unaccepted_rename_keeps_defaulted_accounts_where_they_are_served", an_unaccepted_rename_keeps_defaulted_accounts_where_they_are_served},
     {"a_recorded_acceptance_never_covers_an_account_change", a_recorded_acceptance_never_covers_an_account_change},
     {"a_stated_account_does_not_follow_the_org_name", a_stated_account_does_not_follow_the_org_name},
+    {"an_org_change_moves_the_repos_of_its_second_account_on_one_host",
+     an_org_change_moves_the_repos_of_its_second_account_on_one_host},
     {"hosts_match_only_when_every_repo_of_the_org_is_served_at_the_tip", hosts_match_only_when_every_repo_of_the_org_is_served_at_the_tip},
     {"an_org_move_reads_the_workflows_of_a_repo_the_root_never_laid_out", an_org_move_reads_the_workflows_of_a_repo_the_root_never_laid_out},
     {"an_org_move_refuses_while_a_moving_repos_workflows_cannot_be_read", an_org_move_refuses_while_a_moving_repos_workflows_cannot_be_read},
