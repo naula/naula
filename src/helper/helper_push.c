@@ -1,18 +1,25 @@
 #include <string.h>
 
 #include "check_internal.h"
+#include "check_run.h"
 #include "helper.h"
 #include "naula/git.h"
 #include "naula/memory.h"
 #include "resolve_internal.h"
+#include "sync_internal.h"
 
 #define HEADS "refs/heads/"
 
-/** A tip the push names: its commit and the repo.json it holds, `has_file` 0 when it holds none naula reads. */
+/**
+ * A tip the push names: its commit and the repo.json it holds. `present` says it holds one at all, `has_file` that it
+ * parsed, and `unreadable` why one that is present did not.
+ */
 typedef struct pushed_tip {
     char commit[65];
     naula_repo_file file;
     int has_file;
+    int present;
+    naula_refusal unreadable;
 } pushed_tip;
 
 /** The working branch is `development` where the serving home has one or is given one, else its default branch. */
@@ -43,10 +50,11 @@ static naula_status read_tip(const helper *session, const char *revision, pushed
         status = naula_git_run(session->git_dir, show, NULL, 0, &result, refusal);
     }
     if (status == NAULA_OK) {
-        naula_refusal ignored = cli_fresh_refusal();
-        tip->has_file = result.exit_code == 0 &&
+        tip->unreadable = cli_fresh_refusal();
+        tip->present = result.exit_code == 0;
+        tip->has_file = tip->present &&
                         naula_repo_file_parse((const uint8_t *)result.output, result.output_length, &tip->file,
-                                              &ignored) == NAULA_OK;
+                                              &tip->unreadable) == NAULA_OK;
         naula_run_result_release(&result);
     }
     naula_memory_release(commit);
@@ -183,23 +191,108 @@ static naula_status refuse_first_error(const check_findings *findings, naula_ref
     return NAULA_OK;
 }
 
-/** Refuses a working branch whose repo.json `naula check` refuses against the tip it replaces, with check's code. */
-static naula_status check_file_rules(const helper *session, const pushed_tip *tip, const char *previous,
-                                     naula_refusal *refusal) {
-    if (previous == NULL || !tip->has_file) {
-        return NAULA_OK;
+static int same_account(const naula_home *held, const naula_place *place, const char *account) {
+    return held->kind == NAULA_HOME_PROVIDER && strcmp(held->provider, place->provider) == 0 &&
+           naula_resolver_same_host(place->provider, held->host, place->host) &&
+           naula_resolver_equals_ignoring_case(held->account, account);
+}
+
+/** Whether the root above the checkout holds the account of the home serving the true tip, as naula sync holds it. */
+static int root_holds_serving_account(helper *session, const naula_place *place, const char *account) {
+    char *root = NULL;
+    if (session->work_tree == NULL || sync_find_root_above(session->work_tree, &root) != NAULA_OK || root == NULL) {
+        return 0;
     }
+    sync_request request;
+    naula_refusal ignored = cli_fresh_refusal();
+    int holds = 0;
+    if (helper_open_request(root, &request, &ignored) == NAULA_OK) {
+        sync_held *held = sync_held_gather(&session->context, &request);
+        size_t count = 0;
+        const naula_home *homes = held == NULL ? NULL : sync_held_homes(held, &count);
+        for (size_t index = 0; index < count && !holds; index++) {
+            holds = same_account(&homes[index], place, account);
+        }
+        sync_held_release(held);
+        sync_request_release(&request);
+    }
+    naula_memory_release(root);
+    return holds;
+}
+
+/**
+ * The org naming rules check applies to a renamed file, read from the hosts as check reads them, where the root above
+ * the checkout holds the serving account; an org that cannot be read leaves them to check.
+ */
+static void check_naming_rules(helper *session, const pushed_tip *tip, const pushed_tip *before,
+                               check_findings *findings) {
+    size_t serving = cli_serving_home(&session->resolution);
+    int renamed = !before->has_file || before->file.name == NULL || tip->file.name == NULL ||
+                  strcmp(before->file.name, tip->file.name) != 0;
+    if (!tip->has_file || !renamed || serving >= session->resolution.home_count) {
+        return;
+    }
+    const naula_place *place = &session->resolution.homes[serving];
+    const char *account = session->resolution.repositories[serving].account;
+    if (place->kind != NAULA_HOME_PROVIDER || account == NULL || !root_holds_serving_account(session, place, account)) {
+        return;
+    }
+    check_naming_chain *chain = naula_memory_allocate(sizeof *chain);
+    check_findings *read = naula_memory_allocate(sizeof *read);
+    if (chain == NULL || read == NULL) {
+        naula_memory_release(chain);
+        naula_memory_release(read);
+        findings->out_of_memory = 1;
+        return;
+    }
+    memset(read, 0, sizeof *read);
+    check_naming_chain_start(chain);
+    check_account wanted = {place->provider, place->host, account};
+    naula_status status = check_naming_add_account(&session->context, chain, &wanted, tip->file.member_of,
+                                                   &tip->file.metadata, before->has_file ? &before->file.metadata : NULL,
+                                                   NULL, read);
+    if (status == NAULA_OK && chain->complete) {
+        for (size_t index = 0; index < read->count; index++) {
+            const check_finding *finding = &read->items[index];
+            check_add(findings, finding->level, finding->code, finding->fix, "%s", finding->detail);
+        }
+        check_naming_name(chain, &tip->file, findings);
+    }
+    check_findings_release(read);
+    naula_memory_release(read);
+    check_naming_chain_release(chain);
+    naula_memory_release(chain);
+}
+
+/**
+ * Refuses a working branch whose repo.json breaks a rule `naula check` applies to a change of the file, with check's
+ * own code: a deletion, a file that does not parse, the import name, and the org's naming where the root holds it.
+ */
+static naula_status check_file_rules(helper *session, const pushed_tip *tip, const char *previous,
+                                     naula_refusal *refusal) {
     pushed_tip before;
-    naula_status status = read_tip(session, previous, &before, refusal);
+    memset(&before, 0, sizeof before);
+    before.file.size = sizeof before.file;
+    naula_status status = previous == NULL ? NAULA_OK : read_tip(session, previous, &before, refusal);
     check_findings *findings = status == NAULA_OK ? naula_memory_allocate(sizeof *findings) : NULL;
     if (status == NAULA_OK && findings == NULL) {
         status = NAULA_OUT_OF_MEMORY;
     }
     if (status == NAULA_OK) {
         memset(findings, 0, sizeof *findings);
-        if (before.has_file) {
+        const char *why = NULL;
+        if (tip->present && !tip->has_file) {
+            check_add_refusal(findings, NAULA_REFUSED, &tip->unreadable);
+        } else if (!tip->present) {
+            why = check_deletion_reason(session->git_dir, before.has_file, previous, tip->commit);
+        }
+        if (why != NULL) {
+            check_file_deleted(findings, why);
+        }
+        if (tip->has_file && before.has_file) {
             check_file_change(&before.file, &tip->file, findings);
         }
+        check_naming_rules(session, tip, &before, findings);
         status = findings->out_of_memory ? NAULA_OUT_OF_MEMORY : refuse_first_error(findings, refusal);
         check_findings_release(findings);
     }

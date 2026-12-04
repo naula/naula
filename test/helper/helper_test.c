@@ -99,10 +99,9 @@ static void expect_git(int code, int expected_zero, const char *label) {
  * `app` of alpha, served at forge:501 from a repo that takes a push to its checked-out branch, with `mirror` at
  * forge:502 as a bare clone when asked, laid out in a root holding alpha. `checkout` is where naula cloned it.
  */
-static void make_app_root(const char *extra, int mirror, char *root, char *checkout, char hex[65]) {
+static void make_app_root_beside_docs(const char *extra, int mirror, char *root, char *checkout, char hex[65]) {
     char file[TEXT_SIZE];
     char app[1024];
-    make_alpha_docs(NULL);
     homes_file(file, "app", "alpha", mirror ? "mirror" : NULL, extra);
     const char *files[] = {"repo.json", file, NULL};
     make_repo("app", files);
@@ -149,6 +148,11 @@ static unsigned commit_count(const char *repository) {
     }
     naula_run_result_release(&result);
     return count;
+}
+
+static void make_app_root(const char *extra, int mirror, char *root, char *checkout, char hex[65]) {
+    make_alpha_docs(NULL);
+    make_app_root_beside_docs(extra, mirror, root, checkout, hex);
 }
 
 /** Clones the bare repo `bare` into `work`, commits `name` there and pushes it back, as a second pusher would. */
@@ -833,6 +837,60 @@ static void helper_refuses_a_rename_check_refuses(void) {
     expect_same_revision(checkout, "refs/heads/main", served(501)->path, "refs/heads/main", 1, "the home has it");
 }
 
+/** Expects the push of the checkout's main to be refused with `code` and the home to keep the tip it had. */
+static void expect_push_refused(const char *checkout, const char *code, const char *label) {
+    char before[65];
+    char after[65];
+    revision(served(501)->path, "refs/heads/main", before);
+    expect_git(git_through_helper(checkout, "push", "origin", "main", NULL), 0, label);
+    expect_output(code, 1, "refused with check's code");
+    revision(served(501)->path, "refs/heads/main", after);
+    check_text(after, before, "nothing reached the home");
+}
+
+/** The review of 17h: a deletion of repo.json, which check refuses as `repo-file-deleted`, is refused before a push. */
+static void helper_refuses_a_deleted_repo_file(void) {
+    start_case();
+    char root[1024];
+    char checkout[1200];
+    char hex[65];
+    make_app_root(NULL, 0, root, checkout, hex);
+    git(checkout, "rm", "--quiet", "repo.json", NULL);
+    git(checkout, "commit", "--quiet", "-m", "delete repo.json", NULL);
+    expect_push_refused(checkout, "repo-file-deleted", "a push deleting repo.json");
+}
+
+/** A repo.json that no longer parses is refused with the code check gives it. */
+static void helper_refuses_a_repo_file_that_does_not_parse(void) {
+    start_case();
+    char root[1024];
+    char checkout[1200];
+    char hex[65];
+    make_app_root(NULL, 0, root, checkout, hex);
+    commit_in(checkout, "repo.json", "{\"format\":2,\"name\":\n");
+    expect_push_refused(checkout, "repo-file-not-json", "a push of a repo.json that does not parse");
+}
+
+/** A rename the org's naming refuses, where the root holds the org, is refused as check refuses it. */
+static void helper_refuses_a_rename_the_orgs_naming_refuses(void) {
+    start_case();
+    char root[1024];
+    char checkout[1200];
+    char hex[65];
+    char docs[TEXT_SIZE];
+    homes_file(docs, "docs", "alpha", NULL,
+               ",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\",\"account\":\"alpha\"}],"
+               "\"rules\":\"RULES.md\",\"naming\":{\"abbreviations\":[\"libs\"]}}");
+    const char *files[] = {"repo.json", docs, "RULES.md", "alpha rules\n", NULL};
+    make_repo("alpha-docs", files);
+    serve(101, "alpha", "docs", "alpha-docs", NULL);
+    make_app_root_beside_docs(NULL, 0, root, checkout, hex);
+    commit_in(checkout, "repo.json",
+              "{\"format\":2,\"name\":\"app-libs\",\"importName\":\"app\",\"homes\":[{\"provider\":\"forge\","
+              "\"account\":\"alpha\"}]}\n");
+    expect_push_refused(checkout, "name-abbreviation", "a rename to an abbreviation the org states");
+}
+
 typedef struct test_entry {
     const char *name;
     void (*run)(void);
@@ -864,6 +922,9 @@ static const test_entry tests[] = {
     {"a_change_signed_by_a_listed_key_runs_after_his_push_without_asking",
      a_change_signed_by_a_listed_key_runs_after_his_push_without_asking},
     {"helper_refuses_a_rename_check_refuses", helper_refuses_a_rename_check_refuses},
+    {"helper_refuses_a_deleted_repo_file", helper_refuses_a_deleted_repo_file},
+    {"helper_refuses_a_repo_file_that_does_not_parse", helper_refuses_a_repo_file_that_does_not_parse},
+    {"helper_refuses_a_rename_the_orgs_naming_refuses", helper_refuses_a_rename_the_orgs_naming_refuses},
 };
 
 int main(int count, char **values) {

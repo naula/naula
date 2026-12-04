@@ -37,7 +37,8 @@ foreach(name IN ITEMS clone_by_id_reaches_the_true_tip fetch_relinks_after_a_ren
         a_change_signed_by_a_listed_key_runs_after_his_push_without_asking
         a_fetch_of_a_fresh_signed_rename_moves_no_repo
         a_fetch_lays_out_from_the_applied_org_while_a_signed_rename_is_not_carried new_works_from_the_applied_org_while_a_signed_rename_is_not_carried
-        helper_refuses_a_rename_check_refuses)
+        helper_refuses_a_rename_check_refuses helper_refuses_a_deleted_repo_file
+        helper_refuses_a_repo_file_that_does_not_parse helper_refuses_a_rename_the_orgs_naming_refuses)
     add_test(NAME helper/${name} COMMAND helper_test ${name})
     set_tests_properties(helper/${name} PROPERTIES TIMEOUT 300 ENVIRONMENT "${NAULA_CLI_ENVIRONMENT}")
 endforeach()
