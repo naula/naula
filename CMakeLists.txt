@@ -65,7 +65,7 @@ set(NAULA_CLI_SOURCES src/cli/cli_common.c src/cli/cli_platform.c src/cli/cli_co
     src/cli/command_sync.c src/cli/command_clone.c src/cli/sync_gather.c src/cli/sync_run.c src/cli/sync_push.c src/cli/sync_org_move.c
     src/cli/sync_org_folder.c
     src/cli/cli_repo.c src/cli/command_new.c src/cli/command_adopt.c src/cli/command_add.c src/cli/command_retire.c
-    src/cli/command_repos.c src/cli/command_org.c src/cli/sync_gate.c)
+    src/cli/command_repos.c src/cli/command_org.c src/cli/sync_gate.c src/cli/command_stamp.c)
 list(TRANSFORM NAULA_CLI_SOURCES PREPEND ${CMAKE_CURRENT_SOURCE_DIR}/)
 set(NAULA_HELPER_SOURCES src/helper/git_remote_naula.c src/helper/helper_protocol.c src/helper/helper_resolve.c
     src/helper/helper_transfer.c src/helper/helper_push.c src/helper/helper_after.c src/helper/helper_refs.c

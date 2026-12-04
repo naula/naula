@@ -19,6 +19,7 @@
 #define CLI_USAGE 2
 
 #define CLI_LIST_LIMIT 32
+#define CLI_REMOTE_LIMIT 16
 
 #define CLI_ALLOW_AT (1u << 0)
 #define CLI_ALLOW_ROOT (1u << 1)
@@ -270,6 +271,14 @@ const char *cli_dependency_label(const naula_dependency *dependency);
 /** The repo.json in the working tree of `repository`, format 2; NAULA_NOT_FOUND when there is none. */
 naula_status cli_read_repo_file(const char *repository, naula_repo_file *file, naula_refusal *refusal);
 
+/**
+ * Every remote's url, `origin` first, at most CLI_REMOTE_LIMIT, each read from git and never from a file naula parses.
+ */
+naula_status cli_remote_urls(const char *repository, char **urls, size_t *count, naula_refusal *refusal);
+
+/** A remote's account and name, from the host its url names; the test build also knows its own forge. */
+int cli_home_for_url(const char *url, naula_home *home, char **name);
+
 /** The commit `url` holds at `refs/heads/<branch>`, or at its HEAD for a NULL `branch`, 40 or 64 hex. */
 naula_status cli_remote_tip(const char *url, const char *branch, char tip[65], naula_refusal *refusal);
 
@@ -298,5 +307,6 @@ int cli_command_add(int count, char **values);
 int cli_command_retire(int count, char **values);
 int cli_command_repos(int count, char **values);
 int cli_command_org(int count, char **values);
+int cli_command_stamp(int count, char **values);
 
 #endif

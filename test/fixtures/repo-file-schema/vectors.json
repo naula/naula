@@ -168,6 +168,29 @@
       "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
     ]
   },
+  "/definitions/npmScope": {
+    "accept": [
+      "spisor",
+      "intisy",
+      "a",
+      "0x",
+      "a.b",
+      "a_b",
+      "a-b"
+    ],
+    "refuse": [
+      "",
+      "@spisor",
+      "@",
+      "Spisor",
+      "-a",
+      ".a",
+      "_a",
+      "a b",
+      "a/b",
+      "café"
+    ]
+  },
   "/definitions/registry": {
     "accept": [
       "@intisy",

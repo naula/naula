@@ -130,3 +130,80 @@ naula_status cli_remote_tip(const char *url, const char *branch, char tip[65], n
 const char *cli_dependency_label(const naula_dependency *dependency) {
     return dependency->reference.id != NULL ? dependency->reference.id : dependency->reference.url;
 }
+
+int cli_home_for_url(const char *url, naula_home *home, char **name) {
+    memset(home, 0, sizeof *home);
+    home->size = sizeof *home;
+    home->kind = NAULA_HOME_PROVIDER;
+    *name = NULL;
+#if defined(NAULA_TEST_HOOKS)
+    if (cli_test_forge_repo_for_url(url, &home->account, name)) {
+        home->provider = naula_memory_duplicate_text("forge");
+        return home->provider != NULL;
+    }
+    naula_memory_release(home->account);
+    naula_memory_release(*name);
+    home->account = NULL;
+    *name = NULL;
+#endif
+    static const char *const hosts[][2] = {{"https://github.com/", "github"}, {"https://codeberg.org/", "forgejo"}};
+    for (size_t index = 0; index < sizeof hosts / sizeof hosts[0]; index++) {
+        size_t prefix = strlen(hosts[index][0]);
+        const char *path = url;
+        if (strncmp(url, hosts[index][0], prefix) != 0) {
+            continue;
+        }
+        path += prefix;
+        const char *slash = strchr(path, '/');
+        if (slash == NULL || slash == path || slash[1] == '\0' || strchr(slash + 1, '/') != NULL) {
+            return 0;
+        }
+        size_t name_length = strlen(slash + 1);
+        if (name_length > 4 && strcmp(slash + 1 + name_length - 4, ".git") == 0) {
+            name_length -= 4;
+        }
+        home->provider = naula_memory_duplicate_text(hosts[index][1]);
+        home->host = index == 0 ? NULL : naula_memory_duplicate_text("codeberg.org");
+        home->account = cli_format("%.*s", (int)(slash - path), path);
+        *name = cli_format("%.*s", (int)name_length, slash + 1);
+        return home->provider != NULL && home->account != NULL && *name != NULL && (index == 0 || home->host != NULL);
+    }
+    return 0;
+}
+
+naula_status cli_remote_urls(const char *repository, char **urls, size_t *count, naula_refusal *refusal) {
+    const char *list[] = {"remote", NULL};
+    naula_run_result result;
+    *count = 0;
+    naula_status status = cli_git(repository, list, &result, refusal);
+    if (status != NAULA_OK) {
+        return status;
+    }
+    char *names[CLI_REMOTE_LIMIT];
+    size_t name_count = 0;
+    for (char *line = strtok(result.output, "\r\n"); line != NULL && name_count < CLI_REMOTE_LIMIT;
+         line = strtok(NULL, "\r\n")) {
+        names[name_count++] = line;
+    }
+    for (size_t index = 1; index < name_count; index++) {
+        if (strcmp(names[index], "origin") == 0) {
+            char *first = names[0];
+            names[0] = names[index];
+            names[index] = first;
+        }
+    }
+    for (size_t index = 0; status == NAULA_OK && index < name_count; index++) {
+        const char *get[] = {"remote", "get-url", names[index], NULL};
+        naula_run_result url;
+        status = cli_git(repository, get, &url, refusal);
+        if (status == NAULA_OK) {
+            url.output[strcspn(url.output, "\r\n")] = '\0';
+            urls[*count] = naula_memory_duplicate_text(url.output);
+            status = urls[*count] == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+            *count += status == NAULA_OK;
+            naula_run_result_release(&url);
+        }
+    }
+    naula_run_result_release(&result);
+    return status;
+}
