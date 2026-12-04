@@ -4,6 +4,7 @@
 #include "cJSON.h"
 #include "naula/home.h"
 #include "naula/memory.h"
+#include "naula/resolve.h"
 #include "sync_internal.h"
 
 #define VISIBLE_UNKNOWN (-1)
@@ -19,9 +20,13 @@ typedef struct repos_account {
     char detail[1024];
 } repos_account;
 
-/** One repo one account listed, before repos are merged by id; `id` is NULL for one whose history was not read. */
+/**
+ * One repo one account listed, before repos are merged by id; `id` is NULL for one whose history was not read. A
+ * `copy` is a listing of an id another account of the org serves as the admitted home, with the verdict that says so.
+ */
 typedef struct repos_listing {
     size_t account;
+    uint64_t number;
     char *place;
     char *id;
     char *name;
@@ -31,6 +36,9 @@ typedef struct repos_listing {
     int archived;
     int visible;
     int merged;
+    int copy;
+    char code[64];
+    char detail[256];
 } repos_listing;
 
 typedef struct repos_run {
@@ -209,6 +217,7 @@ static naula_status add_listing(repos_run *run, size_t account, const naula_repo
         return NAULA_OUT_OF_MEMORY;
     }
     listing->account = account;
+    listing->number = listed->number;
     listing->archived = listed->archived;
     listing->visible = run->accounts[account].anonymous            ? 1
                        : run->accounts[account].visibility_unknown ? VISIBLE_UNKNOWN
@@ -299,6 +308,135 @@ static int is_complete(const repos_run *run) {
     return 1;
 }
 
+#define REPO_HOME_LIMIT 16
+
+static naula_place place_of(const repos_run *run, const repos_listing *listing) {
+    const naula_home *declared = run->accounts[listing->account].declared;
+    naula_place place = {sizeof place, NAULA_HOME_PROVIDER, declared->provider, declared->host, listing->number,
+                         NULL, NULL};
+    return place;
+}
+
+/** Whether custody judges the listing: it states a repo file and its home is not archived. */
+static int is_judged(const repos_listing *listing) {
+    return listing->name != NULL && !listing->archived;
+}
+
+static const naula_verdict *verdict_at(const naula_resolution *resolution, const naula_place *place) {
+    for (size_t index = 0; index < resolution->verdict_count; index++) {
+        const naula_place *home = &resolution->verdicts[index].home;
+        if (home->kind == NAULA_HOME_PROVIDER && same_text(home->provider, place->provider) &&
+            same_text(home->host, place->host) && home->number == place->number) {
+            return &resolution->verdicts[index];
+        }
+    }
+    return NULL;
+}
+
+/** The listings of `listings[first]`'s id in held accounts, whether more than one account lists it. */
+static size_t members_of(const repos_run *run, size_t first, size_t *members, size_t capacity, int *accounts) {
+    size_t count = 0;
+    *accounts = 0;
+    for (size_t index = first; index < run->listing_count && count < capacity; index++) {
+        const repos_listing *each = &run->listings[index];
+        if (counts(run, each) && same_text(each->id, run->listings[first].id)) {
+            *accounts |= each->account != run->listings[first].account;
+            members[count++] = index;
+        }
+    }
+    return count;
+}
+
+static void mark_copy(repos_listing *listing, const naula_verdict *verdict) {
+    listing->copy = 1;
+    snprintf(listing->code, sizeof listing->code, "copy-of");
+    if (verdict != NULL && !verdict->admitted) {
+        snprintf(listing->code, sizeof listing->code, "%s", verdict->code);
+        snprintf(listing->detail, sizeof listing->detail, "%s", verdict->detail);
+    } else if (!is_judged(listing)) {
+        snprintf(listing->detail, sizeof listing->detail, "%s",
+                 listing->archived ? "it serves the history of an adopted repo from an archived home, which custody "
+                                     "never judges"
+                                   : "it serves the history of an adopted repo without its repo file");
+    } else {
+        snprintf(listing->detail, sizeof listing->detail, "custody did not admit this home at the true tip of its id");
+    }
+}
+
+/**
+ * Judges one id that two accounts of the org list the way sync does: custody resolves it from the listings it can
+ * judge, and a listing it did not admit, in another account than every admitted one, is a copy and never a home.
+ */
+static naula_status judge_id(repos_run *run, const size_t *members, size_t count) {
+    naula_place places[REPO_HOME_LIMIT];
+    size_t judged = 0;
+    for (size_t index = 0; index < count; index++) {
+        if (is_judged(&run->listings[members[index]])) {
+            places[judged++] = place_of(run, &run->listings[members[index]]);
+        }
+    }
+    if (judged == 0) {
+        return NAULA_OK;
+    }
+    naula_reference reference;
+    memset(&reference, 0, sizeof reference);
+    reference.size = sizeof reference;
+    reference.id = run->listings[members[0]].id;
+    reference.at = places;
+    reference.at_count = judged;
+    naula_resolution resolution;
+    memset(&resolution, 0, sizeof resolution);
+    resolution.size = sizeof resolution;
+    naula_refusal refusal = cli_fresh_refusal();
+    naula_status status = cli_resolve(run->context, &reference, &resolution, &refusal);
+    if (status == NAULA_OUT_OF_MEMORY) {
+        return status;
+    }
+    int admitted[REPO_HOME_LIMIT] = {0};
+    for (size_t index = 0; index < count; index++) {
+        const repos_listing *listing = &run->listings[members[index]];
+        naula_place place = place_of(run, listing);
+        const naula_verdict *verdict = is_judged(listing) ? verdict_at(&resolution, &place) : NULL;
+        admitted[index] = verdict != NULL && verdict->admitted;
+    }
+    for (size_t index = 0; index < count; index++) {
+        repos_listing *listing = &run->listings[members[index]];
+        int beside_a_home = 0;
+        int any_home = 0;
+        for (size_t other = 0; other < count; other++) {
+            any_home |= admitted[other];
+            beside_a_home |= admitted[other] && run->listings[members[other]].account == listing->account;
+        }
+        if (any_home && !admitted[index] && !beside_a_home) {
+            naula_place place = place_of(run, listing);
+            mark_copy(listing, is_judged(listing) ? verdict_at(&resolution, &place) : NULL);
+        }
+    }
+    naula_resolution_release(&resolution);
+    return NAULA_OK;
+}
+
+static naula_status judge_copies(repos_run *run) {
+    naula_status status = NAULA_OK;
+    for (size_t first = 0; status == NAULA_OK && first < run->listing_count; first++) {
+        const repos_listing *listing = &run->listings[first];
+        size_t members[REPO_HOME_LIMIT];
+        int accounts = 0;
+        int earlier = 0;
+        for (size_t index = 0; index < first && !earlier; index++) {
+            earlier = counts(run, &run->listings[index]) && same_text(run->listings[index].id, listing->id);
+        }
+        if (listing->id == NULL || !counts(run, listing) || earlier) {
+            continue;
+        }
+        size_t count = members_of(run, first, members, REPO_HOME_LIMIT, &accounts);
+        if (accounts) {
+            status = judge_id(run, members, count);
+        }
+    }
+    return status;
+}
+
 static const char *visible_text(int visible) {
     return visible == VISIBLE_UNKNOWN ? "unknown" : visible ? "yes" : "no";
 }
@@ -314,15 +452,13 @@ static size_t gather_repo(repos_run *run, size_t first, const repos_listing **me
     for (size_t index = first; index < run->listing_count && count < capacity; index++) {
         repos_listing *each = &run->listings[index];
         int belongs = index == first || (run->listings[first].id != NULL && same_text(each->id, run->listings[first].id));
-        if (!each->merged && counts(run, each) && belongs) {
+        if (!each->merged && !each->copy && counts(run, each) && belongs) {
             each->merged = 1;
             members[count++] = each;
         }
     }
     return count;
 }
-
-#define REPO_HOME_LIMIT 16
 
 static const char *repo_name(const repos_listing *const *members, size_t count) {
     for (size_t index = 0; index < count; index++) {
@@ -377,6 +513,12 @@ static void print_text(repos_run *run) {
             printf(" %s", members[home]->place);
         }
         printf("%s%s\n", members[0]->id == NULL ? " unread " : "", members[0]->id == NULL ? members[0]->unread : "");
+        for (size_t copy = 0; members[0]->id != NULL && copy < run->listing_count; copy++) {
+            const repos_listing *each = &run->listings[copy];
+            if (each->copy && counts(run, each) && same_text(each->id, members[0]->id)) {
+                printf("copy %s of %s: %s: %s\n", each->place, each->id, each->code, each->detail);
+            }
+        }
     }
 }
 
@@ -421,6 +563,30 @@ static cJSON *home_json(const repos_run *run, const repos_listing *listing) {
     return item;
 }
 
+/** Adds `copies` to `item` when another account of the org serves `first`'s id as a copy, each with its verdict. */
+static int add_copies_json(const repos_run *run, const repos_listing *first, cJSON *item) {
+    cJSON *copies = NULL;
+    for (size_t index = 0; first->id != NULL && index < run->listing_count; index++) {
+        const repos_listing *each = &run->listings[index];
+        if (!each->copy || !counts(run, each) || !same_text(each->id, first->id)) {
+            continue;
+        }
+        if (copies == NULL && (copies = cJSON_AddArrayToObject(item, "copies")) == NULL) {
+            return 0;
+        }
+        cJSON *copy = home_json(run, each);
+        if (copy == NULL || !cJSON_AddItemToArray(copies, copy)) {
+            cJSON_Delete(copy);
+            return 0;
+        }
+        if (cJSON_AddStringToObject(copy, "code", each->code) == NULL ||
+            cJSON_AddStringToObject(copy, "detail", each->detail) == NULL) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
 static cJSON *repo_json(const repos_run *run, const repos_listing *const *members, size_t count) {
     cJSON *item = cJSON_CreateObject();
     cJSON *homes = cJSON_CreateArray();
@@ -440,7 +606,10 @@ static cJSON *repo_json(const repos_run *run, const repos_listing *const *member
         made = home != NULL && cJSON_AddItemToArray(homes, home);
     }
     if (made && cJSON_AddItemToObject(item, "homes", homes)) {
-        return item;
+        if (add_copies_json(run, members[0], item)) {
+            return item;
+        }
+        homes = NULL;
     }
     cJSON_Delete(homes);
     cJSON_Delete(item);
@@ -605,6 +774,7 @@ static naula_status gather(repos_run *run) {
     }
     if (status == NAULA_OK) {
         judge_held(run);
+        status = judge_copies(run);
     }
     return status;
 }

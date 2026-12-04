@@ -4668,10 +4668,14 @@ static void make_delta(char tool_root[65]) {
     serve(405, "gamma", "thing", "gamma-thing", NULL);
 }
 
+/** delta's tool states both of its accounts as homes, so each serves it as an admitted home of the one repo. */
 static void repos_merges_an_orgs_repos_by_id_across_its_accounts(void) {
     start_case();
     char tool[65];
     make_delta(tool);
+    commit_file("delta-tool", "repo.json",
+                "{\"format\":2,\"name\":\"tool\",\"importName\":\"tool\",\"homes\":[{\"provider\":\"forge\","
+                "\"account\":\"delta\"},{\"provider\":\"forge\",\"account\":\"delta-mirror\"}]}\n");
     expect_exit(naula("repos", "forge:401", "--json", NULL), 0, "repos of delta");
     char wanted[512];
     snprintf(wanted, sizeof wanted,
@@ -4691,6 +4695,19 @@ static void repos_merges_an_orgs_repos_by_id_across_its_accounts(void) {
     expect_output("\"complete\":true", 1, "every account was read");
 }
 
+/**
+ * Runs sync on the root init laid delta out in, with the copy at delta-mirror (403) still served: sync gives it init's
+ * verdict, a warning, and the tool keeps its link and its checkout.
+ */
+static void expect_sync_keeps_the_copy_skipped(const char *root, const char *relative) {
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync after init beside the copy");
+    expect_output("warning copy-skipped: forge:403: copy-of", 1, "sync gives the copy init's verdict");
+    expect_output("copy-linked", 0, "the copy is not taken for the repo naula linked");
+    expect_output("id-contested", 0, "the id is not contested by its own copy");
+    expect_path(root, "tool", 1, "the tool keeps its link");
+    expect_path(root, relative, 0, "the tool keeps its checkout");
+}
+
 /** delta's tool is served in both of its accounts: init clones it once, by its id, and lays it out. */
 static void init_clones_once_a_repo_two_accounts_of_its_org_list(void) {
     start_case();
@@ -4704,6 +4721,7 @@ static void init_clones_once_a_repo_two_accounts_of_its_org_list(void) {
     char relative[128];
     checkout_of(tool, relative, NULL);
     expect_path(root, relative, 0, "the tool's one checkout");
+    expect_sync_keeps_the_copy_skipped(root, relative);
 }
 
 /**
@@ -4739,6 +4757,9 @@ static void init_refuses_a_fork_of_its_id_in_a_second_account_of_its_org(void) {
     revision(checkout, "HEAD", laid_out);
     revision(source, "HEAD", served_tip);
     check_text(laid_out, served_tip, "the checkout holds the admitted home's history, not the fork's");
+    expect_sync_keeps_the_copy_skipped(root, relative);
+    revision(checkout, "HEAD", laid_out);
+    check_text(laid_out, served_tip, "sync leaves the checkout at the admitted home's history");
 }
 
 /**
@@ -4783,6 +4804,9 @@ static void expect_unadopted_fork_skipped(int archived, int mirror_first, const 
     snprintf(planted, sizeof planted, "%s/%s/planted.txt", root, relative);
     expect_path(root, relative, 0, "the tool is laid out");
     CHECK(!exists(planted));
+    expect_sync_keeps_the_copy_skipped(root, relative);
+    expect_output(detail, 1, "sync says why custody never judged it");
+    CHECK(!exists(planted));
 }
 
 static void init_skips_an_unadopted_fork_in_a_second_account_of_its_org(void) {
@@ -4814,6 +4838,34 @@ static void init_refuses_one_unadopted_id_in_two_accounts_of_its_org(void) {
     char relative[128];
     checkout_of(tool, relative, NULL);
     expect_absent(root, relative, "neither is cloned");
+}
+
+/**
+ * delta-mirror serves the tool's history without its repo file: repos gives it the verdict init and sync give it, a
+ * copy of the tool, and never lists it as one of the tool's homes.
+ */
+static void repos_lists_a_copy_in_another_account_with_its_verdict(void) {
+    start_case();
+    char tool[65];
+    make_delta(tool);
+    make_unadopted_fork(0, 0);
+    expect_exit(naula("repos", "forge:401", "--json", NULL), 0, "repos of delta beside the copy");
+    char wanted[1024];
+    snprintf(wanted, sizeof wanted,
+             "{\"id\":\"git:%s\",\"name\":\"tool\",\"archived\":false,\"visible\":true,\"homes\":[{\"home\":\"forge:402\","
+             "\"account\":\"delta\",\"name\":\"tool\",\"archived\":false,\"visible\":true}],\"copies\":[{\"home\":"
+             "\"forge:403\",\"account\":\"delta-mirror\",\"name\":\"tool\",\"archived\":false,\"visible\":true,"
+             "\"code\":\"copy-of\",\"detail\":\"it serves the history of an adopted repo without its repo file\"}]}",
+             tool);
+    expect_output(wanted, 1, "the copy is listed as a copy with its verdict");
+    if (output_count("\"home\":\"forge:403\"") != 1) {
+        fprintf(stderr, "forge:403 is listed %u times\n%s\n", (unsigned)output_count("\"home\":\"forge:403\""),
+                here.last.output);
+        check_failures++;
+    }
+    expect_exit(naula("repos", "forge:401", NULL), 0, "repos of delta as text");
+    snprintf(wanted, sizeof wanted, "copy forge:403 of git:%s: copy-of: it serves the history of an adopted", tool);
+    expect_output(wanted, 1, "the text names the copy and its verdict");
 }
 
 static void repos_leaves_out_an_account_the_org_does_not_hold(void) {
@@ -6879,6 +6931,7 @@ static const test_entry tests[] = {
      init_skips_an_unadopted_fork_whose_account_is_listed_first},
     {"init_refuses_one_unadopted_id_in_two_accounts_of_its_org",
      init_refuses_one_unadopted_id_in_two_accounts_of_its_org},
+    {"repos_lists_a_copy_in_another_account_with_its_verdict", repos_lists_a_copy_in_another_account_with_its_verdict},
     {"repos_leaves_out_an_account_the_org_does_not_hold", repos_leaves_out_an_account_the_org_does_not_hold},
     {"repos_lists_a_private_repo_only_with_a_credential_and_marks_it_not_visible", repos_lists_a_private_repo_only_with_a_credential_and_marks_it_not_visible},
     {"repos_finds_an_org_by_name_in_the_root", repos_finds_an_org_by_name_in_the_root},

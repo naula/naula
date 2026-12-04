@@ -167,6 +167,10 @@ A C library and command line that lays out, identifies and renames git repos fro
   move goes into must be named with `--accept-account`. A repo of an id already gathered from another account of the
   org is a candidate home, judged by custody like any home; a listing custody cannot judge (no repo file, or archived)
   is never merged or cloned beside a judged one (`copy-of`), and two of one id with no judged one are `id-contested`.
+  A copy in another account of the org than the repo it copies gets one verdict everywhere: `init` and every later
+  `sync` skip it with the `copy-skipped` warning while the repo keeps its link and checkout, never `copy-linked` or
+  `id-contested`, and `repos` lists it under that repo's `copies` with its verdict, never as one of its homes. Two of
+  one id in the same account keep the rules above.
 - **`new`, `adopt`, `add`, `retire`**: `new <org> <name> [--project p]` gives the repo the homes of its org's declaring
   repo (those its file states, else those its org's placements give it), writing them in the new file only where they
   differ from what the org's placements give, creates only in an account one of that repo's confirmed homes is under or one `--accept-home` names

@@ -84,7 +84,8 @@ typedef struct sync_org {
 
 /**
  * A listed repo a home it lists disowns, or a fork of the repo that holds the id: skipped unless naula recorded a link
- * for it, one carrying its `name` to a checkout of its id.
+ * for it, one carrying its `name` to a checkout of its id. One `in_another_account` of the org than the repo it copies
+ * is skipped whenever this run lays that repo out, the link being that repo's.
  */
 typedef struct sync_copy {
     naula_id id;
@@ -92,6 +93,7 @@ typedef struct sync_copy {
     char *name;
     char code[64];
     char detail[256];
+    int in_another_account;
 } sync_copy;
 
 /** A listed repo whose history holds no commit yet, judged once the links are read: a note unless naula linked it. */

@@ -167,7 +167,7 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         init_skips_an_archived_fork_in_a_second_account_of_its_org
         init_skips_an_unadopted_fork_whose_account_is_listed_first
         init_refuses_one_unadopted_id_in_two_accounts_of_its_org
-        repos_leaves_out_an_account_the_org_does_not_hold
+        repos_lists_a_copy_in_another_account_with_its_verdict repos_leaves_out_an_account_the_org_does_not_hold
         repos_lists_a_private_repo_only_with_a_credential_and_marks_it_not_visible
         repos_finds_an_org_by_name_in_the_root
         init_records_the_laid_out_tip_as_applied_and_prints_it
