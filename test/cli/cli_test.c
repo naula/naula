@@ -1731,6 +1731,44 @@ static void sync_holds_an_id_two_repos_of_one_account_serve_and_lays_out_the_res
     expect_tool_held(root, before, "a second sync while the id stays contested");
 }
 
+static void delete_on_the_forge(unsigned number) {
+    for (size_t index = 0; index < here.repo_count; index++) {
+        if (here.repos[index].number == number) {
+            memmove(&here.repos[index], &here.repos[index + 1], (here.repo_count - index - 1) * sizeof here.repos[0]);
+            here.repo_count--;
+            return;
+        }
+    }
+}
+
+/**
+ * The live proof's last sync (records/2026-12-04-naula-live-proof.md): a repo deleted on its host leaves a checkout
+ * that may hold the only copy of its work. It is kept and noted every run, and no run fails for it.
+ */
+static void sync_keeps_the_checkout_of_a_deleted_repo_and_passes(void) {
+    start_case();
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    char root[1024];
+    char tool[1024];
+    char tool_root[65];
+    char checkout[128];
+    make_orgs(alpha, beta_app, gamma);
+    init_root(root);
+    path_in(tool, "alpha-tool");
+    root_commit(tool, tool_root);
+    checkout_of(tool_root, checkout, NULL);
+    delete_on_the_forge(102);
+    for (int run = 0; run < 2; run++) {
+        expect_exit(naula("sync", "--root", root, NULL), 0, run == 0 ? "a sync after the tool was deleted" : "again");
+        expect_output("note orphaned-checkout", 1, "the kept checkout is noted");
+        expect_output("delete it", 1, "the note names the fix");
+        expect_output("no-home-found", 0, "never a refusal");
+        expect_path(root, checkout, 0, "the checkout is kept");
+    }
+}
+
 /** `app` of alpha, mirrored as a bare clone in account `mirror`, laid out in a root that holds alpha. */
 static void make_app_with_mirror(char *root) {
     make_alpha_docs(NULL);
@@ -7114,6 +7152,7 @@ static const test_entry tests[] = {
     {"an_org_move_reads_the_workflows_of_every_branch_and_tag", an_org_move_reads_the_workflows_of_every_branch_and_tag},
     {"first_contact_takes_the_id_as_the_first_parent_root", first_contact_takes_the_id_as_the_first_parent_root},
     {"sync_holds_an_id_two_repos_of_one_account_serve_and_lays_out_the_rest", sync_holds_an_id_two_repos_of_one_account_serve_and_lays_out_the_rest},
+    {"sync_keeps_the_checkout_of_a_deleted_repo_and_passes", sync_keeps_the_checkout_of_a_deleted_repo_and_passes},
     {"new_makes_a_private_repo_in_a_public_org_and_nothing_widens", new_makes_a_private_repo_in_a_public_org_and_nothing_widens},
 };
 

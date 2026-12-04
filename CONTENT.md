@@ -170,7 +170,9 @@ A C library and command line that lays out, identifies and renames git repos fro
   anchor hashing the homes the checkout's own `repo.json` history listed, so a fork's checkout never shares it; a hint
   is trusted only once the host confirms it again, and serves the file only for an account that history listed and
   a run may write to (`serving-unproven` otherwise). A host's refusal is reported and the sync answers `reconcile-incomplete` after laying
-  out. An accepted org change moves repos between accounts by pairing, per provider and host, each account entry the
+  out. A checkout no home holds any more (its repo deleted on every host) is kept, since it may hold the only copy of
+  its work: naula never deletes it, notes it once a run as `orphaned-checkout` with its folder and the fix (copy what
+  you need, then delete the folder), and the run does not fail for it. An accepted org change moves repos between accounts by pairing, per provider and host, each account entry the
   tip lists and the applied state does not with the applied entry the tip no longer lists, in order: so a renamed
   second account moves its repos like a renamed first one, an account only added moves nothing, and a new first
   account with the old one kept as a second entry moves nothing either, the old account staying held where it is. When several account entries change at once they pair by that order, and each account a

@@ -262,6 +262,10 @@ naula_status sync_push_half(cli_context *context, const sync_request *request, i
             status = reconciled;
         } else if (reconciled != NAULA_OK && strcmp(refusal.code, "org-change-pending") == 0) {
             printf("note org-change-pending: %s: %s\n", path, refusal.detail);
+        } else if (reconciled != NAULA_OK && strcmp(refusal.code, "no-home-found") == 0) {
+            printf("note orphaned-checkout: %s: no home holds it any more, and naula never deletes a checkout, which "
+                   "may hold the only copy of its work\n  fix: copy what you need from the folder, then delete it\n",
+                   path);
         } else if (reconciled != NAULA_OK && strcmp(refusal.code, "unadopted") != 0) {
             *incomplete = 1;
             fprintf(stderr, "naula: %s: %s: %s\n", path, refusal.code, refusal.detail);
