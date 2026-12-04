@@ -97,7 +97,11 @@ A C library and command line that lays out, identifies and renames git repos fro
   from a file that variable names. One home's fetch is stopped and refused past 10 minutes (`fetch-too-slow`) or past
   1 GiB of history (`fetch-too-large`), however slowly the home trickles; `NAULA_FETCH_TIME_LIMIT_MS` and
   `NAULA_FETCH_BYTE_LIMIT` set other limits. A fetch stopped that way leaves none of git's temporary pack files
-  (`tmp_pack_*`, `tmp_idx_*`) it wrote in `<cache>/history`; naula removes those it made and no other. Exit 0 done,
+  (`tmp_pack_*`, `tmp_idx_*`) it wrote in `<cache>/history`: once its processes have all exited naula removes the
+  ones that were not there before the fetch began, never another run's, and refuses `temporary-pack-held`, naming
+  the file, when one stays held open. A fetch holds its scratch repo alone through an operating system lock on
+  `<cache>/history/sha1.git.lock` (or `sha256.git.lock`), a file that stays in place and that the system unlocks when
+  its holder ends, however it ends; another run waits up to three minutes, then refuses `cache-busy`. Exit 0 done,
   1 refused (code, detail and fix on standard error), 2 usage; `resolve` and `check` take `--json`. An acceptance the
   resolver asks for is never remembered: each run names it and `--accept-rewrite` or `--accept-number` grants it for
   that run.
@@ -156,7 +160,17 @@ A C library and command line that lays out, identifies and renames git repos fro
   anchor hashing the homes the checkout's own `repo.json` history listed, so a fork's checkout never shares it; a hint
   is trusted only once the host confirms it again, and serves the file only for an account that history listed and
   a run may write to (`serving-unproven` otherwise). A host's refusal is reported and the sync answers `reconcile-incomplete` after laying
-  out.
+  out. An accepted org change moves repos between accounts by pairing, per provider and host, each account entry the
+  tip lists and the applied state does not with the applied entry the tip no longer lists, in order: so a renamed
+  second account moves its repos like a renamed first one, an account only added moves nothing, and a new first
+  account with the old one kept as a second entry moves nothing either, the old account staying held where it is. When several account entries change at once they pair by that order, and each account a
+  move goes into must be named with `--accept-account`. A repo of an id already gathered from another account of the
+  org is a candidate home, judged by custody like any home; a listing custody cannot judge (no repo file, or archived)
+  is never merged or cloned beside a judged one (`copy-of`), and two of one id with no judged one are `id-contested`.
+  A copy in another account of the org than the repo it copies gets one verdict everywhere: `init` and every later
+  `sync` skip it with the `copy-skipped` warning while the repo keeps its link and checkout, never `copy-linked` or
+  `id-contested`, and `repos` lists it under that repo's `copies` with its verdict, never as one of its homes. Two of
+  one id in the same account keep the rules above.
 - **`new`, `adopt`, `add`, `retire`**: `new <org> <name> [--project p]` gives the repo the homes of its org's declaring
   repo (those its file states, else those its org's placements give it), writing them in the new file only where they
   differ from what the org's placements give, creates only in an account one of that repo's confirmed homes is under or one `--accept-home` names

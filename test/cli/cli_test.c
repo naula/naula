@@ -21,7 +21,9 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #else
+#include <pthread.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 #endif
 
@@ -402,7 +404,30 @@ static void remove_file(const char *path) {
 }
 
 /** A repo `app` of account gamma depending on `lib` of alpha, served as forge:<number>, its dependency extra appended. */
-static void make_app_with_lib(unsigned number, const char *dependency_extra, char *app) {
+/** Writes `size` bytes to `path` that no compression shrinks, so a fetch of them takes long enough to be stopped. */
+static void write_noise(const char *path, size_t size) {
+    FILE *file = fopen(path, "wb");
+    if (file == NULL) {
+        fprintf(stderr, "cannot write %s\n", path);
+        check_failures++;
+        return;
+    }
+    uint32_t state = 2463534242u;
+    unsigned char block[4096];
+    for (size_t written = 0; written < size; written += sizeof block) {
+        for (size_t index = 0; index < sizeof block; index++) {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            block[index] = (unsigned char)state;
+        }
+        fwrite(block, 1, sizeof block, file);
+    }
+    fclose(file);
+}
+
+/** An app depending on lib, served at `number`, whose history holds `noise` bytes beside its repo.json. */
+static void make_app_with_lib_holding(unsigned number, const char *dependency_extra, size_t noise, char *app) {
     char lib_file[TEXT_SIZE];
     app_file(lib_file, "lib", "alpha", NULL);
     const char *lib_files[] = {"repo.json", lib_file, "payload.txt", "written outside\n", NULL};
@@ -412,6 +437,13 @@ static void make_app_with_lib(unsigned number, const char *dependency_extra, cha
     char root[65];
     char head[65];
     path_in(lib, "lib");
+    if (noise > 0) {
+        char noise_path[1100];
+        snprintf(noise_path, sizeof noise_path, "%s/noise.bin", lib);
+        write_noise(noise_path, noise);
+        git(lib, "add", "-A", NULL);
+        git(lib, "commit", "--quiet", "-m", "noise", NULL);
+    }
     root_commit(lib, root);
     revision(lib, "HEAD", head);
     char dependency[1024];
@@ -423,6 +455,10 @@ static void make_app_with_lib(unsigned number, const char *dependency_extra, cha
     const char *files[] = {"repo.json", file, NULL};
     make_repo("app", files);
     path_in(app, "app");
+}
+
+static void make_app_with_lib(unsigned number, const char *dependency_extra, char *app) {
+    make_app_with_lib_holding(number, dependency_extra, 0, app);
 }
 
 static void siblings_refuses_a_link_in_its_own_siblings_folder(void) {
@@ -617,6 +653,273 @@ static void siblings_stops_a_fetch_past_its_byte_limit(void) {
     here.environment[0] = "NAULA_FETCH_TIME_LIMIT_MS=1";
     expect_exit(naula("siblings", "--repo", app, NULL), 1, "a fetch past its time limit");
     expect_output("fetch-too-slow", 1, "the time limit");
+}
+
+/** A fresh history cache, holding the temporary pack `name` another run's fetch is writing unless that is NULL. */
+static void prepare_cache(const char *cache, const char *packs, const char *name) {
+    const char *forget[] = {NAULA_CMAKE, "-E", "remove_directory", cache, NULL};
+    naula_run_result result;
+    if (run_in(NULL, forget, NULL, &result)) {
+        naula_run_result_release(&result);
+    }
+    char scratch[1200];
+    snprintf(scratch, sizeof scratch, "%s/history/sha1.git", cache);
+    git(NULL, "init", "--quiet", "--bare", scratch, NULL);
+    if (name != NULL) {
+        char planted[1300];
+        snprintf(planted, sizeof planted, "%s/%s", packs, name);
+        write_text(planted, "another run's fetch\n");
+    }
+}
+
+static int holds_file(const char *folder, const char *name) {
+    char path[1300];
+    snprintf(path, sizeof path, "%s/%s", folder, name);
+    return exists(path);
+}
+
+/** The history cache's pack folder for this case, the cache itself in `cache`. */
+static void cache_paths(char cache[1100], char packs[1200]) {
+    snprintf(cache, 1100, "%s/cache", here.folder);
+    snprintf(packs, 1200, "%s/history/sha1.git/objects/pack", cache);
+}
+
+/**
+ * A fetch refused past its byte limit, leaving a temporary pack that something still holds open: naula tries again
+ * until the file is gone and only then refuses for the limit, and names the file when it never goes.
+ */
+static void siblings_removes_a_held_temporary_pack_of_a_stopped_fetch(void) {
+    start_case();
+    char app[1024];
+    make_app_with_lib_holding(743, NULL, 4u * 1024u * 1024u, app);
+    char cache[1100];
+    char packs[1200];
+    cache_paths(cache, packs);
+    prepare_cache(cache, packs, NULL);
+    here.environment[0] = "NAULA_FETCH_BYTE_LIMIT=1";
+    here.environment[1] = "NAULA_TEST_PLANT_TEMPORARY_PACK=tmp_pack_during";
+    here.environment[2] = "NAULA_TEST_TEMPORARY_PACK_HELD=3";
+    expect_exit(naula("siblings", "--repo", app, NULL), 1, "a refused fetch whose pack is held a moment");
+    expect_output("fetch-too-large", 1, "refused for the byte limit once the pack is gone");
+    CHECK(!holds_a_temporary_pack(packs));
+    prepare_cache(cache, packs, NULL);
+    here.environment[0] = "NAULA_FETCH_BYTE_LIMIT=1";
+    here.environment[1] = "NAULA_TEST_PLANT_TEMPORARY_PACK=tmp_pack_during";
+    here.environment[2] = "NAULA_TEST_TEMPORARY_PACK_HELD=100000";
+    expect_exit(naula("siblings", "--repo", app, NULL), 1, "a refused fetch whose pack stays held");
+    expect_output("temporary-pack-held", 1, "refused for the file still held");
+    expect_output("which cannot be removed", 1, "a file is named");
+}
+
+/** A temporary pack another run's fetch was writing before ours began survives our refused fetch; ours does not. */
+static void siblings_keeps_a_temporary_pack_that_was_there_before_the_fetch(void) {
+    start_case();
+    char app[1024];
+    make_app_with_lib_holding(744, NULL, 4u * 1024u * 1024u, app);
+    char cache[1100];
+    char packs[1200];
+    cache_paths(cache, packs);
+    prepare_cache(cache, packs, "tmp_pack_before");
+    here.environment[0] = "NAULA_FETCH_BYTE_LIMIT=1";
+    here.environment[1] = "NAULA_TEST_PLANT_TEMPORARY_PACK=tmp_pack_during";
+    here.environment[2] = "NAULA_TEST_TEMPORARY_PACK_HELD=100000";
+    expect_exit(naula("siblings", "--repo", app, NULL), 1, "a refused fetch beside another run's pack");
+    expect_output("temporary-pack-held", 1, "only the fetch's own pack is tried");
+    expect_output("tmp_pack_during", 1, "and named");
+    here.environment[2] = NULL;
+    prepare_cache(cache, packs, "tmp_pack_before");
+    here.environment[0] = "NAULA_FETCH_BYTE_LIMIT=1";
+    here.environment[1] = "NAULA_TEST_PLANT_TEMPORARY_PACK=tmp_pack_during";
+    expect_exit(naula("siblings", "--repo", app, NULL), 1, "a refused fetch beside another run's pack");
+    expect_output("fetch-too-large", 1, "refused for the byte limit");
+    CHECK(holds_file(packs, "tmp_pack_before"));
+    CHECK(!holds_file(packs, "tmp_pack_during"));
+}
+
+/**
+ * Another run holds the history cache's lock, here the test itself: a fetch waits for it and then refuses, naming the
+ * lock file and leaving that run's temporary pack alone, and fetches once the lock is let go.
+ */
+static void siblings_waits_for_another_runs_lock_on_the_history_cache(void) {
+    start_case();
+    char app[1024];
+    make_app_with_lib(745, NULL, app);
+    char cache[1100];
+    char packs[1200];
+    char history[1100];
+    cache_paths(cache, packs);
+    prepare_cache(cache, packs, "tmp_pack_holder");
+    snprintf(history, sizeof history, "%s/history", cache);
+    disk_lock *lock = NULL;
+    int busy = 0;
+    unsigned long error = 0;
+    CHECK(disk_lock_try(history, "sha1.git.lock", &busy, &lock, &error) == NAULA_OK);
+    here.environment[0] = "NAULA_TEST_CACHE_WAIT_MS=1000";
+    expect_exit(naula("siblings", "--repo", app, NULL), 1, "a fetch while another run holds the cache");
+    expect_output("cache-busy", 1, "refused once the wait ends");
+    expect_output("history/sha1.git.lock in the history cache", 1, "the fix names the lock file");
+    CHECK(holds_file(packs, "tmp_pack_holder"));
+    disk_lock_release(lock);
+    expect_exit(naula("siblings", "--repo", app, NULL), 0, "a fetch once the other run let go");
+    CHECK(holds_file(packs, "tmp_pack_holder"));
+}
+
+/** A fresh history cache and no siblings laid out yet, so the next run of `app` fetches. */
+static void prepare_fetch(const char *app, const char *cache, const char *packs) {
+    char siblings[1100];
+    snprintf(siblings, sizeof siblings, "%s/siblings", app);
+    const char *forget[] = {NAULA_CMAKE, "-E", "remove_directory", siblings, NULL};
+    naula_run_result result;
+    if (run_in(NULL, forget, NULL, &result)) {
+        naula_run_result_release(&result);
+    }
+    prepare_cache(cache, packs, NULL);
+}
+
+/**
+ * The lock file stays in the cache whatever left it: empty as a crash between creating and writing it would leave it,
+ * naming a process that still runs, or locked by a run that was killed mid-fetch. None of them stops the next fetch.
+ */
+static void siblings_fetches_beside_a_lock_file_no_run_holds(void) {
+    start_case();
+    char app[1024];
+    make_app_with_lib(746, NULL, app);
+    char cache[1100];
+    char packs[1200];
+    char lock[1200];
+    char text[64];
+    cache_paths(cache, packs);
+    snprintf(lock, sizeof lock, "%s/history/sha1.git.lock", cache);
+    here.environment[0] = "NAULA_TEST_CACHE_WAIT_MS=10000";
+    prepare_fetch(app, cache, packs);
+    write_text(lock, "");
+    expect_exit(naula("siblings", "--repo", app, NULL), 0, "a fetch beside an empty lock file");
+    prepare_fetch(app, cache, packs);
+    snprintf(text, sizeof text, "%lu 0\n", disk_process_id());
+    write_text(lock, text);
+    expect_exit(naula("siblings", "--repo", app, NULL), 0, "a fetch beside a lock file naming a running process");
+    prepare_fetch(app, cache, packs);
+    here.environment[1] = "NAULA_TEST_PLANT_TEMPORARY_PACK=tmp_pack_killed";
+    here.environment[2] = "NAULA_TEST_DIE_HOLDING_CACHE=1";
+    expect_exit(naula("siblings", "--repo", app, NULL), 70, "a run that dies holding the lock");
+    here.environment[1] = NULL;
+    here.environment[2] = NULL;
+    CHECK(exists(lock));
+    expect_exit(naula("siblings", "--repo", app, NULL), 0, "a fetch after the holder died");
+    expect_output("cache-busy", 0, "the dead run's lock went with it");
+    CHECK(exists(lock));
+}
+
+/** One naula run of this case on its own result and environment, so two can run at once. */
+typedef struct concurrent_run {
+    char settings[4][1100];
+    const char *environment[12];
+    const char *arguments[5];
+    naula_run_result result;
+    int ran;
+} concurrent_run;
+
+static void prepare_concurrent(concurrent_run *run, const char *app, const char *const *extra) {
+    memset(run, 0, sizeof *run);
+    snprintf(run->settings[0], sizeof run->settings[0], "NAULA_TEST_FORGE=%s/forge.json", here.folder);
+    snprintf(run->settings[1], sizeof run->settings[1], "NAULA_CACHE=%s/cache", here.folder);
+    snprintf(run->settings[2], sizeof run->settings[2], "NAULA_MEMORY_BANKS=%s/banks", here.folder);
+    snprintf(run->settings[3], sizeof run->settings[3], "NAULA_SECRETS=%s/secrets", here.folder);
+    size_t count = 0;
+    for (size_t index = 0; extra[index] != NULL; index++) {
+        run->environment[count++] = extra[index];
+    }
+    for (size_t index = 0; index < 4; index++) {
+        run->environment[count++] = run->settings[index];
+    }
+    run->environment[count] = NULL;
+    run->arguments[0] = NAULA_PROGRAM;
+    run->arguments[1] = "siblings";
+    run->arguments[2] = "--repo";
+    run->arguments[3] = app;
+}
+
+static void run_concurrent(concurrent_run *run) {
+    run->ran = run_in(NULL, run->arguments, run->environment, &run->result);
+}
+
+#if defined(_WIN32)
+static DWORD WINAPI concurrent_thread(LPVOID context) {
+    run_concurrent(context);
+    return 0;
+}
+
+static void pause_test(unsigned milliseconds) {
+    Sleep(milliseconds);
+}
+#else
+static void *concurrent_thread(void *context) {
+    run_concurrent(context);
+    return NULL;
+}
+
+static void pause_test(unsigned milliseconds) {
+    struct timespec pause = {(time_t)(milliseconds / 1000u), (long)(milliseconds % 1000u) * 1000000L};
+    nanosleep(&pause, NULL);
+}
+#endif
+
+static int concurrent_said(const concurrent_run *run, const char *text) {
+    return (run->result.output != NULL && strstr(run->result.output, text) != NULL) ||
+           (run->result.error != NULL && strstr(run->result.error, text) != NULL);
+}
+
+/**
+ * Two runs fetch into one cache at once. The first is stopped past its byte limit and removes the temporary packs it
+ * did not find; the second starts while the first holds the cache and must not fetch until it lets go, or the first
+ * would remove the pack the second is writing.
+ */
+static void siblings_fetches_into_one_cache_one_run_at_a_time(void) {
+    start_case();
+    char app[1024];
+    char second[1100];
+    make_app_with_lib(747, NULL, app);
+    snprintf(second, sizeof second, "%s-second", app);
+    git(NULL, "clone", "--quiet", app, second, NULL);
+    char cache[1100];
+    char packs[1200];
+    cache_paths(cache, packs);
+    prepare_cache(cache, packs, NULL);
+    write_forge();
+    const char *stopped_settings[] = {"NAULA_FETCH_BYTE_LIMIT=1", "NAULA_TEST_PLANT_TEMPORARY_PACK=tmp_pack_stopped",
+                                      "NAULA_TEST_CACHE_HOLD_MS=4000", NULL};
+    const char *fetched_settings[] = {"NAULA_TEST_PLANT_TEMPORARY_PACK=tmp_pack_fetched", NULL};
+    static concurrent_run stopped;
+    static concurrent_run fetched;
+    prepare_concurrent(&stopped, app, stopped_settings);
+    prepare_concurrent(&fetched, second, fetched_settings);
+#if defined(_WIN32)
+    HANDLE thread = CreateThread(NULL, 0, concurrent_thread, &stopped, 0, NULL);
+#else
+    pthread_t thread;
+    pthread_create(&thread, NULL, concurrent_thread, &stopped);
+#endif
+    for (int polls = 0; polls < 600 && !holds_file(packs, "tmp_pack_stopped"); polls++) {
+        pause_test(50);
+    }
+    run_concurrent(&fetched);
+#if defined(_WIN32)
+    WaitForSingleObject(thread, INFINITE);
+    CloseHandle(thread);
+#else
+    pthread_join(thread, NULL);
+#endif
+    CHECK(stopped.ran && stopped.result.exit_code == 1);
+    CHECK(concurrent_said(&stopped, "fetch-too-large"));
+    CHECK(fetched.ran && fetched.result.exit_code == 0);
+    if (fetched.result.exit_code != 0 || stopped.result.exit_code != 1) {
+        fprintf(stderr, "stopped:\n%s\n%s\nfetched:\n%s\n%s\n", stopped.result.output, stopped.result.error,
+                fetched.result.output, fetched.result.error);
+    }
+    CHECK(holds_file(packs, "tmp_pack_fetched"));
+    CHECK(!holds_file(packs, "tmp_pack_stopped"));
+    naula_run_result_release(&stopped.result);
+    naula_run_result_release(&fetched.result);
 }
 
 static void sync_refuses_while_a_listed_repo_is_unread(void) {
@@ -4365,10 +4668,14 @@ static void make_delta(char tool_root[65]) {
     serve(405, "gamma", "thing", "gamma-thing", NULL);
 }
 
+/** delta's tool states both of its accounts as homes, so each serves it as an admitted home of the one repo. */
 static void repos_merges_an_orgs_repos_by_id_across_its_accounts(void) {
     start_case();
     char tool[65];
     make_delta(tool);
+    commit_file("delta-tool", "repo.json",
+                "{\"format\":2,\"name\":\"tool\",\"importName\":\"tool\",\"homes\":[{\"provider\":\"forge\","
+                "\"account\":\"delta\"},{\"provider\":\"forge\",\"account\":\"delta-mirror\"}]}\n");
     expect_exit(naula("repos", "forge:401", "--json", NULL), 0, "repos of delta");
     char wanted[512];
     snprintf(wanted, sizeof wanted,
@@ -4386,6 +4693,179 @@ static void repos_merges_an_orgs_repos_by_id_across_its_accounts(void) {
     expect_output("\"account\":\"delta-mirror\",\"listed\":true,\"anonymous\":true,\"held\":true", 1,
                   "the confirmed account is held");
     expect_output("\"complete\":true", 1, "every account was read");
+}
+
+/**
+ * Runs sync on the root init laid delta out in, with the copy at delta-mirror (403) still served: sync gives it init's
+ * verdict, a warning, and the tool keeps its link and its checkout.
+ */
+static void expect_sync_keeps_the_copy_skipped(const char *root, const char *relative) {
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync after init beside the copy");
+    expect_output("warning copy-skipped: forge:403: copy-of", 1, "sync gives the copy init's verdict");
+    expect_output("copy-linked", 0, "the copy is not taken for the repo naula linked");
+    expect_output("id-contested", 0, "the id is not contested by its own copy");
+    expect_path(root, "tool", 1, "the tool keeps its link");
+    expect_path(root, relative, 0, "the tool keeps its checkout");
+}
+
+/** delta's tool is served in both of its accounts: init clones it once, by its id, and lays it out. */
+static void init_clones_once_a_repo_two_accounts_of_its_org_list(void) {
+    start_case();
+    char tool[65];
+    make_delta(tool);
+    char root[1024];
+    path_in(root, "root");
+    expect_exit(naula("init", root, "forge:401", NULL), 0, "init of an org whose two accounts list one repo");
+    expect_output("already exists", 0, "the repo is cloned once");
+    expect_output("copy-skipped: forge:403: copy-of", 1, "the home its history never admitted is a copy");
+    char relative[128];
+    checkout_of(tool, relative, NULL);
+    expect_path(root, relative, 0, "the tool's one checkout");
+    expect_sync_keeps_the_copy_skipped(root, relative);
+}
+
+/**
+ * delta-mirror serves a fork of delta's tool under its id, one commit past it, whose repo.json lists itself: custody
+ * never admitted that home, so it is refused as a copy, neither merged as a second home nor cloned.
+ */
+static void init_refuses_a_fork_of_its_id_in_a_second_account_of_its_org(void) {
+    start_case();
+    char tool[65];
+    make_delta(tool);
+    char source[1024];
+    char fork[1024];
+    char url[1100];
+    path_in(source, "delta-tool");
+    path_in(fork, "delta-fork");
+    snprintf(url, sizeof url, "file://%s", source);
+    git(NULL, "clone", "--quiet", url, fork, NULL);
+    commit_file("delta-fork", "repo.json",
+                "{\"format\":2,\"name\":\"tool\",\"importName\":\"tool\",\"homes\":[{\"provider\":\"forge\","
+                "\"account\":\"delta\"},{\"provider\":\"forge\",\"account\":\"delta-mirror\"}]}\n");
+    path_in(served(403)->path, "delta-fork");
+    char root[1024];
+    path_in(root, "root");
+    expect_exit(naula("init", root, "forge:401", NULL), 0, "init of an org whose second account holds a fork");
+    expect_output("copy-skipped: forge:403", 1, "the fork is refused as a copy");
+    expect_output("already exists", 0, "and never cloned");
+    char relative[128];
+    char checkout[1200];
+    checkout_of(tool, relative, NULL);
+    snprintf(checkout, sizeof checkout, "%s/%s", root, relative);
+    char laid_out[65];
+    char served_tip[65];
+    revision(checkout, "HEAD", laid_out);
+    revision(source, "HEAD", served_tip);
+    check_text(laid_out, served_tip, "the checkout holds the admitted home's history, not the fork's");
+    expect_sync_keeps_the_copy_skipped(root, relative);
+    revision(checkout, "HEAD", laid_out);
+    check_text(laid_out, served_tip, "sync leaves the checkout at the admitted home's history");
+}
+
+/**
+ * Serves at delta-mirror (403) a fork of delta's tool one commit past it, its repo.json deleted and a file planted,
+ * archived when asked; with `mirror_first` delta lists delta-mirror before its own account.
+ */
+static void make_unadopted_fork(int archived, int mirror_first) {
+    char source[1024];
+    char fork[1024];
+    char url[1100];
+    path_in(source, "delta-tool");
+    path_in(fork, "delta-fork");
+    snprintf(url, sizeof url, "file://%s", source);
+    git(NULL, "clone", "--quiet", url, fork, NULL);
+    git(fork, "rm", "--quiet", "--ignore-unmatch", "repo.json", NULL);
+    commit_file("delta-fork", "planted.txt", "planted by whoever holds delta-mirror\n");
+    path_in(served(403)->path, "delta-fork");
+    served(403)->archived = archived;
+    if (mirror_first) {
+        commit_file("delta-docs", "repo.json",
+                    "{\"format\":2,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\","
+                    "\"account\":\"delta\"}],\"org\":{\"name\":\"delta\",\"accounts\":[{\"provider\":\"forge\","
+                    "\"account\":\"delta-mirror\"},{\"provider\":\"forge\",\"account\":\"delta\"},{\"provider\":"
+                    "\"forge\",\"account\":\"gamma\"}]}}\n");
+    }
+}
+
+/** Lays delta out with the unadopted fork served beside its tool, and checks the fork is a copy and never cloned. */
+static void expect_unadopted_fork_skipped(int archived, int mirror_first, const char *detail) {
+    start_case();
+    char tool[65];
+    make_delta(tool);
+    make_unadopted_fork(archived, mirror_first);
+    char root[1024];
+    path_in(root, "root");
+    expect_exit(naula("init", root, "forge:401", NULL), 0, "init beside an unadopted fork of the tool");
+    expect_output("copy-skipped: forge:403: copy-of", 1, "the fork is a copy");
+    expect_output(detail, 1, "saying why custody never judged it");
+    char relative[128];
+    char planted[1400];
+    checkout_of(tool, relative, NULL);
+    snprintf(planted, sizeof planted, "%s/%s/planted.txt", root, relative);
+    expect_path(root, relative, 0, "the tool is laid out");
+    CHECK(!exists(planted));
+    expect_sync_keeps_the_copy_skipped(root, relative);
+    expect_output(detail, 1, "sync says why custody never judged it");
+    CHECK(!exists(planted));
+}
+
+static void init_skips_an_unadopted_fork_in_a_second_account_of_its_org(void) {
+    expect_unadopted_fork_skipped(0, 0, "without its repo file");
+}
+
+static void init_skips_an_archived_fork_in_a_second_account_of_its_org(void) {
+    expect_unadopted_fork_skipped(1, 0, "from an archived home");
+}
+
+static void init_skips_an_unadopted_fork_whose_account_is_listed_first(void) {
+    expect_unadopted_fork_skipped(0, 1, "without its repo file");
+}
+
+/** Neither delta's tool nor the fork at delta-mirror states a repo file: the id is contested and neither is cloned. */
+static void init_refuses_one_unadopted_id_in_two_accounts_of_its_org(void) {
+    start_case();
+    char tool[65];
+    make_delta(tool);
+    char source[1024];
+    path_in(source, "delta-tool");
+    git(source, "rm", "--quiet", "repo.json", NULL);
+    git(source, "commit", "--quiet", "-m", "unadopt", NULL);
+    make_unadopted_fork(0, 0);
+    char root[1024];
+    path_in(root, "root");
+    expect_exit(naula("init", root, "forge:401", NULL), 1, "init with one unadopted id in two accounts");
+    expect_output("id-contested", 1, "the id is contested");
+    char relative[128];
+    checkout_of(tool, relative, NULL);
+    expect_absent(root, relative, "neither is cloned");
+}
+
+/**
+ * delta-mirror serves the tool's history without its repo file: repos gives it the verdict init and sync give it, a
+ * copy of the tool, and never lists it as one of the tool's homes.
+ */
+static void repos_lists_a_copy_in_another_account_with_its_verdict(void) {
+    start_case();
+    char tool[65];
+    make_delta(tool);
+    make_unadopted_fork(0, 0);
+    expect_exit(naula("repos", "forge:401", "--json", NULL), 0, "repos of delta beside the copy");
+    char wanted[1024];
+    snprintf(wanted, sizeof wanted,
+             "{\"id\":\"git:%s\",\"name\":\"tool\",\"archived\":false,\"visible\":true,\"homes\":[{\"home\":\"forge:402\","
+             "\"account\":\"delta\",\"name\":\"tool\",\"archived\":false,\"visible\":true}],\"copies\":[{\"home\":"
+             "\"forge:403\",\"account\":\"delta-mirror\",\"name\":\"tool\",\"archived\":false,\"visible\":true,"
+             "\"code\":\"copy-of\",\"detail\":\"it serves the history of an adopted repo without its repo file\"}]}",
+             tool);
+    expect_output(wanted, 1, "the copy is listed as a copy with its verdict");
+    if (output_count("\"home\":\"forge:403\"") != 1) {
+        fprintf(stderr, "forge:403 is listed %u times\n%s\n", (unsigned)output_count("\"home\":\"forge:403\""),
+                here.last.output);
+        check_failures++;
+    }
+    expect_exit(naula("repos", "forge:401", NULL), 0, "repos of delta as text");
+    snprintf(wanted, sizeof wanted, "copy forge:403 of git:%s: copy-of: it serves the history of an adopted", tool);
+    expect_output(wanted, 1, "the text names the copy and its verdict");
 }
 
 static void repos_leaves_out_an_account_the_org_does_not_hold(void) {
@@ -5970,6 +6450,42 @@ static void a_stated_account_does_not_follow_the_org_name(void) {
 }
 
 /**
+ * alpha holds a second account on forge, alpha-archive, which a repo there confirms: renaming it moves that account's
+ * repos like a rename of the first entry would.
+ */
+static void an_org_change_moves_the_repos_of_its_second_account_on_one_host(void) {
+    start_case();
+    const char *docs_files[] = {"repo.json",
+                                "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":"
+                                "\"forge\"},{\"provider\":\"forge\",\"account\":\"alpha-archive\",\"rename\":"
+                                "\"transfer\"}]}}\n",
+                                NULL};
+    make_repo("alpha-docs", docs_files);
+    serve(101, "alpha", "docs", "alpha-docs", NULL);
+    char path[1024];
+    path_in(path, "alpha-docs");
+    char alpha[65];
+    root_commit(path, alpha);
+    char old[TEXT_SIZE];
+    snprintf(old, sizeof old,
+             "{\"format\":2,\"name\":\"old\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha-archive\"}],"
+             "\"org\":{\"memberOf\":{\"id\":\"git:%s\",\"at\":[\"forge:101\"]}}}\n",
+             alpha);
+    const char *old_files[] = {"repo.json", old, NULL};
+    make_repo("alpha-old", old_files);
+    serve(103, "alpha-archive", "old", "alpha-old", NULL);
+    char root[1024];
+    init_root(root);
+    commit_file("alpha-docs", "repo.json",
+                "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\"},"
+                "{\"provider\":\"forge\",\"account\":\"alpha-attic\",\"rename\":\"transfer\"}]}}\n");
+    naula("sync", "--root", root, "--accept-account", "forge:alpha-attic", NULL);
+    read_forge();
+    CHECK(served_as("alpha-attic", "old") != NULL);
+    CHECK(served_as("alpha-archive", "old") == NULL);
+}
+
+/**
  * docs alone was moved to omega by hand and tool was not: the hosts do not hold the unsigned rename, so it waits and
  * nothing records it applied. Once tool is there too, the hosts hold it.
  */
@@ -6306,6 +6822,13 @@ static const test_entry tests[] = {
     {"siblings_checks_every_commit_on_its_own_home_before_cloning",
      siblings_checks_every_commit_on_its_own_home_before_cloning},
     {"siblings_stops_a_fetch_past_its_byte_limit", siblings_stops_a_fetch_past_its_byte_limit},
+    {"siblings_removes_a_held_temporary_pack_of_a_stopped_fetch", siblings_removes_a_held_temporary_pack_of_a_stopped_fetch},
+    {"siblings_keeps_a_temporary_pack_that_was_there_before_the_fetch",
+     siblings_keeps_a_temporary_pack_that_was_there_before_the_fetch},
+    {"siblings_waits_for_another_runs_lock_on_the_history_cache",
+     siblings_waits_for_another_runs_lock_on_the_history_cache},
+    {"siblings_fetches_beside_a_lock_file_no_run_holds", siblings_fetches_beside_a_lock_file_no_run_holds},
+    {"siblings_fetches_into_one_cache_one_run_at_a_time", siblings_fetches_into_one_cache_one_run_at_a_time},
     {"sync_refuses_while_a_listed_repo_is_unread", sync_refuses_while_a_listed_repo_is_unread},
     {"clone_of_a_refused_repo_writes_nothing", clone_of_a_refused_repo_writes_nothing},
     {"check_passes_the_adoption_of_an_existing_repo", check_passes_the_adoption_of_an_existing_repo},
@@ -6397,6 +6920,18 @@ static const test_entry tests[] = {
     {"a_rename_is_found_under_the_name_it_starts_from", a_rename_is_found_under_the_name_it_starts_from},
     {"moving_out_of_shared_keeps_the_rule_for_that_push", moving_out_of_shared_keeps_the_rule_for_that_push},
     {"repos_merges_an_orgs_repos_by_id_across_its_accounts", repos_merges_an_orgs_repos_by_id_across_its_accounts},
+    {"init_clones_once_a_repo_two_accounts_of_its_org_list", init_clones_once_a_repo_two_accounts_of_its_org_list},
+    {"init_refuses_a_fork_of_its_id_in_a_second_account_of_its_org",
+     init_refuses_a_fork_of_its_id_in_a_second_account_of_its_org},
+    {"init_skips_an_unadopted_fork_in_a_second_account_of_its_org",
+     init_skips_an_unadopted_fork_in_a_second_account_of_its_org},
+    {"init_skips_an_archived_fork_in_a_second_account_of_its_org",
+     init_skips_an_archived_fork_in_a_second_account_of_its_org},
+    {"init_skips_an_unadopted_fork_whose_account_is_listed_first",
+     init_skips_an_unadopted_fork_whose_account_is_listed_first},
+    {"init_refuses_one_unadopted_id_in_two_accounts_of_its_org",
+     init_refuses_one_unadopted_id_in_two_accounts_of_its_org},
+    {"repos_lists_a_copy_in_another_account_with_its_verdict", repos_lists_a_copy_in_another_account_with_its_verdict},
     {"repos_leaves_out_an_account_the_org_does_not_hold", repos_leaves_out_an_account_the_org_does_not_hold},
     {"repos_lists_a_private_repo_only_with_a_credential_and_marks_it_not_visible", repos_lists_a_private_repo_only_with_a_credential_and_marks_it_not_visible},
     {"repos_finds_an_org_by_name_in_the_root", repos_finds_an_org_by_name_in_the_root},
@@ -6458,6 +6993,8 @@ static const test_entry tests[] = {
     {"an_unaccepted_rename_keeps_defaulted_accounts_where_they_are_served", an_unaccepted_rename_keeps_defaulted_accounts_where_they_are_served},
     {"a_recorded_acceptance_never_covers_an_account_change", a_recorded_acceptance_never_covers_an_account_change},
     {"a_stated_account_does_not_follow_the_org_name", a_stated_account_does_not_follow_the_org_name},
+    {"an_org_change_moves_the_repos_of_its_second_account_on_one_host",
+     an_org_change_moves_the_repos_of_its_second_account_on_one_host},
     {"hosts_match_only_when_every_repo_of_the_org_is_served_at_the_tip", hosts_match_only_when_every_repo_of_the_org_is_served_at_the_tip},
     {"an_org_move_reads_the_workflows_of_a_repo_the_root_never_laid_out", an_org_move_reads_the_workflows_of_a_repo_the_root_never_laid_out},
     {"an_org_move_refuses_while_a_moving_repos_workflows_cannot_be_read", an_org_move_refuses_while_a_moving_repos_workflows_cannot_be_read},

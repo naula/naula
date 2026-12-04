@@ -207,6 +207,17 @@ unsigned long disk_process_id(void);
 /** Whether a process with this id runs now; a process the system will not let naula see counts as running. */
 int disk_process_is_alive(unsigned long process_id);
 
+/** An exclusive operating system lock on a file, which the system releases when its holder ends however it ends. */
+typedef struct disk_lock disk_lock;
+
+/**
+ * Opens `below` under `root`, creating it empty when it is not there, and tries once to lock it exclusively: refused
+ * with `busy` set when another open of it holds the lock. The file is never removed, so every run locks the same file.
+ */
+naula_status disk_lock_try(const char *root, const char *below, int *busy, disk_lock **lock, unsigned long *error);
+/** Unlocks and closes the file, leaving it in place. NULL does nothing. */
+void disk_lock_release(disk_lock *lock);
+
 /** The names in the folder `path`, without `.` and `..`. Release with disk_names_release. */
 naula_status disk_names(const char *path, char ***names, size_t *count, unsigned long *error);
 void disk_names_release(char **names, size_t count);

@@ -226,11 +226,63 @@ static HANDLE open_job(void) {
     return job;
 }
 
+#define JOB_MEMBER_LIMIT MAXIMUM_WAIT_OBJECTS
+
+/** The processes of a stopped run's job, each held open so its exit can be waited for. */
+typedef struct job_members {
+    HANDLE handles[JOB_MEMBER_LIMIT];
+    DWORD count;
+} job_members;
+
 typedef struct run_watch {
     run_limits_clock clock;
     HANDLE job;
     run_stop stopped;
+    job_members members;
 } run_watch;
+
+static int holds_member(const job_members *members, HANDLE process) {
+    DWORD identifier = GetProcessId(process);
+    for (DWORD index = 0; index < members->count; index++) {
+        if (GetProcessId(members->handles[index]) == identifier) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/**
+ * Opens every process the job lists that is not held yet. One is kept only while it is in the job, since an id the
+ * job listed can be reused by another process once its own has gone.
+ */
+static void hold_members(HANDLE job, job_members *members) {
+    union {
+        JOBOBJECT_BASIC_PROCESS_ID_LIST list;
+        char bytes[sizeof(JOBOBJECT_BASIC_PROCESS_ID_LIST) + JOB_MEMBER_LIMIT * sizeof(ULONG_PTR)];
+    } listed;
+    memset(&listed, 0, sizeof listed);
+    if (!QueryInformationJobObject(job, JobObjectBasicProcessIdList, &listed, sizeof listed, NULL) &&
+        GetLastError() != ERROR_MORE_DATA) {
+        return;
+    }
+    for (DWORD index = 0; index < listed.list.NumberOfProcessIdsInList && members->count < JOB_MEMBER_LIMIT; index++) {
+        HANDLE process = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE,
+                                     (DWORD)listed.list.ProcessIdList[index]);
+        BOOL in_job = FALSE;
+        if (process != NULL && IsProcessInJob(process, job, &in_job) && in_job && !holds_member(members, process)) {
+            members->handles[members->count++] = process;
+        } else if (process != NULL) {
+            CloseHandle(process);
+        }
+    }
+}
+
+static void release_members(job_members *members) {
+    for (DWORD index = 0; index < members->count; index++) {
+        CloseHandle(members->handles[index]);
+    }
+    members->count = 0;
+}
 
 /** @implNote GetTickCount64 moves in steps of about 16 ms, too coarse to judge a limit of a few milliseconds by. */
 static uint64_t now_milliseconds(void) {
@@ -248,6 +300,7 @@ static void enforce_limits(HANDLE process, run_watch *watch) {
     }
     watch->stopped = run_limits_judge(&watch->clock, now_milliseconds());
     if (watch->stopped != RUN_NOT_STOPPED) {
+        hold_members(watch->job, &watch->members);
         TerminateJobObject(watch->job, 1);
         TerminateProcess(process, 1);
     }
@@ -256,21 +309,28 @@ static void enforce_limits(HANDLE process, run_watch *watch) {
 #define JOB_END_WAIT_MILLISECONDS 10000u
 
 /**
- * Waits, a bounded time, until no process is left in the stopped run's job, since ending a job is asynchronous: a
- * program still dying holds its files open, so its caller could not yet remove what it left.
+ * Waits, a bounded time, until every process of the stopped run's job has exited, since ending a job is asynchronous.
+ *
+ * @implNote The job stops counting a process as active before the process has closed its handles, so an empty count
+ * alone lets a caller find a file the dying `index-pack` still holds open: each member's own exit is waited for too.
  */
-static void wait_for_empty_job(HANDLE job) {
+static void wait_for_stopped_job(HANDLE job, job_members *members) {
     uint64_t until = now_milliseconds() + JOB_END_WAIT_MILLISECONDS;
+    hold_members(job, members);
+    if (members->count > 0) {
+        WaitForMultipleObjects(members->count, members->handles, TRUE, JOB_END_WAIT_MILLISECONDS);
+    }
     JOBOBJECT_BASIC_ACCOUNTING_INFORMATION accounting;
     while (now_milliseconds() < until) {
         memset(&accounting, 0, sizeof accounting);
         if (!QueryInformationJobObject(job, JobObjectBasicAccountingInformation, &accounting, sizeof accounting,
                                        NULL) ||
             accounting.ActiveProcesses == 0) {
-            return;
+            break;
         }
         Sleep(5);
     }
+    release_members(members);
 }
 
 static int collect(HANDLE process, run_handles *handles, run_buffer *output, run_buffer *error, int *out_of_memory,
@@ -315,7 +375,11 @@ static naula_status run_prepared(const run_inputs *inputs, const char *const *ar
                                  run_handles *handles, const naula_run_limits *limits, naula_run_result *result,
                                  naula_refusal *refusal) {
     PROCESS_INFORMATION information = {NULL, NULL, 0, 0};
-    run_watch watch = {{limits, now_milliseconds()}, NULL, RUN_NOT_STOPPED};
+    run_watch watch;
+    memset(&watch, 0, sizeof watch);
+    watch.clock.limits = limits;
+    watch.clock.started = now_milliseconds();
+    watch.stopped = RUN_NOT_STOPPED;
     if (limits != NULL) {
         watch.job = open_job();
         if (watch.job == NULL) {
@@ -351,9 +415,11 @@ static naula_status run_prepared(const run_inputs *inputs, const char *const *ar
     int out_of_memory = 0;
     int exit_code = collect(information.hProcess, handles, &output, &error, &out_of_memory, &watch);
     if (watch.stopped != RUN_NOT_STOPPED && watch.job != NULL) {
+        hold_members(watch.job, &watch.members);
         TerminateJobObject(watch.job, 1);
-        wait_for_empty_job(watch.job);
+        wait_for_stopped_job(watch.job, &watch.members);
     }
+    release_members(&watch.members);
     CloseHandle(information.hProcess);
     close_handle(&watch.job);
     if (out_of_memory || watch.stopped != RUN_NOT_STOPPED) {

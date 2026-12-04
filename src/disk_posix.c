@@ -14,6 +14,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/file.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <time.h>
@@ -1108,6 +1109,49 @@ void disk_owned_file_abandon(disk_owned_file *owned) {
 
 unsigned long disk_process_id(void) {
     return (unsigned long)getpid();
+}
+
+struct disk_lock {
+    int descriptor;
+};
+
+/** @implNote flock, not fcntl: an fcntl lock is the process's, so a second open of the file in it would not wait. */
+naula_status disk_lock_try(const char *root, const char *below, int *busy, disk_lock **lock, unsigned long *error) {
+    *lock = NULL;
+    *busy = 0;
+    *error = 0;
+    disk_walk walk;
+    naula_status status = disk_walk_to_parent(root, below, DISK_FOR_NAULA_FILE, &walk, error);
+    int flags = O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC;
+    int descriptor = status == NAULA_OK ? openat(walk.parent, walk.name, flags, 0666) : -1;
+    if (status == NAULA_OK && descriptor < 0) {
+        status = refused(error);
+    }
+    disk_walk_release(&walk);
+    if (status != NAULA_OK) {
+        return status;
+    }
+    if (flock(descriptor, LOCK_EX | LOCK_NB) != 0) {
+        *busy = errno == EWOULDBLOCK;
+        status = refused(error);
+        close(descriptor);
+        return status;
+    }
+    *lock = naula_memory_allocate(sizeof **lock);
+    if (*lock == NULL) {
+        close(descriptor);
+        return NAULA_OUT_OF_MEMORY;
+    }
+    (*lock)->descriptor = descriptor;
+    return NAULA_OK;
+}
+
+void disk_lock_release(disk_lock *lock) {
+    if (lock != NULL) {
+        flock(lock->descriptor, LOCK_UN);
+        close(lock->descriptor);
+        naula_memory_release(lock);
+    }
 }
 
 int disk_process_is_alive(unsigned long process_id) {

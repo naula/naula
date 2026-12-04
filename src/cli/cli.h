@@ -131,6 +131,9 @@ void cli_git_refusal(const char *const *arguments, const naula_run_result *resul
  */
 naula_status cli_folder_names(const char *folder, char ***names, size_t *count);
 
+/** Waits `milliseconds` before returning. */
+void cli_pause_milliseconds(unsigned milliseconds);
+
 /** The bytes of the regular files directly in `folder`, never following a link; 0 for a folder that is missing. */
 naula_status cli_folder_bytes(const char *folder, uint64_t *bytes);
 
