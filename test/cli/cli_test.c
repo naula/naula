@@ -2486,6 +2486,40 @@ static void new_creates_every_home_and_the_link(void) {
     expect_output("name-taken", 1, "a second new refuses");
 }
 
+/** A root holding alpha, whose org states `visibility` as `visibility`. */
+static void make_alpha_of_visibility(const char *visibility, char *root) {
+    char file[TEXT_SIZE];
+    char org[512];
+    snprintf(org, sizeof org,
+             ",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\",\"account\":\"alpha\"}],"
+             "\"rules\":\"RULES.md\",\"visibility\":\"%s\"}",
+             visibility);
+    homes_file(file, "docs", "alpha", NULL, org);
+    const char *files[] = {"repo.json", file, "RULES.md", "alpha rules\n", NULL};
+    make_repo("alpha-docs", files);
+    serve(101, "alpha", "docs", "alpha-docs", NULL);
+    init_root(root);
+}
+
+/**
+ * The live proof's finding 0 (records/2026-12-04-naula-live-proof.md): `--private` makes a private repo in a public
+ * org, and no option widens a repo past what its org makes it.
+ */
+static void new_makes_a_private_repo_in_a_public_org_and_nothing_widens(void) {
+    start_case();
+    char root[1024];
+    make_alpha_of_visibility("public", root);
+    expect_exit(naula("new", "alpha", "secret", "--private", "--root", root, NULL), 0, "a private repo, public org");
+    read_forge();
+    const forge_repo *secret = find_served(900);
+    CHECK(secret != NULL && secret->is_private);
+    expect_exit(naula("new", "alpha", "open", "--public", "--root", root, NULL), 2, "no option widens");
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync after");
+    read_forge();
+    secret = find_served(900);
+    CHECK(secret != NULL && secret->is_private);
+}
+
 /** The org states public and marks `kit` a resource repo: kit is public on main alone, widget public on both. */
 static void new_takes_visibility_and_resources_from_the_org(void) {
     start_case();
@@ -7080,6 +7114,7 @@ static const test_entry tests[] = {
     {"an_org_move_reads_the_workflows_of_every_branch_and_tag", an_org_move_reads_the_workflows_of_every_branch_and_tag},
     {"first_contact_takes_the_id_as_the_first_parent_root", first_contact_takes_the_id_as_the_first_parent_root},
     {"sync_holds_an_id_two_repos_of_one_account_serve_and_lays_out_the_rest", sync_holds_an_id_two_repos_of_one_account_serve_and_lays_out_the_rest},
+    {"new_makes_a_private_repo_in_a_public_org_and_nothing_widens", new_makes_a_private_repo_in_a_public_org_and_nothing_widens},
 };
 
 int main(int count, char **values) {

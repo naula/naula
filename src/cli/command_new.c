@@ -326,15 +326,16 @@ static naula_status make_first_commit(creation *run, naula_refusal *refusal) {
 }
 
 /**
- * The metadata a home is created with: the visibility the repo's own file states, else its org's `visibility`, else
- * none, which every provider creates as private.
+ * The metadata a home is created with: private with `--private`, else the visibility the repo's own file states, else
+ * its org's `visibility`, else none, which every provider creates as private. No option widens it.
  */
 static naula_status creation_metadata(const creation *run, naula_metadata *metadata, cJSON **settings) {
     *metadata = run->file.metadata;
     *settings = NULL;
     int has_settings = (metadata->present & NAULA_METADATA_SETTINGS) && cJSON_IsObject(metadata->settings);
-    int visibility = naula_org_visibility(run->declaring.file.org);
-    if ((has_settings && cJSON_GetObjectItemCaseSensitive(metadata->settings, "visibility") != NULL) ||
+    int narrowed = run->arguments->private_repo;
+    int visibility = narrowed ? NAULA_ORG_VISIBILITY_PRIVATE : naula_org_visibility(run->declaring.file.org);
+    if ((!narrowed && has_settings && cJSON_GetObjectItemCaseSensitive(metadata->settings, "visibility") != NULL) ||
         visibility == NAULA_ORG_VISIBILITY_UNSTATED) {
         return NAULA_OK;
     }
@@ -461,7 +462,8 @@ static naula_status clone_into_the_root(creation *run, naula_refusal *refusal) {
 /** `naula new <org> <name> [--project p]`: spec section 10. The repo's first commit holds its repo.json alone. */
 int cli_command_new(int count, char **values) {
     cli_arguments arguments;
-    if (!cli_parse_arguments("new", count, values, CLI_ALLOW_ROOT | CLI_ALLOW_PROJECT | CLI_ALLOW_ACCEPT, 2, 2,
+    if (!cli_parse_arguments("new", count, values,
+                             CLI_ALLOW_ROOT | CLI_ALLOW_PROJECT | CLI_ALLOW_ACCEPT | CLI_ALLOW_PRIVATE, 2, 2,
                              &arguments)) {
         return CLI_USAGE;
     }
