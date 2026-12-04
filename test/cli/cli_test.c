@@ -1707,7 +1707,8 @@ static void expect_tool_held(const char *root, const char *before, const char *l
 
 /**
  * The live proof's C (records/2026-12-04-naula-live-proof.md, finding 2): a second repo of alpha serving the tool's
- * history. sync holds the tool's id alone, its link and checkout as they are, and lays out the rest of the root.
+ * history. The tool's version renames it, so a run that laid it out would move its link: sync holds the tool's id
+ * alone, its link and checkout as they are, and lays out the rest of the root in the same run.
  */
 static void sync_holds_an_id_two_repos_of_one_account_serve_and_lays_out_the_rest(void) {
     start_case();
@@ -1719,6 +1720,9 @@ static void sync_holds_an_id_two_repos_of_one_account_serve_and_lays_out_the_res
     make_orgs(alpha, beta_app, gamma);
     init_root(root);
     tool_link_target(root, before, sizeof before);
+    char renamed[TEXT_SIZE];
+    app_file(renamed, "tool-two", "alpha", ",\"topics\":[\"tools\"]");
+    commit_file("alpha-tool", "repo.json", renamed);
     bare_clone("alpha-tool", "alpha-tool-copy.git");
     serve(103, "alpha", "tool-copy", "alpha-tool-copy.git", NULL);
     char widget[TEXT_SIZE];
@@ -1727,8 +1731,10 @@ static void sync_holds_an_id_two_repos_of_one_account_serve_and_lays_out_the_res
     make_repo("alpha-widget", files);
     serve(104, "alpha", "widget", "alpha-widget", NULL);
     expect_tool_held(root, before, "a second repo of alpha serving the tool's id");
-    expect_path(root, "tools/widget", 1, "the rest of the root is laid out");
+    expect_path(root, "tools/widget", 1, "the rest of the root is laid out in that run");
+    expect_absent(root, "tools/tool-two", "the held tool is never relinked by its new name");
     expect_tool_held(root, before, "a second sync while the id stays contested");
+    expect_absent(root, "tools/tool-two", "still not relinked");
 }
 
 static void delete_on_the_forge(unsigned number) {
