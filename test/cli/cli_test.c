@@ -4553,6 +4553,81 @@ static void init_refuses_a_fork_of_its_id_in_a_second_account_of_its_org(void) {
     check_text(laid_out, served_tip, "the checkout holds the admitted home's history, not the fork's");
 }
 
+/**
+ * Serves at delta-mirror (403) a fork of delta's tool one commit past it, its repo.json deleted and a file planted,
+ * archived when asked; with `mirror_first` delta lists delta-mirror before its own account.
+ */
+static void make_unadopted_fork(int archived, int mirror_first) {
+    char source[1024];
+    char fork[1024];
+    char url[1100];
+    path_in(source, "delta-tool");
+    path_in(fork, "delta-fork");
+    snprintf(url, sizeof url, "file://%s", source);
+    git(NULL, "clone", "--quiet", url, fork, NULL);
+    git(fork, "rm", "--quiet", "--ignore-unmatch", "repo.json", NULL);
+    commit_file("delta-fork", "planted.txt", "planted by whoever holds delta-mirror\n");
+    path_in(served(403)->path, "delta-fork");
+    served(403)->archived = archived;
+    if (mirror_first) {
+        commit_file("delta-docs", "repo.json",
+                    "{\"format\":2,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\","
+                    "\"account\":\"delta\"}],\"org\":{\"name\":\"delta\",\"accounts\":[{\"provider\":\"forge\","
+                    "\"account\":\"delta-mirror\"},{\"provider\":\"forge\",\"account\":\"delta\"},{\"provider\":"
+                    "\"forge\",\"account\":\"gamma\"}]}}\n");
+    }
+}
+
+/** Lays delta out with the unadopted fork served beside its tool, and checks the fork is a copy and never cloned. */
+static void expect_unadopted_fork_skipped(int archived, int mirror_first, const char *detail) {
+    start_case();
+    char tool[65];
+    make_delta(tool);
+    make_unadopted_fork(archived, mirror_first);
+    char root[1024];
+    path_in(root, "root");
+    expect_exit(naula("init", root, "forge:401", NULL), 0, "init beside an unadopted fork of the tool");
+    expect_output("copy-skipped: forge:403: copy-of", 1, "the fork is a copy");
+    expect_output(detail, 1, "saying why custody never judged it");
+    char relative[128];
+    char planted[1400];
+    checkout_of(tool, relative, NULL);
+    snprintf(planted, sizeof planted, "%s/%s/planted.txt", root, relative);
+    expect_path(root, relative, 0, "the tool is laid out");
+    CHECK(!exists(planted));
+}
+
+static void init_skips_an_unadopted_fork_in_a_second_account_of_its_org(void) {
+    expect_unadopted_fork_skipped(0, 0, "without its repo file");
+}
+
+static void init_skips_an_archived_fork_in_a_second_account_of_its_org(void) {
+    expect_unadopted_fork_skipped(1, 0, "from an archived home");
+}
+
+static void init_skips_an_unadopted_fork_whose_account_is_listed_first(void) {
+    expect_unadopted_fork_skipped(0, 1, "without its repo file");
+}
+
+/** Neither delta's tool nor the fork at delta-mirror states a repo file: the id is contested and neither is cloned. */
+static void init_refuses_one_unadopted_id_in_two_accounts_of_its_org(void) {
+    start_case();
+    char tool[65];
+    make_delta(tool);
+    char source[1024];
+    path_in(source, "delta-tool");
+    git(source, "rm", "--quiet", "repo.json", NULL);
+    git(source, "commit", "--quiet", "-m", "unadopt", NULL);
+    make_unadopted_fork(0, 0);
+    char root[1024];
+    path_in(root, "root");
+    expect_exit(naula("init", root, "forge:401", NULL), 1, "init with one unadopted id in two accounts");
+    expect_output("id-contested", 1, "the id is contested");
+    char relative[128];
+    checkout_of(tool, relative, NULL);
+    expect_absent(root, relative, "neither is cloned");
+}
+
 static void repos_leaves_out_an_account_the_org_does_not_hold(void) {
     start_case();
     char tool[65];
@@ -6604,6 +6679,14 @@ static const test_entry tests[] = {
     {"init_clones_once_a_repo_two_accounts_of_its_org_list", init_clones_once_a_repo_two_accounts_of_its_org_list},
     {"init_refuses_a_fork_of_its_id_in_a_second_account_of_its_org",
      init_refuses_a_fork_of_its_id_in_a_second_account_of_its_org},
+    {"init_skips_an_unadopted_fork_in_a_second_account_of_its_org",
+     init_skips_an_unadopted_fork_in_a_second_account_of_its_org},
+    {"init_skips_an_archived_fork_in_a_second_account_of_its_org",
+     init_skips_an_archived_fork_in_a_second_account_of_its_org},
+    {"init_skips_an_unadopted_fork_whose_account_is_listed_first",
+     init_skips_an_unadopted_fork_whose_account_is_listed_first},
+    {"init_refuses_one_unadopted_id_in_two_accounts_of_its_org",
+     init_refuses_one_unadopted_id_in_two_accounts_of_its_org},
     {"repos_leaves_out_an_account_the_org_does_not_hold", repos_leaves_out_an_account_the_org_does_not_hold},
     {"repos_lists_a_private_repo_only_with_a_credential_and_marks_it_not_visible", repos_lists_a_private_repo_only_with_a_credential_and_marks_it_not_visible},
     {"repos_finds_an_org_by_name_in_the_root", repos_finds_an_org_by_name_in_the_root},

@@ -611,7 +611,7 @@ static int has_home_in(const naula_layout_repo *layout, const naula_home *accoun
 static sync_repo *holder_in_its_org(sync_model *model, const naula_id *id, const naula_home *account) {
     for (size_t index = 0; index + 1 < model->repo_count; index++) {
         sync_repo *repo = &model->repos[index];
-        if (naula_id_compare(&repo->layout.id, id) == 0 && !has_home_in(&repo->layout, account) &&
+        if (!repo->unjudged && naula_id_compare(&repo->layout.id, id) == 0 && !has_home_in(&repo->layout, account) &&
             is_account_of_its_org(model, repo, account)) {
             return repo;
         }
@@ -699,12 +699,10 @@ static naula_status gather_listed(cli_context *context, const sync_request *requ
         naula_refuse(&derived, "clone-url-refused", "ask the host for an https clone url",
                      "the host answered no clone url naula hands to git");
     }
-    sync_repo *holder = status == NAULA_OK && !skipped ? holder_in_its_org(model, &repo->layout.id, account) : NULL;
     int judged = adopted && !listed->archived;
-    if (holder != NULL && !judged) {
-        status = add_second_home(holder, account, listed);
-        skipped = 1;
-    } else if (status == NAULA_NOT_FOUND) {
+    sync_repo *holder =
+        status == NAULA_OK && !skipped && judged ? holder_in_its_org(model, &repo->layout.id, account) : NULL;
+    if (status == NAULA_NOT_FOUND) {
         status = add_empty(model, repo, listed->name, &derived);
         skipped = 1;
     } else if (status == NAULA_REFUSED) {
@@ -726,6 +724,7 @@ static naula_status gather_listed(cli_context *context, const sync_request *requ
         skipped = 1;
     }
     if (status == NAULA_OK && !skipped) {
+        repo->unjudged = !judged;
         status = repo->resolved ? fill_from_resolution(repo) : fill_from_host(context, provider, listed, &file, repo);
     }
     if (status == NAULA_OK && !skipped && repo->resolved) {
@@ -734,6 +733,85 @@ static naula_status gather_listed(cli_context *context, const sync_request *requ
     naula_repo_file_release(&file);
     if (status != NAULA_OK || skipped) {
         drop_last_repo(model);
+    }
+    return status;
+}
+
+static void remove_repo(sync_model *model, size_t index) {
+    release_repo(&model->repos[index]);
+    memmove(&model->repos[index], &model->repos[index + 1], (model->repo_count - index - 1) * sizeof *model->repos);
+    model->repo_count--;
+}
+
+/** Whether `other` is a repo of `repo`'s id in another account one org declares together with `repo`'s account. */
+static int shares_id_in_its_org(const sync_model *model, const sync_repo *repo, const sync_repo *other) {
+    return repo != other && repo->layout.home_count > 0 && naula_id_compare(&other->layout.id, &repo->layout.id) == 0 &&
+           !has_home_in(&other->layout, &repo->layout.homes[0]) &&
+           is_account_of_its_org(model, other, &repo->layout.homes[0]);
+}
+
+static size_t find_sharer(const sync_model *model, size_t index, int want_judged) {
+    for (size_t other = 0; other < model->repo_count; other++) {
+        if (model->repos[other].unjudged != want_judged &&
+            shares_id_in_its_org(model, &model->repos[index], &model->repos[other])) {
+            return other;
+        }
+    }
+    return model->repo_count;
+}
+
+static naula_status skip_as_copy_of_judged(sync_model *model, size_t index) {
+    sync_repo *repo = &model->repos[index];
+    naula_verdict verdict;
+    memset(&verdict, 0, sizeof verdict);
+    verdict.size = sizeof verdict;
+    verdict.home = repo->place;
+    snprintf(verdict.code, sizeof verdict.code, "copy-of");
+    snprintf(verdict.detail, sizeof verdict.detail, "%s",
+             repo->layout.archived ? "it serves the history of an adopted repo from an archived home, which custody "
+                                     "never judges"
+                                   : "it serves the history of an adopted repo without its repo file");
+    naula_status status = add_copy(model, repo, repo->layout.name, &verdict);
+    remove_repo(model, index);
+    return status;
+}
+
+static naula_status refuse_contested(sync_model *model, size_t first, size_t second) {
+    char *places[2] = {naula_place_text(&model->repos[first].place), naula_place_text(&model->repos[second].place)};
+    naula_status status = places[0] == NULL || places[1] == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+    if (status == NAULA_OK) {
+        naula_refusal refusal = cli_fresh_refusal();
+        naula_refuse(&refusal, "id-contested", "adopt the repo that is ours, or remove the other",
+                     "%s and %s carry the id git:%s in two accounts of one org and neither states a repo file custody "
+                     "could judge, so neither is cloned",
+                     places[0], places[1], model->repos[first].layout.id.commit);
+        record_unread(model, "id-contested", places[0], &refusal);
+    }
+    naula_memory_release(places[0]);
+    naula_memory_release(places[1]);
+    remove_repo(model, first > second ? first : second);
+    remove_repo(model, first > second ? second : first);
+    return status;
+}
+
+/**
+ * Settles every listing custody did not judge, once every account was gathered, so the order accounts are listed in
+ * never matters: one whose id a judged repo of its org holds is a copy of it, two of one id in different accounts of
+ * one org with no judged one are contested, and neither kind is ever cloned or merged as a home.
+ */
+static naula_status settle_unjudged(sync_model *model) {
+    naula_status status = NAULA_OK;
+    size_t index = 0;
+    while (status == NAULA_OK && index < model->repo_count) {
+        size_t judged = model->repos[index].unjudged ? find_sharer(model, index, 1) : model->repo_count;
+        size_t rival = model->repos[index].unjudged ? find_sharer(model, index, 0) : model->repo_count;
+        if (judged < model->repo_count) {
+            status = skip_as_copy_of_judged(model, index);
+        } else if (rival < model->repo_count) {
+            status = refuse_contested(model, index, rival);
+        } else {
+            index++;
+        }
     }
     return status;
 }
@@ -939,7 +1017,7 @@ static naula_status gather_accounts(cli_context *context, const sync_request *re
         status = list_account(context, request, model, accounts, index, refusal);
     }
     naula_memory_release(accounts);
-    return status;
+    return status == NAULA_OK ? settle_unjudged(model) : status;
 }
 
 static int is_separator(char character) {

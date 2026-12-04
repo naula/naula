@@ -61,6 +61,7 @@ typedef struct sync_repo {
     int resolved;
     char **at;
     size_t at_count;
+    int unjudged;
 } sync_repo;
 
 /** A checkout found under the root, by the id its history gives. */

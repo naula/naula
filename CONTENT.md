@@ -161,7 +161,10 @@ A C library and command line that lays out, identifies and renames git repos fro
   out. An accepted org change moves repos between accounts by pairing, per provider and host, each account entry the
   tip lists and the applied state does not with the applied entry the tip no longer lists, in order: so a renamed
   second account moves its repos like a renamed first one, an account only added moves nothing, and a new first
-  account with the old one kept as a second entry moves nothing either, the old account staying held where it is.
+  account with the old one kept as a second entry moves nothing either, the old account staying held where it is. When several account entries change at once they pair by that order, and each account a
+  move goes into must be named with `--accept-account`. A repo of an id already gathered from another account of the
+  org is a candidate home, judged by custody like any home; a listing custody cannot judge (no repo file, or archived)
+  is never merged or cloned beside a judged one (`copy-of`), and two of one id with no judged one are `id-contested`.
 - **`new`, `adopt`, `add`, `retire`**: `new <org> <name> [--project p]` gives the repo the homes of its org's declaring
   repo (those its file states, else those its org's placements give it), writing them in the new file only where they
   differ from what the org's placements give, creates only in an account one of that repo's confirmed homes is under or one `--accept-home` names
