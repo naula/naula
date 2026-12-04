@@ -734,6 +734,35 @@ static void siblings_keeps_a_temporary_pack_that_was_there_before_the_fetch(void
     CHECK(!holds_file(packs, "tmp_pack_during"));
 }
 
+/**
+ * Another naula holds the history cache's scratch repo: a fetch waits for it and then refuses, leaving that run's
+ * temporary pack alone; a hold whose process no longer runs is taken over and removed once the fetch ends.
+ */
+static void siblings_waits_for_another_runs_hold_on_the_history_cache(void) {
+    start_case();
+    char app[1024];
+    make_app_with_lib_holding(745, NULL, 0, app);
+    char cache[1100];
+    char packs[1200];
+    char lock[1200];
+    char text[64];
+    cache_paths(cache, packs);
+    snprintf(lock, sizeof lock, "%s/history/sha1.git.lock", cache);
+    prepare_cache(cache, packs, "tmp_pack_holder");
+    snprintf(text, sizeof text, "%lu 0\n", disk_process_id());
+    write_text(lock, text);
+    here.environment[0] = "NAULA_TEST_CACHE_WAIT_MS=1000";
+    expect_exit(naula("siblings", "--repo", app, NULL), 1, "a fetch while another run holds the cache");
+    expect_output("cache-busy", 1, "refused once the wait ends");
+    CHECK(holds_file(packs, "tmp_pack_holder"));
+    CHECK(exists(lock));
+    write_text(lock, "4294967294 0\n");
+    here.environment[0] = "NAULA_TEST_CACHE_WAIT_MS=1000";
+    expect_exit(naula("siblings", "--repo", app, NULL), 0, "a fetch beside a hold its process abandoned");
+    expect_output("cache-busy", 0, "the abandoned hold is taken over");
+    CHECK(!exists(lock));
+}
+
 static void sync_refuses_while_a_listed_repo_is_unread(void) {
     start_case();
     char alpha[65];
@@ -6585,6 +6614,8 @@ static const test_entry tests[] = {
     {"siblings_removes_a_held_temporary_pack_of_a_stopped_fetch", siblings_removes_a_held_temporary_pack_of_a_stopped_fetch},
     {"siblings_keeps_a_temporary_pack_that_was_there_before_the_fetch",
      siblings_keeps_a_temporary_pack_that_was_there_before_the_fetch},
+    {"siblings_waits_for_another_runs_hold_on_the_history_cache",
+     siblings_waits_for_another_runs_hold_on_the_history_cache},
     {"sync_refuses_while_a_listed_repo_is_unread", sync_refuses_while_a_listed_repo_is_unread},
     {"clone_of_a_refused_repo_writes_nothing", clone_of_a_refused_repo_writes_nothing},
     {"check_passes_the_adoption_of_an_existing_repo", check_passes_the_adoption_of_an_existing_repo},

@@ -1185,6 +1185,23 @@ unsigned long disk_process_id(void) {
     return (unsigned long)GetCurrentProcessId();
 }
 
+uint64_t disk_process_started(unsigned long process_id) {
+    HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, (DWORD)process_id);
+    if (process == NULL) {
+        return 0;
+    }
+    FILETIME created;
+    FILETIME exited;
+    FILETIME kernel;
+    FILETIME user;
+    uint64_t started = 0;
+    if (GetProcessTimes(process, &created, &exited, &kernel, &user)) {
+        started = ((uint64_t)created.dwHighDateTime << 32) | created.dwLowDateTime;
+    }
+    CloseHandle(process);
+    return started;
+}
+
 int disk_process_is_alive(unsigned long process_id) {
     HANDLE process = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, (DWORD)process_id);
     if (process == NULL) {

@@ -207,6 +207,12 @@ unsigned long disk_process_id(void);
 /** Whether a process with this id runs now; a process the system will not let naula see counts as running. */
 int disk_process_is_alive(unsigned long process_id);
 
+/**
+ * When the process with this id started, in a unit of the system's own that only compares for equality; 0 when the
+ * system does not say, so a recorded id can be told from a later process given the same id.
+ */
+uint64_t disk_process_started(unsigned long process_id);
+
 /** The names in the folder `path`, without `.` and `..`. Release with disk_names_release. */
 naula_status disk_names(const char *path, char ***names, size_t *count, unsigned long *error);
 void disk_names_release(char **names, size_t count);

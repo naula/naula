@@ -15,6 +15,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#if defined(__APPLE__)
+#include <sys/sysctl.h>
+#endif
 #include <sys/types.h>
 #include <time.h>
 #include <unistd.h>
@@ -1109,6 +1112,44 @@ void disk_owned_file_abandon(disk_owned_file *owned) {
 unsigned long disk_process_id(void) {
     return (unsigned long)getpid();
 }
+
+#if defined(__linux__)
+/** @implNote The start time is field 22 of `/proc/<id>/stat`, counted after the command name's closing parenthesis. */
+uint64_t disk_process_started(unsigned long process_id) {
+    char path[64];
+    char text[1024];
+    snprintf(path, sizeof path, "/proc/%lu/stat", process_id);
+    FILE *file = fopen(path, "r");
+    if (file == NULL) {
+        return 0;
+    }
+    size_t length = fread(text, 1, sizeof text - 1, file);
+    fclose(file);
+    text[length] = '\0';
+    const char *field = strrchr(text, ')');
+    for (int index = 2; field != NULL && index < 22; index++) {
+        field = strchr(field + 1, ' ');
+    }
+    return field == NULL ? 0 : strtoull(field + 1, NULL, 10);
+}
+#elif defined(__APPLE__)
+uint64_t disk_process_started(unsigned long process_id) {
+    int name[4] = {CTL_KERN, KERN_PROC, KERN_PROC_PID, (int)process_id};
+    struct kinfo_proc information;
+    size_t size = sizeof information;
+    memset(&information, 0, sizeof information);
+    if (sysctl(name, 4, &information, &size, NULL, 0) != 0 || size == 0) {
+        return 0;
+    }
+    return (uint64_t)information.kp_proc.p_starttime.tv_sec * 1000000u +
+           (uint64_t)information.kp_proc.p_starttime.tv_usec;
+}
+#else
+uint64_t disk_process_started(unsigned long process_id) {
+    (void)process_id;
+    return 0;
+}
+#endif
 
 int disk_process_is_alive(unsigned long process_id) {
     if (process_id == 0 || process_id > (unsigned long)INT_MAX) {
