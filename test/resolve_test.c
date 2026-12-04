@@ -1740,6 +1740,68 @@ static void a_rename_beside_an_unrelated_repo_of_its_new_name_stays_pending(void
     naula_resolution_release(&resolution);
 }
 
+/** The installer's history over the providers (src/history_provider.c), which a test widens with `root`. */
+void naula_history_over_providers(naula_session *session, naula_history *history);
+
+static naula_status root_answer;
+static const char *root_answered;
+
+static naula_status answer_root(void *context, const naula_place *home, const char *ref, char root[65],
+                                naula_refusal *refusal) {
+    (void)context;
+    (void)home;
+    (void)ref;
+    if (root_answer != NAULA_OK) {
+        naula_refuse(refusal, "timed_out", "try again", "the root read too slowly");
+        return root_answer;
+    }
+    snprintf(root, 65, "%s", root_answered);
+    return NAULA_OK;
+}
+
+/** Resolves the id from forge:1 at first contact with a history whose `root` answers `status` and `answered`. */
+static naula_status resolve_with_root(naula_status status, const char *answered, naula_resolution *resolution,
+                                      naula_refusal *refusal) {
+    naula_session *base = open_session(NULL, 0);
+    naula_history history;
+    naula_history_over_providers(base, &history);
+    history.root = answer_root;
+    root_answer = status;
+    root_answered = answered;
+    naula_session_options options;
+    memset(&options, 0, sizeof options);
+    options.size = sizeof options;
+    options.providers = registry;
+    options.token_for = fake_token;
+    options.history = &history;
+    naula_session *session = NULL;
+    CHECK(naula_session_open(&options, &session, NULL) == NAULA_OK);
+    naula_status answered_status = resolve_from(session, ID, "forge:1", NULL, resolution, refusal);
+    naula_session_close(session);
+    naula_session_close(base);
+    return answered_status;
+}
+
+/**
+ * The review of 17h: a history that answers the first-parent root decides first contact by it. A root that differs
+ * is `not-in-history`; a read that times out is unheard, never taken for another history.
+ */
+static void first_contact_weighs_the_root_a_history_answers(void) {
+    serve_lib_in_alpha();
+    naula_resolution resolution;
+    naula_refusal refusal;
+    CHECK(resolve_with_root(NAULA_OK, X, &resolution, &refusal) == NAULA_OK);
+    CHECK(verdict_is(&resolution, NULL, 1, "admitted", 1));
+    naula_resolution_release(&resolution);
+    CHECK(resolve_with_root(NAULA_OK, "fedcba9876543210fedcba9876543210fedcba98", &resolution, &refusal) ==
+          NAULA_REFUSED);
+    CHECK(verdict_is(&resolution, NULL, 1, "not-in-history", 0));
+    naula_resolution_release(&resolution);
+    CHECK(resolve_with_root(NAULA_TIMED_OUT, NULL, &resolution, &refusal) == NAULA_TIMED_OUT);
+    CHECK(verdict_is(&resolution, NULL, 1, "home-unheard", 0));
+    naula_resolution_release(&resolution);
+}
+
 int main(void) {
     naula_json_use_allocator();
     naula_fetch_allow_plain_http(1);
@@ -1750,6 +1812,7 @@ int main(void) {
     a_second_repo_of_one_account_serving_the_id_is_contested();
     a_copy_extending_the_history_in_one_account_is_never_followed();
     a_rename_beside_an_unrelated_repo_of_its_new_name_stays_pending();
+    first_contact_weighs_the_root_a_history_answers();
     planned_move_follows_old_to_new_and_caches_it();
     refuses_a_home_whose_number_changed_since_the_cache();
     resolve_treats_a_timeout_as_unknown_not_dead();

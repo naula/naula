@@ -102,13 +102,21 @@ static naula_status roots_at_the_id(resolver *subject, size_t home, const char *
     if (history->root == NULL) {
         return NAULA_OK;
     }
-    char root[NAULA_COMMIT_SIZE];
+    char root[NAULA_COMMIT_SIZE] = "";
     naula_refusal refusal = naula_resolver_fresh_refusal();
-    naula_status status = history->root(history->context, &at(subject, home)->place, commit, root, &refusal);
+    candidate *asked = at(subject, home);
+    naula_status status = history->root(history->context, &asked->place, commit, root, &refusal);
     if (status == NAULA_OUT_OF_MEMORY) {
         return status;
     }
-    *ours = status == NAULA_OK && strcmp(root, subject->hex) == 0;
+    *ours = status == NAULA_OK && strncmp(root, subject->hex, sizeof root) == 0;
+    if (status != NAULA_OK) {
+        int unheard = status == NAULA_TIMED_OUT || status == NAULA_UNREACHABLE;
+        asked->reach = unheard ? REACH_UNHEARD : REACH_REFUSED;
+        asked->failure = status;
+        naula_candidate_settle(asked, unheard ? "home-unheard" : "unverifiable",
+                               "its first-parent root could not be read: %s: %.180s", refusal.code, refusal.detail);
+    }
     return NAULA_OK;
 }
 
@@ -186,7 +194,7 @@ static naula_status start_from_first_contact(resolver *subject) {
         if (status != NAULA_OK) {
             return status;
         }
-        if (!copy && !ours) {
+        if (!copy && !ours && home->reach == REACH_HEARD) {
             home->reach = REACH_REFUSED;
             naula_candidate_settle(home, "not-in-history", "its working branch does not hold %s as its root",
                                    subject->hex);
