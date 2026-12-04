@@ -122,6 +122,9 @@ typedef struct sync_model {
     size_t copy_count;
     sync_empty *empties;
     size_t empty_count;
+    char (*held_ids)[65];
+    size_t held_id_count;
+    naula_refusal first_held;
 } sync_model;
 
 /**
@@ -130,7 +133,10 @@ typedef struct sync_model {
  * definite answer (refused, unreadable, without its branch, with an invalid repo.json, or unconfirmed), refuses the
  * whole read as `repos-unread`, each named on standard error: a plan made from part of a root would remove the links
  * of what it could not see, and a dropped org-declaring repo would drop its sub-orgs and accounts with it. So does a
- * copy or an empty repo naula recorded a link for, and a repo given a checkout naula linked for another repo of its id.
+ * copy or an empty repo naula recorded a link for. An `id-contested` id (two repos of one account serving it, or two
+ * repos of the run carrying an id naula linked a checkout of) is held instead: no repo of it is laid out, every link to
+ * its checkout counts as one naula never made so the plan keeps it, the rest of the root is read, and `held_id_count`
+ * and `first_held` say so for the run to refuse once it has laid the rest out.
  */
 naula_status sync_gather(cli_context *context, const sync_request *request, sync_model *model,
                          naula_refusal *refusal);

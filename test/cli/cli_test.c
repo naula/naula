@@ -1694,6 +1694,43 @@ static void sync_moves_nothing_when_our_repo_beside_a_fork_of_its_name_is_made_a
     expect_checkout_where_it_was(root, "the tool keeps its checkout");
 }
 
+static void expect_tool_held(const char *root, const char *before, const char *label) {
+    char after[1100];
+    expect_exit(naula("sync", "--root", root, NULL), 1, label);
+    expect_output("id-contested", 1, "the contested id is named");
+    expect_output("repos-unread", 0, "the rest of the root is read");
+    expect_output("unlink ", 0, "no link is removed");
+    tool_link_target(root, after, sizeof after);
+    check_text(after, before, "the tool keeps its link");
+    expect_checkout_where_it_was(root, "the tool keeps its checkout");
+}
+
+/**
+ * The live proof's C (records/2026-12-04-naula-live-proof.md, finding 2): a second repo of alpha serving the tool's
+ * history. sync holds the tool's id alone, its link and checkout as they are, and lays out the rest of the root.
+ */
+static void sync_holds_an_id_two_repos_of_one_account_serve_and_lays_out_the_rest(void) {
+    start_case();
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    char root[1024];
+    char before[1100];
+    make_orgs(alpha, beta_app, gamma);
+    init_root(root);
+    tool_link_target(root, before, sizeof before);
+    bare_clone("alpha-tool", "alpha-tool-copy.git");
+    serve(103, "alpha", "tool-copy", "alpha-tool-copy.git", NULL);
+    char widget[TEXT_SIZE];
+    app_file(widget, "widget", "alpha", ",\"topics\":[\"tools\"]");
+    const char *files[] = {"repo.json", widget, NULL};
+    make_repo("alpha-widget", files);
+    serve(104, "alpha", "widget", "alpha-widget", NULL);
+    expect_tool_held(root, before, "a second repo of alpha serving the tool's id");
+    expect_path(root, "tools/widget", 1, "the rest of the root is laid out");
+    expect_tool_held(root, before, "a second sync while the id stays contested");
+}
+
 /** `app` of alpha, mirrored as a bare clone in account `mirror`, laid out in a root that holds alpha. */
 static void make_app_with_mirror(char *root) {
     make_alpha_docs(NULL);
@@ -4590,6 +4627,10 @@ static void a_force_push_adding_an_unheld_home_is_refused(void) {
     expect_output("error name-retired: the naming of alpha", 1, "alpha's naming still applies");
 }
 
+/**
+ * Two repos of one account serving the declaring repo's id contest it (records/2026-12-04-naula-live-proof.md, finding
+ * 2): neither is admitted, so the org cannot be read and check fails closed rather than judge by either.
+ */
 static void a_copy_of_the_declaring_repo_in_its_account_claims_nothing(void) {
     start_case();
     char alpha[65];
@@ -4600,8 +4641,9 @@ static void a_copy_of_the_declaring_repo_in_its_account_claims_nothing(void) {
     char local[1024];
     clone_of("hub", "local", local);
     commit_file("local", "README.md", "a change\n");
-    expect_exit(naula("check", "--home", "forge:102", "--previous", base, "--repo", local, NULL), 0,
+    expect_exit(naula("check", "--home", "forge:102", "--previous", base, "--repo", local, NULL), 1,
                 "a copy of the declaring repo in the org's own account");
+    expect_output("id-contested", 1, "the declaring repo's id is contested");
     expect_output("account-held-twice", 0, "the copy is not admitted at its own place");
 }
 
@@ -7037,6 +7079,7 @@ static const test_entry tests[] = {
     {"an_org_rename_removes_the_old_folders_generated_rules", an_org_rename_removes_the_old_folders_generated_rules},
     {"an_org_move_reads_the_workflows_of_every_branch_and_tag", an_org_move_reads_the_workflows_of_every_branch_and_tag},
     {"first_contact_takes_the_id_as_the_first_parent_root", first_contact_takes_the_id_as_the_first_parent_root},
+    {"sync_holds_an_id_two_repos_of_one_account_serve_and_lays_out_the_rest", sync_holds_an_id_two_repos_of_one_account_serve_and_lays_out_the_rest},
 };
 
 int main(int count, char **values) {

@@ -1638,6 +1638,108 @@ static void a_first_shape_resolution_is_never_written_past(void) {
     free(block);
 }
 
+/** The repo `lib` of account alpha at forge:1, and the commit its version is, in a fresh forge. */
+static const char *serve_lib_in_alpha(void) {
+    fake_forge_reset();
+    const char *first = fake_grow("lib-first", fake_root(), fake_repo_file("lib", NULL, NULL));
+    fake_add_repo(NULL, 1, "alpha", "lib", first);
+    return first;
+}
+
+static void expect_contested(const char *cache, const char *first, const char *second, uint64_t rival,
+                             const char *label) {
+    naula_resolution resolution;
+    naula_refusal refusal;
+    naula_status status = resolve_once(cache, ID, first, second, &resolution, &refusal);
+    if (status != NAULA_REFUSED || strcmp(refusal.code, "id-contested") != 0) {
+        fprintf(stderr, "%s: answered %d %s: %s\n", label, (int)status, refusal.code, refusal.detail);
+        check_failures++;
+    }
+    CHECK(resolution.home_count == 0);
+    CHECK(verdict_is(&resolution, NULL, 1, "id-contested", 0));
+    CHECK(verdict_is(&resolution, NULL, rival, "id-contested", 0));
+    naula_resolution_release(&resolution);
+}
+
+/** The record of `lib`'s own `at` in `cache`, as a consumer of forge:1 alone leaves it. */
+static void record_lib(const char *cache) {
+    naula_resolution resolution;
+    naula_refusal refusal;
+    CHECK(resolve_once(cache, ID, "forge:1", NULL, &resolution, &refusal) == NAULA_OK);
+    naula_resolution_release(&resolution);
+}
+
+/**
+ * The live proof's C (records/2026-12-04-naula-live-proof.md, finding 2): a second repo of the same account serving
+ * the history as it is. One account holds one repo of an id, so it is contested, never a rename pending.
+ */
+static void a_second_repo_of_one_account_serving_the_id_is_contested(void) {
+    char cache[512];
+    fake_cache_folder("contested-copy", cache, sizeof cache);
+    const char *first = serve_lib_in_alpha();
+    fake_add_repo(NULL, 3, "alpha", "lib-copy", first);
+    expect_contested(NULL, "forge:3", NULL, 3, "the copy alone at first contact");
+    expect_contested(NULL, "forge:1", "forge:3", 3, "the repo and the copy at first contact");
+    record_lib(cache);
+    expect_contested(cache, "forge:3", NULL, 3, "the copy alone beside the root's cache");
+    expect_contested(cache, "forge:1", "forge:3", 3, "the repo and the copy from its lineage");
+    fake_add_repo(NULL, 4, "alpha", "lib-copy-two", first);
+    const char *texts[3] = {"forge:1", "forge:3", "forge:4"};
+    naula_place places[3];
+    for (size_t index = 0; index < 3; index++) {
+        memset(&places[index], 0, sizeof places[index]);
+        places[index].size = sizeof places[index];
+        CHECK(naula_place_parse(texts[index], &places[index], NULL) == NAULA_OK);
+    }
+    naula_reference reference;
+    memset(&reference, 0, sizeof reference);
+    reference.size = sizeof reference;
+    reference.id = ID;
+    reference.at = places;
+    reference.at_count = 3;
+    naula_resolution resolution;
+    start_resolution(&resolution);
+    naula_refusal refusal = fresh_refusal();
+    naula_session *session = open_session(NULL, 0);
+    CHECK(naula_resolve(session, &reference, NULL, &resolution, &refusal) == NAULA_REFUSED);
+    naula_session_close(session);
+    for (size_t index = 0; index < 3; index++) {
+        naula_place_release(&places[index]);
+    }
+    CHECK(verdict_is(&resolution, NULL, 1, "id-contested", 0));
+    CHECK(verdict_is(&resolution, NULL, 3, "id-contested", 0));
+    CHECK(verdict_is(&resolution, NULL, 4, "id-contested", 0));
+    naula_resolution_release(&resolution);
+}
+
+/**
+ * The live proof's E (finding 3, H1 inside one account): a copy in the repo's own account serving its history plus a
+ * commit renaming the repo to itself. Lineage never follows it to that commit.
+ */
+static void a_copy_extending_the_history_in_one_account_is_never_followed(void) {
+    char cache[512];
+    fake_cache_folder("contested-extends", cache, sizeof cache);
+    const char *first = serve_lib_in_alpha();
+    fake_add_repo(NULL, 5, "alpha", "lib-e", fake_grow("lib-e-names-itself", first, fake_repo_file("lib-e", NULL, NULL)));
+    expect_contested(NULL, "forge:1", "forge:5", 5, "the repo and the extending copy at first contact");
+    expect_contested(NULL, "forge:5", "forge:1", 5, "the extending copy named first");
+    record_lib(cache);
+    expect_contested(cache, "forge:1", "forge:5", 5, "the repo and the extending copy from its lineage");
+}
+
+/** A genuine rename is one number whose name changed: a free new name, or one an unrelated repo holds, stays pending. */
+static void a_rename_beside_an_unrelated_repo_of_its_new_name_stays_pending(void) {
+    fake_forge_reset();
+    serve(NULL, 10, "alpha", "old-lib", fake_repo_file("lib", HOME("alpha"), NULL));
+    const char *other_root = fake_root_of("fedcba9876543210fedcba9876543210fedcba98");
+    fake_add_repo(NULL, 11, "alpha", "lib", fake_grow("unrelated", other_root, fake_repo_file("lib", NULL, NULL)));
+    naula_resolution resolution;
+    naula_refusal refusal;
+    CHECK(resolve_once(NULL, ID, "forge:10", NULL, &resolution, &refusal) == NAULA_OK);
+    CHECK(resolution.home_count == 1 && verdict_is(&resolution, NULL, 10, "rename-pending", 1));
+    naula_resolution_release(&resolution);
+}
+
 int main(void) {
     naula_json_use_allocator();
     naula_fetch_allow_plain_http(1);
@@ -1645,6 +1747,9 @@ int main(void) {
     CHECK(naula_providers_register(registry, fake_forge_provider(), NULL) == NAULA_OK);
     admits_a_single_home_from_at();
     rename_keeps_resolving_by_number_and_warns_pending();
+    a_second_repo_of_one_account_serving_the_id_is_contested();
+    a_copy_extending_the_history_in_one_account_is_never_followed();
+    a_rename_beside_an_unrelated_repo_of_its_new_name_stays_pending();
     planned_move_follows_old_to_new_and_caches_it();
     refuses_a_home_whose_number_changed_since_the_cache();
     resolve_treats_a_timeout_as_unknown_not_dead();

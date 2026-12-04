@@ -24,7 +24,11 @@ A C library and command line that lays out, identifies and renames git repos fro
   custody admits at the true tip. An id is the first-parent root of the tip a home serves, at first contact too: a
   home whose first-parent root is another, as a repo that merged the id's history in, is `not-in-history`. The
   command line and the helper ask git for the root in one call; the installer, which reads history one request per
-  commit and cannot afford that walk, trusts a parentless id the tip holds (the first-contact limit). The cache keeps one record per normalised `at`, named by its
+  commit and cannot afford that walk, trusts a parentless id the tip holds (the first-contact limit). Two numbers of
+  one provider account serving one id are both `id-contested` and the answer is refused: neither is admitted on that
+  ground and custody never follows either to a newer tip. A home whose host name differs from the true version's
+  `name` has its account asked for that name, and another number serving the id there makes both contested; one
+  number whose name changed stays `rename-pending`. The cache keeps one record per normalised `at`, named by its
   full sha256 and stating that `at`, and reads nothing another consumer wrote except, for an `at` with no record yet,
   its lineage: the records that confirmed a place both `at`s name. A record confirms nothing on its own: it refuses a
   number other than the one an account was confirmed at, starts the search only when every place of `at` answered
@@ -115,10 +119,13 @@ A C library and command line that lays out, identifies and renames git repos fro
   of the repo holding its id, is a definite answer and skipped with a warning (`copy-skipped`), unless naula recorded a
   link for it, one carrying its name to a checkout of its id: then it refuses (`copy-linked`), since it may be our own
   repo with a mistake in its homes, whatever other repo holds the id. So a home that forges `disowned-by` against our
-  own repo refuses the whole sync until our repo's homes are fixed: it fails closed, by design. An id two repos of the
-  run carry, laid out or skipped as copies, refuses the whole run (`id-contested`, naming both and the link) when naula
-  recorded a link to that id's checkout, whatever its name, so a fork of our id never takes our checkout or link; with
-  no such link the two are left where they are (`id-collision`), and the plan never removes a recorded link to a
+  own repo refuses the whole sync until our repo's homes are fixed: it fails closed, by design. An `id-contested` id is
+  held, not the whole run: two numbers of one account serving it (the resolver refuses it so), or two repos of the run
+  carrying it, laid out or skipped as copies, when naula recorded a link to its checkout, whatever its name. No repo of
+  a held id is cloned, moved or linked, its links and checkout stay exactly as they are (never unlinked), it is named
+  on standard error with both places, every other repo of the root is laid out as usual, and the run then refuses with
+  `id-contested`, so a fork or copy of our id never takes our checkout or link. With no such link two repos of one id
+  in different accounts are left where they are (`id-collision`), and the plan never removes a recorded link to a
   checkout two repos' ids name. An
   empty repo with no branch is unadopted, a note, unless naula linked a repo of its name to a checkout no repo of the
   run holds: then it refuses (`empty-linked`) rather than remove that link. From the first write on, the run holds the

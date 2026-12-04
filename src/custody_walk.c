@@ -231,7 +231,10 @@ static naula_status start_from_lineage(resolver *subject) {
 
 naula_status naula_custody_start(resolver *subject, const char *trusted) {
     naula_status status = read_known(subject);
-    if (status != NAULA_OK) {
+    if (status == NAULA_OK) {
+        status = naula_custody_settle_contested(subject);
+    }
+    if (status != NAULA_OK || subject->contested) {
         return status;
     }
     if (subject->cache.present && subject->cache.tip[0] != '\0') {
@@ -513,7 +516,10 @@ static naula_status advance(resolver *subject) {
         if (status == NAULA_OK) {
             status = read_known(subject);
         }
-        if (status != NAULA_OK) {
+        if (status == NAULA_OK) {
+            status = naula_custody_settle_contested(subject);
+        }
+        if (status != NAULA_OK || subject->contested) {
             break;
         }
     }
