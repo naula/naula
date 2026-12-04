@@ -39,6 +39,21 @@ void check_attach_line(check_findings *findings, char *line);
 void check_findings_release(check_findings *findings);
 
 /**
+ * The rules a change's own repo.json breaks against the file at the tip it replaces, whatever reads them: `naula check`
+ * on the change, and the helper before it pushes the working branch, so a push is refused with the code check gives.
+ */
+void check_file_change(const naula_repo_file *base, const naula_repo_file *change, check_findings *findings);
+
+/**
+ * Why a change without repo.json would shed the repo's rules: its base carries one, the tip `replaced` (empty or NULL
+ * for none) does, or a commit `tip` reaches does; NULL when none ever did, which leaves the repo unadopted.
+ */
+const char *check_deletion_reason(const char *repository, int base_has_file, const char *replaced, const char *tip);
+
+/** The `repo-file-deleted` refusal, `why` from check_deletion_reason. */
+void check_file_deleted(check_findings *findings, const char *why);
+
+/**
  * Reads the repo's tracked files for the two rules a file's text can break: a relative path that climbs out of the
  * repo, and an `owner/name` of one of `accounts` outside the places that must name one, where `name` is one of
  * `names`, the repos the org holds, and no `/` follows it.

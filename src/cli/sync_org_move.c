@@ -568,6 +568,10 @@ static naula_status gather_applied(cli_context *context, const sync_request *req
                                    sync_model *model, naula_refusal *unread, int *gathered) {
     naula_status status = sync_gate_view_applied(request->gate, declaring_id, 1);
     *gathered = status == NAULA_OK && sync_gather(context, request, model, unread) == NAULA_OK;
+    if (*gathered && model->held_id_count > 0) {
+        *unread = model->first_held;
+        *gathered = 0;
+    }
     naula_status restored = sync_gate_view_applied(request->gate, declaring_id, 0);
     return status == NAULA_OK ? restored : status;
 }

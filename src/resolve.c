@@ -475,7 +475,28 @@ static naula_status answer_unstarted(const resolver *subject, naula_resolution *
     return status;
 }
 
+/** Two repos of one account serve the id: nothing is admitted on that ground, so the answer is refused. */
+static naula_status answer_contested(const resolver *subject, naula_resolution *resolution, naula_refusal *refusal) {
+    naula_status status = collect_verdicts(subject, resolution);
+    if (status != NAULA_OK) {
+        return status;
+    }
+    for (size_t index = 0; index < subject->count; index++) {
+        const candidate *home = subject->candidates[index];
+        if (home->known && strcmp(home->code, "id-contested") == 0) {
+            char text[PLACE_TEXT_SIZE];
+            naula_candidate_text(home, text, sizeof text);
+            naula_refuse(refusal, "id-contested", home->fix, "%s: %s", text, home->detail);
+            break;
+        }
+    }
+    return NAULA_REFUSED;
+}
+
 static naula_status answer(resolver *subject, naula_resolution *resolution, naula_refusal *refusal) {
+    if (subject->contested) {
+        return answer_contested(subject, resolution, refusal);
+    }
     if (subject->true_tip[0] == '\0') {
         if (subject->cache.present) {
             return answer_stale(subject, resolution);
@@ -492,6 +513,12 @@ static naula_status answer(resolver *subject, naula_resolution *resolution, naul
         naula_refusal ignored = naula_resolver_fresh_refusal();
         status = naula_custody_version(subject, subject->holder, subject->true_tip, &file, &ignored);
         status = status == NAULA_OUT_OF_MEMORY ? status : NAULA_OK;
+    }
+    if (status == NAULA_OK && !subject->contested) {
+        status = naula_custody_find_named_sibling(subject, file);
+    }
+    if (status == NAULA_OK && subject->contested) {
+        return answer_contested(subject, resolution, refusal);
     }
     if (status == NAULA_OK) {
         status = naula_custody_classify(subject, file);

@@ -156,17 +156,22 @@ void check_derived_homes(check_run *run) {
     }
 }
 
-void check_import_name_kept(check_run *run) {
-    if (!run->has_base_file || run->base_file.name == NULL || run->file.name == NULL ||
-        strcmp(run->base_file.name, run->file.name) == 0) {
+void check_file_change(const naula_repo_file *base, const naula_repo_file *change, check_findings *findings) {
+    if (base->name == NULL || change->name == NULL || strcmp(base->name, change->name) == 0) {
         return;
     }
-    const char *kept = naula_repo_file_import_name(&run->base_file);
-    if (strcmp(kept, naula_repo_file_import_name(&run->file)) == 0) {
+    const char *kept = naula_repo_file_import_name(base);
+    if (strcmp(kept, naula_repo_file_import_name(change)) == 0) {
         return;
     }
-    check_add(&run->findings, CHECK_ERROR, "import-name-would-change", "write the line below in repo.json",
+    check_add(findings, CHECK_ERROR, "import-name-would-change", "write the line below in repo.json",
               "the change renames %s to %s, which would change the import name compilers reach it by from %s",
-              run->base_file.name, run->file.name, kept);
-    check_attach_line(&run->findings, cli_format("\"importName\": \"%s\"", kept));
+              base->name, change->name, kept);
+    check_attach_line(findings, cli_format("\"importName\": \"%s\"", kept));
+}
+
+void check_import_name_kept(check_run *run) {
+    if (run->has_base_file) {
+        check_file_change(&run->base_file, &run->file, &run->findings);
+    }
 }

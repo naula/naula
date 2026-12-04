@@ -21,7 +21,8 @@ static const char usage_text[] =
     "  check [--repo <dir>] [--home <place>] [--ref <ref>] [--previous <commit>]   the gate a change passes,\n"
     "                                       judged against the tip the place had before the push\n"
     "  siblings [--repo <dir>]              clone every dependency at its commit into siblings/\n"
-    "  new <org> <name> [--project <p>]     create a repo with its file, every home and its link\n"
+    "  new <org> <name> [--project <p>] [--private]   create a repo with its file, every home and its link;\n"
+    "                                       --private makes it private whatever its org's visibility\n"
     "  adopt [<sub-org>] [--repo <dir>] [--fork-id <hex>]   write repo.json format 2 for a repo in place; with a\n"
     "                                       sub-org, list it in that sub-org's members\n"
     "  add <home | url> [--repo <dir>]      add a dependency with its id, at, importName and commit\n"
@@ -172,6 +173,10 @@ static int take_word(const char *command, int count, char **values, int *index, 
     }
     if (strcmp(word, "--dry-run") == 0 && (allowed & CLI_ALLOW_DRY_RUN)) {
         arguments->dry_run = 1;
+        return 1;
+    }
+    if (strcmp(word, "--private") == 0 && (allowed & CLI_ALLOW_PRIVATE)) {
+        arguments->private_repo = 1;
         return 1;
     }
     const option_spec *option = value_option(word);

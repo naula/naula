@@ -94,12 +94,40 @@ static naula_status reaches_the_root(resolver *subject, size_t home, const char 
 }
 
 /**
- * Whether a commit custody starts from is a commit of this id as `home` serves it: it holds the root X and X has no
- * parents, or the version at it states X as the repo's own id (spec 5.2's fork exception). Two requests, whatever the
- * history's length; once it holds, `commit` is the verified line and X, for a root, the recorded root.
+ * Whether `commit`'s first-parent root is X, asked of a history that answers it in one call; one that cannot leaves
+ * `ours` as it is.
+ */
+static naula_status roots_at_the_id(resolver *subject, size_t home, const char *commit, int *ours) {
+    const naula_history *history = &subject->session->history;
+    if (history->root == NULL) {
+        return NAULA_OK;
+    }
+    char root[NAULA_COMMIT_SIZE] = "";
+    naula_refusal refusal = naula_resolver_fresh_refusal();
+    candidate *asked = at(subject, home);
+    naula_status status = history->root(history->context, &asked->place, commit, root, &refusal);
+    if (status == NAULA_OUT_OF_MEMORY) {
+        return status;
+    }
+    *ours = status == NAULA_OK && strncmp(root, subject->hex, sizeof root) == 0;
+    if (status != NAULA_OK) {
+        int unheard = status == NAULA_TIMED_OUT || status == NAULA_UNREACHABLE;
+        asked->reach = unheard ? REACH_UNHEARD : REACH_REFUSED;
+        asked->failure = status;
+        naula_candidate_settle(asked, unheard ? "home-unheard" : "unverifiable",
+                               "its first-parent root could not be read: %s: %.180s", refusal.code, refusal.detail);
+    }
+    return NAULA_OK;
+}
+
+/**
+ * Whether a commit custody starts from is a commit of this id as `home` serves it: its first-parent root is X, or the
+ * version at it states X as the repo's own id (spec 5.2's fork exception). Once it holds, `commit` is the verified line
+ * and X, for a root, the recorded root; a history merged in is never the id of the repo that merged it.
  *
- * @implNote A start is trusted on first use (spec 5.5), so its first-parent root is not walked: only a successor's line
- * is, from where it meets the history already verified.
+ * @implNote A history without `root` (the installer's, one request per commit) cannot afford the walk to the root on
+ * first use (spec 5.5): there X must be parentless and held, and only a successor's line is walked, from where it meets
+ * the history already verified.
  */
 static naula_status holds_the_id(resolver *subject, size_t home, const char *commit, int *ours) {
     *ours = 0;
@@ -126,6 +154,10 @@ static naula_status holds_the_id(resolver *subject, size_t home, const char *com
             return status;
         }
         *ours = status == NAULA_OK && root.parent_count == 0;
+        status = *ours ? roots_at_the_id(subject, home, commit, ours) : NAULA_OK;
+        if (status != NAULA_OK) {
+            return status;
+        }
     }
     *ours |= stated;
     if (*ours) {
@@ -162,7 +194,7 @@ static naula_status start_from_first_contact(resolver *subject) {
         if (status != NAULA_OK) {
             return status;
         }
-        if (!copy && !ours) {
+        if (!copy && !ours && home->reach == REACH_HEARD) {
             home->reach = REACH_REFUSED;
             naula_candidate_settle(home, "not-in-history", "its working branch does not hold %s as its root",
                                    subject->hex);
@@ -207,7 +239,10 @@ static naula_status start_from_lineage(resolver *subject) {
 
 naula_status naula_custody_start(resolver *subject, const char *trusted) {
     naula_status status = read_known(subject);
-    if (status != NAULA_OK) {
+    if (status == NAULA_OK) {
+        status = naula_custody_settle_contested(subject);
+    }
+    if (status != NAULA_OK || subject->contested) {
         return status;
     }
     if (subject->cache.present && subject->cache.tip[0] != '\0') {
@@ -489,7 +524,10 @@ static naula_status advance(resolver *subject) {
         if (status == NAULA_OK) {
             status = read_known(subject);
         }
-        if (status != NAULA_OK) {
+        if (status == NAULA_OK) {
+            status = naula_custody_settle_contested(subject);
+        }
+        if (status != NAULA_OK || subject->contested) {
             break;
         }
     }

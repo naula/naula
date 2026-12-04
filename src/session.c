@@ -75,6 +75,9 @@ naula_status naula_session_open(const naula_session_options *options, naula_sess
         opened->history.contains = options->history->contains;
         opened->history.commit = options->history->commit;
         opened->history.read_file = options->history->read_file;
+        if (options->history->size >= offsetof(naula_history, root) + sizeof options->history->root) {
+            opened->history.root = options->history->root;
+        }
     } else {
         naula_history_over_providers(opened, &opened->history);
     }

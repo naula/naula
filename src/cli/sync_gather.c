@@ -145,6 +145,7 @@ void sync_model_release(sync_model *model) {
         naula_memory_release(model->empties[index].name);
     }
     naula_memory_release(model->empties);
+    naula_memory_release(model->held_ids);
     memset(model, 0, sizeof *model);
 }
 
@@ -305,6 +306,42 @@ static void record_unread_place(sync_model *model, const char *code, const naula
     char *text = naula_place_text(place);
     record_unread(model, code, text == NULL ? "(home)" : text, refusal);
     naula_memory_release(text);
+}
+
+static int is_held(const sync_model *model, const naula_id *id) {
+    for (size_t index = 0; id->kind == NAULA_ID_GIT && index < model->held_id_count; index++) {
+        if (strcmp(model->held_ids[index], id->commit) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/** Holds a contested id: it is named now, laid out by no repo, and the run refuses once the rest is laid out. */
+static naula_status hold_contested(sync_model *model, const naula_id *id, const char *what,
+                                   const naula_refusal *refusal) {
+    fprintf(stderr, "naula: held %s: %s: %s\n", what, refusal->code, refusal->detail);
+    if (model->held_id_count == 0) {
+        model->first_held = *refusal;
+    }
+    if (is_held(model, id)) {
+        return NAULA_OK;
+    }
+    char(*grown)[65] = naula_memory_reallocate(model->held_ids, (model->held_id_count + 1) * sizeof *grown);
+    if (grown == NULL) {
+        return NAULA_OUT_OF_MEMORY;
+    }
+    model->held_ids = grown;
+    snprintf(model->held_ids[model->held_id_count++], sizeof model->held_ids[0], "%s", id->commit);
+    return NAULA_OK;
+}
+
+static naula_status hold_contested_place(sync_model *model, const naula_id *id, const naula_place *place,
+                                         const naula_refusal *refusal) {
+    char *text = naula_place_text(place);
+    naula_status status = hold_contested(model, id, text == NULL ? "(home)" : text, refusal);
+    naula_memory_release(text);
+    return status;
 }
 
 /** The repo.json the listed home holds on its working branch; `*file` stays empty for an unadopted repo. */
@@ -666,6 +703,11 @@ static naula_status confirm_listed(cli_context *context, sync_model *model, sync
     }
     naula_memory_release(id_text);
     repo->resolved = status == NAULA_OK;
+    if (status == NAULA_REFUSED && strcmp(confirmed.code, "id-contested") == 0) {
+        *skipped = 1;
+        cli_print_verdicts(&repo->resolution);
+        return hold_contested_place(model, &repo->layout.id, &repo->place, &confirmed);
+    }
     if (status == NAULA_REFUSED || status == NAULA_NOT_FOUND) {
         const naula_verdict *copy = copy_verdict(repo);
         *skipped = 1;
@@ -795,11 +837,11 @@ static naula_status refuse_contested(sync_model *model, size_t first, size_t sec
     naula_status status = places[0] == NULL || places[1] == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
     if (status == NAULA_OK) {
         naula_refusal refusal = cli_fresh_refusal();
-        naula_refuse(&refusal, "id-contested", "adopt the repo that is ours, or remove the other",
+        naula_refuse(&refusal, "id-contested", "adopt the repo that is ours, or delete the other",
                      "%s and %s carry the id git:%s in two accounts of one org and neither states a repo file custody "
                      "could judge, so neither is cloned",
                      places[0], places[1], model->repos[first].layout.id.commit);
-        record_unread(model, "id-contested", places[0], &refusal);
+        status = hold_contested(model, &model->repos[first].layout.id, places[0], &refusal);
     }
     naula_memory_release(places[0]);
     naula_memory_release(places[1]);
@@ -1242,15 +1284,56 @@ static naula_status judge_contested_ids(sync_model *model) {
         }
         naula_refusal refusal = cli_fresh_refusal();
         naula_refuse(&refusal, "id-contested",
-                     "remove or rename the repo.json of the repo that is not ours, or release the account holding it",
+                     "delete or rename the repo.json of the repo that is not ours, or release the account holding it",
                      "%s at %s and %s at %s carry the id git:%s, and naula linked %s to its checkout",
                      first->name == NULL ? "(repo)" : first->name, first->place,
                      carriers[other].name == NULL ? "(repo)" : carriers[other].name, carriers[other].place,
                      first->id->commit, link->path);
-        record_unread(model, "id-contested", first->place, &refusal);
+        status = hold_contested(model, first->id, first->place, &refusal);
     }
     release_carriers(carriers, count);
     return status;
+}
+
+/**
+ * Takes every repo and copy of a held id out of the run and keeps every link to its checkout: the plan never removes a
+ * link it counts as made by someone else, so the contested id's links and checkout stay exactly as they are.
+ */
+static void drop_held(sync_model *model) {
+    size_t index = 0;
+    while (index < model->repo_count) {
+        if (is_held(model, &model->repos[index].layout.id)) {
+            remove_repo(model, index);
+        } else {
+            index++;
+        }
+    }
+    index = 0;
+    while (index < model->copy_count) {
+        if (is_held(model, &model->copies[index].id)) {
+            naula_id_release(&model->copies[index].id);
+            naula_memory_release(model->copies[index].place);
+            naula_memory_release(model->copies[index].name);
+            memmove(&model->copies[index], &model->copies[index + 1],
+                    (model->copy_count - index - 1) * sizeof *model->copies);
+            model->copy_count--;
+        } else {
+            index++;
+        }
+    }
+    for (size_t link = 0; link < model->links.count; link++) {
+        naula_layout_link *each = &model->links.links[link];
+        for (size_t held = 0; each->target != NULL && held < model->held_id_count; held++) {
+            naula_id id;
+            memset(&id, 0, sizeof id);
+            id.size = sizeof id;
+            id.kind = NAULA_ID_GIT;
+            snprintf(id.commit, sizeof id.commit, "%s", model->held_ids[held]);
+            if (is_checkout_of(each->target, &id)) {
+                each->made_by_naula = 0;
+            }
+        }
+    }
 }
 
 static naula_status place_checkouts(sync_model *model) {
@@ -1296,9 +1379,13 @@ naula_status sync_gather(cli_context *context, const sync_request *request, sync
         }
     }
     if (status == NAULA_OK) {
+        drop_held(model);
         judge_copies(model);
         judge_empties(model);
         status = judge_contested_ids(model);
+    }
+    if (status == NAULA_OK) {
+        drop_held(model);
     }
     if (status == NAULA_OK) {
         status = place_checkouts(model);

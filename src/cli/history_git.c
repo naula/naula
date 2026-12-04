@@ -594,6 +594,20 @@ static naula_status history_commit(void *context, const naula_place *place, cons
     return status;
 }
 
+static naula_status history_root(void *context, const naula_place *place, const char *ref, char root[65],
+                                 naula_refusal *refusal) {
+    cli_history *history = context;
+    fetched_home *home = NULL;
+    char *revision = NULL;
+    root[0] = '\0';
+    naula_status status = home_revision(history, place, ref, &home, &revision, refusal);
+    if (status == NAULA_OK) {
+        status = naula_git_first_parent_root(history->scratch[home->format], revision, root, refusal);
+    }
+    naula_memory_release(revision);
+    return status;
+}
+
 static naula_status history_read_file(void *context, const naula_place *place, const char *commit, const char *path,
                                       uint8_t **bytes, size_t *length, naula_refusal *refusal) {
     cli_history *history = context;
@@ -768,6 +782,7 @@ naula_status cli_history_open(const char *cache_directory, naula_providers *prov
     history->reader.contains = history_contains;
     history->reader.commit = history_commit;
     history->reader.read_file = history_read_file;
+    history->reader.root = history_root;
     *opened = history;
     return NAULA_OK;
 }

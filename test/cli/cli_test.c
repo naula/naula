@@ -1694,6 +1694,113 @@ static void sync_moves_nothing_when_our_repo_beside_a_fork_of_its_name_is_made_a
     expect_checkout_where_it_was(root, "the tool keeps its checkout");
 }
 
+static void expect_tool_held(const char *root, const char *before, const char *label) {
+    char after[1100];
+    expect_exit(naula("sync", "--root", root, NULL), 1, label);
+    expect_output("id-contested", 1, "the contested id is named");
+    expect_output("repos-unread", 0, "the rest of the root is read");
+    expect_output("unlink ", 0, "no link is removed");
+    tool_link_target(root, after, sizeof after);
+    check_text(after, before, "the tool keeps its link");
+    expect_checkout_where_it_was(root, "the tool keeps its checkout");
+}
+
+/**
+ * The live proof's C (records/2026-12-04-naula-live-proof.md, finding 2): a second repo of alpha serving the tool's
+ * history. The tool's version renames it, so a run that laid it out would move its link: sync holds the tool's id
+ * alone, its link and checkout as they are, and lays out the rest of the root in the same run.
+ */
+static void sync_holds_an_id_two_repos_of_one_account_serve_and_lays_out_the_rest(void) {
+    start_case();
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    char root[1024];
+    char before[1100];
+    make_orgs(alpha, beta_app, gamma);
+    init_root(root);
+    tool_link_target(root, before, sizeof before);
+    char renamed[TEXT_SIZE];
+    app_file(renamed, "tool-two", "alpha", ",\"topics\":[\"tools\"]");
+    commit_file("alpha-tool", "repo.json", renamed);
+    bare_clone("alpha-tool", "alpha-tool-copy.git");
+    serve(103, "alpha", "tool-copy", "alpha-tool-copy.git", NULL);
+    char widget[TEXT_SIZE];
+    app_file(widget, "widget", "alpha", ",\"topics\":[\"tools\"]");
+    const char *files[] = {"repo.json", widget, NULL};
+    make_repo("alpha-widget", files);
+    serve(104, "alpha", "widget", "alpha-widget", NULL);
+    expect_tool_held(root, before, "a second repo of alpha serving the tool's id");
+    expect_path(root, "tools/widget", 1, "the rest of the root is laid out in that run");
+    expect_absent(root, "tools/tool-two", "the held tool is never relinked by its new name");
+    expect_tool_held(root, before, "a second sync while the id stays contested");
+    expect_absent(root, "tools/tool-two", "still not relinked");
+}
+
+static void delete_on_the_forge(unsigned number) {
+    for (size_t index = 0; index < here.repo_count; index++) {
+        if (here.repos[index].number == number) {
+            memmove(&here.repos[index], &here.repos[index + 1], (here.repo_count - index - 1) * sizeof here.repos[0]);
+            here.repo_count--;
+            return;
+        }
+    }
+}
+
+/**
+ * The live proof's last sync (records/2026-12-04-naula-live-proof.md): a repo deleted on its host leaves a checkout
+ * that may hold the only copy of its work. It is kept and noted every run, and no run fails for it.
+ */
+/** A root holding alpha whose tool was then deleted on the forge; `checkout` is the tool's checkout below the root. */
+static void delete_the_laid_out_tool(char *root, char *checkout) {
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    char tool[1024];
+    char tool_root[65];
+    make_orgs(alpha, beta_app, gamma);
+    init_root(root);
+    path_in(tool, "alpha-tool");
+    root_commit(tool, tool_root);
+    checkout_of(tool_root, checkout, NULL);
+    delete_on_the_forge(102);
+}
+
+static void sync_keeps_the_checkout_of_a_deleted_repo_and_passes(void) {
+    start_case();
+    char root[1024];
+    char checkout[128];
+    delete_the_laid_out_tool(root, checkout);
+    here.environment[0] = "NAULA_TEST_FORGE_TOKEN=fixture";
+    for (int run = 0; run < 2; run++) {
+        expect_exit(naula("sync", "--root", root, NULL), 0, run == 0 ? "a sync after the tool was deleted" : "again");
+        expect_output("note orphaned-checkout", 1, "the kept checkout is noted");
+        expect_output("if the repo was deleted on purpose, copy what you need", 1, "the note names the fix");
+        expect_output("no-home-found", 0, "never a refusal");
+        expect_path(root, checkout, 0, "the checkout is kept");
+    }
+}
+
+/**
+ * A 404 is also what a token that lost access answers (the review of 17h): a missing repo whose account was not listed
+ * with a credential, or could not be listed, stays the failure it was and is never called deleted.
+ */
+static void sync_fails_for_a_missing_repo_its_account_does_not_confirm_gone(void) {
+    start_case();
+    char root[1024];
+    char checkout[128];
+    delete_the_laid_out_tool(root, checkout);
+    expect_exit(naula("sync", "--root", root, NULL), 1, "no credential lists the account");
+    expect_output("no-home-found", 1, "the failure it was");
+    expect_output("orphaned-checkout", 0, "never called deleted");
+    here.environment[0] = "NAULA_TEST_FORGE_TOKEN=fixture";
+    here.environment[1] = "NAULA_TEST_LIST_FAILS_AT=1";
+    expect_exit(naula("sync", "--root", root, NULL), 1, "the account's listing fails");
+    expect_output("no-home-found", 1, "the failure it was");
+    expect_output("orphaned-checkout", 0, "never called deleted");
+    expect_path(root, checkout, 0, "the checkout is kept");
+}
+
 /** `app` of alpha, mirrored as a bare clone in account `mirror`, laid out in a root that holds alpha. */
 static void make_app_with_mirror(char *root) {
     make_alpha_docs(NULL);
@@ -1807,6 +1914,38 @@ static void resolve_prints_tip_and_admitted_as_json(void) {
     expect_output("start first-contact", 1, "no record of the mirror's at, and none it grew from");
     expect_exit(naula("resolve", id, "--at", "forge:501", "--at", "forge:502", NULL), 0, "resolve from both");
     expect_output("start lineage", 1, "an at that grew from the app's record starts at its lineage");
+}
+
+/**
+ * The live proof's finding 4 (records/2026-12-04-naula-live-proof.md): a repo that merged a second root is a home of
+ * its first-parent root's id alone, at first contact too (spec 5.3).
+ */
+static void first_contact_takes_the_id_as_the_first_parent_root(void) {
+    start_case();
+    char file[TEXT_SIZE];
+    char roots[1024];
+    char merged[1024];
+    char own_root[65];
+    char merged_root[65];
+    char id[80];
+    homes_file(file, "roots", "alpha", NULL, NULL);
+    const char *files[] = {"repo.json", file, NULL};
+    make_repo("roots", files);
+    path_in(roots, "roots");
+    root_commit(roots, own_root);
+    const char *other[] = {"other.txt", "a history merged in\n", NULL};
+    make_repo("merged", other);
+    path_in(merged, "merged");
+    root_commit(merged, merged_root);
+    git(roots, "fetch", "--quiet", merged, "main", NULL);
+    git(roots, "merge", "--quiet", "--allow-unrelated-histories", "-m", "merge a second root", "FETCH_HEAD", NULL);
+    serve(601, "alpha", "roots", "roots", NULL);
+    snprintf(id, sizeof id, "git:%s", merged_root);
+    expect_exit(naula("resolve", id, "--at", "forge:601", NULL), 1, "the id of the history merged in");
+    expect_output("not-in-history", 1, "a home whose first-parent root differs is no home of that id");
+    snprintf(id, sizeof id, "git:%s", own_root);
+    expect_exit(naula("resolve", id, "--at", "forge:601", NULL), 0, "the repo's own id");
+    expect_output("admitted", 1, "its home is admitted");
 }
 
 static void rename_is_refused_before_push_when_a_home_has_the_name(void) {
@@ -2415,6 +2554,40 @@ static void new_creates_every_home_and_the_link(void) {
     }
     expect_exit(naula("new", "alpha", "widget", "--root", root, NULL), 1, "the name is taken now");
     expect_output("name-taken", 1, "a second new refuses");
+}
+
+/** A root holding alpha, whose org states `visibility` as `visibility`. */
+static void make_alpha_of_visibility(const char *visibility, char *root) {
+    char file[TEXT_SIZE];
+    char org[512];
+    snprintf(org, sizeof org,
+             ",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\",\"account\":\"alpha\"}],"
+             "\"rules\":\"RULES.md\",\"visibility\":\"%s\"}",
+             visibility);
+    homes_file(file, "docs", "alpha", NULL, org);
+    const char *files[] = {"repo.json", file, "RULES.md", "alpha rules\n", NULL};
+    make_repo("alpha-docs", files);
+    serve(101, "alpha", "docs", "alpha-docs", NULL);
+    init_root(root);
+}
+
+/**
+ * The live proof's finding 0 (records/2026-12-04-naula-live-proof.md): `--private` makes a private repo in a public
+ * org, and no option widens a repo past what its org makes it.
+ */
+static void new_makes_a_private_repo_in_a_public_org_and_nothing_widens(void) {
+    start_case();
+    char root[1024];
+    make_alpha_of_visibility("public", root);
+    expect_exit(naula("new", "alpha", "secret", "--private", "--root", root, NULL), 0, "a private repo, public org");
+    read_forge();
+    const forge_repo *secret = find_served(900);
+    CHECK(secret != NULL && secret->is_private);
+    expect_exit(naula("new", "alpha", "open", "--public", "--root", root, NULL), 2, "no option widens");
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync after");
+    read_forge();
+    secret = find_served(900);
+    CHECK(secret != NULL && secret->is_private);
 }
 
 /** The org states public and marks `kit` a resource repo: kit is public on main alone, widget public on both. */
@@ -4558,6 +4731,10 @@ static void a_force_push_adding_an_unheld_home_is_refused(void) {
     expect_output("error name-retired: the naming of alpha", 1, "alpha's naming still applies");
 }
 
+/**
+ * Two repos of one account serving the declaring repo's id contest it (records/2026-12-04-naula-live-proof.md, finding
+ * 2): neither is admitted, so the org cannot be read and check fails closed rather than judge by either.
+ */
 static void a_copy_of_the_declaring_repo_in_its_account_claims_nothing(void) {
     start_case();
     char alpha[65];
@@ -4568,8 +4745,9 @@ static void a_copy_of_the_declaring_repo_in_its_account_claims_nothing(void) {
     char local[1024];
     clone_of("hub", "local", local);
     commit_file("local", "README.md", "a change\n");
-    expect_exit(naula("check", "--home", "forge:102", "--previous", base, "--repo", local, NULL), 0,
+    expect_exit(naula("check", "--home", "forge:102", "--previous", base, "--repo", local, NULL), 1,
                 "a copy of the declaring repo in the org's own account");
+    expect_output("id-contested", 1, "the declaring repo's id is contested");
     expect_output("account-held-twice", 0, "the copy is not admitted at its own place");
 }
 
@@ -7004,6 +7182,12 @@ static const test_entry tests[] = {
     {"an_org_change_beyond_the_move_limit_refuses_before_any_write", an_org_change_beyond_the_move_limit_refuses_before_any_write},
     {"an_org_rename_removes_the_old_folders_generated_rules", an_org_rename_removes_the_old_folders_generated_rules},
     {"an_org_move_reads_the_workflows_of_every_branch_and_tag", an_org_move_reads_the_workflows_of_every_branch_and_tag},
+    {"first_contact_takes_the_id_as_the_first_parent_root", first_contact_takes_the_id_as_the_first_parent_root},
+    {"sync_holds_an_id_two_repos_of_one_account_serve_and_lays_out_the_rest", sync_holds_an_id_two_repos_of_one_account_serve_and_lays_out_the_rest},
+    {"sync_keeps_the_checkout_of_a_deleted_repo_and_passes", sync_keeps_the_checkout_of_a_deleted_repo_and_passes},
+    {"sync_fails_for_a_missing_repo_its_account_does_not_confirm_gone",
+     sync_fails_for_a_missing_repo_its_account_does_not_confirm_gone},
+    {"new_makes_a_private_repo_in_a_public_org_and_nothing_widens", new_makes_a_private_repo_in_a_public_org_and_nothing_widens},
 };
 
 int main(int count, char **values) {

@@ -20,8 +20,15 @@ A C library and command line that lays out, identifies and renames git repos fro
   repository by its number, including `release_index`, the named asset of its latest or tagged release with the address
   that release offers it at. What each host was measured to answer is in `docs/providers.md`.
 - **The resolver** (`naula/resolve.h`, `naula/session.h`, `naula/history.h`): from a dependency's `{ id, at }` to the
-  homes that speak for that id. Trust starts at the numbers `at` holds, never at a name, and the answer is every home
-  linked both ways to the first of them that confirms. The cache keeps one record per normalised `at`, named by its
+  homes that speak for that id. Trust starts at the numbers `at` holds, never at a name, and the answer is the homes
+  custody admits at the true tip. An id is the first-parent root of the tip a home serves, at first contact too: a
+  home whose first-parent root is another, as a repo that merged the id's history in, is `not-in-history`. The
+  command line and the helper ask git for the root in one call; the installer, which reads history one request per
+  commit and cannot afford that walk, trusts a parentless id the tip holds (the first-contact limit). Two numbers of
+  one provider account serving one id are both `id-contested` and the answer is refused: neither is admitted on that
+  ground and custody never follows either to a newer tip. A home whose host name differs from the true version's
+  `name` has its account asked for that name, and another number serving the id there makes both contested; one
+  number whose name changed stays `rename-pending`. The cache keeps one record per normalised `at`, named by its
   full sha256 and stating that `at`, and reads nothing another consumer wrote except, for an `at` with no record yet,
   its lineage: the records that confirmed a place both `at`s name. A record confirms nothing on its own: it refuses a
   number other than the one an account was confirmed at, starts the search only when every place of `at` answered
@@ -112,10 +119,13 @@ A C library and command line that lays out, identifies and renames git repos fro
   of the repo holding its id, is a definite answer and skipped with a warning (`copy-skipped`), unless naula recorded a
   link for it, one carrying its name to a checkout of its id: then it refuses (`copy-linked`), since it may be our own
   repo with a mistake in its homes, whatever other repo holds the id. So a home that forges `disowned-by` against our
-  own repo refuses the whole sync until our repo's homes are fixed: it fails closed, by design. An id two repos of the
-  run carry, laid out or skipped as copies, refuses the whole run (`id-contested`, naming both and the link) when naula
-  recorded a link to that id's checkout, whatever its name, so a fork of our id never takes our checkout or link; with
-  no such link the two are left where they are (`id-collision`), and the plan never removes a recorded link to a
+  own repo refuses the whole sync until our repo's homes are fixed: it fails closed, by design. An `id-contested` id is
+  held, not the whole run: two numbers of one account serving it (the resolver refuses it so), or two repos of the run
+  carrying it, laid out or skipped as copies, when naula recorded a link to its checkout, whatever its name. No repo of
+  a held id is cloned, moved or linked, its links and checkout stay exactly as they are (never unlinked), it is named
+  on standard error with both places, every other repo of the root is laid out as usual, and the run then refuses with
+  `id-contested`, so a fork or copy of our id never takes our checkout or link. With no such link two repos of one id
+  in different accounts are left where they are (`id-collision`), and the plan never removes a recorded link to a
   checkout two repos' ids name. An
   empty repo with no branch is unadopted, a note, unless naula linked a repo of its name to a checkout no repo of the
   run holds: then it refuses (`empty-linked`) rather than remove that link. From the first write on, the run holds the
@@ -160,7 +170,12 @@ A C library and command line that lays out, identifies and renames git repos fro
   anchor hashing the homes the checkout's own `repo.json` history listed, so a fork's checkout never shares it; a hint
   is trusted only once the host confirms it again, and serves the file only for an account that history listed and
   a run may write to (`serving-unproven` otherwise). A host's refusal is reported and the sync answers `reconcile-incomplete` after laying
-  out. An accepted org change moves repos between accounts by pairing, per provider and host, each account entry the
+  out. A checkout no home holds any more is kept, since it may hold the only copy of its work, and naula never
+  deletes it. Only when every place its `naula-at` names is a number its account, listed with the credential in use
+  (the accounts its `repo.json` states, else the root's held ones), no longer holds is it noted once a run as
+  `orphaned-checkout` with its folder and the fix (if the repo was deleted on purpose, copy what you need, then delete
+  the folder), and the run does not fail for it. A 404 is also what a token that lost access answers, so an account
+  that cannot be listed, an anonymous listing or an unknown provider leaves it `no-home-found`, which fails the run. An accepted org change moves repos between accounts by pairing, per provider and host, each account entry the
   tip lists and the applied state does not with the applied entry the tip no longer lists, in order: so a renamed
   second account moves its repos like a renamed first one, an account only added moves nothing, and a new first
   account with the old one kept as a second entry moves nothing either, the old account staying held where it is. When several account entries change at once they pair by that order, and each account a
@@ -171,12 +186,14 @@ A C library and command line that lays out, identifies and renames git repos fro
   `sync` skip it with the `copy-skipped` warning while the repo keeps its link and checkout, never `copy-linked` or
   `id-contested`, and `repos` lists it under that repo's `copies` with its verdict, never as one of its homes. Two of
   one id in the same account keep the rules above.
-- **`new`, `adopt`, `add`, `retire`**: `new <org> <name> [--project p]` gives the repo the homes of its org's declaring
+- **`new`, `adopt`, `add`, `retire`**: `new <org> <name> [--project p] [--private]` gives the repo the homes of its org's declaring
   repo (those its file states, else those its org's placements give it), writing them in the new file only where they
   differ from what the org's placements give, creates only in an account one of that repo's confirmed homes is under or one `--accept-home` names
   (`home-unaccepted`), refuses a name any of them holds before creating anything, makes the first commit (the `repo.json` alone, its
   hash the id) without a working tree, creates and fills every home, and clones and links it. A home is created
-  as the org's `visibility` says (the repo's own `settings.visibility` first, private when neither states one), with
+  private with `--private`, whatever the org says, else as the org's `visibility` says (the repo's own
+  `settings.visibility` first, private when neither states one); no option widens it, so a private org's repo is never
+  made public by `new`. Each home gets
   `main` alone for a repo the org lists in `resources` and `main` and `development` otherwise. `adopt` writes format 2
   in place and commits nothing: `name` from the host that serves it, `homes` from format 1 `hosts` or else from the remotes
   by account, each forge-number dependency as `{ id, at }` with the id derived from that repo's own history and its
@@ -272,7 +289,13 @@ A C library and command line that lays out, identifies and renames git repos fro
   `HEAD` or a name under `refs/` that `git check-ref-format` takes is refused (`ref-name-invalid`) before any git sees
   it, and every url naula hands git comes after `--end-of-options` or `--`.
   Before a push of the working branch (`development` where the home serving the true tip has one or is given one, else its default
-  branch) it refuses a rebase or replacement across the root (`id-changed`, the fork exception allowed) and a new
+  branch) it refuses a rebase or replacement across the root (`id-changed`, the fork exception allowed), every rule
+  `naula check` applies to a change of `repo.json`, judged by check's own code against the tip it replaces and refused
+  with check's code and line: a deletion (`repo-file-deleted`), a file that does not parse, a rename changing the
+  import name (`import-name-would-change`) and, only where the root above the checkout holds the account serving the
+  repo, the naming rules of the org holding that account on a rename (`name-abbreviation`, `name-retired` and the
+  rest), the org read from the hosts as check reads it; elsewhere, or when that org cannot be read, the naming is left
+  to `naula check` in CI. It also refuses a new
   `name` another repo holds under a home's account (`name-taken`, or `name-unverifiable` for a host that cannot be
   heard), sending nothing; git is told each ref's result once one admitted home has it. Then it reconciles as `naula sync`
   does, with the root's held accounts and the accounts kept as accepted, accepting none itself: a home that needs

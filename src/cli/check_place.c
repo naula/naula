@@ -592,18 +592,25 @@ void check_read_orgs(check_run *run, cli_context *context) {
 }
 
 /** A deletion of repo.json under any id: refused where the base, the replaced tip or any ancestor carries one. */
-void check_missing_file(check_run *run) {
-    const char *why = NULL;
-    if (run->has_base_file) {
-        why = "its base carries one";
-    } else if (run->replaced[0] != '\0' && check_git_ever_adopted(run->repository, run->replaced)) {
-        why = "the previous tip it replaces carries one";
-    } else if (check_git_ever_adopted(run->repository, "HEAD")) {
-        why = "a commit the change reaches carries one";
+const char *check_deletion_reason(const char *repository, int base_has_file, const char *replaced, const char *tip) {
+    if (base_has_file) {
+        return "its base carries one";
     }
+    if (replaced != NULL && replaced[0] != '\0' && check_git_ever_adopted(repository, replaced)) {
+        return "the previous tip it replaces carries one";
+    }
+    return check_git_ever_adopted(repository, tip) ? "a commit the change reaches carries one" : NULL;
+}
+
+void check_file_deleted(check_findings *findings, const char *why) {
+    check_add(findings, CHECK_ERROR, "repo-file-deleted", "keep the repo's repo.json",
+              "the change has no repo.json, and %s, so deleting it would shed every rule", why);
+}
+
+void check_missing_file(check_run *run) {
+    const char *why = check_deletion_reason(run->repository, run->has_base_file, run->replaced, "HEAD");
     if (why != NULL) {
-        check_add(&run->findings, CHECK_ERROR, "repo-file-deleted", "keep the repo's repo.json",
-                  "the change has no repo.json, and %s, so deleting it would shed every rule", why);
+        check_file_deleted(&run->findings, why);
         return;
     }
     for (size_t index = 0; index < run->naming.count; index++) {

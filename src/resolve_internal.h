@@ -121,6 +121,7 @@ typedef struct resolver {
     naula_trust_start start;
     size_t walk_steps;
     admitted_set admitted;
+    int contested;
 } resolver;
 
 /** The most commits one run walks, whatever homes answer; past it a walk answers `unverifiable`. */
@@ -230,6 +231,19 @@ naula_status naula_custody_start(resolver *subject, const char *trusted);
 
 /** Follows custody from the true tip until no admitted home serves anything newer. */
 naula_status naula_custody_walk(resolver *subject, naula_refusal *refusal);
+
+/**
+ * Settles `id-contested` every known home that shares its provider account with another known home of a different
+ * number while both serve the id: one account never holds two repos of one id (spec 5.3), so neither is admitted on
+ * that ground and custody follows neither. Sets `contested`.
+ */
+naula_status naula_custody_settle_contested(resolver *subject);
+
+/**
+ * Asks the account of every admitted home whose host name differs from `file`'s name for a repo by that name: one of
+ * another number serving the id is the repo itself beside a copy, never a rename pending, and both are contested.
+ */
+naula_status naula_custody_find_named_sibling(resolver *subject, const naula_repo_file *file);
 
 /** Sets every known home's verdict against the true tip, whose version is `file` (NULL when none was read). */
 naula_status naula_custody_classify(resolver *subject, const naula_repo_file *file);
