@@ -20,7 +20,10 @@ extern "C" {
  * is no development branch; a commit the home does not hold may answer that or `contained` 0, and a file a commit does
  * not hold answers REFUSED `missing_file_or_ref`. NAULA_NOT_FOUND is answered only for a home that is gone; a reader
  * that cannot read a kind of home refuses it, which custody reports as `unverifiable`. Bytes are released with
- * naula_memory_release. First shape ends at `read_file`.
+ * naula_memory_release. `root`, read only when `size` covers it and it is set, answers the root commit `ref` reaches by
+ * first parents, so a reader that holds the history whole can say what id a tip is of in one call; without it custody
+ * cannot afford that walk at first contact and trusts a parentless id the tip holds (spec 5.5). First shape ends at
+ * `read_file`.
  */
 typedef struct naula_history {
     uint32_t size;
@@ -31,6 +34,8 @@ typedef struct naula_history {
                            naula_refusal *refusal);
     naula_status (*read_file)(void *context, const naula_place *home, const char *commit, const char *path,
                               uint8_t **bytes, size_t *length, naula_refusal *refusal);
+    naula_status (*root)(void *context, const naula_place *home, const char *ref, char root[65],
+                         naula_refusal *refusal);
 } naula_history;
 
 #ifdef __cplusplus

@@ -1809,6 +1809,38 @@ static void resolve_prints_tip_and_admitted_as_json(void) {
     expect_output("start lineage", 1, "an at that grew from the app's record starts at its lineage");
 }
 
+/**
+ * The live proof's finding 4 (records/2026-12-04-naula-live-proof.md): a repo that merged a second root is a home of
+ * its first-parent root's id alone, at first contact too (spec 5.3).
+ */
+static void first_contact_takes_the_id_as_the_first_parent_root(void) {
+    start_case();
+    char file[TEXT_SIZE];
+    char roots[1024];
+    char merged[1024];
+    char own_root[65];
+    char merged_root[65];
+    char id[80];
+    homes_file(file, "roots", "alpha", NULL, NULL);
+    const char *files[] = {"repo.json", file, NULL};
+    make_repo("roots", files);
+    path_in(roots, "roots");
+    root_commit(roots, own_root);
+    const char *other[] = {"other.txt", "a history merged in\n", NULL};
+    make_repo("merged", other);
+    path_in(merged, "merged");
+    root_commit(merged, merged_root);
+    git(roots, "fetch", "--quiet", merged, "main", NULL);
+    git(roots, "merge", "--quiet", "--allow-unrelated-histories", "-m", "merge a second root", "FETCH_HEAD", NULL);
+    serve(601, "alpha", "roots", "roots", NULL);
+    snprintf(id, sizeof id, "git:%s", merged_root);
+    expect_exit(naula("resolve", id, "--at", "forge:601", NULL), 1, "the id of the history merged in");
+    expect_output("not-in-history", 1, "a home whose first-parent root differs is no home of that id");
+    snprintf(id, sizeof id, "git:%s", own_root);
+    expect_exit(naula("resolve", id, "--at", "forge:601", NULL), 0, "the repo's own id");
+    expect_output("admitted", 1, "its home is admitted");
+}
+
 static void rename_is_refused_before_push_when_a_home_has_the_name(void) {
     start_case();
     char root[1024];
@@ -7004,6 +7036,7 @@ static const test_entry tests[] = {
     {"an_org_change_beyond_the_move_limit_refuses_before_any_write", an_org_change_beyond_the_move_limit_refuses_before_any_write},
     {"an_org_rename_removes_the_old_folders_generated_rules", an_org_rename_removes_the_old_folders_generated_rules},
     {"an_org_move_reads_the_workflows_of_every_branch_and_tag", an_org_move_reads_the_workflows_of_every_branch_and_tag},
+    {"first_contact_takes_the_id_as_the_first_parent_root", first_contact_takes_the_id_as_the_first_parent_root},
 };
 
 int main(int count, char **values) {

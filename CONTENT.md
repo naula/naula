@@ -20,8 +20,11 @@ A C library and command line that lays out, identifies and renames git repos fro
   repository by its number, including `release_index`, the named asset of its latest or tagged release with the address
   that release offers it at. What each host was measured to answer is in `docs/providers.md`.
 - **The resolver** (`naula/resolve.h`, `naula/session.h`, `naula/history.h`): from a dependency's `{ id, at }` to the
-  homes that speak for that id. Trust starts at the numbers `at` holds, never at a name, and the answer is every home
-  linked both ways to the first of them that confirms. The cache keeps one record per normalised `at`, named by its
+  homes that speak for that id. Trust starts at the numbers `at` holds, never at a name, and the answer is the homes
+  custody admits at the true tip. An id is the first-parent root of the tip a home serves, at first contact too: a
+  home whose first-parent root is another, as a repo that merged the id's history in, is `not-in-history`. The
+  command line and the helper ask git for the root in one call; the installer, which reads history one request per
+  commit and cannot afford that walk, trusts a parentless id the tip holds (the first-contact limit). The cache keeps one record per normalised `at`, named by its
   full sha256 and stating that `at`, and reads nothing another consumer wrote except, for an `at` with no record yet,
   its lineage: the records that confirmed a place both `at`s name. A record confirms nothing on its own: it refuses a
   number other than the one an account was confirmed at, starts the search only when every place of `at` answered
