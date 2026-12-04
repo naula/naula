@@ -1185,6 +1185,53 @@ unsigned long disk_process_id(void) {
     return (unsigned long)GetCurrentProcessId();
 }
 
+struct disk_lock {
+    HANDLE file;
+};
+
+naula_status disk_lock_try(const char *root, const char *below, int *busy, disk_lock **lock, unsigned long *error) {
+    *lock = NULL;
+    *busy = 0;
+    *error = 0;
+    disk_walk walk;
+    HANDLE file = INVALID_HANDLE_VALUE;
+    naula_status status = disk_walk_to_parent(root, below, DISK_FOR_NAULA_FILE, &walk, error);
+    if (status == NAULA_OK) {
+        status = disk_open_at(&walk.opener, walk.parent, walk.name, walk.name_bytes,
+                              GENERIC_READ | GENERIC_WRITE | SYNCHRONIZE, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                              FILE_OPEN_IF, FILE_NON_DIRECTORY_FILE | DISK_OPEN_OPTIONS, &file, error);
+    }
+    disk_walk_release(&walk);
+    if (status != NAULA_OK) {
+        return status;
+    }
+    OVERLAPPED whole;
+    memset(&whole, 0, sizeof whole);
+    if (!LockFileEx(file, LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &whole)) {
+        *error = GetLastError();
+        *busy = *error == ERROR_LOCK_VIOLATION;
+        CloseHandle(file);
+        return NAULA_REFUSED;
+    }
+    *lock = naula_memory_allocate(sizeof **lock);
+    if (*lock == NULL) {
+        CloseHandle(file);
+        return NAULA_OUT_OF_MEMORY;
+    }
+    (*lock)->file = file;
+    return NAULA_OK;
+}
+
+void disk_lock_release(disk_lock *lock) {
+    if (lock != NULL) {
+        OVERLAPPED whole;
+        memset(&whole, 0, sizeof whole);
+        UnlockFileEx(lock->file, 0, 1, 0, &whole);
+        CloseHandle(lock->file);
+        naula_memory_release(lock);
+    }
+}
+
 int disk_process_is_alive(unsigned long process_id) {
     HANDLE process = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, (DWORD)process_id);
     if (process == NULL) {

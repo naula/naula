@@ -57,12 +57,39 @@ static const naula_placement *placement_at(const naula_org_declaration *org, siz
     return placements != NULL && index < count ? &placements[index] : NULL;
 }
 
-/** The first entry of `org` on the provider and host `wanted` names: its placement there. */
-static int first_entry(const naula_org_declaration *org, const naula_home *wanted, size_t *found) {
+static int is_on_host(const naula_home *account, const naula_home *wanted) {
+    return account->kind == NAULA_HOME_PROVIDER && same_word(account->provider, wanted->provider) &&
+           same_word(account->host, wanted->host);
+}
+
+static int lists_account(const naula_org_declaration *org, const naula_home *wanted) {
     for (size_t index = 0; index < org->account_count; index++) {
-        const naula_home *account = &org->accounts[index];
-        if (account->kind == NAULA_HOME_PROVIDER && same_word(account->provider, wanted->provider) &&
-            same_word(account->host, wanted->host)) {
+        if (is_on_host(&org->accounts[index], wanted) && same_word(org->accounts[index].account, wanted->account)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/** Whether entry `index` of `org` names an account on its provider and host that `other` does not list. */
+static int is_unmatched(const naula_org_declaration *org, size_t index, const naula_org_declaration *other) {
+    return org->accounts[index].kind == NAULA_HOME_PROVIDER && !lists_account(other, &org->accounts[index]);
+}
+
+/** How many unmatched entries of `org` before `index` are on the provider and host entry `index` names. */
+static size_t unmatched_rank(const naula_org_declaration *org, size_t index, const naula_org_declaration *other) {
+    size_t rank = 0;
+    for (size_t earlier = 0; earlier < index; earlier++) {
+        rank += is_unmatched(org, earlier, other) && is_on_host(&org->accounts[earlier], &org->accounts[index]);
+    }
+    return rank;
+}
+
+/** The unmatched entry of `org` that is the `rank`th on the provider and host `wanted` names. */
+static int unmatched_ranked(const naula_org_declaration *org, const naula_org_declaration *other,
+                            const naula_home *wanted, size_t rank, size_t *found) {
+    for (size_t index = 0; index < org->account_count; index++) {
+        if (is_unmatched(org, index, other) && is_on_host(&org->accounts[index], wanted) && rank-- == 0) {
             *found = index;
             return 1;
         }
@@ -89,15 +116,18 @@ static int kind_of(const naula_placement *before, const naula_placement *after) 
                                                                              : NAULA_ORG_MOVE_RENAME;
 }
 
-/** Every placement of `tip` whose account differs from the applied placement on its provider and host is a move. */
+/**
+ * Every account entry of `tip` the applied state does not list moves from the applied entry it replaces: the applied
+ * entry, on the same provider and host, that `tip` no longer lists, taken in order. So the second account of an org
+ * on one host is renamed or transferred like the first, and an account only added moves nothing.
+ */
 static void plan_level(org_moves *planned, const naula_org_declaration *applied, const naula_org_declaration *tip,
                        const char *suborg) {
     for (size_t index = 0; index < tip->account_count; index++) {
         const naula_home *to = &tip->accounts[index];
         size_t before = 0;
-        size_t first = index;
-        if (to->kind != NAULA_HOME_PROVIDER || !first_entry(tip, to, &first) || first != index ||
-            !first_entry(applied, to, &before)) {
+        if (!is_unmatched(tip, index, applied) ||
+            !unmatched_ranked(applied, tip, to, unmatched_rank(tip, index, applied), &before)) {
             continue;
         }
         const naula_home *from = &applied->accounts[before];

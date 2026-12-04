@@ -204,7 +204,10 @@ static int refused_as(const naula_refusal *refusal, const char *code) {
     return strcmp(refusal->code, code) == 0;
 }
 
-/** Settles a failed read: gone is dead, a timeout or an unreachable host is unheard and never dead. */
+/**
+ * Settles a failed read: gone is dead, a timeout or an unreachable host is unheard and never dead, and a refused read
+ * keeps the reader's own fix.
+ */
 static naula_status settle_failure(candidate *subject, naula_status status, const naula_refusal *refusal) {
     if (status == NAULA_OUT_OF_MEMORY) {
         return status;
@@ -219,6 +222,7 @@ static naula_status settle_failure(candidate *subject, naula_status status, cons
     } else {
         subject->reach = REACH_REFUSED;
         naula_candidate_settle(subject, "unverifiable", "%s: %s", refusal->code, refusal->detail);
+        subject->fix = refusal->fix;
     }
     return NAULA_OK;
 }

@@ -29,6 +29,7 @@ struct cli_history {
     naula_history reader;
     naula_providers *providers;
     cli_credentials *credentials;
+    char *folder;
     char *scratch[2];
     int ready[2];
     fetched_home homes[FETCHED_LIMIT];
@@ -141,6 +142,80 @@ static int is_temporary_pack(const char *name) {
     return strncmp(name, "tmp_pack_", 9) == 0 || strncmp(name, "tmp_idx_", 8) == 0;
 }
 
+#define REMOVAL_ATTEMPTS 50
+#define REMOVAL_PAUSE_MILLISECONDS 20
+
+#ifdef NAULA_TEST_HOOKS
+/** NAULA_TEST_TEMPORARY_PACK_HELD fails that many removals of a temporary pack as if a process still held it open. */
+static int is_held_by_test(void) {
+    static unsigned long failed;
+    char *text = cli_environment("NAULA_TEST_TEMPORARY_PACK_HELD");
+    unsigned long wanted = text == NULL ? 0 : strtoul(text, NULL, 10);
+    naula_memory_release(text);
+    if (failed >= wanted) {
+        return 0;
+    }
+    failed++;
+    return 1;
+}
+
+/** NAULA_TEST_PLANT_TEMPORARY_PACK names a temporary pack written once the fetch's snapshot is taken, as git would. */
+static void plant_for_test(const char *packs) {
+    char *name = cli_environment("NAULA_TEST_PLANT_TEMPORARY_PACK");
+    unsigned long error = 0;
+    if (name != NULL) {
+        disk_file_replace(packs, name, (const uint8_t *)"planted", 7, DISK_FOR_PLAN_STEP, &error);
+    }
+    naula_memory_release(name);
+}
+
+/**
+ * NAULA_TEST_CACHE_HOLD_MS keeps the scratch repo locked that long before git runs, as a slow fetch would, and
+ * NAULA_TEST_DIE_HOLDING_CACHE ends the process there, as one killed mid-fetch would, releasing nothing itself.
+ */
+static void linger_for_test(void) {
+    char *text = cli_environment("NAULA_TEST_CACHE_HOLD_MS");
+    unsigned long hold = text == NULL ? 0 : strtoul(text, NULL, 10);
+    naula_memory_release(text);
+    cli_pause_milliseconds((unsigned)hold);
+    char *die = cli_environment("NAULA_TEST_DIE_HOLDING_CACHE");
+    if (die != NULL) {
+        _Exit(70);
+    }
+}
+#else
+static int is_held_by_test(void) {
+    return 0;
+}
+
+static void plant_for_test(const char *packs) {
+    (void)packs;
+}
+
+static void linger_for_test(void) {
+}
+#endif
+
+/** Removes one temporary pack file, trying again a bounded number of times while something still holds it open. */
+static naula_status remove_temporary_pack(const char *packs, const char *name, unsigned long *error) {
+    char *path = cli_join(packs, name);
+    if (path == NULL) {
+        return NAULA_OUT_OF_MEMORY;
+    }
+    naula_status status = NAULA_REFUSED;
+    for (int attempt = 0; attempt < REMOVAL_ATTEMPTS && status == NAULA_REFUSED; attempt++) {
+        if (attempt > 0) {
+            cli_pause_milliseconds(REMOVAL_PAUSE_MILLISECONDS);
+        }
+        status = is_held_by_test() ? NAULA_REFUSED : disk_file_remove(packs, name, DISK_FOR_PLAN_STEP, error);
+        if (status == NAULA_NOT_FOUND || (status == NAULA_REFUSED && !cli_exists(path))) {
+            status = NAULA_OK;
+        }
+    }
+    naula_memory_release(path);
+    return status;
+}
+
 static int is_named_in(char *const *names, size_t count, const char *name) {
     for (size_t index = 0; index < count; index++) {
         if (strcmp(names[index], name) == 0) {
@@ -151,23 +226,98 @@ static int is_named_in(char *const *names, size_t count, const char *name) {
 }
 
 /**
- * Removes the temporary pack files in `packs` that were not there before this fetch began, so a fetch stopped at a
- * limit leaves none of its own behind. One that cannot be removed is left: the refusal already says why the fetch
- * stopped, and git ignores such a file.
+ * Removes the temporary pack files in `packs` that were not there before this fetch began, so a refused fetch leaves
+ * none of its own behind and never touches one another run's fetch into the shared cache is writing. One of its own
+ * still held open past the retries refuses, naming it.
  */
-static void remove_stopped_packs(const char *packs, char *const *before, size_t before_count) {
+static naula_status remove_stopped_packs(const char *packs, char *const *before, size_t before_count,
+                                         naula_refusal *refusal) {
     char **names = NULL;
     size_t count = 0;
     unsigned long error = 0;
     if (disk_names(packs, &names, &count, &error) != NAULA_OK) {
-        return;
+        return NAULA_OK;
     }
-    for (size_t index = 0; index < count; index++) {
+    naula_status status = NAULA_OK;
+    for (size_t index = 0; status == NAULA_OK && index < count; index++) {
         if (is_temporary_pack(names[index]) && !is_named_in(before, before_count, names[index])) {
-            disk_file_remove(packs, names[index], DISK_FOR_PLAN_STEP, &error);
+            status = remove_temporary_pack(packs, names[index], &error);
+            if (status == NAULA_REFUSED) {
+                naula_refuse(refusal, "temporary-pack-held", "close what holds it open, then run again",
+                             "the stopped fetch left %s/%s, which cannot be removed: error %lu", packs, names[index],
+                             error);
+            }
         }
     }
     disk_names_release(names, count);
+    return status;
+}
+
+#define CACHE_WAIT_MILLISECONDS (3u * 60u * 1000u)
+#define CACHE_POLL_MILLISECONDS 100u
+
+static const char *const scratch_lock_names[2] = {"sha1.git.lock", "sha256.git.lock"};
+
+#ifdef NAULA_TEST_HOOKS
+/** NAULA_TEST_CACHE_WAIT_MS shortens how long a fetch waits for another run's lock on the scratch repo. */
+static unsigned cache_wait_milliseconds(void) {
+    char *text = cli_environment("NAULA_TEST_CACHE_WAIT_MS");
+    unsigned long value = text == NULL ? 0 : strtoul(text, NULL, 10);
+    naula_memory_release(text);
+    return value == 0 ? CACHE_WAIT_MILLISECONDS : (unsigned)value;
+}
+#else
+static unsigned cache_wait_milliseconds(void) {
+    return CACHE_WAIT_MILLISECONDS;
+}
+#endif
+
+static naula_status refuse_cache_busy(const char *path, object_format format, unsigned waited,
+                                      naula_refusal *refusal) {
+    static const char *const fixes[2] = {
+        "run again once the other naula holding history/sha1.git.lock in the history cache has finished",
+        "run again once the other naula holding history/sha256.git.lock in the history cache has finished"};
+    naula_refuse(refusal, "cache-busy", fixes[format],
+                 "another naula has held %s, fetching into this history cache, for over %u ms", path, waited);
+    return NAULA_REFUSED;
+}
+
+/**
+ * Locks the scratch repo of `format` for one fetch and its cleanup, waiting a bounded time for another run's lock, so
+ * no run removes or is refused for a pack another run writes.
+ *
+ * @implNote An operating system lock on a file that stays in place, never a file whose presence is the lock: the system
+ * drops it when its holder ends however it ends, so no run ever judges another's lock abandoned and removes it.
+ */
+static naula_status lock_scratch(const cli_history *history, object_format format, disk_lock **lock,
+                                 naula_refusal *refusal) {
+    char *path = cli_join(history->folder, scratch_lock_names[format]);
+    if (path == NULL) {
+        return NAULA_OUT_OF_MEMORY;
+    }
+    unsigned wait = cache_wait_milliseconds();
+    unsigned waited = 0;
+    naula_status status = NAULA_REFUSED;
+    for (;;) {
+        int busy = 0;
+        unsigned long error = 0;
+        status = disk_lock_try(history->folder, scratch_lock_names[format], &busy, lock, &error);
+        if (status == NAULA_REFUSED && !busy) {
+            naula_refuse(refusal, "cache-unwritable", "check the history cache folder is writable",
+                         "cannot lock %s: error %lu", path, error);
+        }
+        if (status != NAULA_REFUSED || !busy) {
+            break;
+        }
+        if (waited >= wait) {
+            status = refuse_cache_busy(path, format, waited, refusal);
+            break;
+        }
+        cli_pause_milliseconds(CACHE_POLL_MILLISECONDS);
+        waited += CACHE_POLL_MILLISECONDS;
+    }
+    naula_memory_release(path);
+    return status;
 }
 
 /**
@@ -178,11 +328,8 @@ static void remove_stopped_packs(const char *packs, char *const *before, size_t 
  * @implNote Custody reads repo.json at every version it walks (spec 5.3), so trees and blobs come too; a commits-only
  * fetch could answer ancestry but not what a version states.
  */
-static naula_status fetch_into(cli_history *history, fetched_home *home, naula_refusal *refusal) {
-    naula_status status = prepare_scratch(history, home->format, refusal);
-    if (status != NAULA_OK) {
-        return status;
-    }
+static naula_status fetch_held(cli_history *history, fetched_home *home, naula_refusal *refusal) {
+    naula_status status = NAULA_OK;
     char refspec[96];
     snprintf(refspec, sizeof refspec, "+refs/heads/*:refs/naula/%s/*", home->space);
     const char *arguments[] = {"-c", "gc.auto=0", "-c", "maintenance.auto=false", "-c", "fetch.unpackLimit=1", "-c",
@@ -200,13 +347,11 @@ static naula_status fetch_into(cli_history *history, fetched_home *home, naula_r
         before = NULL;
         before_count = 0;
     }
+    plant_for_test(budget.packs);
+    linger_for_test();
     naula_run_limits limits = {sizeof limits, history->time_limit, within_budget, &budget};
     naula_run_result result;
     status = naula_git_run_limited(history->scratch[home->format], arguments, NULL, 0, &limits, &result, refusal);
-    if (status != NAULA_OK) {
-        remove_stopped_packs(budget.packs, before, before_count);
-    }
-    disk_names_release(before, before_count);
     if (status == NAULA_OK) {
         int failed = result.exit_code != 0;
         if (failed) {
@@ -221,7 +366,25 @@ static naula_status fetch_into(cli_history *history, fetched_home *home, naula_r
                      "fetching the history of %s took longer than %llu ms", home->url,
                      (unsigned long long)history->time_limit);
     }
+    if (status != NAULA_OK && status != NAULA_OUT_OF_MEMORY) {
+        naula_status removed = remove_stopped_packs(budget.packs, before, before_count, refusal);
+        status = removed == NAULA_OK ? status : removed;
+    }
+    disk_names_release(before, before_count);
     naula_memory_release(budget.packs);
+    return status;
+}
+
+static naula_status fetch_into(cli_history *history, fetched_home *home, naula_refusal *refusal) {
+    disk_lock *lock = NULL;
+    naula_status status = lock_scratch(history, home->format, &lock, refusal);
+    if (status == NAULA_OK) {
+        status = prepare_scratch(history, home->format, refusal);
+    }
+    if (status == NAULA_OK) {
+        status = fetch_held(history, home, refusal);
+    }
+    disk_lock_release(lock);
     return status;
 }
 
@@ -589,13 +752,13 @@ naula_status cli_history_open(const char *cache_directory, naula_providers *prov
     history->time_limit = limit_from("NAULA_FETCH_TIME_LIMIT_MS", FETCH_TIME_LIMIT_MILLISECONDS);
     history->byte_limit = limit_from("NAULA_FETCH_BYTE_LIMIT", FETCH_BYTE_LIMIT);
     char *folder = cli_join(cache_directory, "history");
+    history->folder = folder;
     for (int format = 0; format < 2 && folder != NULL; format++) {
         history->scratch[format] = cli_join(folder, scratch_names[format]);
     }
     naula_status status = folder == NULL || history->scratch[0] == NULL || history->scratch[1] == NULL
                               ? NAULA_OUT_OF_MEMORY
                               : cli_make_folders(folder, refusal);
-    naula_memory_release(folder);
     if (status != NAULA_OK) {
         cli_history_close(history);
         return status;
@@ -627,6 +790,7 @@ void cli_history_close(cli_history *history) {
     for (size_t index = 0; index < history->count; index++) {
         naula_memory_release(history->homes[index].url);
     }
+    naula_memory_release(history->folder);
     naula_memory_release(history->scratch[0]);
     naula_memory_release(history->scratch[1]);
     naula_memory_release(history);

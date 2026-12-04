@@ -45,6 +45,10 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         clone_names_the_folder_by_twelve_hex siblings_refuses_a_link_in_its_own_siblings_folder
         siblings_refuses_a_link_a_dependency_tracks siblings_compares_paths_ignoring_case
         siblings_checks_every_commit_on_its_own_home_before_cloning siblings_stops_a_fetch_past_its_byte_limit
+        siblings_removes_a_held_temporary_pack_of_a_stopped_fetch
+        siblings_keeps_a_temporary_pack_that_was_there_before_the_fetch
+        siblings_waits_for_another_runs_lock_on_the_history_cache siblings_fetches_beside_a_lock_file_no_run_holds
+        siblings_fetches_into_one_cache_one_run_at_a_time
         sync_refuses_while_a_listed_repo_is_unread clone_of_a_refused_repo_writes_nothing
         check_passes_the_adoption_of_an_existing_repo check_refuses_a_shallow_checkout
         check_fails_closed_past_its_finding_limit check_takes_zeros_as_no_previous check_ignores_an_inherited_git_dir
@@ -157,7 +161,13 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         siblings_never_reads_a_replaced_commit_under_siblings
         moving_out_of_shared_keeps_the_rule_for_that_push
         repos_merges_an_orgs_repos_by_id_across_its_accounts
-        repos_leaves_out_an_account_the_org_does_not_hold
+        init_clones_once_a_repo_two_accounts_of_its_org_list
+        init_refuses_a_fork_of_its_id_in_a_second_account_of_its_org
+        init_skips_an_unadopted_fork_in_a_second_account_of_its_org
+        init_skips_an_archived_fork_in_a_second_account_of_its_org
+        init_skips_an_unadopted_fork_whose_account_is_listed_first
+        init_refuses_one_unadopted_id_in_two_accounts_of_its_org
+        repos_lists_a_copy_in_another_account_with_its_verdict repos_leaves_out_an_account_the_org_does_not_hold
         repos_lists_a_private_repo_only_with_a_credential_and_marks_it_not_visible
         repos_finds_an_org_by_name_in_the_root
         init_records_the_laid_out_tip_as_applied_and_prints_it
@@ -199,6 +209,7 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         an_unaccepted_rename_keeps_defaulted_accounts_where_they_are_served
         a_recorded_acceptance_never_covers_an_account_change
         a_stated_account_does_not_follow_the_org_name
+        an_org_change_moves_the_repos_of_its_second_account_on_one_host
         hosts_match_only_when_every_repo_of_the_org_is_served_at_the_tip
         an_org_move_reads_the_workflows_of_a_repo_the_root_never_laid_out
         an_org_move_refuses_while_a_moving_repos_workflows_cannot_be_read

@@ -380,6 +380,22 @@ static naula_status refuse_collecting(const collect_state *state, const char *pr
     return NAULA_REFUSED;
 }
 
+#define GROUP_END_WAIT_MILLISECONDS 10000u
+
+/**
+ * Stops what is left of a stopped run's process group and waits, a bounded time, until none of it remains: a program
+ * git started, as `index-pack` is, outlives git by the time its kill takes, and could still write into what its caller
+ * is about to clean.
+ */
+static void end_stopped_group(pid_t group) {
+    kill(-group, SIGKILL);
+    uint64_t until = now_milliseconds() + GROUP_END_WAIT_MILLISECONDS;
+    struct timespec pause = {0, 5 * 1000 * 1000};
+    while (kill(-group, 0) == 0 && now_milliseconds() < until) {
+        nanosleep(&pause, NULL);
+    }
+}
+
 static naula_status run_started(pid_t child, run_pipe *output, run_pipe *error, run_pipe *report,
                                 const char *const *arguments, const char *directory, const naula_run_limits *limits,
                                 naula_run_result *result, naula_refusal *refusal) {
@@ -406,6 +422,9 @@ static naula_status run_started(pid_t child, run_pipe *output, run_pipe *error, 
     }
     if (!exited && !wait_for(child, &status)) {
         state.lost_child = 1;
+    }
+    if (state.stopped != RUN_NOT_STOPPED) {
+        end_stopped_group(child);
     }
     if (state.out_of_memory || state.lost_child || state.poll_failed || state.stopped != RUN_NOT_STOPPED) {
         run_buffer_discard(&collected_output);
