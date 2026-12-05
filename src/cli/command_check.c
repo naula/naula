@@ -213,7 +213,15 @@ static void weigh_resolution(check_run *run, size_t index, const naula_resolutio
     }
 }
 
-static void check_dependencies(check_run *run, cli_context *context) {
+static check_standard_scope standard_scope(check_run *run, cli_context *context) {
+    size_t implementation_count = 0;
+    naula_repo_file_implementations(&run->file, &implementation_count);
+    int judged = implementation_count > 0 || run->file.dependency_count > 0;
+    check_standard_scope scope = {context, judged && check_on_working_branch(run), &run->findings};
+    return scope;
+}
+
+static void check_dependencies(check_run *run, cli_context *context, const check_standard_scope *scope) {
     int placing = check_naming_needs_dependencies(&run->naming);
     for (size_t index = 0; index < run->file.dependency_count; index++) {
         const naula_dependency *dependency = &run->file.dependencies[index];
@@ -228,7 +236,7 @@ static void check_dependencies(check_run *run, cli_context *context) {
         naula_status status = cli_resolve(context, &dependency->reference, &resolution, &refusal);
         if (status == NAULA_OK) {
             weigh_resolution(run, index, &resolution);
-            check_dependency_standard(run, context, index, &resolution);
+            check_dependency_standard(scope, dependency, index, &resolution);
         } else if (status == NAULA_TIMED_OUT || status == NAULA_UNREACHABLE) {
             check_add(&run->findings, CHECK_WARNING, "dependency-unverifiable", "run the check again once its homes answer",
                       "dependencies[%zu] (%s) could not be heard: %s: %s", index, cli_dependency_label(dependency), refusal.code,
@@ -644,13 +652,14 @@ static void check_homes(check_run *run, cli_context *context) {
     check_identity(run, context);
     check_org_moves(run, context);
     check_derived_homes(run);
-    check_import_name_kept(run);
+    check_file_kept(run);
     if (run->naming.complete) {
         check_members(run, context);
         check_naming_name(&run->naming, &run->file, &run->findings);
     }
-    check_dependencies(run, context);
-    check_implementations(run, context);
+    check_standard_scope scope = standard_scope(run, context);
+    check_dependencies(run, context, &scope);
+    check_implementations(&scope, &run->file);
     check_name_free(run, context);
     check_unique(run, context);
 }

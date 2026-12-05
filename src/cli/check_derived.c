@@ -156,7 +156,8 @@ void check_derived_homes(check_run *run) {
     }
 }
 
-void check_file_change(const naula_repo_file *base, const naula_repo_file *change, check_findings *findings) {
+static void check_import_name_change(const naula_repo_file *base, const naula_repo_file *change,
+                                     check_findings *findings) {
     if (base->name == NULL || change->name == NULL || strcmp(base->name, change->name) == 0) {
         return;
     }
@@ -170,7 +171,12 @@ void check_file_change(const naula_repo_file *base, const naula_repo_file *chang
     check_attach_line(findings, cli_format("\"importName\": \"%s\"", kept));
 }
 
-void check_import_name_kept(check_run *run) {
+void check_file_change(const naula_repo_file *base, const naula_repo_file *change, check_findings *findings) {
+    check_import_name_change(base, change, findings);
+    check_standard_change(base, change, findings);
+}
+
+void check_file_kept(check_run *run) {
     if (run->has_base_file) {
         check_file_change(&run->base_file, &run->file, &run->findings);
     }

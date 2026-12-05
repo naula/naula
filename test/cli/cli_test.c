@@ -266,6 +266,105 @@ static void a_dependency_pinned_behind_its_standard_is_behind(void) {
     expect_output("note standard-behind", 1, "a pin held by a task is a note");
 }
 
+static void behind_is_an_error_on_the_default_branch_of_a_repo_without_development(void) {
+    start_case();
+    char root[65];
+    make_standard(",\"standard\":{\"version\":3,\"oldest\":2}", root);
+    make_implementing_app(root, "2", NULL);
+    char repo[1024];
+    path_in(repo, "app");
+    expect_exit(naula("check", "--repo", repo, "--home", "forge:701", "--ref", "refs/heads/main", NULL), 1,
+                "behind on the default branch of a repo without development fails");
+    expect_output("error standard-behind", 1, "the default branch is the working branch there");
+    git(repo, "branch", "development", NULL);
+    expect_exit(naula("check", "--repo", repo, "--home", "forge:701", "--ref", "refs/heads/main", NULL), 0,
+                "behind on the default branch of a repo with development passes");
+    expect_output("note standard-behind", 1, "the default branch is no working branch beside development");
+}
+
+/** `std` with `standard` written in three versions: none, then 1 with oldest 1, then 3 with oldest 2. */
+static void make_standard_raised_past_its_window(char root[65], char none[65], char first[65]) {
+    make_standard(NULL, root);
+    char standard[1024];
+    path_in(standard, "std");
+    revision(standard, "HEAD", none);
+    char file[TEXT_SIZE];
+    app_file(file, "std", "alpha", ",\"standard\":{\"version\":1,\"oldest\":1}");
+    commit_file("std", "repo.json", file);
+    revision(standard, "HEAD", first);
+    app_file(file, "std", "alpha", ",\"standard\":{\"version\":3,\"oldest\":2}");
+    commit_file("std", "repo.json", file);
+}
+
+static void pin_app_at(const char *root, const char *commit, const char *pinned, int first) {
+    char dependency[512];
+    char pin[64] = "";
+    if (pinned != NULL) {
+        snprintf(pin, sizeof pin, ",\"pinned\":\"%s\"", pinned);
+    }
+    snprintf(dependency, sizeof dependency,
+             ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[\"forge:201\"],\"commit\":\"%s\"%s}]", root, commit, pin);
+    char file[TEXT_SIZE];
+    app_file(file, "app", "alpha", dependency);
+    if (first) {
+        const char *files[] = {"repo.json", file, NULL};
+        make_repo("app", files);
+        serve(701, "alpha", "app", "app", NULL);
+    } else {
+        commit_file("app", "repo.json", file);
+    }
+}
+
+static void a_dependency_pinned_below_oldest_is_unsupported_unless_pinned_by_a_task(void) {
+    start_case();
+    char root[65];
+    char none[65];
+    char first[65];
+    make_standard_raised_past_its_window(root, none, first);
+    pin_app_at(root, first, NULL, 1);
+    expect_exit(check_app_at(FEATURE_REF), 1, "a pin below oldest fails on a feature branch");
+    expect_output("error standard-unsupported", 1, "a pin below oldest is unsupported");
+    expect_output("oldest accepted is 2", 1, "the error names the oldest accepted");
+    pin_app_at(root, first, "S-3", 0);
+    expect_exit(check_app_at(DEVELOPMENT_REF), 0, "a pin below oldest held by a task passes on development");
+    expect_output("note standard-unsupported", 1, "a pin below oldest held by a task is a note");
+    expect_output("S-3", 1, "the note names the task");
+    pin_app_at(root, none, NULL, 0);
+    expect_exit(check_app_at(FEATURE_REF), 0, "a pin stating no standard passes on a feature branch");
+    expect_output("note standard-behind", 1, "a pin stating no standard is behind");
+    expect_output("states no version", 1, "the note says the pin states none");
+}
+
+static int check_standard_since(const char *previous) {
+    char repo[1024];
+    path_in(repo, "std");
+    return naula("check", "--repo", repo, "--previous", previous, "--ref", FEATURE_REF, NULL);
+}
+
+static void lowering_a_standard_is_refused_and_raising_oldest_is_noted(void) {
+    start_case();
+    char root[65];
+    make_standard(",\"standard\":{\"version\":3,\"oldest\":1}", root);
+    char standard[1024];
+    char before[65];
+    path_in(standard, "std");
+    revision(standard, "HEAD", before);
+    char file[TEXT_SIZE];
+    app_file(file, "std", "alpha", ",\"standard\":{\"version\":2,\"oldest\":1}");
+    commit_file("std", "repo.json", file);
+    expect_exit(check_standard_since(before), 1, "lowering the version fails");
+    expect_output("error standard-lowered", 1, "lowering the version is refused");
+    expect_output("from 3 to 2", 1, "the error names both versions");
+    app_file(file, "std", "alpha", ",\"standard\":{\"version\":3,\"oldest\":1}");
+    commit_file("std", "repo.json", file);
+    revision(standard, "HEAD", before);
+    app_file(file, "std", "alpha", ",\"standard\":{\"version\":3,\"oldest\":2}");
+    commit_file("std", "repo.json", file);
+    expect_exit(check_standard_since(before), 0, "raising oldest passes");
+    expect_output("note standard-window-closed", 1, "raising oldest is noted");
+    expect_output("closes the migration window", 1, "the note says it closes the window");
+}
+
 typedef struct proxy_entry {
     const char *repo;
     const char *revision;
@@ -7773,6 +7872,12 @@ static const test_entry tests[] = {
      a_pinned_implementation_behind_is_only_noted_on_development},
     {"an_implementation_outside_its_standard_is_unsupported", an_implementation_outside_its_standard_is_unsupported},
     {"a_dependency_pinned_behind_its_standard_is_behind", a_dependency_pinned_behind_its_standard_is_behind},
+    {"behind_is_an_error_on_the_default_branch_of_a_repo_without_development",
+     behind_is_an_error_on_the_default_branch_of_a_repo_without_development},
+    {"a_dependency_pinned_below_oldest_is_unsupported_unless_pinned_by_a_task",
+     a_dependency_pinned_below_oldest_is_unsupported_unless_pinned_by_a_task},
+    {"lowering_a_standard_is_refused_and_raising_oldest_is_noted",
+     lowering_a_standard_is_refused_and_raising_oldest_is_noted},
     {"siblings_clones_nested_paths", siblings_clones_nested_paths},
     {"siblings_refuses_a_copy", siblings_refuses_a_copy},
     {"sync_is_a_no_op_on_a_laid_out_root", sync_is_a_no_op_on_a_laid_out_root},

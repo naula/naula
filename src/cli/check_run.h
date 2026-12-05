@@ -57,6 +57,8 @@ typedef struct check_run {
     naula_home *derived;
     size_t derived_count;
     check_findings findings;
+    int working_branch_read;
+    int on_working_branch;
 } check_run;
 
 void check_add_refusal(check_findings *findings, naula_status status, const naula_refusal *refusal);
@@ -101,10 +103,11 @@ const naula_home *check_homes_of(const check_run *run, size_t *count);
 void check_derived_homes(check_run *run);
 
 /**
- * A rename keeps the import name (spec 7.1): one that changes the import name, which is `name` where the base leaves
- * `importName` out, is `import-name-would-change`, with the line that keeps it.
+ * check_file_change against the base: a rename keeps the import name (spec 7.1), so one that changes it, which is
+ * `name` where the base leaves `importName` out, is `import-name-would-change` with the line that keeps it; and a
+ * standard's own version never falls (`standard-lowered`).
  */
-void check_import_name_kept(check_run *run);
+void check_file_kept(check_run *run);
 
 /** The id rules of spec 12.3 step 5; `context` NULL judges only what the clone's own history can. */
 void check_identity(check_run *run, cli_context *context);
@@ -113,17 +116,10 @@ void check_identity(check_run *run, cli_context *context);
 const char *check_pushed_branch(const check_run *run);
 
 /**
- * The version standard's rules for every `implements` entry (intisy/docs VERSIONS.md), each judged against the
- * standard its repo's true tip declares: `standard-unsupported` below its `oldest`, above its `version`, or naming a
- * repo that declares none; `standard-behind` below its `version`.
+ * Whether the change was pushed to the repo's working branch, the one custody reads: `development`, or the default
+ * branch where the place serves no `development`. Read from the place when `--home` is known, else from the clone's
+ * own branches and its origin's HEAD; asked once a run.
  */
-void check_implementations(check_run *run, cli_context *context);
-
-/**
- * `standard-behind` for dependency `index`, resolved as `resolution`, when its repo's true tip declares a standard
- * and the repo.json at the pinned commit states a lower version or none.
- */
-void check_dependency_standard(check_run *run, cli_context *context, size_t index,
-                               const naula_resolution *resolution);
+int check_on_working_branch(check_run *run);
 
 #endif
