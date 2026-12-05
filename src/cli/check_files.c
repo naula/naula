@@ -11,7 +11,8 @@
 
 static const char *const build_extensions[] = {".gradle", ".kts", ".ps1", ".sh", ".yml", ".yaml", ".properties",
                                                ".cmake"};
-static const char *const source_extensions[] = {".ts", ".tsx", ".mts", ".js", ".mjs"};
+static const char *const source_extensions[] = {".ts", ".tsx", ".mts", ".js", ".mjs", ".c", ".h",
+                                                ".java", ".rs", ".lua", ".py"};
 static const char *const record_folders[] = {"spec", "specs", "plan", "plans", "archive", "superpowers",
                                              "measurements", "sdd-records"};
 static const char *const record_files[] = {"TASKS.md", "ECOSYSTEM.md", "TRAPS.md"};
@@ -49,6 +50,15 @@ static int is_source_file(const char *path) {
 
 static int is_workflow(const char *path) {
     return strncmp(path, ".github/workflows/", 18) == 0;
+}
+
+/**
+ * Whether a literal in the file executes: a build file, a workflow or source code. Prose never does, Markdown above all,
+ * so it may name a repo by owner and name (spisor rev 336); repo.json names its own homes.
+ */
+static int executes_literals(const char *path) {
+    return strcmp(path, "repo.json") != 0 && !ends_with(path, ".md") &&
+           (is_build_file(path) || is_workflow(path) || is_source_file(path));
 }
 
 static int segment_is_record_folder(const char *segment, size_t length) {
@@ -183,6 +193,76 @@ static int has_root_parent(const char *line, size_t length) {
     return 0;
 }
 
+static int is_name_letter(char letter) {
+    return isalnum((unsigned char)letter) || letter == '_';
+}
+
+/**
+ * The variable a reference ending at `end` (exclusive) names, `${NAME}`, `$(NAME)` or `$NAME`, into `name`; 0 when the
+ * text before `end` is no variable reference.
+ */
+static int variable_before(const char *line, size_t end, char *name, size_t capacity) {
+    if (end == 0) {
+        return 0;
+    }
+    size_t stop = end;
+    size_t start = end;
+    char closing = line[end - 1];
+    if (closing == '}' || closing == ')') {
+        char opening = closing == '}' ? '{' : '(';
+        stop = end - 1;
+        start = stop;
+        while (start > 0 && line[start - 1] != opening) {
+            start--;
+        }
+        if (start < 2 || line[start - 2] != '$') {
+            return 0;
+        }
+    } else {
+        while (start > 0 && is_name_letter(line[start - 1])) {
+            start--;
+        }
+        if (start == stop || start == 0 || line[start - 1] != '$') {
+            return 0;
+        }
+    }
+    snprintf(name, capacity, "%.*s", (int)(stop - start), line + start);
+    return 1;
+}
+
+static int is_one_of(const char *name, const char *const *names, size_t count) {
+    for (size_t index = 0; index < count; index++) {
+        if (strcmp(name, names[index]) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/**
+ * Whether the `..` run at `at` climbs out: after a variable naming the repo's root (`CMAKE_SOURCE_DIR`,
+ * `PROJECT_SOURCE_DIR`) any climb does; after one naming the file's own folder it is judged as a relative path is;
+ * after any other variable it is not judged, since the gate cannot know where that variable points.
+ */
+static int climbs_out_at(const char *line, size_t length, size_t at, size_t depth) {
+    static const char *const roots[] = {"CMAKE_SOURCE_DIR", "PROJECT_SOURCE_DIR"};
+    static const char *const here[] = {"CMAKE_CURRENT_SOURCE_DIR", "CMAKE_CURRENT_LIST_DIR"};
+    size_t count = climb_at(line, length, at);
+    if (count == 0) {
+        return 0;
+    }
+    char name[128];
+    if (at > 0 && is_separator(line[at - 1]) && variable_before(line, at - 1, name, sizeof name)) {
+        if (is_one_of(name, roots, sizeof roots / sizeof roots[0])) {
+            return 1;
+        }
+        if (!is_one_of(name, here, sizeof here / sizeof here[0])) {
+            return 0;
+        }
+    }
+    return count > depth;
+}
+
 static int build_line_climbs(const char *line, size_t length, size_t depth) {
     if (is_comment_line(line, length)) {
         return 0;
@@ -191,7 +271,7 @@ static int build_line_climbs(const char *line, size_t length, size_t depth) {
         return 1;
     }
     for (size_t at = 0; at < length; at++) {
-        if (line[at] == '.' && climb_at(line, length, at) > depth) {
+        if (line[at] == '.' && climbs_out_at(line, length, at, depth)) {
             return 1;
         }
     }
@@ -238,14 +318,42 @@ static int is_held_name(const char *name, size_t length, const char *const *name
     return 0;
 }
 
+static int is_host_letter(char letter) {
+    return isalnum((unsigned char)letter) || letter == '.' || letter == '-';
+}
+
 /**
- * `account/name` at `at`, where `name` is one of `names`, the repos the account's org holds, and nothing but the end of
- * the word follows it: `account/name/...` is a path through a folder, and a name no repo has is a file or a folder.
+ * Whether the `/` just before `at` ends a host, so what follows is a URL's owner and name: a dotted host after
+ * `://`, or a dotted host standing as its own word, as `github.com/` is and `include/` is not.
+ */
+static int follows_a_host(const char *text, size_t at) {
+    size_t end = at - 1;
+    size_t start = end;
+    int dotted = 0;
+    while (start > 0 && is_host_letter(text[start - 1])) {
+        start--;
+        dotted |= text[start] == '.';
+    }
+    if (start == end || !dotted) {
+        return 0;
+    }
+    if (start >= 3 && memcmp(text + start - 3, "://", 3) == 0) {
+        return 1;
+    }
+    return start == 0 || !is_separator(text[start - 1]);
+}
+
+/**
+ * `account/name` at `at`, where `name` is one of `names`, the repos the account's org holds, with no `/` on either side
+ * but one that ends a host: `.../account/name` and `account/name/...` are paths through a folder, while
+ * `github.com/account/name` is a URL's owner and name, `.git` dropped; a name no repo has is a file or a folder.
  */
 static int matches_account(const char *text, size_t length, size_t at, const char *account, size_t *end,
                            const char *const *names, size_t name_count) {
     size_t account_length = strlen(account);
-    if (at + account_length + 1 >= length || (at > 0 && (is_word_or_dot(text[at - 1]) || text[at - 1] == '-'))) {
+    if (at + account_length + 1 >= length ||
+        (at > 0 && (is_word_or_dot(text[at - 1]) || text[at - 1] == '-' ||
+                    (is_separator(text[at - 1]) && !follows_a_host(text, at))))) {
         return 0;
     }
     for (size_t index = 0; index < account_length; index++) {
@@ -264,6 +372,9 @@ static int matches_account(const char *text, size_t length, size_t at, const cha
     int continues = cursor < length && text[cursor] == '/';
     while (cursor > name_start && text[cursor - 1] == '.') {
         cursor--;
+    }
+    if (cursor - name_start > 4 && memcmp(text + cursor - 4, ".git", 4) == 0) {
+        cursor -= 4;
     }
     *end = cursor;
     return cursor > name_start && isalnum((unsigned char)text[name_start]) && !continues &&
@@ -383,7 +494,7 @@ naula_status check_tracked_files(const char *repository, const char *const *acco
         scan.source = is_source_file(path);
         scan.climbs = is_build_file(path) || scan.source;
         scan.depth = depth_of(path);
-        scan.literals = account_count > 0 && name_count > 0 && strcmp(path, "repo.json") != 0 && !is_record(path);
+        scan.literals = account_count > 0 && name_count > 0 && executes_literals(path) && !is_record(path);
         scan.accounts = accounts;
         scan.account_count = account_count;
         scan.names = names;
