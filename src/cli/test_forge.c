@@ -19,7 +19,10 @@
  * "timed_out"?, "contents_forbidden"?, "refuse_rename"?, "refuse_transfer"?, "topics_shown_for_reads"?,
  * "private"? } ], "log"?: [] }`, each served from the local git repository at `path`. Every write it takes is applied
  * to the file and appended to `log`, and a repo it creates is a bare repository beside the file. A run's listing
- * numbered `NAULA_TEST_LIST_FAILS_AT` (from 1) times out.
+ * numbered `NAULA_TEST_LIST_FAILS_AT` (from 1) times out. Every read it answers appends one line `<operation> <subject>`
+ * to the file `NAULA_TEST_FORGE_READS` when that is set, so a test counts what a run asks a host, and while
+ * `NAULA_TEST_FORGE_RATE_LIMITED` is set every read past the number it names is refused `rate_limited`, as a host whose
+ * budget ran out answers; while `NAULA_TEST_FORGE_SPENT_AT` names a number, the first read of that number is refused so.
  * It lets a test drive the naula program end to end with no host, and exists only in a test build.
  */
 static cJSON *forge;
@@ -60,6 +63,32 @@ static const cJSON *by_number(uint64_t number, naula_refusal *refusal, naula_sta
     }
     *status = refuse(refusal, NAULA_NOT_FOUND, "not_found", "no such number");
     return NULL;
+}
+
+/** Counts one read and refuses it while the forge's budget is spent. */
+static naula_status take_read(const char *operation, const char *subject, uint64_t number, naula_refusal *refusal) {
+    char *reads = cli_environment("NAULA_TEST_FORGE_READS");
+    if (reads != NULL) {
+        FILE *file = fopen(reads, "ab");
+        if (file != NULL) {
+            fprintf(file, "%s %s %llu\n", operation, subject == NULL ? "-" : subject, (unsigned long long)number);
+            fclose(file);
+        }
+        naula_memory_release(reads);
+    }
+    static unsigned taken;
+    char *spent = cli_environment("NAULA_TEST_FORGE_RATE_LIMITED");
+    unsigned budget = spent == NULL ? 0 : (unsigned)strtoul(spent, NULL, 10);
+    naula_memory_release(spent);
+    char *spent_at = cli_environment("NAULA_TEST_FORGE_SPENT_AT");
+    int spent_here = spent_at != NULL && number != 0 && strtoull(spent_at, NULL, 10) == number;
+    naula_memory_release(spent_at);
+    if ((spent != NULL && ++taken > budget) || spent_here) {
+        naula_refuse(refusal, "rate_limited", "wait for the host's rate limit to reset, then try again",
+                     "the test forge's request budget is spent; it resets at 2026-12-05T13:00:00Z");
+        return NAULA_REFUSED;
+    }
+    return NAULA_OK;
 }
 
 static char *copy(const char *text) {
@@ -105,6 +134,10 @@ static naula_status forge_describe(void *context, uint32_t *supported, int *anon
 
 static naula_status forge_lookup(void *context, const char *host, uint64_t number, const char *token,
                                  naula_repository *out, naula_refusal *refusal) {
+    naula_status budget = take_read("lookup", NULL, number, refusal);
+    if (budget != NAULA_OK) {
+        return budget;
+    }
     (void)context;
     (void)host;
     (void)token;
@@ -115,6 +148,10 @@ static naula_status forge_lookup(void *context, const char *host, uint64_t numbe
 
 static naula_status forge_find(void *context, const char *host, const char *account, const char *name,
                                const char *token, uint64_t *number, naula_refusal *refusal) {
+    naula_status budget = take_read("find", account, 0, refusal);
+    if (budget != NAULA_OK) {
+        return budget;
+    }
     (void)context;
     (void)host;
     (void)token;
@@ -137,6 +174,10 @@ static naula_status forge_find(void *context, const char *host, const char *acco
 static naula_status forge_read_file(void *context, const char *host, uint64_t number, const char *ref,
                                     const char *path, const char *token, uint8_t **bytes, size_t *length,
                                     naula_refusal *refusal) {
+    naula_status budget = take_read("read_file", path, number, refusal);
+    if (budget != NAULA_OK) {
+        return budget;
+    }
     (void)context;
     (void)host;
     (void)token;
@@ -201,6 +242,10 @@ static naula_status forge_commit(void *context, const char *host, uint64_t numbe
 
 static naula_status forge_list_repos(void *context, const char *host, const char *account, const char *token,
                                      naula_repository **out, size_t *count, naula_refusal *refusal) {
+    naula_status budget = take_read("list_repos", account, 0, refusal);
+    if (budget != NAULA_OK) {
+        return budget;
+    }
     (void)context;
     (void)host;
     *out = NULL;
@@ -443,6 +488,10 @@ static int topics_hidden_now(cJSON *repo) {
 
 static naula_status forge_read_metadata(void *context, const char *host, uint64_t number, const char *token,
                                         naula_metadata *out, naula_refusal *refusal) {
+    naula_status budget = take_read("read_metadata", NULL, number, refusal);
+    if (budget != NAULA_OK) {
+        return budget;
+    }
     (void)context;
     (void)host;
     (void)token;
@@ -531,10 +580,13 @@ static int account_holds_a_repo(const char *account) {
 /** An account the forge's `accounts` lists answers its `role`; any other is owned where it holds a repo, else absent. */
 static naula_status forge_account_role(void *context, const char *host, const char *account, const char *token,
                                        uint32_t *role, naula_refusal *refusal) {
+    naula_status budget = take_read("account_role", account, 0, refusal);
+    if (budget != NAULA_OK) {
+        return budget;
+    }
     (void)context;
     (void)host;
     (void)token;
-    (void)refusal;
     const cJSON *entry = account_entry(account);
     const char *answered = entry == NULL ? NULL : text_of(entry, "role");
     if (entry == NULL) {

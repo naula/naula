@@ -2,6 +2,7 @@
 #define _POSIX_C_SOURCE 200809L
 #endif
 
+#include <ctype.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -408,6 +409,103 @@ naula_status naula_org_applied_record(const char *secrets_place, const char *roo
     return status;
 }
 
+/** Whether `lines` holds only `<sub-org>\t<provider>[@<host>]:<account>` lines, with no blank inside either part. */
+static int are_accepted_lines(const char *lines, size_t length) {
+    size_t start = 0;
+    while (start < length) {
+        const char *line = lines + start;
+        const char *end = memchr(line, '\n', length - start);
+        size_t size = end == NULL ? length - start : (size_t)(end - line);
+        const char *tab = memchr(line, '\t', size);
+        const char *colon = tab == NULL ? NULL : memchr(tab, ':', size - (size_t)(tab - line));
+        if (tab == NULL || tab == line || colon == NULL || colon == tab + 1 || colon + 1 == line + size) {
+            return 0;
+        }
+        for (size_t index = 0; index < size; index++) {
+            if (line + index != tab && (unsigned char)line[index] <= ' ') {
+                return 0;
+            }
+        }
+        start += size + 1;
+    }
+    return 1;
+}
+
+naula_status naula_org_accepted_read(const char *secrets_place, const char *root, const char *declaring_id, char **lines,
+                                     naula_refusal *refusal) {
+    *lines = NULL;
+    if (secrets_place == NULL || root == NULL || !is_declaring_id(declaring_id)) {
+        return refuse_question(refusal, "a secrets place, a root and a git id");
+    }
+    char *below = applied_below(root, declaring_id);
+    char *path = below == NULL ? NULL : join(secrets_place, below);
+    char *file = path == NULL ? NULL : concat(path, ".accepted");
+    naula_memory_release(below);
+    naula_memory_release(path);
+    if (file == NULL) {
+        return NAULA_OUT_OF_MEMORY;
+    }
+    uint8_t *bytes = NULL;
+    size_t length = 0;
+    unsigned long error = 0;
+    naula_status status = disk_file_read(file, &bytes, &length, &error);
+    if (status == NAULA_NOT_FOUND) {
+        naula_memory_release(file);
+        return NAULA_OK;
+    }
+    if (status == NAULA_OK && are_accepted_lines((const char *)bytes, length)) {
+        *lines = naula_memory_allocate(length + 1);
+        status = *lines == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+        if (status == NAULA_OK) {
+            memcpy(*lines, bytes, length);
+            (*lines)[length] = '\0';
+        }
+    } else if (status != NAULA_OUT_OF_MEMORY) {
+        naula_refuse(refusal, "accepted-state-unreadable",
+                     "restore the record, or delete it and accept the sub-org accounts again with naula sync "
+                     "--accept-account",
+                     "the accepted sub-org accounts %s cannot be read", file);
+        status = NAULA_REFUSED;
+    }
+    naula_memory_release(bytes);
+    naula_memory_release(file);
+    return status;
+}
+
+naula_status naula_org_accepted_record(const char *secrets_place, const char *root, const char *declaring_id,
+                                       const char *lines, naula_refusal *refusal) {
+    if (secrets_place == NULL || root == NULL || !is_declaring_id(declaring_id) || lines == NULL ||
+        !are_accepted_lines(lines, strlen(lines))) {
+        return refuse_question(refusal, "a secrets place, a root, a git id and accepted lines");
+    }
+    char *below = applied_below(root, declaring_id);
+    char *file = below == NULL ? NULL : concat(below, ".accepted");
+    char *folder = below == NULL ? NULL : naula_memory_duplicate_text(below);
+    naula_status status = file == NULL || folder == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+    if (status == NAULA_OK) {
+        *strrchr(folder, '/') = '\0';
+        status = make_folder(secrets_place, "applied", refusal);
+    }
+    if (status == NAULA_OK) {
+        status = make_folder(secrets_place, folder, refusal);
+    }
+    if (status == NAULA_OK && lines[0] != '\0') {
+        status = write_secret(secrets_place, file, lines, refusal);
+    } else if (status == NAULA_OK) {
+        unsigned long error = 0;
+        status = disk_file_remove(secrets_place, file, DISK_FOR_NAULA_FILE, &error);
+        status = status == NAULA_NOT_FOUND ? NAULA_OK : status;
+        if (status == NAULA_REFUSED) {
+            naula_refuse(refusal, "secrets-unwritable", "make the secrets place a folder naula may write in",
+                         "cannot remove %s in the secrets place %s", file, secrets_place);
+        }
+    }
+    naula_memory_release(folder);
+    naula_memory_release(file);
+    naula_memory_release(below);
+    return status;
+}
+
 static int is_key_type(const char *type, size_t length) {
     static const char *const prefixes[] = {"ssh-", "ecdsa-sha2-", "sk-ssh-", "sk-ecdsa-sha2-"};
     for (size_t index = 0; index < sizeof prefixes / sizeof prefixes[0]; index++) {
@@ -475,8 +573,8 @@ static naula_status add_signer(text *allowed, const char *line, size_t length, s
     return allowed->failed ? NAULA_OUT_OF_MEMORY : NAULA_OK;
 }
 
-/** Writes the allowed-signers file from the secrets place's `signers`; `keys` 0 is a fully manual root. */
-static naula_status generate_allowed_signers(const char *secrets_place, size_t *keys, naula_refusal *refusal) {
+/** Reads the secrets place's `signers` into allowed-signers lines in `allowed`; `keys` 0 for none or no file. */
+static naula_status read_signers(const char *secrets_place, text *allowed, size_t *keys, naula_refusal *refusal) {
     *keys = 0;
     char *path = join(secrets_place, "signers");
     if (path == NULL) {
@@ -505,22 +603,38 @@ static naula_status generate_allowed_signers(const char *secrets_place, size_t *
         }
         return status;
     }
-    text allowed = {NULL, 0, 0, 0};
     const char *cursor = (const char *)bytes;
     const char *stop = cursor + length;
     while (status == NAULA_OK && cursor < stop) {
         const char *newline = memchr(cursor, '\n', (size_t)(stop - cursor));
         size_t line = newline == NULL ? (size_t)(stop - cursor) : (size_t)(newline - cursor);
-        status = add_signer(&allowed, cursor, line, keys, refusal);
+        status = add_signer(allowed, cursor, line, keys, refusal);
         cursor += line + 1;
     }
     naula_memory_release(bytes);
+    return status;
+}
+
+/** Writes the allowed-signers file from the secrets place's `signers`; `keys` 0 is a fully manual root. */
+static naula_status generate_allowed_signers(const char *secrets_place, size_t *keys, naula_refusal *refusal) {
+    text allowed = {NULL, 0, 0, 0};
+    naula_status status = read_signers(secrets_place, &allowed, keys, refusal);
     if (status == NAULA_OK && *keys > 0) {
         status = write_secret(secrets_place, "allowed-signers", allowed.bytes, refusal);
     }
     if (status == NAULA_OK) {
         status = write_secret(secrets_place, "empty-git-config", "", refusal);
     }
+    release_text(&allowed);
+    return status;
+}
+
+naula_status naula_org_signers_listed(const char *secrets_place, size_t *keys, naula_refusal *refusal) {
+    if (keys == NULL || secrets_place == NULL) {
+        return refuse_question(refusal, "a secrets place and a count");
+    }
+    text allowed = {NULL, 0, 0, 0};
+    naula_status status = read_signers(secrets_place, &allowed, keys, refusal);
     release_text(&allowed);
     return status;
 }
@@ -743,10 +857,26 @@ static int same_place(const naula_home *left, const naula_home *right) {
            (left->host != NULL && right->host != NULL && strcmp(left->host, right->host) == 0);
 }
 
-/** Whether `before` places on the provider and host of `after`'s entry `index`, inside its parent or not alike. */
+static int same_account_name(const char *left, const char *right) {
+    if (left == NULL || right == NULL) {
+        return left == right;
+    }
+    for (; *left != '\0' && *right != '\0'; left++, right++) {
+        if (tolower((unsigned char)*left) != tolower((unsigned char)*right)) {
+            return 0;
+        }
+    }
+    return *left == *right;
+}
+
+/**
+ * Whether `before` has `after`'s entry `index` as it is: the same provider, host and account, inside its parent or
+ * not alike.
+ */
 static int keeps_placement(const naula_org_declaration *before, const naula_org_declaration *after, size_t index) {
     for (size_t earlier = 0; before != NULL && earlier < before->account_count; earlier++) {
         if (same_place(&before->accounts[earlier], &after->accounts[index]) &&
+            same_account_name(before->accounts[earlier].account, after->accounts[index].account) &&
             in_parent_at(before, earlier) == in_parent_at(after, index)) {
             return 1;
         }
@@ -764,14 +894,11 @@ static const naula_org_declaration *suborg_named(const naula_org_declaration *or
 }
 
 /**
- * Whether `after` adds a placement `before` lacks: a provider and host no entry of that org or sub-org had, or one
- * moved into or out of its parent (a toggle), or more accounts than it had, since a rename keeps their count and only
- * an added account grows it. A renamed account on a kept placement adds none.
+ * Whether `after` names an account `before` lacks: a provider, host or account no entry of that org or sub-org had,
+ * or one moved into or out of its parent (a toggle). A renamed account on a kept placement is an added account, so it
+ * applies only on his signature or acceptance, whatever its source account holds.
  */
 static int adds_a_placement(const naula_org_declaration *before, const naula_org_declaration *after) {
-    if (before != NULL && after->account_count > before->account_count) {
-        return 1;
-    }
     for (size_t index = 0; index < after->account_count; index++) {
         if (!keeps_placement(before, after, index)) {
             return 1;

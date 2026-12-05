@@ -3,6 +3,7 @@
 
 #include "naula/memory.h"
 #include "naula/provider.h"
+#include "provider_memo_internal.h"
 #include "provider_rehearsal_internal.h"
 
 struct naula_providers {
@@ -10,6 +11,7 @@ struct naula_providers {
     size_t count;
     size_t capacity;
     void **rehearsals;
+    void **memos;
 };
 
 static int covers_first_shape(const naula_provider *provider) {
@@ -72,7 +74,7 @@ naula_status naula_providers_register(naula_providers *providers, const naula_pr
                      "the provider is smaller than its first shape or names no word");
         return NAULA_REFUSED;
     }
-    if (providers->rehearsals != NULL) {
+    if (providers->rehearsals != NULL || providers->memos != NULL) {
         naula_refuse(refusal, "providers-rehearsed", "register every provider before the registry is rehearsed",
                      "the registry is a dry run's rehearsal, and a provider added now would send its writes");
         return NAULA_REFUSED;
@@ -133,8 +135,12 @@ void naula_providers_close(naula_providers *providers) {
         if (providers->rehearsals != NULL) {
             naula_rehearsal_release(providers->rehearsals[index]);
         }
+        if (providers->memos != NULL) {
+            naula_memo_release(providers->memos[index]);
+        }
     }
     naula_memory_release(providers->rehearsals);
+    naula_memory_release(providers->memos);
     naula_memory_release(providers->entries);
     naula_memory_release(providers);
 }
@@ -159,5 +165,25 @@ naula_status naula_providers_rehearse(naula_providers *providers) {
         }
     }
     providers->rehearsals = rehearsals;
+    return NAULA_OK;
+}
+
+naula_status naula_providers_remember(naula_providers *providers) {
+    if (providers->memos != NULL) {
+        return NAULA_OK;
+    }
+    void **memos = naula_memory_allocate((providers->count + 1) * sizeof *memos);
+    if (memos == NULL) {
+        return NAULA_OUT_OF_MEMORY;
+    }
+    memset(memos, 0, (providers->count + 1) * sizeof *memos);
+    for (size_t index = 0; index < providers->count; index++) {
+        naula_status status = naula_memo_wrap(providers->entries[index], &memos[index]);
+        if (status != NAULA_OK) {
+            providers->memos = memos;
+            return status;
+        }
+    }
+    providers->memos = memos;
     return NAULA_OK;
 }

@@ -2346,6 +2346,13 @@ static void retire_archives_only_after_the_listing_commit_is_pushed(void) {
     expect_exit(naula("retire", "forge:601", "--repo", lib, "--root", root, NULL), 0,
                 "the listing is pushed");
     CHECK(log_holds("archive 601") == 1);
+    char file[1100];
+    char text[TEXT_SIZE];
+    snprintf(file, sizeof file, "%s/repo.json", lib);
+    read_text(file, text, sizeof text);
+    expect_text(text, "\"new\"", 1, "the new home stays stated");
+    expect_text(text, "\"old\"", 0, "the retired home is dropped from homes");
+    expect_output("commit it", 1, "retire says to commit the file, as add does");
 }
 
 /** `lib` of alpha served as 401 with two commits, and `app`, whose format 1 file depends on it twice, cloned locally. */
@@ -5581,6 +5588,180 @@ static void new_in_a_suborg_commits_its_id_to_members(void) {
     expect_text(message, trailer, 1, "through naula org commit's path");
 }
 
+/**
+ * With no signers listed, git set to sign every commit and no key it can use, a members edit is committed unsigned,
+ * since spec 7.6 leaves `members` ungated.
+ */
+static void new_in_a_suborg_commits_members_unsigned_while_no_signer_is_listed(void) {
+    start_case();
+    char alpha[65];
+    char root[1024];
+    char checkout[1100];
+    make_kit_root(alpha, root, checkout);
+    char missing[1100];
+    snprintf(missing, sizeof missing, "%s/no_such_key", here.folder);
+    git(checkout, "config", "gpg.format", "ssh", NULL);
+    git(checkout, "config", "user.signingkey", missing, NULL);
+    git(checkout, "config", "commit.gpgsign", "true", NULL);
+    expect_exit(naula("new", "kit", "widget", "--root", root, NULL), 0, "a new repo in the sub-org kit");
+    char message[TEXT_SIZE];
+    head_message(checkout, message, sizeof message);
+    expect_text(message, "list git:", 1, "the members edit is committed");
+    expect_text(message, "gpgsig", 0, "unsigned");
+    const char *status[] = {"git", "status", "--porcelain", NULL};
+    naula_run_result result;
+    if (run_in(checkout, status, NULL, &result)) {
+        CHECK(result.exit_code == 0 && (result.output == NULL || result.output[0] == '\0'));
+        naula_run_result_release(&result);
+    }
+}
+
+/** A listed signer whose key git cannot use refuses `new` before any repo is created. */
+static void new_refuses_an_unsignable_members_commit_before_creating_anything(void) {
+    start_case();
+    char alpha[65];
+    char root[1024];
+    char checkout[1100];
+    make_kit_root(alpha, root, checkout);
+    sign_with_a_throwaway_key(checkout);
+    char public_path[1200];
+    snprintf(public_path, sizeof public_path, "%s/signing_key.pub", here.folder);
+    char line[2048];
+    read_text(public_path, line, sizeof line);
+    char signers[1200];
+    snprintf(signers, sizeof signers, "%s/secrets/signers", here.folder);
+    write_text(signers, line);
+#if !defined(_WIN32)
+    chmod(signers, 0600);
+#endif
+    char missing[1100];
+    snprintf(missing, sizeof missing, "%s/no_such_key", here.folder);
+    git(checkout, "config", "user.signingkey", missing, NULL);
+    expect_exit(naula("new", "kit", "widget", "--root", root, NULL), 1, "a key git cannot sign with");
+    expect_output("org-commit-unsignable", 1, "refused for the key");
+    read_forge();
+    CHECK(find_served(900) == NULL);
+    CHECK(strstr(here.log, "\"create ") == NULL);
+}
+
+/** Runs naula with `variable` set, counting every read it asks the forge into `reads`; answers how many it asked. */
+static size_t count_reads(const char *variable, char *reads, size_t capacity, const char *first, ...) {
+    static char entry[1200];
+    snprintf(reads, capacity, "%s/reads.txt", here.folder);
+    snprintf(entry, sizeof entry, "NAULA_TEST_FORGE_READS=%s", reads);
+    write_text(reads, "");
+    here.environment[0] = entry;
+    here.environment[1] = variable;
+    const char *arguments[8] = {first};
+    size_t count = 1;
+    va_list more;
+    va_start(more, first);
+    for (const char *each = va_arg(more, const char *); each != NULL && count < 7; each = va_arg(more, const char *)) {
+        arguments[count++] = each;
+    }
+    va_end(more);
+    naula(arguments[0], arguments[1], arguments[2], arguments[3], arguments[4], arguments[5], arguments[6], NULL);
+    here.environment[0] = NULL;
+    here.environment[1] = NULL;
+    static char text[65536];
+    read_text(reads, text, sizeof text);
+    size_t lines = 0;
+    for (const char *at = text; *at != '\0'; at++) {
+        lines += *at == '\n';
+    }
+    return lines;
+}
+
+/**
+ * A settled sync of alpha's two repos asks the forge each question once: one lookup and one find per repo, its file
+ * reads and one listing, 14 in all.
+ */
+static void a_settled_sync_asks_a_host_each_question_once(void) {
+    start_case();
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    make_orgs(alpha, beta_app, gamma);
+    char root[1024];
+    init_root(root);
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a first sync");
+    char reads[1100];
+    size_t asked = count_reads(NULL, reads, sizeof reads, "sync", "--root", root, NULL);
+    expect_exit(here.last.exit_code, 0, "a settled sync");
+    if (asked == 0 || asked > 14) {
+        fprintf(stderr, "a settled sync of two repos asked the forge %zu questions\n", asked);
+        check_failures++;
+    }
+}
+
+/**
+ * A host whose request budget is spent is asked nothing more in that run, and a declaring repo whose file could not be
+ * read is `home-unheard` naming the limit, never `not-an-org` and never `out-of-memory`.
+ */
+static void a_spent_budget_is_unheard_and_asked_nothing_more(void) {
+    start_case();
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    make_orgs(alpha, beta_app, gamma);
+    char root[1024];
+    init_root(root);
+    char reads[1100];
+    const char *runs[2][4] = {{"sync", "--root", root, NULL}, {"sync", "--dry-run", "--root", root}};
+    for (size_t run = 0; run < 2; run++) {
+        size_t asked = count_reads("NAULA_TEST_FORGE_RATE_LIMITED=0", reads, sizeof reads, runs[run][0], runs[run][1],
+                                   runs[run][2], runs[run][3], NULL);
+        expect_exit(here.last.exit_code, 1, "a sync while the budget is spent");
+        expect_output("home-unheard", 1, "the declaring repo is unheard");
+        expect_output("resets at 2026-12-05T13:00:00Z", 1, "with the time the budget resets");
+        expect_output("not-an-org", 0, "never read as declaring no org");
+        expect_output("out-of-memory", 0, "never read as memory running out");
+        if (asked != 1) {
+            fprintf(stderr, "a run asked a spent host %zu questions\n", asked);
+            check_failures++;
+        }
+    }
+}
+
+
+
+/**
+ * A members commit that fails after the repo was created names the repo, its number and the command that finishes
+ * it, and puts the declaring repo's repo.json back.
+ */
+static void new_names_what_it_made_when_the_members_commit_fails(void) {
+    start_case();
+    char alpha[65];
+    char root[1024];
+    char checkout[1100];
+    make_kit_root(alpha, root, checkout);
+    char hook[1300];
+    snprintf(hook, sizeof hook, "%s/.git/hooks/pre-commit", checkout);
+    write_text(hook, "#!/bin/sh\nexit 1\n");
+#if !defined(_WIN32)
+    chmod(hook, 0755);
+#endif
+    expect_exit(naula("new", "kit", "widget", "--root", root, NULL), 1, "the members commit is refused by a hook");
+    read_forge();
+    const forge_repo *created = find_served(900);
+    CHECK(created != NULL);
+    char widget[65] = "";
+    if (created != NULL) {
+        root_commit(created->path, widget);
+    }
+    char line[256];
+    snprintf(line, sizeof line, "naula org commit alpha kit git:%s", widget);
+    expect_output("members-unlisted", 1, "the refusal says the members commit failed");
+    expect_output("number 900", 1, "and names the created repo's number");
+    expect_output(line, 1, "and the command that finishes it");
+    const char *status[] = {"git", "status", "--porcelain", NULL};
+    naula_run_result result;
+    if (run_in(checkout, status, NULL, &result)) {
+        CHECK(result.exit_code == 0 && (result.output == NULL || result.output[0] == '\0'));
+        naula_run_result_release(&result);
+    }
+}
+
 /** kit's own account holds gear, which confirms kit's account through memberOf and is on no members list. */
 static void make_gear(const char *alpha, char gear[65]) {
     char file[TEXT_SIZE];
@@ -6503,6 +6684,56 @@ static void a_change_merged_on_the_website_waits_for_acceptance(void) {
 }
 
 /**
+ * A sync named by the org's applied name that carries the org's rename lays the org out under its new name in the
+ * same run.
+ */
+static void a_sync_by_the_old_name_follows_the_rename_it_carries(void) {
+    start_case();
+    char root[1024];
+    make_alpha_placed_by_transfer(root);
+    commit_file("alpha-docs", "repo.json",
+                "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"omega\",\"accounts\":[{\"provider\":\"forge\","
+                "\"rename\":\"transfer\"}]}}\n");
+    expect_exit(naula("sync", "alpha", "--root", root, "--accept-account", "forge:omega", NULL), 0,
+                "a sync named by the applied name, accepting the rename");
+    expect_output("org-not-held", 0, "the renamed org is still the org the run was named by");
+    expect_output("org alpha is now named omega", 1, "the run says it follows the rename");
+    read_forge();
+    CHECK(served_as("omega", "tool") != NULL && served_as("omega", "docs") != NULL);
+    expect_exit(naula("sync", "omega", "--root", root, NULL), 0, "a sync by the new name afterwards");
+    expect_output("org-change-pending", 0, "nothing waits");
+}
+
+/**
+ * While an unsigned rename waits, CI's sync and naula check on the declaring repo name every move with its accounts
+ * and repos (spec 7.4 gate 3).
+ */
+static void ci_and_check_name_what_a_waiting_org_move_would_move(void) {
+    start_case();
+    char root[1024];
+    make_alpha_placed_by_transfer(root);
+    char docs[1024];
+    char base[65];
+    path_in(docs, "alpha-docs");
+    revision(docs, "HEAD", base);
+    commit_file("alpha-docs", "repo.json",
+                "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"omega\",\"accounts\":[{\"provider\":\"forge\","
+                "\"rename\":\"transfer\"}]}}\n");
+    const char *moved = "transfer forge:alpha to omega (docs, tool)";
+    set_variable("CI", "true");
+    naula("sync", "--root", root, NULL);
+    set_variable("CI", "");
+    expect_exit(here.last.exit_code, 0, "CI's sync while the rename waits");
+    expect_output("note org-move-pending: org alpha waits to move", 1, "CI names the waiting move");
+    expect_output(moved, 1, "with its accounts and repos");
+    naula("check", "--home", "forge:101", "--previous", base, "--repo", docs, NULL);
+    expect_output("note org-move-pending: org alpha waits to move", 1, "check names the waiting move");
+    expect_output(moved, 1, "with its accounts and repos");
+    read_forge();
+    CHECK(served_as("omega", "tool") == NULL && served_as("alpha", "tool") != NULL);
+}
+
+/**
  * alpha holds its own repo tool beside gear, a member of its sub-org kit placed inside alpha on forge. Taking kit's
  * placement out of the parent moves gear, and only gear, into an account of kit's own.
  */
@@ -6539,6 +6770,265 @@ static void a_toggle_moves_only_the_suborgs_members_out_of_the_parent(void) {
     CHECK(served_as("kit", "gear") != NULL);
     CHECK(served_as("alpha", "tool") != NULL && served_as("kit", "tool") == NULL);
     CHECK(served_as("alpha", "docs") != NULL && served_as("kit", "docs") == NULL);
+}
+
+/** The sub-org accounts the root accepted of the org declared by `hex`, as the secrets place records them; "" for none. */
+static void accepted_record(const char *hex, char *out, size_t capacity) {
+    out[0] = '\0';
+    char applied[1100];
+    snprintf(applied, sizeof applied, "%s/secrets/applied", here.folder);
+    char **keys = NULL;
+    size_t key_count = 0;
+    unsigned long error = 0;
+    if (disk_names(applied, &keys, &key_count, &error) != NAULA_OK || key_count != 1) {
+        disk_names_release(keys, key_count);
+        return;
+    }
+    char path[1400];
+    snprintf(path, sizeof path, "%s/%s/%s.accepted", applied, keys[0], hex);
+    disk_names_release(keys, key_count);
+    if (exists(path)) {
+        read_text(path, out, capacity);
+    }
+}
+
+/**
+ * alpha's sub-org kit lives inside alpha and lists gear; a toggle to kit's own account, accepted by naming it, moves
+ * gear there. `alpha` is alpha's declaring repo's root.
+ */
+static void make_accepted_toggle(char *root, char alpha[65]) {
+    const char *gear_files[] = {"repo.json", "{\"format\":2,\"name\":\"gear\"}\n", NULL};
+    make_repo("alpha-gear", gear_files);
+    serve(103, "alpha", "gear", "alpha-gear", NULL);
+    char gear_path[1024];
+    path_in(gear_path, "alpha-gear");
+    char gear[65];
+    root_commit(gear_path, gear);
+    char docs[TEXT_SIZE];
+    snprintf(docs, sizeof docs,
+             "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\"}],"
+             "\"suborgs\":{\"kit\":{\"accounts\":[{\"provider\":\"forge\",\"in\":\"parent\"}],\"members\":["
+             "\"git:%s\"]}}}}\n",
+             gear);
+    const char *docs_files[] = {"repo.json", docs, NULL};
+    make_repo("alpha-docs", docs_files);
+    serve(101, "alpha", "docs", "alpha-docs", NULL);
+    char docs_path[1024];
+    path_in(docs_path, "alpha-docs");
+    root_commit(docs_path, alpha);
+    init_root(root);
+    expect_path(root, "kit/gear", 1, "gear is laid out in kit's folder inside alpha");
+    snprintf(docs, sizeof docs,
+             "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\"}],"
+             "\"suborgs\":{\"kit\":{\"accounts\":[{\"provider\":\"forge\"}],\"members\":[\"git:%s\"]}}}}\n",
+             gear);
+    commit_file("alpha-docs", "repo.json", docs);
+    expect_exit(naula("sync", "--root", root, "--accept-account", "forge:kit", NULL), 0, "the accepted toggle");
+}
+
+/**
+ * A toggle the run accepted moves a sub-org's repo into the sub-org's own account, and the root records that account
+ * for that sub-org beside the org's applied state, so the repo stays held and linked in later runs with no `memberOf`
+ * written.
+ */
+static void an_accepted_toggle_keeps_the_moved_repos_held(void) {
+    start_case();
+    char root[1024];
+    char alpha[65];
+    make_accepted_toggle(root, alpha);
+    read_forge();
+    CHECK(served_as("kit", "gear") != NULL);
+    expect_output("account-not-owned", 0, "the account the toggle moved into is kit's");
+    expect_output("not-held", 0, "gear stays held");
+    expect_path(root, "kit/gear", 1, "gear keeps its link");
+    char record[TEXT_SIZE];
+    accepted_record(alpha, record, sizeof record);
+    expect_text(record, "kit\tforge:kit", 1, "the secrets place records the account for kit");
+    char root_file[1100];
+    char text[TEXT_SIZE];
+    snprintf(root_file, sizeof root_file, "%s/.naula.json", root);
+    read_text(root_file, text, sizeof text);
+    expect_text(text, "accepted", 0, "and the root file keeps none of it");
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a later sync with no acceptance");
+    expect_output("account-not-owned", 0, "still kit's");
+    expect_path(root, "kit/gear", 1, "gear keeps its link with no memberOf written");
+}
+
+/**
+ * The account accepted for alpha's kit holds for that sub-org alone: an org held later whose own sub-org names the
+ * same account gets nothing from it.
+ */
+static void an_accepted_account_holds_only_its_own_suborg(void) {
+    start_case();
+    char root[1024];
+    char alpha[65];
+    make_accepted_toggle(root, alpha);
+    const char *beta_files[] = {
+        "repo.json",
+        "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"beta\",\"accounts\":[{\"provider\":\"forge\"}],"
+        "\"suborgs\":{\"tools\":{\"accounts\":[{\"provider\":\"forge\",\"account\":\"kit\"}]}}}}\n",
+        NULL};
+    make_repo("beta-docs", beta_files);
+    serve(201, "beta", "docs", "beta-docs", NULL);
+    expect_exit(naula("hold", "forge:201", "--root", root, NULL), 0, "hold beta");
+    naula("sync", "--root", root, NULL);
+    expect_output("tools names the account kit on forge, but", 1, "beta's sub-org holds nothing by alpha's acceptance");
+    expect_path(root, "kit/gear", 1, "gear stays kit's");
+}
+
+/** An org change that drops a sub-org drops the account the root accepted for it, in the run that applies it. */
+static void a_dropped_suborg_drops_its_accepted_account(void) {
+    start_case();
+    const char *docs_files[] = {
+        "repo.json",
+        "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\"}],"
+        "\"suborgs\":{\"kit\":{\"accounts\":[{\"provider\":\"forge\",\"in\":\"parent\"}]}}}}\n",
+        NULL};
+    make_repo("alpha-docs", docs_files);
+    serve(101, "alpha", "docs", "alpha-docs", NULL);
+    char docs[1024];
+    char alpha[65];
+    path_in(docs, "alpha-docs");
+    root_commit(docs, alpha);
+    char root[1024];
+    init_root(root);
+    commit_file("alpha-docs", "repo.json",
+                "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":"
+                "\"forge\"}],\"suborgs\":{\"kit\":{\"accounts\":[{\"provider\":\"forge\"}]}}}}\n");
+    expect_exit(naula("sync", "--root", root, "--accept-account", "forge:kit", NULL), 0, "kit's own account accepted");
+    char record[TEXT_SIZE];
+    accepted_record(alpha, record, sizeof record);
+    expect_text(record, "kit\tforge:kit", 1, "kit's account is recorded");
+    commit_file("alpha-docs", "repo.json",
+                "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":"
+                "\"forge\"}]}}\n");
+    expect_exit(naula("sync", "--root", root, "--accept-org", "alpha", NULL), 0, "the change dropping kit accepted");
+    accepted_record(alpha, record, sizeof record);
+    expect_text(record, "kit", 0, "the dropped sub-org's account is gone");
+}
+
+/** `secret` in the account `personal`, which holds only it and which the person owns. */
+static void make_personal_secret(void) {
+    const char *secret_files[] = {"repo.json", "{\"format\":2,\"name\":\"secret\"}\n", NULL};
+    make_repo("personal-secret", secret_files);
+    serve(301, "personal", "secret", "personal-secret", NULL);
+}
+
+/**
+ * An unsigned commit moving a sub-org's placement to another account, one the person owns, is an added account: it
+ * waits for his signature or acceptance whatever that account holds, and nothing is laid out or created there.
+ */
+static void an_unsigned_change_of_a_suborg_account_waits(void) {
+    start_case();
+    make_personal_secret();
+    const char *before =
+        "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\","
+        "\"account\":\"alpha\"}],\"suborgs\":{\"kit\":{\"accounts\":[{\"provider\":\"forge\",\"account\":\"kit\"}]}}}}\n";
+    const char *docs_files[] = {"repo.json", before, NULL};
+    make_repo("alpha-docs", docs_files);
+    serve(101, "alpha", "docs", "alpha-docs", NULL);
+    char root[1024];
+    init_root(root);
+    const char *after =
+        "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\","
+        "\"account\":\"alpha\"}],\"suborgs\":{\"kit\":{\"accounts\":[{\"provider\":\"forge\",\"account\":"
+        "\"personal\"}]}}}}\n";
+    commit_file("alpha-docs", "repo.json", after);
+    naula("sync", "--root", root, NULL);
+    expect_output("org-change-pending", 1, "an unsigned change of a sub-org's account waits");
+    expect_output("accepting it holds these sub-org accounts: kit forge:personal", 1,
+                  "the wait names the account accepting it would hold");
+    expect_output("hosts already match", 0, "an account changed is an account added");
+    expect_absent(root, "kit/secret", "nothing is laid out from the account the change names");
+    naula("new", "kit", "planted", "--root", root, NULL);
+    read_forge();
+    CHECK(served_as("personal", "planted") == NULL);
+}
+
+/**
+ * A sub-org's own account is held only once a run accepted it or a listed key signed the change that names it: one the
+ * person owns, taken on trust at first use, is not.
+ */
+static void owning_a_suborg_account_alone_never_holds_it(void) {
+    start_case();
+    make_personal_secret();
+    const char *docs =
+        "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\","
+        "\"account\":\"alpha\"}],\"suborgs\":{\"kit\":{\"accounts\":[{\"provider\":\"forge\",\"account\":"
+        "\"personal\"}]}}}}\n";
+    const char *docs_files[] = {"repo.json", docs, NULL};
+    make_repo("alpha-docs", docs_files);
+    serve(101, "alpha", "docs", "alpha-docs", NULL);
+    char root[1024];
+    init_root(root);
+    expect_absent(root, "kit/secret", "an owned account no run accepted holds nothing");
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a later sync");
+    expect_absent(root, "kit/secret", "still nothing");
+}
+
+/**
+ * Accepting a change that touches no sub-org's account holds none: an account the applied state named from the start,
+ * taken on trust at first use, stays unheld, and the wait names no account to accept.
+ */
+static void accepting_an_unrelated_change_holds_no_suborg_account(void) {
+    start_case();
+    make_personal_secret();
+    const char *before =
+        "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\","
+        "\"account\":\"alpha\"}],\"rules\":\"RULES.md\",\"suborgs\":{\"kit\":{\"accounts\":[{\"provider\":"
+        "\"forge\",\"account\":\"personal\"}]}}}}\n";
+    const char *docs_files[] = {"repo.json", before, "RULES.md", "r\n", "OTHER.md", "o\n", NULL};
+    make_repo("alpha-docs", docs_files);
+    serve(101, "alpha", "docs", "alpha-docs", NULL);
+    char root[1024];
+    init_root(root);
+    expect_absent(root, "kit/secret", "trust on first use holds no sub-org account");
+    const char *after =
+        "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\","
+        "\"account\":\"alpha\"}],\"rules\":\"OTHER.md\",\"suborgs\":{\"kit\":{\"accounts\":[{\"provider\":"
+        "\"forge\",\"account\":\"personal\"}]}}}}\n";
+    commit_file("alpha-docs", "repo.json", after);
+    naula("sync", "--root", root, NULL);
+    expect_output("org-change-pending", 1, "the rules change waits");
+    expect_output("sub-org accounts", 0, "and names no sub-org account to accept");
+    expect_exit(naula("sync", "--root", root, "--accept-org", "alpha", NULL), 0, "the rules change accepted");
+    expect_output("accepted forge:personal", 0, "accepting a rules change accepts no sub-org account");
+    expect_absent(root, "kit/secret", "the personal repo stays outside the root");
+}
+
+/**
+ * A change adding many sub-org accounts waits naming every one, the last included, however long the line grows: what
+ * accepting it records is exactly what the wait showed.
+ */
+static void the_wait_names_every_suborg_account_a_change_adds(void) {
+    start_case();
+    make_personal_secret();
+    const char *before =
+        "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\","
+        "\"account\":\"alpha\"}]}}\n";
+    const char *docs_files[] = {"repo.json", before, NULL};
+    make_repo("alpha-docs", docs_files);
+    serve(101, "alpha", "docs", "alpha-docs", NULL);
+    char root[1024];
+    init_root(root);
+    static char after[TEXT_SIZE];
+    size_t used = (size_t)snprintf(after, sizeof after,
+                                   "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{"
+                                   "\"provider\":\"forge\",\"account\":\"alpha\"}],\"suborgs\":{");
+    for (int index = 0; index < 30; index++) {
+        used += (size_t)snprintf(after + used, sizeof after - used,
+                                 "\"padding%02d\":{\"accounts\":[{\"provider\":\"forge\",\"account\":"
+                                 "\"padding-account-number-%02d-xxxxxxxxxx\"}]},",
+                                 index, index);
+    }
+    snprintf(after + used, sizeof after - used,
+             "\"zkit\":{\"accounts\":[{\"provider\":\"forge\",\"account\":\"personal\"}]}}}}\n");
+    commit_file("alpha-docs", "repo.json", after);
+    naula("sync", "--root", root, NULL);
+    expect_output("padding00 forge:padding-account-number-00-xxxxxxxxxx", 1, "the wait names the first account");
+    expect_output("zkit forge:personal", 1, "and the last one, past any fixed length");
+    naula("sync", "--root", root, "--accept-org", "alpha", NULL);
+    expect_output("accepted forge:personal for sub-org zkit", 1, "accepting records the account the wait named");
 }
 
 static const char *const OMEGA_DOCS =
@@ -6664,10 +7154,10 @@ static void an_org_change_moves_the_repos_of_its_second_account_on_one_host(void
 }
 
 /**
- * docs alone was moved to omega by hand and tool was not: the hosts do not hold the unsigned rename, so it waits and
- * nothing records it applied. Once tool is there too, the hosts hold it.
+ * docs alone was moved to omega by hand, then tool too: the rename names an account the applied state lacks, so it
+ * waits for a signature or an acceptance whether or not the hosts already serve every repo there.
  */
-static void hosts_match_only_when_every_repo_of_the_org_is_served_at_the_tip(void) {
+static void a_rename_moved_by_hand_waits_even_once_the_hosts_match(void) {
     start_case();
     char root[1024];
     make_alpha_placed_by_transfer(root);
@@ -6681,7 +7171,8 @@ static void hosts_match_only_when_every_repo_of_the_org_is_served_at_the_tip(voi
     CHECK(served_as("alpha", "tool") != NULL && served_as("omega", "tool") == NULL);
     snprintf(find_served(102)->account, sizeof find_served(102)->account, "omega");
     naula("sync", "--root", root, NULL);
-    expect_output("hosts already match", 1, "every repo of the org is served at omega");
+    expect_output("hosts already match", 0, "an account changed is an account added");
+    expect_output("org-change-pending", 1, "the rename still waits");
 }
 
 /** flows, never laid out in the root, holds a reusable workflow: it is read from its host and the move refused. */
@@ -7134,6 +7625,22 @@ static const test_entry tests[] = {
     {"siblings_never_reads_a_replaced_commit_under_siblings", siblings_never_reads_a_replaced_commit_under_siblings},    {"init_records_the_laid_out_tip_as_applied_and_prints_it", init_records_the_laid_out_tip_as_applied_and_prints_it},
     {"only_naula_org_commit_writes_the_trailer", only_naula_org_commit_writes_the_trailer},
     {"new_in_a_suborg_commits_its_id_to_members", new_in_a_suborg_commits_its_id_to_members},
+    {"new_names_what_it_made_when_the_members_commit_fails", new_names_what_it_made_when_the_members_commit_fails},
+    {"a_settled_sync_asks_a_host_each_question_once", a_settled_sync_asks_a_host_each_question_once},
+    {"ci_and_check_name_what_a_waiting_org_move_would_move", ci_and_check_name_what_a_waiting_org_move_would_move},
+    {"a_sync_by_the_old_name_follows_the_rename_it_carries", a_sync_by_the_old_name_follows_the_rename_it_carries},
+    {"an_accepted_toggle_keeps_the_moved_repos_held", an_accepted_toggle_keeps_the_moved_repos_held},
+    {"an_accepted_account_holds_only_its_own_suborg", an_accepted_account_holds_only_its_own_suborg},
+    {"a_dropped_suborg_drops_its_accepted_account", a_dropped_suborg_drops_its_accepted_account},
+    {"an_unsigned_change_of_a_suborg_account_waits", an_unsigned_change_of_a_suborg_account_waits},
+    {"owning_a_suborg_account_alone_never_holds_it", owning_a_suborg_account_alone_never_holds_it},
+    {"accepting_an_unrelated_change_holds_no_suborg_account", accepting_an_unrelated_change_holds_no_suborg_account},
+    {"the_wait_names_every_suborg_account_a_change_adds", the_wait_names_every_suborg_account_a_change_adds},
+    {"a_spent_budget_is_unheard_and_asked_nothing_more", a_spent_budget_is_unheard_and_asked_nothing_more},
+    {"new_in_a_suborg_commits_members_unsigned_while_no_signer_is_listed",
+     new_in_a_suborg_commits_members_unsigned_while_no_signer_is_listed},
+    {"new_refuses_an_unsignable_members_commit_before_creating_anything",
+     new_refuses_an_unsignable_members_commit_before_creating_anything},
     {"sync_adds_a_repo_found_in_the_suborgs_own_account_to_members", sync_adds_a_repo_found_in_the_suborgs_own_account_to_members},
     {"a_scheduled_sync_never_signs_or_commits", a_scheduled_sync_never_signs_or_commits},
     {"writes_target_only_homes_admitted_under_the_applied_state", writes_target_only_homes_admitted_under_the_applied_state},
@@ -7173,7 +7680,7 @@ static const test_entry tests[] = {
     {"a_stated_account_does_not_follow_the_org_name", a_stated_account_does_not_follow_the_org_name},
     {"an_org_change_moves_the_repos_of_its_second_account_on_one_host",
      an_org_change_moves_the_repos_of_its_second_account_on_one_host},
-    {"hosts_match_only_when_every_repo_of_the_org_is_served_at_the_tip", hosts_match_only_when_every_repo_of_the_org_is_served_at_the_tip},
+    {"a_rename_moved_by_hand_waits_even_once_the_hosts_match", a_rename_moved_by_hand_waits_even_once_the_hosts_match},
     {"an_org_move_reads_the_workflows_of_a_repo_the_root_never_laid_out", an_org_move_reads_the_workflows_of_a_repo_the_root_never_laid_out},
     {"an_org_move_refuses_while_a_moving_repos_workflows_cannot_be_read", an_org_move_refuses_while_a_moving_repos_workflows_cannot_be_read},
     {"an_account_acceptance_opens_only_a_change_naming_every_account_it_moves_into", an_account_acceptance_opens_only_a_change_naming_every_account_it_moves_into},

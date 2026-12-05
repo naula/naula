@@ -251,6 +251,14 @@ const naula_repository *cli_serving_repository(const naula_resolution *resolutio
 void cli_print_verdicts(const naula_resolution *resolution);
 
 /**
+ * Refuses a repo held as an org whose resolution carries no `org`: `home-unheard` when no admitted home was heard
+ * (a STALE answer, whose file was never read), naming why from the first unheard verdict, and `not-an-org`, with
+ * `fix`, only when the file at the true tip was read and declares none. `named` is the repo as the caller named it.
+ */
+naula_status cli_refuse_without_org(const naula_resolution *resolution, const char *named, const char *fix,
+                                    naula_refusal *refusal);
+
+/**
  * naula_reconcile for the checkout at `repository`, printing every change on standard output; a home is created or
  * transferred into only in one of the `held` accounts or one `--accept-home` names.
  */

@@ -734,9 +734,8 @@ static naula_status open_org(const cli_arguments *arguments, cli_context *contex
         }
         *org = status == NAULA_OK ? resolution->file.org : NULL;
         if (status == NAULA_OK && *org == NULL) {
-            naula_refuse(refusal, "not-an-org", "name the repo that declares the org in its repo.json", "%s declares no org",
-                         text);
-            status = NAULA_REFUSED;
+            status = cli_refuse_without_org(resolution, text, "name the repo that declares the org in its repo.json",
+                                            refusal);
         }
         return status;
     }

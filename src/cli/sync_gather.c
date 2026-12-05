@@ -134,6 +134,7 @@ void sync_model_release(sync_model *model) {
     naula_memory_release(model->declarations);
     naula_memory_release(model->org_ids);
     naula_memory_release(model->layout_repos);
+    naula_memory_release(model->accepted);
     for (size_t index = 0; index < model->copy_count; index++) {
         naula_id_release(&model->copies[index].id);
         naula_memory_release(model->copies[index].place);
@@ -215,9 +216,9 @@ static naula_status hold_org(cli_context *context, const sync_request *request, 
         return status;
     }
     if (org->resolution.file.org == NULL) {
-        naula_refuse(refusal, "not-an-org", "hold the repo that declares the org in its repo.json",
-                     "%s declares no org", reference->id);
-        return NAULA_REFUSED;
+        cli_print_verdicts(&org->resolution);
+        return cli_refuse_without_org(&org->resolution, reference->id,
+                                      "hold the repo that declares the org in its repo.json", refusal);
     }
     status = sync_gate_judge(context, request, request->gate, reference->id, &org->resolution, refusal);
     org->declaration = sync_gate_declaration(request->gate, reference->id, org->resolution.file.org);
@@ -1436,7 +1437,10 @@ naula_status sync_input(const sync_request *request, sync_model *model, naula_la
     input->extra_orgs = (const char *const *)request->root_file.extra_orgs;
     input->existing_links = model->links.links;
     input->existing_link_count = model->links.count;
-    return NAULA_OK;
+    naula_memory_release(model->accepted);
+    return sync_gate_accepted_list(request->gate, &model->accepted, &input->accepted_account_count) == NAULA_OK
+               ? (input->accepted_accounts = model->accepted, NAULA_OK)
+               : NAULA_OUT_OF_MEMORY;
 }
 
 naula_status sync_scan_checkouts(sync_model *model, const char *root) {

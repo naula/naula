@@ -155,6 +155,19 @@ static void make_app_root(const char *extra, int mirror, char *root, char *check
     make_app_root_beside_docs(extra, mirror, root, checkout, hex);
 }
 
+/** alpha lists `account`, which no org holds, in `incoming`, consenting to a home of its repos there. */
+static void alpha_consents_to(const char *account) {
+    char file[TEXT_SIZE];
+    char extra[512];
+    snprintf(extra, sizeof extra,
+             ",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\",\"account\":\"alpha\"}],"
+             "\"rules\":\"RULES.md\",\"projects\":{\"tools\":\"Programs.\"},"
+             "\"incoming\":[{\"provider\":\"forge\",\"account\":\"%s\"}]}",
+             account);
+    homes_file(file, "docs", "alpha", NULL, extra);
+    commit_file("alpha-docs", "repo.json", file);
+}
+
 /** Clones the bare repo `bare` into `work`, commits `name` there and pushes it back, as a second pusher would. */
 static void extend_bare(const char *bare, const char *work, const char *name, const char *text) {
     char bare_path[1024];
@@ -330,6 +343,7 @@ static void push_never_follows_a_home_only_the_checkout_names(void) {
     bare_clone("app", "mallory.git");
     path_in(bare, "mallory.git");
     serve(702, "mallory", "app", "mallory.git", NULL);
+    alpha_consents_to("mallory");
     homes_file(file, "app", "mallory", NULL, NULL);
     commit_in(checkout, "repo.json", file);
     git(checkout, "push", "--quiet", bare, "main", NULL);
@@ -484,6 +498,7 @@ static int push_beside_a_pending_move(int drop, char *checkout_out) {
     char hex[65];
     char file[TEXT_SIZE];
     make_app_root(NULL, 0, root, checkout_out, hex);
+    alpha_consents_to("gamma");
     homes_file(file, "app", "gamma", NULL, NULL);
     commit_in(checkout_out, "repo.json", file);
     expect_git(git_through_helper(checkout_out, "push", "--quiet", "origin", "main", NULL), 1,
@@ -891,6 +906,61 @@ static void helper_refuses_a_rename_the_orgs_naming_refuses(void) {
     expect_push_refused(checkout, "name-abbreviation", "a rename to an abbreviation the org states");
 }
 
+/**
+ * A home in another org's account that org never consented to, and one in an account no org holds, are refused before
+ * a push as check refuses them, so the reconcile never moves the repo there.
+ */
+static void helper_refuses_a_home_check_refuses(void) {
+    start_case();
+    char root[1024];
+    char checkout[1200];
+    char hex[65];
+    char beta[TEXT_SIZE];
+    make_app_root(NULL, 0, root, checkout, hex);
+    homes_file(beta, "docs", "beta", NULL,
+               ",\"org\":{\"name\":\"beta\",\"accounts\":[{\"provider\":\"forge\",\"account\":\"beta\"}]}");
+    const char *files[] = {"repo.json", beta, NULL};
+    make_repo("beta-docs", files);
+    serve(201, "beta", "docs", "beta-docs", NULL);
+    char file[TEXT_SIZE];
+    homes_file(file, "app", "alpha", "beta", NULL);
+    commit_in(checkout, "repo.json", file);
+    expect_push_refused(checkout, "home-unheld", "a home in an org that never consented");
+    git(checkout, "reset", "--quiet", "--hard", "HEAD~1", NULL);
+    homes_file(file, "app", "alpha", "delta", NULL);
+    commit_in(checkout, "repo.json", file);
+    expect_push_refused(checkout, "home-outside-orgs", "a home in an account no org holds");
+    if (strstr(here.log, "\"transfer ") != NULL) {
+        fprintf(stderr, "a refused push transferred the repo\n");
+        check_failures++;
+    }
+}
+
+/**
+ * A home proposed while the org of the serving account cannot be heard is refused, as `naula check` fails it: for a
+ * host that times out, and for one whose request budget is spent, which the run then asks nothing more.
+ */
+static void helper_refuses_a_proposed_home_while_an_org_is_unheard(void) {
+    start_case();
+    char root[1024];
+    char checkout[1200];
+    char hex[65];
+    make_app_root(NULL, 0, root, checkout, hex);
+    served(101)->timed_out = 1;
+    char file[TEXT_SIZE];
+    homes_file(file, "app", "alpha", "delta", NULL);
+    commit_in(checkout, "repo.json", file);
+    expect_push_refused(checkout, "naming-unverifiable", "a proposed home while alpha's org times out");
+    served(101)->timed_out = 0;
+    here.environment[0] = "NAULA_TEST_FORGE_SPENT_AT=101";
+    expect_push_refused(checkout, "naming-unverifiable", "a proposed home while the host's budget is spent");
+    here.environment[0] = NULL;
+    if (strstr(here.log, "\"transfer ") != NULL || strstr(here.log, "\"create ") != NULL) {
+        fprintf(stderr, "a refused push wrote to the forge\n");
+        check_failures++;
+    }
+}
+
 typedef struct test_entry {
     const char *name;
     void (*run)(void);
@@ -925,6 +995,8 @@ static const test_entry tests[] = {
     {"helper_refuses_a_deleted_repo_file", helper_refuses_a_deleted_repo_file},
     {"helper_refuses_a_repo_file_that_does_not_parse", helper_refuses_a_repo_file_that_does_not_parse},
     {"helper_refuses_a_rename_the_orgs_naming_refuses", helper_refuses_a_rename_the_orgs_naming_refuses},
+    {"helper_refuses_a_home_check_refuses", helper_refuses_a_home_check_refuses},
+    {"helper_refuses_a_proposed_home_while_an_org_is_unheard", helper_refuses_a_proposed_home_while_an_org_is_unheard},
 };
 
 int main(int count, char **values) {

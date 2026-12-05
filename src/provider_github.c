@@ -22,9 +22,9 @@
 #define PAGE_LIMIT 100u
 
 /**
- * @implNote 403 is labelled forbidden_or_rate_limited because the transport answers no response headers, so
- * x-ratelimit-remaining cannot tell a spent rate limit from a refused token. API version 2022-11-28 was read from
- * x-github-api-version-selected on 2026-11-25.
+ * @implNote A 403 is `rate_limited` when `x-ratelimit-remaining` is 0 or `retry-after` is sent, `forbidden` when the
+ * budget has requests to spare, and `forbidden_or_rate_limited` only when the answer said neither. API version
+ * 2022-11-28 was read from x-github-api-version-selected on 2026-11-25.
  */
 static const char *const request_headers[] = {API_VERSION_HEADER, ACCEPT_HEADER, NULL};
 

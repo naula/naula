@@ -69,7 +69,11 @@ typedef struct naula_layout_repo {
  * written through, as the top of this header says. Links are removed before any folder is made, so one naula made
  * where an org, checkout or project folder now goes is gone first; a marked one the plan cannot remove counts as
  * unmarked for every folder the plan makes at or below it. Task 14 must record every link it makes, in its journal or
- * root file, and pass that record back as the flag. First shape ends at `existing_link_count`.
+ * root file, and pass that record back as the flag. First shape ends at `existing_link_count`. `accepted_accounts`,
+ * appended and read only when `size` covers `accepted_account_count`, are the sub-org accounts the root accepted, or
+ * found a listed key signed: the sub-org entry `suborg` of the org `declaring` declares holds `account` when it places
+ * its repos there by its own placement, never `"in": "parent"` and never in one its parent names, with no `memberOf`
+ * written (spec 8.2.1 rule 6). No other org or sub-org naming that account holds it by the entry.
  *
  * An org holds an account it names when any repo with its declaring repo's id is homed there (for a sub-org entry, the
  * repo that lists it), or when a repo homed there names that declaring repo in `member_of`; any other account it names
@@ -102,6 +106,14 @@ typedef struct naula_layout_link {
     int made_by_naula;
 } naula_layout_link;
 
+/** One sub-org account the root accepted, matched on all three members. First shape ends at `account`. */
+typedef struct naula_layout_accepted {
+    uint32_t size;
+    const naula_id *declaring;
+    const char *suborg;
+    const naula_home *account;
+} naula_layout_accepted;
+
 typedef struct naula_layout_input {
     uint32_t size;
     const char *root;
@@ -119,6 +131,8 @@ typedef struct naula_layout_input {
     const char *const *extra_orgs;
     const naula_layout_link *existing_links;
     size_t existing_link_count;
+    const naula_layout_accepted *accepted_accounts;
+    size_t accepted_account_count;
 } naula_layout_input;
 
 /** Enums append only. */

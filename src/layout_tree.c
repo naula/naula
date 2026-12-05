@@ -731,11 +731,49 @@ typedef enum layout_set_aside {
     LAYOUT_SET_ASIDE_IN_PARENT = 3
 } layout_set_aside;
 
+/** Whether `org` is a sub-org entry placing its repos in `account` by its own placement, not inside its parent. */
+static int places_own_account(const layout_tree *tree, const layout_org *org, const naula_home *account) {
+    if (org->repository != NULL || !org->nested || org->parent == LAYOUT_NONE) {
+        return 0;
+    }
+    const naula_org_declaration *parent = tree->orgs[org->parent].declaration;
+    for (size_t index = 0; index < parent->account_count; index++) {
+        if (same_account(&parent->accounts[index], account)) {
+            return 0;
+        }
+    }
+    size_t placement_count = 0;
+    const naula_placement *placements = naula_org_placements(org->declaration, &placement_count);
+    for (size_t index = 0; index < org->declaration->account_count; index++) {
+        if (same_account(&org->declaration->accounts[index], account)) {
+            return index >= placement_count || !placements[index].in_parent;
+        }
+    }
+    return 0;
+}
+
+/**
+ * Whether the root accepted `account` for this very sub-org entry, the declaring repo and the entry's name both
+ * matching, and the entry places its repos there, which confirms it.
+ */
+static int is_accepted_own_account(const layout_tree *tree, const layout_org *org, const naula_home *account) {
+    for (size_t index = 0; index < tree->accepted_account_count; index++) {
+        const naula_layout_accepted *accepted = &tree->accepted_accounts[index];
+        if (accepted->declaring != NULL && org->rules_repository != NULL && accepted->suborg != NULL &&
+            org->declaration->name != NULL && layout_same_repository(accepted->declaring, org->rules_repository) &&
+            layout_same_name(accepted->suborg, org->declaration->name) && same_account(accepted->account, account)) {
+            return places_own_account(tree, org, account);
+        }
+    }
+    return 0;
+}
+
 static layout_claim claim_on(const layout_tree *tree, const layout_org *org, const naula_home *account) {
     if (is_homed_under(tree, org->rules_repository, account)) {
         return LAYOUT_CLAIM_DECLARED;
     }
-    return is_confirmed(tree, org, account) ? LAYOUT_CLAIM_CONFIRMED : LAYOUT_CLAIM_NONE;
+    return is_confirmed(tree, org, account) || is_accepted_own_account(tree, org, account) ? LAYOUT_CLAIM_CONFIRMED
+                                                                                          : LAYOUT_CLAIM_NONE;
 }
 
 static int owns_account(const layout_tree *tree, const layout_org *org, const naula_home *account) {
@@ -961,6 +999,11 @@ naula_status layout_tree_build(const naula_layout_input *input, layout_tree *tre
     naula_status status = tree->root == NULL ? NAULA_OUT_OF_MEMORY : collect_held(input, tree, refusal);
     if (status == NAULA_OK) {
         status = collect_confirmations(input, tree);
+        if (input->size >= offsetof(naula_layout_input, accepted_account_count) +
+                               sizeof input->accepted_account_count) {
+            tree->accepted_accounts = input->accepted_accounts;
+            tree->accepted_account_count = input->accepted_account_count;
+        }
     }
     if (status == NAULA_OK) {
         resolve_parents(tree);

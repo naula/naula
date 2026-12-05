@@ -576,6 +576,132 @@ static naula_status gather_applied(cli_context *context, const sync_request *req
     return status == NAULA_OK ? restored : status;
 }
 
+static const char *move_word(int kind) {
+    return kind == NAULA_ORG_MOVE_RENAME ? "rename" : kind == NAULA_ORG_MOVE_TOGGLE ? "toggle" : "transfer";
+}
+
+/** The `members` the sub-org `name` lists at `tip`, which a toggle read without a gathered root names instead. */
+static const naula_org_declaration *suborg_of(const naula_org_declaration *tip, const char *name) {
+    for (size_t index = 0; name != NULL && index < tip->suborg_count; index++) {
+        if (same_word(tip->suborgs[index].name, name)) {
+            return &tip->suborgs[index];
+        }
+    }
+    return NULL;
+}
+
+static void append(char *text, size_t capacity, const char *format, const char *first, const char *second) {
+    size_t used = strlen(text);
+    if (used < capacity) {
+        snprintf(text + used, capacity - used, format, first, second);
+    }
+}
+
+/** One planned move as the org-move-pending line names it: its kind, accounts, and the repos it takes. */
+static void describe_move(const org_moves *planned, size_t index, const naula_org_declaration *tip, char *text,
+                          size_t capacity) {
+    const naula_org_move *move = &planned->moves[index];
+    char accounts[512];
+    snprintf(accounts, sizeof accounts, "%s %s%s%s:%s to %s", move_word(move->kind), move->provider,
+             move->host == NULL ? "" : "@", move->host == NULL ? "" : move->host, move->from_account, move->to_account);
+    append(text, capacity, "%s%s", index == 0 ? "" : "; ", accounts);
+    size_t member_count = 0;
+    const naula_org_declaration *suborg = suborg_of(tip, planned->suborgs[index]);
+    char *const *members = suborg == NULL ? NULL : naula_org_members(suborg, &member_count);
+    int by_members = move->kind == NAULA_ORG_MOVE_TOGGLE && planned->numbers[index] == NULL;
+    size_t count = by_members ? member_count : move->repo_count;
+    append(text, capacity, "%s%s", count == 0 ? " (no repo)" : " (", "");
+    for (size_t repo = 0; repo < count; repo++) {
+        append(text, capacity, "%s%s", repo == 0 ? "" : ", ", by_members ? members[repo] : move->names[repo]);
+    }
+    append(text, capacity, "%s%s", count == 0 ? "" : ")", "");
+}
+
+naula_status sync_org_move_describe(cli_context *context, const char *name, const naula_org_declaration *applied,
+                                    const naula_org_declaration *tip, const sync_model *model, char **text,
+                                    naula_refusal *refusal) {
+    *text = NULL;
+    org_moves planned;
+    memset(&planned, 0, sizeof planned);
+    plan_org(&planned, applied, tip);
+    if (planned.count == 0 && !planned.overflowed) {
+        return NAULA_OK;
+    }
+    naula_status status = NAULA_OK;
+    if (model != NULL) {
+        status = list_sources(context, &planned, model, tip, refusal);
+    } else {
+        for (size_t index = 0; status == NAULA_OK && index < planned.count; index++) {
+            naula_org_move *move = &planned.moves[index];
+            if (move->kind != NAULA_ORG_MOVE_TOGGLE) {
+                status = list_source(context, move, &planned.listed[index], &planned.listed_count[index], refusal);
+            }
+        }
+        for (size_t index = 0; status == NAULA_OK && index < planned.count; index++) {
+            size_t count = planned.listed_count[index];
+            planned.names[index] = naula_memory_allocate((count + 1) * sizeof(const char *));
+            if (planned.names[index] == NULL) {
+                status = NAULA_OUT_OF_MEMORY;
+                break;
+            }
+            for (size_t repo = 0; repo < count; repo++) {
+                planned.names[index][repo] = planned.listed[index][repo].name;
+            }
+            planned.moves[index].names = planned.names[index];
+            planned.moves[index].repo_count = count;
+        }
+    }
+    size_t capacity = 4096;
+    char *line = status == NAULA_OK ? naula_memory_allocate(capacity) : NULL;
+    if (status == NAULA_OK && line == NULL) {
+        status = NAULA_OUT_OF_MEMORY;
+    }
+    if (status == NAULA_OK) {
+        snprintf(line, capacity, "org %s waits to move, as no listed key signed the change and no run accepted it: ",
+                 name);
+        for (size_t index = 0; index < planned.count; index++) {
+            describe_move(&planned, index, tip, line, capacity);
+        }
+        if (planned.overflowed) {
+            append(line, capacity, "%s%s", "; and more than one run carries", "");
+        }
+        *text = line;
+    }
+    release_moves(&planned);
+    return status;
+}
+
+/** In CI and on every machine where the change waits, says what carrying it would move (spec 7.4 gate 3). */
+static naula_status describe_pending(cli_context *context, const sync_request *request, size_t index, FILE *say) {
+    const char *declaring_id = NULL;
+    const naula_org_declaration *applied = NULL;
+    const naula_org_declaration *tip = NULL;
+    if (!sync_gate_org_at(request->gate, index, &declaring_id, &applied, &tip) || applied == NULL ||
+        !sync_gate_pending(request->gate, declaring_id) || applied->name == NULL) {
+        return NAULA_OK;
+    }
+    sync_model model;
+    memset(&model, 0, sizeof model);
+    naula_refusal refusal = cli_fresh_refusal();
+    int gathered = 0;
+    naula_status status = gather_applied(context, request, declaring_id, &model, &refusal, &gathered);
+    char *text = NULL;
+    if (status == NAULA_OK) {
+        status = sync_org_move_describe(context, applied->name, applied, tip, gathered ? &model : NULL, &text,
+                                        &refusal);
+    }
+    if (status == NAULA_OK && text != NULL) {
+        fprintf(say, "note org-move-pending: %s\n", text);
+    } else if (status == NAULA_REFUSED) {
+        fprintf(say, "note org-move-pending: org %s waits to move, and what it moves could not be read: %s: %s\n",
+                applied->name, refusal.code, refusal.detail);
+        status = NAULA_OK;
+    }
+    naula_memory_release(text);
+    sync_model_release(&model);
+    return status;
+}
+
 static naula_status carry_org(cli_context *context, const sync_request *request, size_t index, FILE *say,
                               int *incomplete) {
     const char *declaring_id = NULL;
@@ -626,6 +752,9 @@ naula_status sync_org_moves(cli_context *context, const sync_request *request, F
     naula_status status = NAULA_OK;
     for (size_t index = 0; status == NAULA_OK && index < sync_gate_org_count(request->gate); index++) {
         status = forget_unasked(context, request, index, say);
+        if (status == NAULA_OK) {
+            status = describe_pending(context, request, index, say);
+        }
         if (status == NAULA_OK) {
             status = carry_org(context, request, index, say, incomplete);
         }

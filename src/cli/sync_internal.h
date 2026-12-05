@@ -125,6 +125,7 @@ typedef struct sync_model {
     char (*held_ids)[65];
     size_t held_id_count;
     naula_refusal first_held;
+    naula_layout_accepted *accepted;
 } sync_model;
 
 /**
@@ -301,19 +302,59 @@ naula_status sync_gate_view_applied(sync_gate *gate, const char *declaring_id, i
  */
 naula_status sync_org_moves(cli_context *context, const sync_request *request, FILE *say, int *incomplete);
 
+/**
+ * What carrying the org `name` from `applied` to `tip` would move, as the text of one `org-move-pending` note (spec
+ * 7.4 gate 3): each planned move's kind and accounts, with the repos its source account lists, a toggle's only those
+ * of its sub-org by `model`'s membership, or with no gathered `model` the ids its `members` list. `text` is NULL when
+ * the change moves nothing; a listing the host does not answer refuses `home-unheard`.
+ */
+naula_status sync_org_move_describe(cli_context *context, const char *name, const naula_org_declaration *applied,
+                                    const naula_org_declaration *tip, const sync_model *model, char **text,
+                                    naula_refusal *refusal);
+
 /** Whether the org `declaring_id` declares waits on an org change this run. */
 int sync_gate_pending(const sync_gate *gate, const char *declaring_id);
 
+/**
+ * Whether the root accepted `account` for the sub-org entry `suborg` of the org `declaring_id` declares: kept beside
+ * that org's applied state in the secrets place, or accepted by this run.
+ */
+int sync_gate_accepts(const sync_gate *gate, const char *declaring_id, const char *suborg, const naula_home *account);
+
+/** Every accepted sub-org account, as the layout takes them; release `list` with naula_memory_release. */
+naula_status sync_gate_accepted_list(const sync_gate *gate, naula_layout_accepted **list, size_t *count);
+
+/**
+ * For each org whose change applies this run, drops the accepted accounts its tip no longer places for that sub-org,
+ * and accepts each own-placement account of a sub-org the change adds or changes against the applied state: every such
+ * one when a listed key signed it or `--accept-org` accepted it, else those `--accept-account` names. An account the
+ * applied state already named, as at trust on first use, is never accepted by another change, and ownership alone
+ * never accepts one. Nothing is recorded until sync_gate_record records the applied state, in the same step.
+ */
+naula_status sync_gate_accept_suborg_accounts(sync_gate *gate, const cli_context *context);
+
+/**
+ * The name an org named `name` at its applied state goes by once this run applies its declaring repo's change, NULL
+ * when no org applying a change this run was so named or the change keeps the name.
+ */
+const char *sync_gate_renamed(const sync_gate *gate, const char *name);
+
 void sync_gate_release(sync_gate *gate);
 
-/** Refuses `org-commit-unclean` before anything is made when a members commit could not sign the id alone. */
-naula_status cli_org_commit_ready(const char *root, const char *declaring_id, naula_refusal *refusal);
+/**
+ * Every refusal a members commit for `suborg` can meet, run before anything is made: the declaring repo's checkout
+ * missing or unclean, the sub-org unknown to it, its working branch not checked out, and, where the commit would be
+ * signed, a key git cannot sign with.
+ */
+naula_status cli_org_commit_ready(const char *root, const char *declaring_id, const char *suborg,
+                                  naula_refusal *refusal);
 
 /**
  * `naula org commit`'s path, the only writer of the `Naula-Org` trailer (spec 7.6): commits the declaring repo
  * `declaring_id`'s repo.json in its checkout under `root`, signed, onto its working branch, refusing a change outside
- * its `org` member. With `member_id` it first adds that id to the `members` of the sub-org `suborg`. `naula new` and
- * `naula adopt` in a sub-org call it for the id they add.
+ * its `org` member. With `member_id` it first adds that id to the `members` of the sub-org `suborg`, a change the gate
+ * does not cover, committed signed only where the signers list names a key and put back if the commit fails. `naula
+ * new` and `naula adopt` in a sub-org call it for the id they add.
  */
 naula_status cli_org_commit(const char *root, const char *declaring_id, const char *org_name, const char *suborg,
                             const char *member_id, naula_refusal *refusal);

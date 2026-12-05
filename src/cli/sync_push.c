@@ -61,6 +61,37 @@ int cli_home_is_allowed(const cli_context *context, const naula_home *home, cons
 }
 
 /**
+ * The sub-org entry of a held org, as the gate judged it, that places its repos in `served` by its own placement, when
+ * the root accepted that account; `parent` receives the org listing it.
+ */
+static const naula_org_declaration *accepted_suborg_of(cli_context *context, const naula_home *served,
+                                                    const naula_org_declaration **parent) {
+    for (size_t index = 0; index < sync_gate_org_count(context->gate); index++) {
+        const char *declaring_id = NULL;
+        const naula_org_declaration *applied = NULL;
+        const naula_org_declaration *tip = NULL;
+        if (!sync_gate_org_at(context->gate, index, &declaring_id, &applied, &tip)) {
+            continue;
+        }
+        const naula_org_declaration *org = sync_gate_declaration(context->gate, declaring_id, tip);
+        for (size_t entry = 0; org != NULL && entry < org->suborg_count; entry++) {
+            const naula_org_declaration *suborg = &org->suborgs[entry];
+            size_t placement_count = 0;
+            const naula_placement *placements = naula_org_placements(suborg, &placement_count);
+            for (size_t account = 0; account < suborg->account_count; account++) {
+                if ((account >= placement_count || !placements[account].in_parent) &&
+                    same_account(&suborg->accounts[account], served) &&
+                    sync_gate_accepts(context->gate, declaring_id, suborg->name, served)) {
+                    *parent = org;
+                    return suborg;
+                }
+            }
+        }
+    }
+    return NULL;
+}
+
+/**
  * A true file's homes from the org the account serving it places it in, never from the file's text and never from a
  * `members` list: membership never moves where a served repo's homes are written (spec 7.6, 8.2.1). Every level is the
  * gate's judged declaration, and while an org change is pending none is derived, since placements are gated.
@@ -71,6 +102,16 @@ static naula_status derive_for_reconcile(void *opaque, const char *id, const nau
     cli_context *context = opaque;
     cli_org_chain orgs;
     naula_status status = cli_org_of_account(context, served, &orgs);
+    const naula_org_declaration *parent = NULL;
+    const naula_org_declaration *suborg =
+        status == NAULA_OK && orgs.chain.level_count == 0 ? accepted_suborg_of(context, served, &parent) : NULL;
+    if (suborg != NULL) {
+        const naula_org_declaration *owned_levels[] = {suborg, parent};
+        naula_org_chain owned_chain = {sizeof owned_chain, owned_levels, 2};
+        status = naula_homes_derive(&owned_chain, file->name, homes, count, refusal);
+        cli_org_chain_release(&orgs);
+        return status;
+    }
     if (status == NAULA_OK && orgs.chain.level_count == 0) {
         naula_refuse(refusal, "homes-underivable", "state the repo's homes, or hold the org of the account serving it",
                      "no org of this root holds the account %s that serves %s", served->account, id);
@@ -147,6 +188,28 @@ static void add_owned_accounts(sync_held *held, const naula_resolution *resoluti
     }
 }
 
+/**
+ * A sub-org entry's own account (a placement not inside its parent) that the root accepted is held as well, as the
+ * layout holds it: a toggle moves the sub-org's repos only into an account its run accepted.
+ */
+static void add_accepted_suborg_accounts(sync_held *held, const naula_resolution *resolution,
+                                         const naula_reference *reference, const sync_request *request) {
+    const naula_org_declaration *org = sync_gate_declaration(request->gate, reference->id, resolution->file.org);
+    for (size_t entry = 0; org != NULL && entry < org->suborg_count; entry++) {
+        const naula_org_declaration *suborg = &org->suborgs[entry];
+        size_t placement_count = 0;
+        const naula_placement *placements = naula_org_placements(suborg, &placement_count);
+        for (size_t index = 0; index < suborg->account_count && held->count < HELD_ACCOUNT_LIMIT; index++) {
+            const naula_home *account = &suborg->accounts[index];
+            if ((index < placement_count && placements[index].in_parent) || account->kind != NAULA_HOME_PROVIDER ||
+                !sync_gate_accepts(request->gate, reference->id, suborg->name, account)) {
+                continue;
+            }
+            held->homes[held->count++] = *account;
+        }
+    }
+}
+
 /** Resolves one held org's declaring repo; one that does not resolve holds nothing here and refuses nothing. */
 static naula_resolution *hold(cli_context *context, sync_held *held, const naula_reference *reference) {
     if (held->resolution_count == HELD_ORG_LIMIT) {
@@ -166,6 +229,7 @@ static void gather_held(cli_context *context, const sync_request *request, sync_
     naula_resolution *top = hold(context, held, &request->root_file.top);
     if (top != NULL) {
         add_owned_accounts(held, top, &request->root_file.top, request);
+        add_accepted_suborg_accounts(held, top, &request->root_file.top, request);
     }
     const naula_org_declaration *declaration =
         top == NULL ? NULL : sync_gate_declaration(request->gate, request->root_file.top.id, top->file.org);
@@ -173,12 +237,14 @@ static void gather_held(cli_context *context, const sync_request *request, sync_
         naula_resolution *org = hold(context, held, &declaration->hold[index]);
         if (org != NULL && !(org->file.org != NULL && is_dropped(request, org->file.org->name))) {
             add_owned_accounts(held, org, &declaration->hold[index], request);
+            add_accepted_suborg_accounts(held, org, &declaration->hold[index], request);
         }
     }
     for (size_t index = 0; index < request->root_file.added_count; index++) {
         naula_resolution *org = hold(context, held, &request->root_file.added[index]);
         if (org != NULL) {
             add_owned_accounts(held, org, &request->root_file.added[index], request);
+            add_accepted_suborg_accounts(held, org, &request->root_file.added[index], request);
         }
     }
 }

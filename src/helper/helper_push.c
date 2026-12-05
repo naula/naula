@@ -301,6 +301,77 @@ static naula_status check_file_rules(helper *session, const pushed_tip *tip, con
     return status;
 }
 
+/** The commit the change is judged against: `previous` when the tip fast-forwards from it, else their merge base. */
+static void take_homes_base(check_run *run, const char *previous, const char *tip) {
+    if (previous == NULL || !check_git_has_commit(run->repository, previous)) {
+        return;
+    }
+    if (check_git_is_ancestor(run->repository, previous, tip)) {
+        snprintf(run->base, sizeof run->base, "%s", previous);
+    } else {
+        snprintf(run->replaced, sizeof run->replaced, "%s", previous);
+        run->has_replaced_file = check_git_file_at(run->repository, previous, &run->replaced_file);
+        check_git_merge_base(run->repository, previous, tip, run->base);
+    }
+    if (run->base[0] != '\0') {
+        run->has_base_file = check_git_file_at(run->repository, run->base, &run->base_file);
+        run->new_range = cli_format("%s..%s", run->base, tip);
+        run->findings.out_of_memory = run->findings.out_of_memory || run->new_range == NULL;
+    }
+}
+
+/**
+ * Refuses a working branch proposing a home `naula check` refuses (`home-unheld`, `home-outside-orgs`), judged as check
+ * judges it from the home serving the true tip, against the tip the push replaces or, on a new branch, the serving
+ * home's default branch. An org of the serving or a proposed account that could not be read or trusted refuses it
+ * too, with check's code, so a host that does not answer never lets a proposed home through.
+ */
+static naula_status check_homes_rules(helper *session, const pushed_tip *tip, const char *previous,
+                                      naula_refusal *refusal) {
+    size_t serving = cli_serving_home(&session->resolution);
+    if (!tip->has_file || serving >= session->resolution.home_count ||
+        session->resolution.homes[serving].kind != NAULA_HOME_PROVIDER) {
+        return NAULA_OK;
+    }
+    const naula_repository *repository = &session->resolution.repositories[serving];
+    char *branch = repository->default_branch == NULL ? NULL : cli_format(HEADS "%s", repository->default_branch);
+    const char *against = previous != NULL ? previous : branch == NULL ? NULL : helper_remote_object(session, branch);
+    check_run *run = naula_memory_allocate(sizeof *run);
+    if (run == NULL) {
+        naula_memory_release(branch);
+        return NAULA_OUT_OF_MEMORY;
+    }
+    memset(run, 0, sizeof *run);
+    run->repository = session->git_dir;
+    run->file = tip->file;
+    run->has_file = 1;
+    run->home = session->resolution.homes[serving];
+    run->has_home = 1;
+    run->home_repository = *repository;
+    run->home_known = 1;
+    snprintf(run->own_id, sizeof run->own_id, "%s%s", tip->file.id != NULL ? tip->file.id : "git:",
+             tip->file.id != NULL ? "" : session->id_hex);
+    run->base_file.size = sizeof run->base_file;
+    run->replaced_file.size = sizeof run->replaced_file;
+    take_homes_base(run, against, tip->commit);
+    check_collect_proposals(run);
+    check_judge_homes(run, &session->context);
+    naula_status status = run->findings.out_of_memory ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+    for (size_t index = 0; status == NAULA_OK && index < run->findings.count; index++) {
+        const check_finding *finding = &run->findings.items[index];
+        if (finding->level == CHECK_ERROR) {
+            naula_refuse(refusal, finding->code, finding->fix, "%s; nothing was sent", finding->detail);
+            status = NAULA_REFUSED;
+        }
+    }
+    check_run_release_base(run);
+    check_naming_chain_release(&run->naming);
+    check_findings_release(&run->findings);
+    naula_memory_release(run);
+    naula_memory_release(branch);
+    return status;
+}
+
 static naula_status check_working_branch(helper *session, const helper_push_spec *spec, naula_refusal *refusal) {
     pushed_tip tip;
     naula_status status = read_tip(session, spec->source, &tip, refusal);
@@ -310,6 +381,9 @@ static naula_status check_working_branch(helper *session, const helper_push_spec
     }
     if (status == NAULA_OK) {
         status = check_file_rules(session, &tip, previous, refusal);
+    }
+    if (status == NAULA_OK) {
+        status = check_homes_rules(session, &tip, previous, refusal);
     }
     if (status == NAULA_OK) {
         status = check_name(session, &tip, previous, refusal);

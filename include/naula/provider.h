@@ -196,6 +196,19 @@ void naula_providers_close(naula_providers *providers);
  */
 naula_status naula_providers_rehearse(naula_providers *providers);
 
+/**
+ * Makes every registered provider remember, for the life of the registry, what its host answered: a lookup, a find,
+ * an account's role and a file read at a full commit id are answered again from memory (a listing is always asked
+ * again, so an org move's preflight sees the account as it stands), and any write through
+ * any provider forgets every answer it remembered. A host that answers `rate_limited` is asked nothing more, and every
+ * later read there is given that refusal. Call it after naula_providers_rehearse, so a rehearsed write forgets too. A
+ * provider registered afterwards is refused, `providers-rehearsed`.
+ *
+ * @implNote One run asks the same questions many times over (measured: one sync of a two-repo org looked one number up
+ * 53 times), and a host's request budget is shared by every run in an hour.
+ */
+naula_status naula_providers_remember(naula_providers *providers);
+
 /** GitHub and GitHub Enterprise: host NULL or github.com is api.github.com, another host is https://<host>/api/v3. */
 const naula_provider *naula_provider_github(void);
 

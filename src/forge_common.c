@@ -1,8 +1,13 @@
+#if !defined(_WIN32)
+#define _POSIX_C_SOURCE 200809L
+#endif
+
 #include "forge_common.h"
 
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 
 #include "naula/json.h"
 #include "naula/memory.h"
@@ -136,6 +141,37 @@ naula_status naula_forge_refuse_unsupported(const forge_flavor *flavor, naula_re
     return NAULA_REFUSED;
 }
 
+/** Whether the answer's headers say the caller's request budget is spent, or ask it to wait before asking again. */
+static int budget_is_spent(const naula_fetch_answer *answer) {
+    return answer->rate_remaining == 0 || answer->retry_after >= 0;
+}
+
+/** When the budget is back: `reset` as a UTC time, else `retry_after` seconds from now, else unknown. */
+static void describe_reset(const naula_fetch_answer *answer, char *out, size_t capacity) {
+    time_t reset = answer->rate_reset >= 0 ? (time_t)answer->rate_reset : (time_t)-1;
+    if (reset == (time_t)-1 && answer->retry_after >= 0) {
+        reset = time(NULL) + (time_t)answer->retry_after;
+    }
+    struct tm parts;
+#if defined(_WIN32)
+    int known = reset != (time_t)-1 && gmtime_s(&parts, &reset) == 0;
+#else
+    int known = reset != (time_t)-1 && gmtime_r(&reset, &parts) != NULL;
+#endif
+    if (!known || strftime(out, capacity, "at %Y-%m-%dT%H:%M:%SZ", &parts) == 0) {
+        snprintf(out, capacity, "at a time the host did not say");
+    }
+}
+
+static naula_status refuse_rate_limited(const forge_flavor *flavor, const naula_fetch_answer *answer, const char *url,
+                                        naula_refusal *refusal) {
+    char reset[64];
+    describe_reset(answer, reset, sizeof reset);
+    naula_refuse(refusal, "rate_limited", "wait for the host's rate limit to reset, then try again",
+                 "%s is rate limiting this caller at %s; its request budget resets %s", flavor->label, url, reset);
+    return NAULA_REFUSED;
+}
+
 static naula_status refuse_answer(const forge_flavor *flavor, const naula_fetch_answer *answer, const char *url,
                                   naula_refusal *refusal) {
     if (answer->status >= 300 && answer->status <= 399) {
@@ -155,9 +191,12 @@ static naula_status refuse_answer(const forge_flavor *flavor, const naula_fetch_
                      flavor->label, url);
         return NAULA_REFUSED;
     }
-    if (answer->status == 429) {
-        naula_refuse(refusal, "rate_limited", "wait for the host's rate limit to reset, then try again",
-                     "%s is rate limiting this caller at %s", flavor->label, url);
+    if (answer->status == 429 || (answer->status == 403 && budget_is_spent(answer))) {
+        return refuse_rate_limited(flavor, answer, url, refusal);
+    }
+    if (answer->status == 403 && answer->rate_remaining > 0) {
+        naula_refuse(refusal, "forbidden", "give a token that reaches the repository",
+                     "%s refused this caller at %s, with request budget to spare", flavor->label, url);
         return NAULA_REFUSED;
     }
     if (answer->status == 403) {

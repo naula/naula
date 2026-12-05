@@ -535,6 +535,31 @@ static int is_a_copy(const check_run *run) {
            !states_account(&run->base_file, &home);
 }
 
+static void judge_proposals(check_run *run, cli_context *context, const org_reading *reading) {
+    for (size_t index = 0; index < run->proposed.count; index++) {
+        check_account_orgs orgs;
+        check_naming_add_account(context, &run->naming, &run->proposed.items[index], reading->member_of,
+                                 reading->topics, reading->served, &orgs, &run->findings);
+        judge_proposal(run, &run->proposed.items[index], &orgs);
+    }
+}
+
+void check_judge_homes(check_run *run, cli_context *context) {
+    org_reading reading = {run->has_file ? run->file.member_of : NULL, run->has_file ? &run->file.metadata : NULL,
+                           run->has_base_file ? &run->base_file.metadata : NULL};
+    check_naming_chain_start(&run->naming);
+    if (run->proposed.count == 0) {
+        return;
+    }
+    if (run->home_known) {
+        check_account account = {run->home.provider, run->home.host, run->home_repository.account};
+        check_naming_add_account(context, &run->naming, &account, reading.member_of, reading.topics, reading.served,
+                                 &run->home_orgs, &run->findings);
+        run->home_orgs_read = 1;
+    }
+    judge_proposals(run, context, &reading);
+}
+
 /**
  * The orgs whose naming applies (spec 8.2, 12.3 step 3): those holding the account of `--home`, of every home the
  * base or the replaced tip states (none for a copy), and of every home the change proposes. The change's text can add
@@ -573,13 +598,8 @@ void check_read_orgs(check_run *run, cli_context *context) {
         }
         read++;
     }
-    for (size_t index = 0; index < run->proposed.count; index++) {
-        check_account_orgs orgs;
-        check_naming_add_account(context, &run->naming, &run->proposed.items[index], reading.member_of,
-                                 reading.topics, reading.served, &orgs, &run->findings);
-        judge_proposal(run, &run->proposed.items[index], &orgs);
-        read++;
-    }
+    judge_proposals(run, context, &reading);
+    read += run->proposed.count;
     if (read == 0) {
         check_add(&run->findings, CHECK_NOTE, "org-unheld", NULL,
                   "no account of the repo is known, so no org's naming was read and only the name's shape is checked");

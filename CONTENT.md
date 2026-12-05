@@ -19,6 +19,12 @@ A C library and command line that lays out, identifies and renames git repos fro
 - **Providers** (`naula/provider.h`): GitHub, Gitea and Forgejo are built in, and a plugin adds a word. Each reads a
   repository by its number, including `release_index`, the named asset of its latest or tagged release with the address
   that release offers it at. What each host was measured to answer is in `docs/providers.md`.
+  A host's spent request budget is `rate_limited`, naming when it resets: the transport hands back
+  `X-RateLimit-Remaining`, `X-RateLimit-Reset` and `Retry-After`, so a 403 with no budget left is told from one
+  refusing the token (`forbidden`). The command line remembers, for one run, every lookup, find, account role and file
+  read at a full commit id a host answered (a listing is asked again, so an org move's preflight sees the account fresh), forgets every answer at any write through a provider, and
+  asks a host that answered `rate_limited` nothing more in that run (a settled sync of a two-repo org asked 77
+  questions before and 14 after). A declaring repo whose file could not be read is `home-unheard`, never `not-an-org`.
 - **The resolver** (`naula/resolve.h`, `naula/session.h`, `naula/history.h`): from a dependency's `{ id, at }` to the
   homes that speak for that id. Trust starts at the numbers `at` holds, never at a name, and the answer is the homes
   custody admits at the true tip. An id is the first-parent root of the tip a home serves, at first contact too: a
@@ -55,13 +61,25 @@ A C library and command line that lays out, identifies and renames git repos fro
   the sub-org places it and lists its id in the parent's `members`; `naula sync` names a repo found in an account only
   one sub-org holds as `member-proposed`, with the `naula org commit` that lists it, and never commits it;
   `naula adopt <sub-org>` lists the adopted repo's id the same way `new` does.
+  A sub-org entry's own account (a placement not `"in": "parent"`, and no account its parent names) is held by the
+  layout and by `naula sync`'s writes, and a repo served there derives its homes from that entry, only once a run
+  accepted a change that adds or changes it against the applied state: `--accept-account` naming it, `--accept-org`,
+  or a listed key's signature, applied by `naula sync` or the helper; the change's `org-change-pending` names every one
+  of those accounts, the list never cut short, and a run that cannot build it refuses rather than accept unseen ones. One the applied state named from the start, as at trust on first use, is never held by accepting another
+  change. The root records each such account beside the org's applied state in the secrets place, keyed by the
+  declaring repo, the sub-org's name and the account, in the step that records that applied state, so a run failing
+  in between records nothing; it holds that account for that sub-org alone, never for another org or sub-org naming it,
+  and it is dropped once an applied state no longer places that sub-org there. The repos a toggle moved so stay held
+  with no `memberOf` written by hand. Owning an account never holds it.
 - **The secrets place** is spisor's S-51 file store under naula's own name: `NAULA_SECRETS` when it names an absolute
   folder, else `%LOCALAPPDATA%/naula` on Windows, `~/Library/Application Support/naula` on macOS, and
   `$XDG_STATE_HOME/naula` (taken only when absolute), else `~/.local/state/naula`, elsewhere. It holds `signers` (his
   public keys, one per line as ssh-keygen prints them), `applied/<sha256 of the root's key>/<hex>` (the commit of each
   declaring repo a root last applied; the key is the root's real folder, links and junctions resolved, folded to lower
-  case on Windows, so another spelling of one root is that root), and the files naula writes from them for git. Nothing
-  is read from it but these, and a record that cannot be read refuses (`applied-state-unreadable`). A relative
+  case on Windows, so another spelling of one root is that root), beside each `<hex>.accepted` (the sub-org accounts that
+  root accepted of that org, one `<sub-org>\t<provider>[@<host>]:<account>` per line, absent for none), and the files
+  naula writes from them for git. Nothing is read from it but these, and a record that cannot be read refuses
+  (`applied-state-unreadable`, `accepted-state-unreadable`). A relative
   `NAULA_SECRETS` is refused (`secrets-place-invalid`). On POSIX the place is made with mode 0700 and refused
   (`secrets-place-unsafe`) while anyone but its owner may read it, and so is a `signers` file; on
   Windows it takes the ACL its parent passes on, as spisor's runtime does, which under `%LOCALAPPDATA%` admits only the
@@ -69,7 +87,8 @@ A C library and command line that lays out, identifies and renames git repos fro
 - **The org change gate** (`naula/org_change.h`, in `naula_git`): `naula_org_change_applicable` says whether a root may
   apply its org's declaring repo at its true tip. A tip whose history since the applied state changes no gated member
   (`name`, `accounts` and placements, `hold`, `rules`, `visibility`) applies; a change to `name` or accounts alone applies when the
-  hosts already match, no placement was added or toggled and every account is owned; otherwise every commit that
+  hosts already match, no placement was added or toggled, no account changed (a changed account on a kept placement
+  counts as added, whatever its source account holds) and every account is owned; otherwise every commit that
   changes a gated member, merges judged against each parent, must verify with `git verify-commit` against an
   allowed-signers file naula writes from `signers`, with no global or system git configuration and the repository's
   signer and program keys overridden, and carry `Naula-Org: <id> <branch>`; else it is `org-change-pending` until
@@ -90,7 +109,13 @@ A C library and command line that lays out, identifies and renames git repos fro
   of the trailer: it commits the declaring repo's repo.json, refused when the change reaches past its `org` member,
   signed with his own git signing configuration onto its working branch, and with `<sub-org> <id>` first adds the id to
   that sub-org's `members`, refused (`org-commit-unclean`) unless the file equals HEAD's and nothing is staged, so the
-  signed commit carries that one id alone; pushing it is his.
+  commit carries that one id alone; pushing it is his. `members` is ungated, so that commit is signed only where
+  `signers` names a key and is otherwise made unsigned whatever git is set to do, and a failed commit puts the file
+  back, whichever step failed. `new <sub-org>` runs every refusal of that commit before it creates anything, and when the
+  commit still fails after the repo was made it refuses `members-unlisted`, naming the repo, its number and the
+  `naula org commit` that finishes it: the checkout missing or
+  unclean, the sub-org unknown to it, its working branch not checked out, and where it signs, a key git cannot sign
+  with (`org-commit-unsignable`, found by signing an object no ref names).
 - **The command line** (`naula`, `src/cli`): `init`, `hold`, `release`, `sync` and `clone` lay a root out from the
   orgs it holds; `resolve` prints the homes that speak for an id; `repos` lists an org's repos; `stamp` prints what a
   release is published under; `check` is the gate a repo passes before a push;
@@ -179,7 +204,10 @@ A C library and command line that lays out, identifies and renames git repos fro
   tip lists and the applied state does not with the applied entry the tip no longer lists, in order: so a renamed
   second account moves its repos like a renamed first one, an account only added moves nothing, and a new first
   account with the old one kept as a second entry moves nothing either, the old account staying held where it is. When several account entries change at once they pair by that order, and each account a
-  move goes into must be named with `--accept-account`. A repo of an id already gathered from another account of the
+  move goes into must be named with `--accept-account`. While such a change waits (in CI, or unsigned and
+  unaccepted), every `naula sync` and the helper note `org-move-pending` with each move's kind, accounts and the repos
+  it would take, and `naula check` on the declaring repo notes the same against its base. A `naula sync <org>` named
+  by the org's applied name follows a rename that run carries and lays the org out under its new name. A repo of an id already gathered from another account of the
   org is a candidate home, judged by custody like any home; a listing custody cannot judge (no repo file, or archived)
   is never merged or cloned beside a judged one (`copy-of`), and two of one id with no judged one are `id-contested`.
   A copy in another account of the org than the repo it copies gets one verdict everywhere: `init` and every later
@@ -208,7 +236,8 @@ A C library and command line that lays out, identifies and renames git repos fro
   serving the true tip, whose own file gives the import name; a dependency by url gets `path`, `siblings/<the url's last
   segment>`. `retire` archives an old home only once it is confirmed in that run (a slow one is `home-unheard`),
   is not the last admitted home, serves the file the true tip carries (`listing-not-pushed`), and every dependent under the root
-  reaches another home by its `at`.
+  reaches another home by its `at`. Once archived, it drops that home from the `homes` the checkout's repo.json states, so
+  the list states the new home alone, and says to commit it, as `add` leaves its line for the person to commit.
 - **`repos <org | org home> [--root <folder>] [--json]`** reads and lists, writing nothing but naula's cache. The org is
   named by its declaring repo's home (or its id with `--at`), or by name when the root holds it (its top, an org in
   the top's `hold`, one `hold` added, or a `suborgs` entry of any of them). It lists every account the org and its
@@ -295,7 +324,11 @@ A C library and command line that lays out, identifies and renames git repos fro
   import name (`import-name-would-change`) and, only where the root above the checkout holds the account serving the
   repo, the naming rules of the org holding that account on a rename (`name-abbreviation`, `name-retired` and the
   rest), the org read from the hosts as check reads it; elsewhere, or when that org cannot be read, the naming is left
-  to `naula check` in CI. It also refuses a new
+  to `naula check` in CI. It refuses a proposed home check refuses, judged as check judges it from the serving home
+  against the tip the push replaces (`home-unheld` in another org's account that org never consented to,
+  `home-outside-orgs` in an account no org holds that the repo's org does not list in `incoming`), and refuses one
+  while the org of the serving account or of a proposed one cannot be read or trusted, with check's code, so the
+  reconcile never moves a repo where check would not. It also refuses a new
   `name` another repo holds under a home's account (`name-taken`, or `name-unverifiable` for a host that cannot be
   heard), sending nothing; git is told each ref's result once one admitted home has it. Then it reconciles as `naula sync`
   does, with the root's held accounts and the accounts kept as accepted, accepting none itself: a home that needs

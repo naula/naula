@@ -243,6 +243,15 @@ static void begin_response(transfer *state, const char *line) {
     state->declared_known = 0;
     replace_text(&state->answer->etag, NULL);
     replace_text(&state->answer->last_modified, NULL);
+    naula_fetch_limits_start(state->answer);
+}
+
+static void take_limit(transfer *state, const char *line, size_t length) {
+    const char *colon = memchr(line, ':', length);
+    if (colon != NULL) {
+        size_t name_length = (size_t)(colon - line);
+        naula_fetch_take_limit(state->answer, line, name_length, colon + 1, length - name_length - 1);
+    }
 }
 
 /** Copies the header's value into *slot, marking the transfer out of memory when it cannot. */
@@ -287,6 +296,7 @@ static size_t take_header(char *line, size_t size, size_t count, void *context) 
     } else if (name_is(line, length, "content-length")) {
         return take_declared_length(state, line, length) ? length : 0;
     }
+    take_limit(state, line, length);
     return length;
 }
 
@@ -469,6 +479,7 @@ static int drops_authorization_on_another_host(const curl_api *api) {
 
 void naula_fetch_over_network(const naula_fetch_request *request, naula_fetch_sink *sink,
                                 naula_fetch_answer *answer) {
+    naula_fetch_limits_start(answer);
     if (!naula_fetch_request_is_usable(request, answer)) {
         return;
     }

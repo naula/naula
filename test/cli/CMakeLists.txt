@@ -173,6 +173,20 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         init_records_the_laid_out_tip_as_applied_and_prints_it
         only_naula_org_commit_writes_the_trailer
         new_in_a_suborg_commits_its_id_to_members
+        new_names_what_it_made_when_the_members_commit_fails
+        a_settled_sync_asks_a_host_each_question_once
+        ci_and_check_name_what_a_waiting_org_move_would_move
+        a_sync_by_the_old_name_follows_the_rename_it_carries
+        an_accepted_toggle_keeps_the_moved_repos_held
+        an_accepted_account_holds_only_its_own_suborg
+        a_dropped_suborg_drops_its_accepted_account
+        an_unsigned_change_of_a_suborg_account_waits
+        owning_a_suborg_account_alone_never_holds_it
+        accepting_an_unrelated_change_holds_no_suborg_account
+        the_wait_names_every_suborg_account_a_change_adds
+        a_spent_budget_is_unheard_and_asked_nothing_more
+        new_in_a_suborg_commits_members_unsigned_while_no_signer_is_listed
+        new_refuses_an_unsignable_members_commit_before_creating_anything
         sync_adds_a_repo_found_in_the_suborgs_own_account_to_members
         a_scheduled_sync_never_signs_or_commits
         writes_target_only_homes_admitted_under_the_applied_state
@@ -210,7 +224,7 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         a_recorded_acceptance_never_covers_an_account_change
         a_stated_account_does_not_follow_the_org_name
         an_org_change_moves_the_repos_of_its_second_account_on_one_host
-        hosts_match_only_when_every_repo_of_the_org_is_served_at_the_tip
+        a_rename_moved_by_hand_waits_even_once_the_hosts_match
         an_org_move_reads_the_workflows_of_a_repo_the_root_never_laid_out
         an_org_move_refuses_while_a_moving_repos_workflows_cannot_be_read
         an_account_acceptance_opens_only_a_change_naming_every_account_it_moves_into

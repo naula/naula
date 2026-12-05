@@ -3,6 +3,7 @@
 
 #include "naula/git.h"
 #include "naula/memory.h"
+#include "resolve_internal.h"
 #include "sync_internal.h"
 
 typedef struct retirement {
@@ -181,6 +182,45 @@ static naula_status archive(retirement *run, naula_refusal *refusal) {
     return status;
 }
 
+static int is_retired_account(const naula_home *home, const naula_place *place, const char *account) {
+    return home->kind == NAULA_HOME_PROVIDER && account != NULL && home->provider != NULL && home->account != NULL &&
+           strcmp(home->provider, place->provider) == 0 && naula_resolver_same_host(place->provider, home->host, place->host) &&
+           naula_resolver_equals_ignoring_case(home->account, account);
+}
+
+/**
+ * Drops the retired home from the `homes` the checkout's repo.json states, so the list states the new home alone (spec
+ * 7.3 step 1), and says to commit it; a file whose homes are derived states none to drop.
+ */
+static naula_status drop_from_homes(const retirement *run, const char *repository, naula_refusal *refusal) {
+    const char *account = run->resolution.repositories[run->retiring].account;
+    naula_repo_file file;
+    naula_status status = cli_read_repo_file(repository, &file, refusal);
+    if (status != NAULA_OK) {
+        return status;
+    }
+    size_t kept = 0;
+    for (size_t index = 0; index < file.home_count; index++) {
+        if (is_retired_account(&file.homes[index], &run->place, account)) {
+            naula_home_release(&file.homes[index]);
+        } else {
+            file.homes[kept++] = file.homes[index];
+        }
+    }
+    int dropped = kept < file.home_count;
+    file.home_count = kept;
+    int changed = 0;
+    if (dropped) {
+        status = cli_write_repo_file(repository, &file, &changed, refusal);
+    }
+    if (status == NAULA_OK && changed) {
+        printf("homes: dropped %s account %s from repo.json; commit it and push it through naula\n",
+               run->place.provider, account);
+    }
+    naula_repo_file_release(&file);
+    return status;
+}
+
 /** `naula retire <home>`: spec 7.3 step 3. Deleting the archived home is a person's act, never naula's. */
 int cli_command_retire(int count, char **values) {
     cli_arguments arguments;
@@ -220,6 +260,9 @@ int cli_command_retire(int count, char **values) {
     }
     if (status == NAULA_OK) {
         status = archive(&run, &refusal);
+    }
+    if (status == NAULA_OK) {
+        status = drop_from_homes(&run, repository, &refusal);
     }
     naula_resolution_release(&run.resolution);
     naula_place_release(&run.place);
