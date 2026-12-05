@@ -50,6 +50,34 @@ void check_file_change(const naula_repo_file *base, const naula_repo_file *chang
  */
 const char *check_deletion_reason(const char *repository, int base_has_file, const char *replaced, const char *tip);
 
+/** Where the version standard's findings go, and whether `standard-behind` is an error there. */
+typedef struct check_standard_scope {
+    cli_context *context;
+    int on_working_branch;
+    check_findings *findings;
+} check_standard_scope;
+
+/**
+ * The version standard's rules for every `implements` entry (intisy/docs VERSIONS.md), each judged against the
+ * standard its repo's true tip declares: `standard-unsupported` below its `oldest`, above its `version`, or naming a
+ * repo that declares none, whether pinned or not; `standard-behind` below its `version`.
+ */
+void check_implementations(const check_standard_scope *scope, const naula_repo_file *file);
+
+/**
+ * The version standard's rules for one dependency resolved as `resolution`, whose repo's true tip declares a
+ * standard: the repo.json at the pinned commit stating a version below the standard's `oldest` is
+ * `standard-unsupported`, one below its `version` or none at all `standard-behind`; with `pinned` each is a note.
+ */
+void check_dependency_standard(const check_standard_scope *scope, const naula_dependency *dependency, size_t index,
+                               const naula_resolution *resolution);
+
+/** check_dependency_standard for every dependency by id of `file`, each resolved here. */
+void check_dependency_standards(const check_standard_scope *scope, const naula_repo_file *file);
+
+/** `standard-lowered` for a change lowering its own standard's version; `standard-window-closed` for raising `oldest`. */
+void check_standard_change(const naula_repo_file *base, const naula_repo_file *change, check_findings *findings);
+
 /** The `repo-file-deleted` refusal, `why` from check_deletion_reason. */
 void check_file_deleted(check_findings *findings, const char *why);
 

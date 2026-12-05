@@ -82,6 +82,9 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         a_pinned_implementation_behind_is_only_noted_on_development
         an_implementation_outside_its_standard_is_unsupported
         a_dependency_pinned_behind_its_standard_is_behind
+        behind_is_an_error_on_the_default_branch_of_a_repo_without_development
+        a_dependency_pinned_below_oldest_is_unsupported_unless_pinned_by_a_task
+        lowering_a_standard_is_refused_and_raising_oldest_is_noted
         a_format_one_repo_in_the_account_claims_nothing
         a_repo_adopting_and_moving_in_one_version_resolves_and_transfers
         sync_says_the_metadata_members_the_host_took
