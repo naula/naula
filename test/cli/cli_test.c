@@ -2346,6 +2346,13 @@ static void retire_archives_only_after_the_listing_commit_is_pushed(void) {
     expect_exit(naula("retire", "forge:601", "--repo", lib, "--root", root, NULL), 0,
                 "the listing is pushed");
     CHECK(log_holds("archive 601") == 1);
+    char file[1100];
+    char text[TEXT_SIZE];
+    snprintf(file, sizeof file, "%s/repo.json", lib);
+    read_text(file, text, sizeof text);
+    expect_text(text, "\"new\"", 1, "the new home stays stated");
+    expect_text(text, "\"old\"", 0, "the retired home is dropped from homes, as the live proof found it was not");
+    expect_output("commit it", 1, "retire says to commit the file, as add does");
 }
 
 /** `lib` of alpha served as 401 with two commits, and `app`, whose format 1 file depends on it twice, cloned locally. */

@@ -221,7 +221,8 @@ A C library and command line that lays out, identifies and renames git repos fro
   serving the true tip, whose own file gives the import name; a dependency by url gets `path`, `siblings/<the url's last
   segment>`. `retire` archives an old home only once it is confirmed in that run (a slow one is `home-unheard`),
   is not the last admitted home, serves the file the true tip carries (`listing-not-pushed`), and every dependent under the root
-  reaches another home by its `at`.
+  reaches another home by its `at`. Once archived, it drops that home from the `homes` the checkout's repo.json states, so
+  the list states the new home alone, and says to commit it, as `add` leaves its line for the person to commit.
 - **`repos <org | org home> [--root <folder>] [--json]`** reads and lists, writing nothing but naula's cache. The org is
   named by its declaring repo's home (or its id with `--at`), or by name when the root holds it (its top, an org in
   the top's `hold`, one `hold` added, or a `suborgs` entry of any of them). It lists every account the org and its
