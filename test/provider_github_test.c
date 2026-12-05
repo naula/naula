@@ -352,6 +352,21 @@ static void a_missing_file_ref_or_commit_in_a_live_repository_is_not_not_found(v
     naula_memory_release(repository_body);
 }
 
+/** GitHub answers 422, not 404, for a branch the repository does not have, so a working branch can fall back. */
+static void an_unknown_branch_answered_422_in_a_live_repository_is_missing(void) {
+    char *repository_body = load("repository.json");
+    http_route routes[2] = {route("/repositories/1296269/commits/development", 422,
+                                  "{\"message\":\"No commit found for SHA: development\"}"),
+                            route(REPOSITORY_ROUTE, 200, repository_body)};
+    http_fixture *server = serve(routes, 2);
+    naula_refusal refusal = fresh_refusal();
+    naula_commit found = fresh_commit();
+    CHECK(github()->commit(NULL, NULL, NUMBER, "development", NULL, &found, &refusal) == NAULA_REFUSED);
+    check_text(refusal.code, "missing_commit_or_ref", "a branch answered 422");
+    naula_memory_release(finish(server));
+    naula_memory_release(repository_body);
+}
+
 static void a_failure_with_no_refusal_to_fill_does_not_crash(void) {
     http_route routes[2] = {route("/orgs/spisor/repos?per_page=100&page=1", 500, "{}"),
                             route("/repos/octocat/x", 500, "{}")};
@@ -825,6 +840,7 @@ int main(void) {
     find_answers_zero_for_a_repository_renamed_away_from_the_name();
     every_call_sends_the_api_version_and_accept_headers();
     a_missing_file_ref_or_commit_in_a_live_repository_is_not_not_found();
+    an_unknown_branch_answered_422_in_a_live_repository_is_missing();
     a_failure_with_no_refusal_to_fill_does_not_crash();
     read_file_decodes_the_contents();
     read_file_reverifies_the_number();

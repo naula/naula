@@ -186,6 +186,11 @@ static naula_status refuse_answer(const forge_flavor *flavor, const naula_fetch_
                      "%s answered 404 for %s", flavor->label, url);
         return NAULA_NOT_FOUND;
     }
+    if (answer->status == 422) {
+        naula_refuse(refusal, "refused_by_validation", flavor->host_fix, "%s refused %s as invalid (422)", flavor->label,
+                     url);
+        return NAULA_REFUSED;
+    }
     if (answer->status == 401) {
         naula_refuse(refusal, "token_needed", "give a token the host accepts", "%s wants a token for %s",
                      flavor->label, url);
