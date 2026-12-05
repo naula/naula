@@ -442,6 +442,24 @@ static naula_status create_homes(creation *run, naula_refusal *refusal) {
     return NAULA_OK;
 }
 
+/**
+ * The repo exists and is cloned once its members commit fails, so the refusal names it, its number and the command
+ * that lists it; the declaring repo's repo.json was put back as it was.
+ */
+static void say_members_unlisted(const creation *run, const char *id, naula_refusal *refusal) {
+    char why[sizeof refusal->detail];
+    snprintf(why, sizeof why, "%s: %s", refusal->code, refusal->detail);
+    char *place = naula_place_text(&run->first_home);
+    char fix[600];
+    snprintf(fix, sizeof fix, "naula org commit %s %s %s", run->declaring.file.org->name, run->suborg->name, id);
+    naula_refuse(refusal, "members-unlisted", "run the naula org commit command named above once its refusal is fixed",
+                 "%s was created as %s, number %llu, and cloned, but listing it among %s's members failed (%s); "
+                 "finish with: %s",
+                 run->file.name, place == NULL ? "(home)" : place, (unsigned long long)run->first_home.number,
+                 run->suborg->name, why, fix);
+    naula_memory_release(place);
+}
+
 static naula_status clone_into_the_root(creation *run, naula_refusal *refusal) {
     naula_reference reference;
     memset(&reference, 0, sizeof reference);
@@ -511,6 +529,9 @@ int cli_command_new(int count, char **values) {
         status = id == NULL ? NAULA_OUT_OF_MEMORY
                             : cli_org_commit(run.request.root, run.declaring_reference->id,
                                              run.declaring.file.org->name, run.suborg->name, id, &refusal);
+        if (status == NAULA_REFUSED) {
+            say_members_unlisted(&run, id, &refusal);
+        }
         naula_memory_release(id);
     }
     if (status == NAULA_OK && run.failed > 0) {

@@ -104,7 +104,9 @@ A C library and command line that lays out, identifies and renames git repos fro
   that sub-org's `members`, refused (`org-commit-unclean`) unless the file equals HEAD's and nothing is staged, so the
   commit carries that one id alone; pushing it is his. `members` is ungated, so that commit is signed only where
   `signers` names a key and is otherwise made unsigned whatever git is set to do, and a failed commit puts the file
-  back. `new <sub-org>` runs every refusal of that commit before it creates anything: the checkout missing or
+  back, whichever step failed. `new <sub-org>` runs every refusal of that commit before it creates anything, and when the
+  commit still fails after the repo was made it refuses `members-unlisted`, naming the repo, its number and the
+  `naula org commit` that finishes it: the checkout missing or
   unclean, the sub-org unknown to it, its working branch not checked out, and where it signs, a key git cannot sign
   with (`org-commit-unsignable`, found by signing an object no ref names).
 - **The command line** (`naula`, `src/cli`): `init`, `hold`, `release`, `sync` and `clone` lay a root out from the

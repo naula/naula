@@ -5723,6 +5723,40 @@ static void a_spent_budget_is_unheard_and_asked_nothing_more(void) {
 
 
 
+/**
+ * A members commit that fails after the repo was created names the repo, its number and the command that finishes
+ * it, and puts the declaring repo's repo.json back.
+ */
+static void new_names_what_it_made_when_the_members_commit_fails(void) {
+    start_case();
+    char alpha[65];
+    char root[1024];
+    char checkout[1100];
+    make_kit_root(alpha, root, checkout);
+    char hook[1300];
+    snprintf(hook, sizeof hook, "%s/.git/hooks/pre-commit", checkout);
+    write_text(hook, "#!/bin/sh\nexit 1\n");
+    expect_exit(naula("new", "kit", "widget", "--root", root, NULL), 1, "the members commit is refused by a hook");
+    read_forge();
+    const forge_repo *created = find_served(900);
+    CHECK(created != NULL);
+    char widget[65] = "";
+    if (created != NULL) {
+        root_commit(created->path, widget);
+    }
+    char line[256];
+    snprintf(line, sizeof line, "naula org commit alpha kit git:%s", widget);
+    expect_output("members-unlisted", 1, "the refusal says the members commit failed");
+    expect_output("number 900", 1, "and names the created repo's number");
+    expect_output(line, 1, "and the command that finishes it");
+    const char *status[] = {"git", "status", "--porcelain", NULL};
+    naula_run_result result;
+    if (run_in(checkout, status, NULL, &result)) {
+        CHECK(result.exit_code == 0 && (result.output == NULL || result.output[0] == '\0'));
+        naula_run_result_release(&result);
+    }
+}
+
 /** kit's own account holds gear, which confirms kit's account through memberOf and is on no members list. */
 static void make_gear(const char *alpha, char gear[65]) {
     char file[TEXT_SIZE];
@@ -7431,6 +7465,7 @@ static const test_entry tests[] = {
     {"siblings_never_reads_a_replaced_commit_under_siblings", siblings_never_reads_a_replaced_commit_under_siblings},    {"init_records_the_laid_out_tip_as_applied_and_prints_it", init_records_the_laid_out_tip_as_applied_and_prints_it},
     {"only_naula_org_commit_writes_the_trailer", only_naula_org_commit_writes_the_trailer},
     {"new_in_a_suborg_commits_its_id_to_members", new_in_a_suborg_commits_its_id_to_members},
+    {"new_names_what_it_made_when_the_members_commit_fails", new_names_what_it_made_when_the_members_commit_fails},
     {"a_settled_sync_asks_a_host_each_question_once", a_settled_sync_asks_a_host_each_question_once},
     {"ci_and_check_name_what_a_waiting_org_move_would_move", ci_and_check_name_what_a_waiting_org_move_would_move},
     {"a_sync_by_the_old_name_follows_the_rename_it_carries", a_sync_by_the_old_name_follows_the_rename_it_carries},

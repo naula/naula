@@ -300,12 +300,12 @@ naula_status cli_org_commit(const char *root, const char *declaring_id, const ch
     if (status == NAULA_OK && member_id != NULL) {
         status = refuse_unclean(checkout, refusal);
     }
+    int wrote = 0;
     if (status == NAULA_OK && member_id != NULL) {
         int added = 0;
         status = add_member(&working, suborg, member_id, &added, refusal);
-        int changed = 0;
         if (status == NAULA_OK && added) {
-            status = cli_write_repo_file(checkout, &working, &changed, refusal);
+            status = cli_write_repo_file(checkout, &working, &wrote, refusal);
         }
         subject = cli_format("chore(org): list %s among %s's members", member_id, suborg);
     } else if (status == NAULA_OK) {
@@ -337,10 +337,10 @@ naula_status cli_org_commit(const char *root, const char *declaring_id, const ch
             if (status == NAULA_OK) {
                 status = commit_declaration(checkout, declaring_id, subject, sign, refusal);
             }
-            if (status != NAULA_OK && member_id != NULL) {
-                restore_declaration(checkout);
-            }
         }
+    }
+    if (status != NAULA_OK && wrote) {
+        restore_declaration(checkout);
     }
     if (read) {
         naula_repo_file_release(&working);

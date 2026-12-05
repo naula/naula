@@ -173,6 +173,7 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         init_records_the_laid_out_tip_as_applied_and_prints_it
         only_naula_org_commit_writes_the_trailer
         new_in_a_suborg_commits_its_id_to_members
+        new_names_what_it_made_when_the_members_commit_fails
         a_settled_sync_asks_a_host_each_question_once
         ci_and_check_name_what_a_waiting_org_move_would_move
         a_sync_by_the_old_name_follows_the_rename_it_carries
