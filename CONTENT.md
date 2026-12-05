@@ -313,9 +313,11 @@ A C library and command line that lays out, identifies and renames git repos fro
   standard's `oldest` is `standard-unsupported`, one below its `version` or stating none is `standard-behind`, and
   either is a note naming the task where the entry carries `"pinned": "<task id>"`. `standard-behind` is an error on a
   push to the working branch, the one custody reads (`--ref` `development`, or the default branch where the place,
-  else the clone, has no `development`), and a note elsewhere. A standard that could not be heard is the warning
+  else the clone, has no `development`), and a note elsewhere; a place whose branches cannot be listed counts as having
+  one, with the warning `standard-unverifiable`. A standard that could not be heard is the warning
   `standard-unverifiable`; one that cannot be resolved is `standard-unresolved`. On the standard's own repo, a change
-  lowering `version` against its base is `standard-lowered`, an error, and one raising `oldest` is the note
+  lowering `version` against its base is `standard-lowered` and one dropping `standard` is `standard-dropped`, both
+  errors, and one raising `oldest` is the note
   `standard-window-closed`. Whether a repo implements a standard it should is not checked: no repo declares its role
   yet, so a missing `implements` entry is not enforceable.
 - **The remote helper** (`git-remote-naula`, `src/helper`): git runs it for a remote written `naula::git:<hex>`, the
@@ -334,7 +336,7 @@ A C library and command line that lays out, identifies and renames git repos fro
   branch) it refuses a rebase or replacement across the root (`id-changed`, the fork exception allowed), every rule
   `naula check` applies to a change of `repo.json`, judged by check's own code against the tip it replaces and refused
   with check's code and line: a deletion (`repo-file-deleted`), a file that does not parse, a rename changing the
-  import name (`import-name-would-change`), a standard's lowered version (`standard-lowered`), an `implements` entry or
+  import name (`import-name-would-change`), a standard's lowered or dropped declaration (`standard-lowered`, `standard-dropped`), an `implements` entry or
   dependency pin check refuses against its standard (`standard-unsupported`, `standard-behind` without `pinned`) and,
   only where the root above the checkout holds the account serving the
   repo, the naming rules of the org holding that account on a rename (`name-abbreviation`, `name-retired` and the
