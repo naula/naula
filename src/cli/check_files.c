@@ -249,13 +249,14 @@ static int is_held_name(const char *name, size_t length, const char *const *name
 }
 
 /**
- * `account/name` at `at`, where `name` is one of `names`, the repos the account's org holds, and nothing but the end of
- * the word follows it: `account/name/...` is a path through a folder, and a name no repo has is a file or a folder.
+ * `account/name` at `at`, where `name` is one of `names`, the repos the account's org holds, with no `/` on either side:
+ * `.../account/name` and `account/name/...` are paths through a folder, and a name no repo has is a file or a folder.
  */
 static int matches_account(const char *text, size_t length, size_t at, const char *account, size_t *end,
                            const char *const *names, size_t name_count) {
     size_t account_length = strlen(account);
-    if (at + account_length + 1 >= length || (at > 0 && (is_word_or_dot(text[at - 1]) || text[at - 1] == '-'))) {
+    if (at + account_length + 1 >= length ||
+        (at > 0 && (is_word_or_dot(text[at - 1]) || text[at - 1] == '-' || is_separator(text[at - 1])))) {
         return 0;
     }
     for (size_t index = 0; index < account_length; index++) {

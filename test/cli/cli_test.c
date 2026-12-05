@@ -125,7 +125,7 @@ static void check_refuses_an_owner_repo_literal_outside_exempt_places(void) {
     char repo[1024];
     path_in(repo, "app");
     expect_exit(naula("check", "--repo", repo, NULL), 0, "exempt places may name a repo");
-    commit_file("app", "build.sh", "git clone https://example.org/alpha/other-tool\n");
+    commit_file("app", "build.sh", "git clone alpha/other-tool\n");
     expect_exit(naula("check", "--repo", repo, NULL), 1, "a literal outside the exempt places");
     expect_output("owner-repo-literal", 1, "the literal");
     expect_output("build.sh:1", 1, "where the literal is");
@@ -1119,6 +1119,28 @@ static void a_literal_names_a_repo_the_org_holds(void) {
     commit_file("app", "notes.sh", "git clone alpha/tool\n");
     expect_exit(naula("check", "--repo", repo, NULL), 1, "a repo the org holds, named by owner and name");
     expect_output("notes.sh:1 names alpha/tool", 1, "the literal");
+}
+
+/** A name with `/` before it is a path through a folder, as `include/alpha/c` and `include/alpha/core.h` are. */
+static void a_name_after_a_slash_is_a_path(void) {
+    start_case();
+    char file[TEXT_SIZE];
+    app_file(file, "app", "alpha", NULL);
+    const char *files[] = {"repo.json", file,
+                           "cmake/paths.cmake", "include_directories(include/alpha/c)\n",
+                           "src/x.c", "#include \"include/alpha/core.h\"\n", NULL};
+    make_repo("app", files);
+    serve(701, "alpha", "app", "app", NULL);
+    const char *c_files[] = {"README.md", "c\n", NULL};
+    make_repo("c", c_files);
+    serve(702, "alpha", "c", "c", NULL);
+    const char *core_files[] = {"README.md", "core\n", NULL};
+    make_repo("core", core_files);
+    serve(703, "alpha", "core", "core", NULL);
+    char repo[1024];
+    path_in(repo, "app");
+    expect_exit(naula("check", "--repo", repo, NULL), 0, "paths through a folder named as the account");
+    expect_output("owner-repo-literal", 0, "no literal");
 }
 
 /**
@@ -7513,6 +7535,7 @@ static const test_entry tests[] = {
     {"check_warns_on_a_url_dependency", check_warns_on_a_url_dependency},
     {"a_literal_names_a_repo_the_org_holds", a_literal_names_a_repo_the_org_holds},
     {"only_files_where_a_literal_executes_are_checked", only_files_where_a_literal_executes_are_checked},
+    {"a_name_after_a_slash_is_a_path", a_name_after_a_slash_is_a_path},
     {"check_refuses_an_owner_repo_literal_outside_exempt_places",
      check_refuses_an_owner_repo_literal_outside_exempt_places},
     {"siblings_clones_nested_paths", siblings_clones_nested_paths},
