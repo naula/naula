@@ -758,6 +758,12 @@ naula_status sync_run(cli_context *context, sync_request *request, naula_refusal
     if (status == NAULA_OK && moves_ran) {
         status = sync_org_moves(context, request, stdout, &incomplete);
     }
+    const char *named = request->org_filter;
+    const char *renamed = status == NAULA_OK ? sync_gate_renamed(gate, named) : NULL;
+    if (renamed != NULL) {
+        printf("org %s is now named %s; this run works on it by the new name\n", request->org_filter, renamed);
+        request->org_filter = renamed;
+    }
     if (status == NAULA_OK && request->reconcile) {
         int pushed_incomplete = 0;
         status = sync_push_half(context, request, &pushed_incomplete);
@@ -787,6 +793,7 @@ naula_status sync_run(cli_context *context, sync_request *request, naula_refusal
     }
     sync_model_release(&model);
     request->gate = NULL;
+    request->org_filter = named;
     sync_gate_release(gate);
     if (held && !request->root_held) {
         naula_root_unhold();

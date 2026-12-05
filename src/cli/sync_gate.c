@@ -1,3 +1,4 @@
+#include <ctype.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -726,6 +727,29 @@ naula_status sync_gate_view_applied(sync_gate *gate, const char *declaring_id, i
 int sync_gate_pending(const sync_gate *gate, const char *declaring_id) {
     const sync_gate_org *org = judged(gate, declaring_id);
     return org != NULL && org->outcome == NAULA_ORG_CHANGE_PENDING;
+}
+
+static int same_org_name(const char *left, const char *right) {
+    for (; *left != '\0' && *right != '\0'; left++, right++) {
+        if (tolower((unsigned char)*left) != tolower((unsigned char)*right)) {
+            return 0;
+        }
+    }
+    return *left == *right;
+}
+
+const char *sync_gate_renamed(const sync_gate *gate, const char *name) {
+    for (size_t index = 0; gate != NULL && name != NULL && index < gate->count; index++) {
+        const sync_gate_org *org = &gate->orgs[index];
+        if (!applies(org->outcome) || !org->applied_read || !org->tip_read || org->applied_file.org == NULL ||
+            org->tip_file.org == NULL || org->applied_file.org->name == NULL || org->tip_file.org->name == NULL) {
+            continue;
+        }
+        if (same_org_name(org->applied_file.org->name, name) && !same_org_name(org->tip_file.org->name, name)) {
+            return org->tip_file.org->name;
+        }
+    }
+    return NULL;
 }
 
 int sync_gate_any_pending(const sync_gate *gate) {

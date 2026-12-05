@@ -314,6 +314,12 @@ naula_status sync_org_move_describe(cli_context *context, const char *name, cons
 /** Whether the org `declaring_id` declares waits on an org change this run. */
 int sync_gate_pending(const sync_gate *gate, const char *declaring_id);
 
+/**
+ * The name an org named `name` at its applied state goes by once this run applies its declaring repo's change, NULL
+ * when no org applying a change this run was so named or the change keeps the name.
+ */
+const char *sync_gate_renamed(const sync_gate *gate, const char *name);
+
 void sync_gate_release(sync_gate *gate);
 
 /**

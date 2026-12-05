@@ -6638,6 +6638,27 @@ static void a_change_merged_on_the_website_waits_for_acceptance(void) {
 }
 
 /**
+ * The live proof: a sync named by the org's applied name carried its rename, then refused `org-not-held` and laid
+ * nothing out until a second sync named it by the new name. One run follows the rename.
+ */
+static void a_sync_by_the_old_name_follows_the_rename_it_carries(void) {
+    start_case();
+    char root[1024];
+    make_alpha_placed_by_transfer(root);
+    commit_file("alpha-docs", "repo.json",
+                "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"omega\",\"accounts\":[{\"provider\":\"forge\","
+                "\"rename\":\"transfer\"}]}}\n");
+    expect_exit(naula("sync", "alpha", "--root", root, "--accept-account", "forge:omega", NULL), 0,
+                "a sync named by the applied name, accepting the rename");
+    expect_output("org-not-held", 0, "the renamed org is still the org the run was named by");
+    expect_output("org alpha is now named omega", 1, "the run says it follows the rename");
+    read_forge();
+    CHECK(served_as("omega", "tool") != NULL && served_as("omega", "docs") != NULL);
+    expect_exit(naula("sync", "omega", "--root", root, NULL), 0, "a sync by the new name afterwards");
+    expect_output("org-change-pending", 0, "nothing waits");
+}
+
+/**
  * The live proof: an unsigned rename printed only org-change-pending in CI, saying nothing of what it would move.
  * CI's sync and naula check on the declaring repo name every move with its accounts and repos (spec 7.4 gate 3).
  */
@@ -7300,6 +7321,7 @@ static const test_entry tests[] = {
     {"new_in_a_suborg_commits_its_id_to_members", new_in_a_suborg_commits_its_id_to_members},
     {"a_settled_sync_asks_a_host_each_question_once", a_settled_sync_asks_a_host_each_question_once},
     {"ci_and_check_name_what_a_waiting_org_move_would_move", ci_and_check_name_what_a_waiting_org_move_would_move},
+    {"a_sync_by_the_old_name_follows_the_rename_it_carries", a_sync_by_the_old_name_follows_the_rename_it_carries},
     {"a_spent_budget_is_unheard_and_asked_nothing_more", a_spent_budget_is_unheard_and_asked_nothing_more},
     {"new_in_a_suborg_commits_members_unsigned_while_no_signer_is_listed",
      new_in_a_suborg_commits_members_unsigned_while_no_signer_is_listed},

@@ -191,7 +191,8 @@ A C library and command line that lays out, identifies and renames git repos fro
   account with the old one kept as a second entry moves nothing either, the old account staying held where it is. When several account entries change at once they pair by that order, and each account a
   move goes into must be named with `--accept-account`. While such a change waits (in CI, or unsigned and
   unaccepted), every `naula sync` and the helper note `org-move-pending` with each move's kind, accounts and the repos
-  it would take, and `naula check` on the declaring repo notes the same against its base. A repo of an id already gathered from another account of the
+  it would take, and `naula check` on the declaring repo notes the same against its base. A `naula sync <org>` named
+  by the org's applied name follows a rename that run carries and lays the org out under its new name. A repo of an id already gathered from another account of the
   org is a candidate home, judged by custody like any home; a listing custody cannot judge (no repo file, or archived)
   is never merged or cloned beside a judged one (`copy-of`), and two of one id with no judged one are `id-contested`.
   A copy in another account of the org than the repo it copies gets one verdict everywhere: `init` and every later
