@@ -2351,7 +2351,7 @@ static void retire_archives_only_after_the_listing_commit_is_pushed(void) {
     snprintf(file, sizeof file, "%s/repo.json", lib);
     read_text(file, text, sizeof text);
     expect_text(text, "\"new\"", 1, "the new home stays stated");
-    expect_text(text, "\"old\"", 0, "the retired home is dropped from homes, as the live proof found it was not");
+    expect_text(text, "\"old\"", 0, "the retired home is dropped from homes");
     expect_output("commit it", 1, "retire says to commit the file, as add does");
 }
 
@@ -5588,8 +5588,10 @@ static void new_in_a_suborg_commits_its_id_to_members(void) {
     expect_text(message, trailer, 1, "through naula org commit's path");
 }
 
-/** The live proof: with no signers listed, git set to sign every commit and no key it can use, a members edit is
- * committed unsigned, since spec 7.6 leaves `members` ungated. */
+/**
+ * With no signers listed, git set to sign every commit and no key it can use, a members edit is committed unsigned,
+ * since spec 7.6 leaves `members` ungated.
+ */
 static void new_in_a_suborg_commits_members_unsigned_while_no_signer_is_listed(void) {
     start_case();
     char alpha[65];
@@ -5671,8 +5673,8 @@ static size_t count_reads(const char *variable, char *reads, size_t capacity, co
 }
 
 /**
- * The live proof spent GitHub's hourly budget in a few syncs of a two-repo org. Before one run remembered what a
- * host answered, a settled sync of alpha's two repos asked the forge 77 questions, 53 of them one lookup again.
+ * A settled sync of alpha's two repos asks the forge each question once: one lookup and one find per repo, its file
+ * reads and one listing, 14 in all.
  */
 static void a_settled_sync_asks_a_host_each_question_once(void) {
     start_case();
@@ -6679,8 +6681,8 @@ static void a_change_merged_on_the_website_waits_for_acceptance(void) {
 }
 
 /**
- * The live proof: a sync named by the org's applied name carried its rename, then refused `org-not-held` and laid
- * nothing out until a second sync named it by the new name. One run follows the rename.
+ * A sync named by the org's applied name that carries the org's rename lays the org out under its new name in the
+ * same run.
  */
 static void a_sync_by_the_old_name_follows_the_rename_it_carries(void) {
     start_case();
@@ -6700,8 +6702,8 @@ static void a_sync_by_the_old_name_follows_the_rename_it_carries(void) {
 }
 
 /**
- * The live proof: an unsigned rename printed only org-change-pending in CI, saying nothing of what it would move.
- * CI's sync and naula check on the declaring repo name every move with its accounts and repos (spec 7.4 gate 3).
+ * While an unsigned rename waits, CI's sync and naula check on the declaring repo name every move with its accounts
+ * and repos (spec 7.4 gate 3).
  */
 static void ci_and_check_name_what_a_waiting_org_move_would_move(void) {
     start_case();
@@ -6768,9 +6770,8 @@ static void a_toggle_moves_only_the_suborgs_members_out_of_the_parent(void) {
 }
 
 /**
- * The live proof: after an accepted toggle moved a sub-org's repo into the sub-org's own account, the layout called
- * that account `account-not-owned`, the repo `not-held`, and unlinked it until `memberOf` was committed by hand. The
- * person owns the account the toggle moved into, and that confirms it.
+ * A toggle the run accepted moves a sub-org's repo into the sub-org's own account, and the root records that account,
+ * so the repo stays held and linked in later runs with no `memberOf` written.
  */
 static void an_accepted_toggle_keeps_the_moved_repos_held(void) {
     start_case();

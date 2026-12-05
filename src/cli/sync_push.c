@@ -60,11 +60,6 @@ int cli_home_is_allowed(const cli_context *context, const naula_home *home, cons
     return 0;
 }
 
-/**
- * A true file's homes from the org the account serving it places it in, never from the file's text and never from a
- * `members` list: membership never moves where a served repo's homes are written (spec 7.6, 8.2.1). Every level is the
- * gate's judged declaration, and while an org change is pending none is derived, since placements are gated.
- */
 /** Whether the root accepted `account` for a sub-org's own placement. */
 static int is_accepted(const sync_gate *gate, const naula_home *account) {
     size_t count = 0;
@@ -107,6 +102,11 @@ static const naula_org_declaration *accepted_suborg_of(cli_context *context, con
     return NULL;
 }
 
+/**
+ * A true file's homes from the org the account serving it places it in, never from the file's text and never from a
+ * `members` list: membership never moves where a served repo's homes are written (spec 7.6, 8.2.1). Every level is the
+ * gate's judged declaration, and while an org change is pending none is derived, since placements are gated.
+ */
 static naula_status derive_for_reconcile(void *opaque, const char *id, const naula_repo_file *file,
                                          const naula_home *served, naula_home **homes, size_t *count,
                                          naula_refusal *refusal) {

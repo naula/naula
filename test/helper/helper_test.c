@@ -907,8 +907,8 @@ static void helper_refuses_a_rename_the_orgs_naming_refuses(void) {
 }
 
 /**
- * The live proof: a home in another org's account that org never consented to, and one in an account no org holds,
- * are refused before a push as check refuses them, so the reconcile never moves the repo there.
+ * A home in another org's account that org never consented to, and one in an account no org holds, are refused before
+ * a push as check refuses them, so the reconcile never moves the repo there.
  */
 static void helper_refuses_a_home_check_refuses(void) {
     start_case();
