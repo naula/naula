@@ -22,7 +22,7 @@
  * numbered `NAULA_TEST_LIST_FAILS_AT` (from 1) times out. Every read it answers appends one line `<operation> <subject>`
  * to the file `NAULA_TEST_FORGE_READS` when that is set, so a test counts what a run asks a host, and while
  * `NAULA_TEST_FORGE_RATE_LIMITED` is set every read past the number it names is refused `rate_limited`, as a host whose
- * budget ran out answers.
+ * budget ran out answers; while `NAULA_TEST_FORGE_SPENT_AT` names a number, the first read of that number is refused so.
  * It lets a test drive the naula program end to end with no host, and exists only in a test build.
  */
 static cJSON *forge;
@@ -80,7 +80,10 @@ static naula_status take_read(const char *operation, const char *subject, uint64
     char *spent = cli_environment("NAULA_TEST_FORGE_RATE_LIMITED");
     unsigned budget = spent == NULL ? 0 : (unsigned)strtoul(spent, NULL, 10);
     naula_memory_release(spent);
-    if (spent != NULL && ++taken > budget) {
+    char *spent_at = cli_environment("NAULA_TEST_FORGE_SPENT_AT");
+    int spent_here = spent_at != NULL && number != 0 && strtoull(spent_at, NULL, 10) == number;
+    naula_memory_release(spent_at);
+    if ((spent != NULL && ++taken > budget) || spent_here) {
         naula_refuse(refusal, "rate_limited", "wait for the host's rate limit to reset, then try again",
                      "the test forge's request budget is spent; it resets at 2026-12-05T13:00:00Z");
         return NAULA_REFUSED;

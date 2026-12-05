@@ -301,11 +301,6 @@ static naula_status check_file_rules(helper *session, const pushed_tip *tip, con
     return status;
 }
 
-static int is_homes_finding(const check_finding *finding) {
-    return finding->level == CHECK_ERROR &&
-           (strcmp(finding->code, "home-unheld") == 0 || strcmp(finding->code, "home-outside-orgs") == 0);
-}
-
 /** The commit the change is judged against: `previous` when the tip fast-forwards from it, else their merge base. */
 static void take_homes_base(check_run *run, const char *previous, const char *tip) {
     if (previous == NULL || !check_git_has_commit(run->repository, previous)) {
@@ -328,7 +323,8 @@ static void take_homes_base(check_run *run, const char *previous, const char *ti
 /**
  * Refuses a working branch proposing a home `naula check` refuses (`home-unheld`, `home-outside-orgs`), judged as check
  * judges it from the home serving the true tip, against the tip the push replaces or, on a new branch, the serving
- * home's default branch.
+ * home's default branch. An org of the serving or a proposed account that could not be read or trusted refuses it
+ * too, with check's code, so a host that does not answer never lets a proposed home through.
  */
 static naula_status check_homes_rules(helper *session, const pushed_tip *tip, const char *previous,
                                       naula_refusal *refusal) {
@@ -363,7 +359,7 @@ static naula_status check_homes_rules(helper *session, const pushed_tip *tip, co
     naula_status status = run->findings.out_of_memory ? NAULA_OUT_OF_MEMORY : NAULA_OK;
     for (size_t index = 0; status == NAULA_OK && index < run->findings.count; index++) {
         const check_finding *finding = &run->findings.items[index];
-        if (is_homes_finding(finding)) {
+        if (finding->level == CHECK_ERROR) {
             naula_refuse(refusal, finding->code, finding->fix, "%s; nothing was sent", finding->detail);
             status = NAULA_REFUSED;
         }

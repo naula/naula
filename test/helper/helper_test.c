@@ -936,6 +936,31 @@ static void helper_refuses_a_home_check_refuses(void) {
     }
 }
 
+/**
+ * A home proposed while the org of the serving account cannot be heard is refused, as `naula check` fails it: for a
+ * host that times out, and for one whose request budget is spent, which the run then asks nothing more.
+ */
+static void helper_refuses_a_proposed_home_while_an_org_is_unheard(void) {
+    start_case();
+    char root[1024];
+    char checkout[1200];
+    char hex[65];
+    make_app_root(NULL, 0, root, checkout, hex);
+    served(101)->timed_out = 1;
+    char file[TEXT_SIZE];
+    homes_file(file, "app", "alpha", "delta", NULL);
+    commit_in(checkout, "repo.json", file);
+    expect_push_refused(checkout, "naming-unverifiable", "a proposed home while alpha's org times out");
+    served(101)->timed_out = 0;
+    here.environment[0] = "NAULA_TEST_FORGE_SPENT_AT=101";
+    expect_push_refused(checkout, "naming-unverifiable", "a proposed home while the host's budget is spent");
+    here.environment[0] = NULL;
+    if (strstr(here.log, "\"transfer ") != NULL || strstr(here.log, "\"create ") != NULL) {
+        fprintf(stderr, "a refused push wrote to the forge\n");
+        check_failures++;
+    }
+}
+
 typedef struct test_entry {
     const char *name;
     void (*run)(void);
@@ -971,6 +996,7 @@ static const test_entry tests[] = {
     {"helper_refuses_a_repo_file_that_does_not_parse", helper_refuses_a_repo_file_that_does_not_parse},
     {"helper_refuses_a_rename_the_orgs_naming_refuses", helper_refuses_a_rename_the_orgs_naming_refuses},
     {"helper_refuses_a_home_check_refuses", helper_refuses_a_home_check_refuses},
+    {"helper_refuses_a_proposed_home_while_an_org_is_unheard", helper_refuses_a_proposed_home_while_an_org_is_unheard},
 };
 
 int main(int count, char **values) {
