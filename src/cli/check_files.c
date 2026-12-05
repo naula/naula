@@ -193,6 +193,76 @@ static int has_root_parent(const char *line, size_t length) {
     return 0;
 }
 
+static int is_name_letter(char letter) {
+    return isalnum((unsigned char)letter) || letter == '_';
+}
+
+/**
+ * The variable a reference ending at `end` (exclusive) names, `${NAME}`, `$(NAME)` or `$NAME`, into `name`; 0 when the
+ * text before `end` is no variable reference.
+ */
+static int variable_before(const char *line, size_t end, char *name, size_t capacity) {
+    if (end == 0) {
+        return 0;
+    }
+    size_t stop = end;
+    size_t start = end;
+    char closing = line[end - 1];
+    if (closing == '}' || closing == ')') {
+        char opening = closing == '}' ? '{' : '(';
+        stop = end - 1;
+        start = stop;
+        while (start > 0 && line[start - 1] != opening) {
+            start--;
+        }
+        if (start < 2 || line[start - 2] != '$') {
+            return 0;
+        }
+    } else {
+        while (start > 0 && is_name_letter(line[start - 1])) {
+            start--;
+        }
+        if (start == stop || start == 0 || line[start - 1] != '$') {
+            return 0;
+        }
+    }
+    snprintf(name, capacity, "%.*s", (int)(stop - start), line + start);
+    return 1;
+}
+
+static int is_one_of(const char *name, const char *const *names, size_t count) {
+    for (size_t index = 0; index < count; index++) {
+        if (strcmp(name, names[index]) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/**
+ * Whether the `..` run at `at` climbs out: after a variable naming the repo's root (`CMAKE_SOURCE_DIR`,
+ * `PROJECT_SOURCE_DIR`) any climb does; after one naming the file's own folder it is judged as a relative path is;
+ * after any other variable it is not judged, since the gate cannot know where that variable points.
+ */
+static int climbs_out_at(const char *line, size_t length, size_t at, size_t depth) {
+    static const char *const roots[] = {"CMAKE_SOURCE_DIR", "PROJECT_SOURCE_DIR"};
+    static const char *const here[] = {"CMAKE_CURRENT_SOURCE_DIR", "CMAKE_CURRENT_LIST_DIR"};
+    size_t count = climb_at(line, length, at);
+    if (count == 0) {
+        return 0;
+    }
+    char name[128];
+    if (at > 0 && is_separator(line[at - 1]) && variable_before(line, at - 1, name, sizeof name)) {
+        if (is_one_of(name, roots, sizeof roots / sizeof roots[0])) {
+            return 1;
+        }
+        if (!is_one_of(name, here, sizeof here / sizeof here[0])) {
+            return 0;
+        }
+    }
+    return count > depth;
+}
+
 static int build_line_climbs(const char *line, size_t length, size_t depth) {
     if (is_comment_line(line, length)) {
         return 0;
@@ -201,7 +271,7 @@ static int build_line_climbs(const char *line, size_t length, size_t depth) {
         return 1;
     }
     for (size_t at = 0; at < length; at++) {
-        if (line[at] == '.' && climb_at(line, length, at) > depth) {
+        if (line[at] == '.' && climbs_out_at(line, length, at, depth)) {
             return 1;
         }
     }
