@@ -180,6 +180,7 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         an_accepted_toggle_keeps_the_moved_repos_held
         an_unsigned_change_of_a_suborg_account_waits
         owning_a_suborg_account_alone_never_holds_it
+        accepting_an_unrelated_change_holds_no_suborg_account
         a_spent_budget_is_unheard_and_asked_nothing_more
         new_in_a_suborg_commits_members_unsigned_while_no_signer_is_listed
         new_refuses_an_unsignable_members_commit_before_creating_anything

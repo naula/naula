@@ -6847,6 +6847,8 @@ static void an_unsigned_change_of_a_suborg_account_waits(void) {
     commit_file("alpha-docs", "repo.json", after);
     naula("sync", "--root", root, NULL);
     expect_output("org-change-pending", 1, "an unsigned change of a sub-org's account waits");
+    expect_output("accepting it holds these sub-org accounts: kit forge:personal", 1,
+                  "the wait names the account accepting it would hold");
     expect_output("hosts already match", 0, "an account changed is an account added");
     expect_absent(root, "kit/secret", "nothing is laid out from the account the change names");
     naula("new", "kit", "planted", "--root", root, NULL);
@@ -6873,6 +6875,36 @@ static void owning_a_suborg_account_alone_never_holds_it(void) {
     expect_absent(root, "kit/secret", "an owned account no run accepted holds nothing");
     expect_exit(naula("sync", "--root", root, NULL), 0, "a later sync");
     expect_absent(root, "kit/secret", "still nothing");
+}
+
+/**
+ * Accepting a change that touches no sub-org's account holds none: an account the applied state named from the start,
+ * taken on trust at first use, stays unheld, and the wait names no account to accept.
+ */
+static void accepting_an_unrelated_change_holds_no_suborg_account(void) {
+    start_case();
+    make_personal_secret();
+    const char *before =
+        "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\","
+        "\"account\":\"alpha\"}],\"rules\":\"RULES.md\",\"suborgs\":{\"kit\":{\"accounts\":[{\"provider\":"
+        "\"forge\",\"account\":\"personal\"}]}}}}\n";
+    const char *docs_files[] = {"repo.json", before, "RULES.md", "r\n", "OTHER.md", "o\n", NULL};
+    make_repo("alpha-docs", docs_files);
+    serve(101, "alpha", "docs", "alpha-docs", NULL);
+    char root[1024];
+    init_root(root);
+    expect_absent(root, "kit/secret", "trust on first use holds no sub-org account");
+    const char *after =
+        "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\","
+        "\"account\":\"alpha\"}],\"rules\":\"OTHER.md\",\"suborgs\":{\"kit\":{\"accounts\":[{\"provider\":"
+        "\"forge\",\"account\":\"personal\"}]}}}}\n";
+    commit_file("alpha-docs", "repo.json", after);
+    naula("sync", "--root", root, NULL);
+    expect_output("org-change-pending", 1, "the rules change waits");
+    expect_output("sub-org accounts", 0, "and names no sub-org account to accept");
+    expect_exit(naula("sync", "--root", root, "--accept-org", "alpha", NULL), 0, "the rules change accepted");
+    expect_output("accepted forge:personal", 0, "accepting a rules change accepts no sub-org account");
+    expect_absent(root, "kit/secret", "the personal repo stays outside the root");
 }
 
 static const char *const OMEGA_DOCS =
@@ -7476,6 +7508,7 @@ static const test_entry tests[] = {
     {"an_accepted_toggle_keeps_the_moved_repos_held", an_accepted_toggle_keeps_the_moved_repos_held},
     {"an_unsigned_change_of_a_suborg_account_waits", an_unsigned_change_of_a_suborg_account_waits},
     {"owning_a_suborg_account_alone_never_holds_it", owning_a_suborg_account_alone_never_holds_it},
+    {"accepting_an_unrelated_change_holds_no_suborg_account", accepting_an_unrelated_change_holds_no_suborg_account},
     {"a_spent_budget_is_unheard_and_asked_nothing_more", a_spent_budget_is_unheard_and_asked_nothing_more},
     {"new_in_a_suborg_commits_members_unsigned_while_no_signer_is_listed",
      new_in_a_suborg_commits_members_unsigned_while_no_signer_is_listed},

@@ -264,13 +264,15 @@ static naula_status copy_tip_file(const naula_resolution *resolution, sync_gate_
     return status == NAULA_OUT_OF_MEMORY ? status : NAULA_OK;
 }
 
-static void print_outcome(FILE *say, const sync_gate_org *org, const naula_org_change *change, int carries) {
+static void print_outcome(FILE *say, const sync_gate_org *org, const naula_org_change *change, int carries,
+                          const char *suborg_accounts) {
     const char *why = change->outcome == NAULA_ORG_CHANGE_SIGNED     ? "signed"
                       : change->outcome == NAULA_ORG_CHANGE_ACCEPTED ? "accepted"
                                                                      : "hosts already match";
     if (change->outcome == NAULA_ORG_CHANGE_PENDING) {
-        fprintf(say, "note org-change-pending: org %s: %s\n", org->name == NULL ? org->id : org->name,
-                change->pending == NULL ? "" : change->pending);
+        fprintf(say, "note org-change-pending: org %s: %s%s%s\n", org->name == NULL ? org->id : org->name,
+                change->pending == NULL ? "" : change->pending,
+                suborg_accounts[0] == '\0' ? "" : "; accepting it holds these sub-org accounts: ", suborg_accounts);
     } else if (carries && (change->outcome == NAULA_ORG_CHANGE_SIGNED || change->outcome == NAULA_ORG_CHANGE_ACCEPTED ||
                            change->outcome == NAULA_ORG_CHANGE_HOSTS_MATCH)) {
         fprintf(say, "org %s: applying %s (%s)\n", org->name == NULL ? org->id : org->name, change->tip, why);
@@ -435,6 +437,34 @@ static const naula_org_declaration *suborg_of(const naula_org_declaration *org, 
 }
 
 /**
+ * Whether the sub-org entry `suborg` of `after` names its own-placement account `index` anew against `before`: an
+ * account the applied state's entry of that name did not place there, so accepting the change accepts it.
+ */
+static int adds_suborg_account(const naula_org_declaration *before, const naula_org_declaration *suborg,
+                               size_t index) {
+    return suborg->accounts[index].kind == NAULA_HOME_PROVIDER && !in_parent_at(suborg, index) &&
+           !keeps_account(suborg_of(before, suborg->name), suborg, index);
+}
+
+/** Every sub-org account `after` adds against `before`, `<sub-org> <provider>[@<host>]:<account>` each, into `list`. */
+static void list_suborg_accounts_added(const naula_org_declaration *before, const naula_org_declaration *after,
+                                       char *list, size_t capacity) {
+    list[0] = '\0';
+    for (size_t entry = 0; after != NULL && entry < after->suborg_count; entry++) {
+        const naula_org_declaration *suborg = &after->suborgs[entry];
+        for (size_t index = 0; index < suborg->account_count; index++) {
+            const naula_home *home = &suborg->accounts[index];
+            size_t used = strlen(list);
+            if (adds_suborg_account(before, suborg, index) && used + 1 < capacity) {
+                snprintf(list + used, capacity - used, "%s%s %s%s%s:%s", used == 0 ? "" : ", ",
+                         suborg->name == NULL ? "?" : suborg->name, home->provider, home->host == NULL ? "" : "@",
+                         home->host == NULL ? "" : home->host, home->account == NULL ? "" : home->account);
+            }
+        }
+    }
+}
+
+/**
  * Every account the change from `before` to `after` renames, fills, adds or moves a placement into, counted in
  * `required`; those no --accept-account names are listed in `unnamed`, one `<provider>[@<host>]:<account>` each.
  */
@@ -525,17 +555,22 @@ static naula_status judge_fetched(cli_context *context, const sync_request *requ
     if (status == NAULA_OK && by_account) {
         status = judge_by_account(org, &change, unnamed, required);
     }
-    if (applied_read) {
-        naula_repo_file_release(&applied_file);
-    }
     if (status == NAULA_OK) {
         org->outcome = change.outcome;
         snprintf(org->tip, sizeof org->tip, "%s", change.tip);
         snprintf(org->applied, sizeof org->applied, "%s", change.applied);
-        print_outcome(gate->say, org, &change, request->carries_org_changes);
+        char suborg_accounts[1024] = "";
+        if (change.outcome == NAULA_ORG_CHANGE_PENDING) {
+            list_suborg_accounts_added(applied_read ? applied_file.org : NULL, org->tip_file.org, suborg_accounts,
+                                       sizeof suborg_accounts);
+        }
+        print_outcome(gate->say, org, &change, request->carries_org_changes, suborg_accounts);
         if (change.outcome == NAULA_ORG_CHANGE_PENDING || applies(change.outcome)) {
             org->applied_read = read_file_at(repository, org->applied, &org->applied_file);
         }
+    }
+    if (applied_read) {
+        naula_repo_file_release(&applied_file);
     }
     naula_org_change_release(&change);
     return status;
@@ -827,6 +862,7 @@ naula_status sync_gate_accept_suborg_accounts(sync_gate *gate, const cli_context
             continue;
         }
         const naula_org_declaration *tip = org->tip_file.org;
+        const naula_org_declaration *before = org->applied_read ? org->applied_file.org : NULL;
         for (size_t entry = 0; status == NAULA_OK && entry < tip->suborg_count; entry++) {
             const naula_org_declaration *suborg = &tip->suborgs[entry];
             for (size_t account = 0; status == NAULA_OK && account < suborg->account_count; account++) {
@@ -835,7 +871,7 @@ naula_status sync_gate_accept_suborg_accounts(sync_gate *gate, const cli_context
                 for (size_t each = 0; !named && each < context->arguments->accept_account_count; each++) {
                     named = names_account(context->arguments->accept_account[each], home);
                 }
-                if (home->kind == NAULA_HOME_PROVIDER && named && !in_parent_at(suborg, account)) {
+                if (named && adds_suborg_account(before, suborg, account)) {
                     status = record_accepted(gate, request, home);
                 }
             }

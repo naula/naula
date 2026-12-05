@@ -319,8 +319,9 @@ const naula_home *sync_gate_accepted(const sync_gate *gate, size_t *count);
 
 /**
  * Records, in the gate and in the root file `request` writes, each own-placement account of a sub-org that a change
- * applied this run brings: every one when a listed key signed it or `--accept-org` accepted it, else those
- * `--accept-account` names. Ownership alone never records one.
+ * applied this run adds or changes against the applied state: every such one when a listed key signed it or
+ * `--accept-org` accepted it, else those `--accept-account` names. An account the applied state already named, as at
+ * trust on first use, is never recorded by accepting another change, and ownership alone never records one.
  */
 naula_status sync_gate_accept_suborg_accounts(sync_gate *gate, const cli_context *context, sync_request *request);
 
