@@ -98,6 +98,9 @@ naula_test(provider_gitea_write_test http_fixture.c)
 target_link_libraries(provider_gitea_write_test PRIVATE naula_test_hooks naula_allocator)
 target_compile_definitions(provider_gitea_write_test PRIVATE NAULA_FORGEJO_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/forgejo")
 
+naula_test(provider_memo_test)
+target_link_libraries(provider_memo_test PRIVATE naula naula_allocator)
+
 naula_test(provider_web_test http_fixture.c)
 target_link_libraries(provider_web_test PRIVATE naula_test_hooks naula_allocator)
 

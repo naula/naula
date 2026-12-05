@@ -22,7 +22,7 @@ A C library and command line that lays out, identifies and renames git repos fro
   A host's spent request budget is `rate_limited`, naming when it resets: the transport hands back
   `X-RateLimit-Remaining`, `X-RateLimit-Reset` and `Retry-After`, so a 403 with no budget left is told from one
   refusing the token (`forbidden`). The command line remembers, for one run, every lookup, find, account role and file
-  read at a full commit id a host answered (a listing is asked again, so an org move's preflight sees the account fresh), forgets a host's answers at any write through its provider, and
+  read at a full commit id a host answered (a listing is asked again, so an org move's preflight sees the account fresh), forgets every answer at any write through a provider, and
   asks a host that answered `rate_limited` nothing more in that run (a settled sync of a two-repo org asked 77
   questions before and 14 after). A declaring repo whose file could not be read is `home-unheard`, never `not-an-org`.
 - **The resolver** (`naula/resolve.h`, `naula/session.h`, `naula/history.h`): from a dependency's `{ id, at }` to the

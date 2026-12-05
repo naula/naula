@@ -43,8 +43,8 @@ static int same_text(const char *left, const char *right) {
     return left == NULL || right == NULL ? left == right : strcmp(left, right) == 0;
 }
 
-static int same_host(const char *left, const char *right) {
-    return left == NULL || right == NULL ? left == right : naula_resolver_equals_ignoring_case(left, right);
+static int same_host(const memo *subject, const char *left, const char *right) {
+    return naula_resolver_same_host(subject->real.word, left, right);
 }
 
 static void release_entry(memo_entry *entry) {
@@ -63,7 +63,7 @@ static memo_entry *find_entry(memo *subject, memo_kind kind, const char *host, c
                               const char *first, const char *second) {
     for (size_t index = 0; index < subject->count; index++) {
         memo_entry *entry = &subject->entries[index];
-        if (entry->kind == kind && entry->number == number && same_host(entry->host, host) &&
+        if (entry->kind == kind && entry->number == number && same_host(subject, entry->host, host) &&
             same_text(entry->token, token) && same_text(entry->first, first) && same_text(entry->second, second)) {
             return entry;
         }
@@ -97,22 +97,20 @@ static memo_entry *add_entry(memo *subject, memo_kind kind, const char *host, co
     return entry;
 }
 
-/** Forgets every answer of `host`: a write there may change any of them. */
-static void forget_host(memo *subject, const char *host) {
-    size_t kept = 0;
+/**
+ * Forgets every answer: a write may change any of them, and two spellings of one host (none and `github.com`) are one
+ * host, so no answer is kept on the strength of a host's name.
+ */
+static void forget_all(memo *subject) {
     for (size_t index = 0; index < subject->count; index++) {
-        if (same_host(subject->entries[index].host, host)) {
-            release_entry(&subject->entries[index]);
-        } else {
-            subject->entries[kept++] = subject->entries[index];
-        }
+        release_entry(&subject->entries[index]);
     }
-    subject->count = kept;
+    subject->count = 0;
 }
 
 static const spent_host *spent_for(const memo *subject, const char *host) {
     for (size_t index = 0; index < subject->spent_count; index++) {
-        if (same_host(subject->spent[index].host, host)) {
+        if (same_host(subject, subject->spent[index].host, host)) {
             return &subject->spent[index];
         }
     }
@@ -321,28 +319,28 @@ static naula_status memo_create(void *context, const char *host, const char *acc
                                 const naula_metadata *metadata, const char *token, uint64_t *number,
                                 naula_refusal *refusal) {
     memo *subject = context;
-    forget_host(subject, host);
+    forget_all(subject);
     return subject->real.create(subject->real.context, host, account, name, metadata, token, number, refusal);
 }
 
 static naula_status memo_rename(void *context, const char *host, uint64_t number, const char *name,
                                 const char *token, naula_refusal *refusal) {
     memo *subject = context;
-    forget_host(subject, host);
+    forget_all(subject);
     return subject->real.rename(subject->real.context, host, number, name, token, refusal);
 }
 
 static naula_status memo_transfer(void *context, const char *host, uint64_t number, const char *account,
                                   const char *token, naula_refusal *refusal) {
     memo *subject = context;
-    forget_host(subject, host);
+    forget_all(subject);
     return subject->real.transfer(subject->real.context, host, number, account, token, refusal);
 }
 
 static naula_status memo_archive(void *context, const char *host, uint64_t number, const char *token,
                                  naula_refusal *refusal) {
     memo *subject = context;
-    forget_host(subject, host);
+    forget_all(subject);
     return subject->real.archive(subject->real.context, host, number, token, refusal);
 }
 
@@ -361,7 +359,7 @@ static naula_status memo_write_metadata(void *context, const char *host, uint64_
                                         const naula_metadata *wanted, const char *token, uint32_t *applied,
                                         naula_refusal *refusal) {
     memo *subject = context;
-    forget_host(subject, host);
+    forget_all(subject);
     return subject->real.write_metadata(subject->real.context, host, number, wanted, token, applied, refusal);
 }
 
@@ -389,14 +387,14 @@ static naula_status memo_account_role(void *context, const char *host, const cha
 static naula_status memo_create_account(void *context, const char *host, const char *account, const char *token,
                                         naula_refusal *refusal) {
     memo *subject = context;
-    forget_host(subject, host);
+    forget_all(subject);
     return subject->real.create_account(subject->real.context, host, account, token, refusal);
 }
 
 static naula_status memo_rename_account(void *context, const char *host, const char *account, const char *name,
                                         const char *token, naula_refusal *refusal) {
     memo *subject = context;
-    forget_host(subject, host);
+    forget_all(subject);
     return subject->real.rename_account(subject->real.context, host, account, name, token, refusal);
 }
 
