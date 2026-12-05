@@ -982,6 +982,9 @@ static void helper_refuses_a_push_its_standard_refuses(void) {
     implementing_app(file, standard_root, "2", "S-4", ",\"standard\":{\"version\":1,\"oldest\":1}");
     commit_in(checkout, "repo.json", file);
     expect_push_refused(checkout, "standard-lowered", "a push lowering its own standard");
+    implementing_app(file, standard_root, "2", "S-4", NULL);
+    commit_in(checkout, "repo.json", file);
+    expect_push_refused(checkout, "standard-dropped", "a push dropping its own standard");
 }
 
 static void helper_refuses_a_proposed_home_while_an_org_is_unheard(void) {

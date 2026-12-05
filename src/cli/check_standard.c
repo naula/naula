@@ -20,6 +20,8 @@ static const char *const AHEAD_FIX = "declare the version the implementation fol
 static const char *const NO_STANDARD_FIX =
     "name the repo that owns the standard, or declare \"standard\" in that repo's repo.json";
 static const char *const UNHEARD_FIX = "run the check again once its homes answer";
+static const char *const DROPPED_FIX =
+    "keep \"standard\": every implementation names this repo by it, and would lose the version it follows";
 static const char *const LOWERED_FIX =
     "keep the version: a standard's version only rises, and a change implementations must follow raises it";
 
@@ -202,6 +204,10 @@ void check_dependency_standards(const check_standard_scope *scope, const naula_r
 void check_standard_change(const naula_repo_file *base, const naula_repo_file *change, check_findings *findings) {
     const naula_standard *before = naula_repo_file_standard(base);
     const naula_standard *after = naula_repo_file_standard(change);
+    if (before != NULL && after == NULL) {
+        check_add(findings, CHECK_ERROR, "standard-dropped", DROPPED_FIX,
+                  "the change drops the standard this repo declared at version %" PRIu32, before->version);
+    }
     if (before == NULL || after == NULL) {
         return;
     }

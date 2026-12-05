@@ -341,7 +341,7 @@ static int check_standard_since(const char *previous) {
     return naula("check", "--repo", repo, "--previous", previous, "--ref", FEATURE_REF, NULL);
 }
 
-static void lowering_a_standard_is_refused_and_raising_oldest_is_noted(void) {
+static void lowering_or_dropping_a_standard_is_refused_and_raising_oldest_is_noted(void) {
     start_case();
     char root[65];
     make_standard(",\"standard\":{\"version\":3,\"oldest\":1}", root);
@@ -363,6 +363,11 @@ static void lowering_a_standard_is_refused_and_raising_oldest_is_noted(void) {
     expect_exit(check_standard_since(before), 0, "raising oldest passes");
     expect_output("note standard-window-closed", 1, "raising oldest is noted");
     expect_output("closes the migration window", 1, "the note says it closes the window");
+    revision(standard, "HEAD", before);
+    app_file(file, "std", "alpha", NULL);
+    commit_file("std", "repo.json", file);
+    expect_exit(check_standard_since(before), 1, "dropping the standard fails");
+    expect_output("error standard-dropped", 1, "dropping the standard is refused");
 }
 
 typedef struct proxy_entry {
@@ -7876,8 +7881,8 @@ static const test_entry tests[] = {
      behind_is_an_error_on_the_default_branch_of_a_repo_without_development},
     {"a_dependency_pinned_below_oldest_is_unsupported_unless_pinned_by_a_task",
      a_dependency_pinned_below_oldest_is_unsupported_unless_pinned_by_a_task},
-    {"lowering_a_standard_is_refused_and_raising_oldest_is_noted",
-     lowering_a_standard_is_refused_and_raising_oldest_is_noted},
+    {"lowering_or_dropping_a_standard_is_refused_and_raising_oldest_is_noted",
+     lowering_or_dropping_a_standard_is_refused_and_raising_oldest_is_noted},
     {"siblings_clones_nested_paths", siblings_clones_nested_paths},
     {"siblings_refuses_a_copy", siblings_refuses_a_copy},
     {"sync_is_a_no_op_on_a_laid_out_root", sync_is_a_no_op_on_a_laid_out_root},

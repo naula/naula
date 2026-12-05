@@ -659,9 +659,17 @@ void check_run_release_base(check_run *run) {
     }
 }
 
+/** A place whose branches cannot be listed is taken to serve `development`, which fails no push, and is warned. */
 static int place_serves_development(check_run *run) {
     char *served = check_git_served_branches(run->repository, run->home_repository.clone_url);
-    int serves = served == NULL || strstr(served, "\trefs/heads/development\n") != NULL ||
+    if (served == NULL) {
+        check_add(&run->findings, CHECK_WARNING, "standard-unverifiable", UNREAD_FIX,
+                  "the branches of the place could not be listed, so whether %s is the working branch could not be "
+                  "decided: standard-behind is only a note there",
+                  run->home_repository.default_branch);
+        return 1;
+    }
+    int serves = strstr(served, "\trefs/heads/development\n") != NULL ||
                  strstr(served, "\trefs/heads/development\r") != NULL;
     naula_memory_release(served);
     return serves;
