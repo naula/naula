@@ -301,6 +301,16 @@ naula_status sync_gate_view_applied(sync_gate *gate, const char *declaring_id, i
  */
 naula_status sync_org_moves(cli_context *context, const sync_request *request, FILE *say, int *incomplete);
 
+/**
+ * What carrying the org `name` from `applied` to `tip` would move, as the text of one `org-move-pending` note (spec
+ * 7.4 gate 3): each planned move's kind and accounts, with the repos its source account lists, a toggle's only those
+ * of its sub-org by `model`'s membership, or with no gathered `model` the ids its `members` list. `text` is NULL when
+ * the change moves nothing; a listing the host does not answer refuses `home-unheard`.
+ */
+naula_status sync_org_move_describe(cli_context *context, const char *name, const naula_org_declaration *applied,
+                                    const naula_org_declaration *tip, const sync_model *model, char **text,
+                                    naula_refusal *refusal);
+
 /** Whether the org `declaring_id` declares waits on an org change this run. */
 int sync_gate_pending(const sync_gate *gate, const char *declaring_id);
 

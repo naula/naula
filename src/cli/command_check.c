@@ -4,6 +4,7 @@
 
 #include "cJSON.h"
 #include "check_run.h"
+#include "sync_internal.h"
 #include "cli.h"
 #include "naula/git.h"
 #include "naula/home.h"
@@ -604,6 +605,30 @@ static void check_members(check_run *run, cli_context *context) {
     check_names_in_parent(run, context, org, part);
 }
 
+/**
+ * A declaring repo's change that moves the org's repos to other accounts is carried only by his signature or an
+ * acceptance on his own machine, so check names what it would move (spec 7.4 gate 3), as CI's sync does.
+ */
+static void check_org_moves(check_run *run, cli_context *context) {
+    if (!run->has_file || !run->has_base_file || run->file.org == NULL || run->base_file.org == NULL ||
+        run->base_file.org->name == NULL) {
+        return;
+    }
+    char *text = NULL;
+    naula_refusal refusal = cli_fresh_refusal();
+    naula_status status = sync_org_move_describe(context, run->base_file.org->name, run->base_file.org, run->file.org,
+                                                 NULL, &text, &refusal);
+    if (status == NAULA_OK && text != NULL) {
+        check_add(&run->findings, CHECK_NOTE, "org-move-pending", NULL, "%s", text);
+    } else if (status == NAULA_REFUSED) {
+        check_add(&run->findings, CHECK_NOTE, "org-move-pending", NULL,
+                  "org %s waits to move, and what it moves could not be read: %s: %s", run->base_file.org->name,
+                  refusal.code, refusal.detail);
+    }
+    check_out_of_memory(&run->findings, status);
+    naula_memory_release(text);
+}
+
 static void check_homes(check_run *run, cli_context *context) {
     if (run->has_home) {
         check_look_up_home(run, context);
@@ -616,6 +641,7 @@ static void check_homes(check_run *run, cli_context *context) {
         return;
     }
     check_identity(run, context);
+    check_org_moves(run, context);
     check_derived_homes(run);
     check_import_name_kept(run);
     if (run->naming.complete) {

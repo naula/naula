@@ -6638,6 +6638,35 @@ static void a_change_merged_on_the_website_waits_for_acceptance(void) {
 }
 
 /**
+ * The live proof: an unsigned rename printed only org-change-pending in CI, saying nothing of what it would move.
+ * CI's sync and naula check on the declaring repo name every move with its accounts and repos (spec 7.4 gate 3).
+ */
+static void ci_and_check_name_what_a_waiting_org_move_would_move(void) {
+    start_case();
+    char root[1024];
+    make_alpha_placed_by_transfer(root);
+    char docs[1024];
+    char base[65];
+    path_in(docs, "alpha-docs");
+    revision(docs, "HEAD", base);
+    commit_file("alpha-docs", "repo.json",
+                "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"omega\",\"accounts\":[{\"provider\":\"forge\","
+                "\"rename\":\"transfer\"}]}}\n");
+    const char *moved = "transfer forge:alpha to omega (docs, tool)";
+    set_variable("CI", "true");
+    naula("sync", "--root", root, NULL);
+    set_variable("CI", "");
+    expect_exit(here.last.exit_code, 0, "CI's sync while the rename waits");
+    expect_output("note org-move-pending: org alpha waits to move", 1, "CI names the waiting move");
+    expect_output(moved, 1, "with its accounts and repos");
+    naula("check", "--home", "forge:101", "--previous", base, "--repo", docs, NULL);
+    expect_output("note org-move-pending: org alpha waits to move", 1, "check names the waiting move");
+    expect_output(moved, 1, "with its accounts and repos");
+    read_forge();
+    CHECK(served_as("omega", "tool") == NULL && served_as("alpha", "tool") != NULL);
+}
+
+/**
  * alpha holds its own repo tool beside gear, a member of its sub-org kit placed inside alpha on forge. Taking kit's
  * placement out of the parent moves gear, and only gear, into an account of kit's own.
  */
@@ -7270,6 +7299,7 @@ static const test_entry tests[] = {
     {"only_naula_org_commit_writes_the_trailer", only_naula_org_commit_writes_the_trailer},
     {"new_in_a_suborg_commits_its_id_to_members", new_in_a_suborg_commits_its_id_to_members},
     {"a_settled_sync_asks_a_host_each_question_once", a_settled_sync_asks_a_host_each_question_once},
+    {"ci_and_check_name_what_a_waiting_org_move_would_move", ci_and_check_name_what_a_waiting_org_move_would_move},
     {"a_spent_budget_is_unheard_and_asked_nothing_more", a_spent_budget_is_unheard_and_asked_nothing_more},
     {"new_in_a_suborg_commits_members_unsigned_while_no_signer_is_listed",
      new_in_a_suborg_commits_members_unsigned_while_no_signer_is_listed},
