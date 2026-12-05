@@ -6733,6 +6733,48 @@ static void a_toggle_moves_only_the_suborgs_members_out_of_the_parent(void) {
     CHECK(served_as("alpha", "docs") != NULL && served_as("kit", "docs") == NULL);
 }
 
+/**
+ * The live proof: after an accepted toggle moved a sub-org's repo into the sub-org's own account, the layout called
+ * that account `account-not-owned`, the repo `not-held`, and unlinked it until `memberOf` was committed by hand. The
+ * person owns the account the toggle moved into, and that confirms it.
+ */
+static void an_accepted_toggle_keeps_the_moved_repos_held(void) {
+    start_case();
+    const char *gear_files[] = {"repo.json", "{\"format\":2,\"name\":\"gear\"}\n", NULL};
+    make_repo("alpha-gear", gear_files);
+    serve(103, "alpha", "gear", "alpha-gear", NULL);
+    char gear_path[1024];
+    path_in(gear_path, "alpha-gear");
+    char gear[65];
+    root_commit(gear_path, gear);
+    char docs[TEXT_SIZE];
+    snprintf(docs, sizeof docs,
+             "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\"}],"
+             "\"suborgs\":{\"kit\":{\"accounts\":[{\"provider\":\"forge\",\"in\":\"parent\"}],\"members\":["
+             "\"git:%s\"]}}}}\n",
+             gear);
+    const char *docs_files[] = {"repo.json", docs, NULL};
+    make_repo("alpha-docs", docs_files);
+    serve(101, "alpha", "docs", "alpha-docs", NULL);
+    char root[1024];
+    init_root(root);
+    expect_path(root, "kit/gear", 1, "gear is laid out in kit's folder inside alpha");
+    snprintf(docs, sizeof docs,
+             "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\"}],"
+             "\"suborgs\":{\"kit\":{\"accounts\":[{\"provider\":\"forge\"}],\"members\":[\"git:%s\"]}}}}\n",
+             gear);
+    commit_file("alpha-docs", "repo.json", docs);
+    expect_exit(naula("sync", "--root", root, "--accept-account", "forge:kit", NULL), 0, "the accepted toggle");
+    read_forge();
+    CHECK(served_as("kit", "gear") != NULL);
+    expect_output("account-not-owned", 0, "the account the toggle moved into is kit's");
+    expect_output("not-held", 0, "gear stays held");
+    expect_path(root, "kit/gear", 1, "gear keeps its link");
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a later sync with no acceptance");
+    expect_output("account-not-owned", 0, "still kit's");
+    expect_path(root, "kit/gear", 1, "gear keeps its link with no memberOf written");
+}
+
 static const char *const OMEGA_DOCS =
     "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"omega\",\"accounts\":[{\"provider\":\"forge\",\"rename\":"
     "\"transfer\"}]}}\n";
@@ -7329,6 +7371,7 @@ static const test_entry tests[] = {
     {"a_settled_sync_asks_a_host_each_question_once", a_settled_sync_asks_a_host_each_question_once},
     {"ci_and_check_name_what_a_waiting_org_move_would_move", ci_and_check_name_what_a_waiting_org_move_would_move},
     {"a_sync_by_the_old_name_follows_the_rename_it_carries", a_sync_by_the_old_name_follows_the_rename_it_carries},
+    {"an_accepted_toggle_keeps_the_moved_repos_held", an_accepted_toggle_keeps_the_moved_repos_held},
     {"a_spent_budget_is_unheard_and_asked_nothing_more", a_spent_budget_is_unheard_and_asked_nothing_more},
     {"new_in_a_suborg_commits_members_unsigned_while_no_signer_is_listed",
      new_in_a_suborg_commits_members_unsigned_while_no_signer_is_listed},

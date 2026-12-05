@@ -69,7 +69,11 @@ typedef struct naula_layout_repo {
  * written through, as the top of this header says. Links are removed before any folder is made, so one naula made
  * where an org, checkout or project folder now goes is gone first; a marked one the plan cannot remove counts as
  * unmarked for every folder the plan makes at or below it. Task 14 must record every link it makes, in its journal or
- * root file, and pass that record back as the flag. First shape ends at `existing_link_count`.
+ * root file, and pass that record back as the flag. First shape ends at `existing_link_count`. `owned_accounts`,
+ * appended and read only when `size` covers `owned_account_count`, are accounts the caller found the person's own
+ * credential owns (provider `account_role` answered owner); a sub-org entry holds such an account it places its repos
+ * in by its own placement, never `"in": "parent"` and never one its parent names, as an accepted toggle into it
+ * confirms it with no `memberOf` written (spec 8.2.1 rule 6).
  *
  * An org holds an account it names when any repo with its declaring repo's id is homed there (for a sub-org entry, the
  * repo that lists it), or when a repo homed there names that declaring repo in `member_of`; any other account it names
@@ -119,6 +123,8 @@ typedef struct naula_layout_input {
     const char *const *extra_orgs;
     const naula_layout_link *existing_links;
     size_t existing_link_count;
+    const naula_home *owned_accounts;
+    size_t owned_account_count;
 } naula_layout_input;
 
 /** Enums append only. */

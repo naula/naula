@@ -125,6 +125,8 @@ typedef struct sync_model {
     char (*held_ids)[65];
     size_t held_id_count;
     naula_refusal first_held;
+    naula_home *owned_accounts;
+    size_t owned_account_count;
 } sync_model;
 
 /**
@@ -164,6 +166,9 @@ typedef struct sync_held sync_held;
 sync_held *sync_held_gather(cli_context *context, const sync_request *request);
 const naula_home *sync_held_homes(const sync_held *held, size_t *count);
 void sync_held_release(sync_held *held);
+
+/** Whether the person's credential owns `account`; a host not answering, or a provider without roles, answers no. */
+int sync_account_is_owned(cli_context *context, const naula_home *account);
 
 /** Whether the model holds a repo with this id. */
 int sync_model_holds(const sync_model *model, const naula_id *id);
