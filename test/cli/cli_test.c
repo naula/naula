@@ -5738,6 +5738,9 @@ static void new_names_what_it_made_when_the_members_commit_fails(void) {
     char hook[1300];
     snprintf(hook, sizeof hook, "%s/.git/hooks/pre-commit", checkout);
     write_text(hook, "#!/bin/sh\nexit 1\n");
+#if !defined(_WIN32)
+    chmod(hook, 0755);
+#endif
     expect_exit(naula("new", "kit", "widget", "--root", root, NULL), 1, "the members commit is refused by a hook");
     read_forge();
     const forge_repo *created = find_served(900);
