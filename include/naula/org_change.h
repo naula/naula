@@ -92,6 +92,21 @@ naula_status naula_org_applied_record(const char *secrets_place, const char *roo
                                       const char *commit, naula_refusal *refusal);
 
 /**
+ * The sub-org accounts `root` accepted of `declaring_id`, kept beside its applied state in `secrets_place`: one
+ * `<sub-org>\t<provider>[@<host>]:<account>` per line, `lines` NULL where none was recorded. A record that cannot be
+ * read is refused `accepted-state-unreadable`, never read as none. Release `lines` with naula_memory_release.
+ */
+naula_status naula_org_accepted_read(const char *secrets_place, const char *root, const char *declaring_id, char **lines,
+                                     naula_refusal *refusal);
+
+/**
+ * Replaces the sub-org accounts `root` accepted of `declaring_id` with `lines`, in the form naula_org_accepted_read
+ * answers; empty removes the record. The caller records it in the step that records the applied state it belongs to.
+ */
+naula_status naula_org_accepted_record(const char *secrets_place, const char *root, const char *declaring_id,
+                                       const char *lines, naula_refusal *refusal);
+
+/**
  * How many keys the `signers` list in `secrets_place` names, 0 where it names none or does not exist; a list naula
  * cannot read is refused as the gate refuses it.
  */

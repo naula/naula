@@ -125,6 +125,7 @@ typedef struct sync_model {
     char (*held_ids)[65];
     size_t held_id_count;
     naula_refusal first_held;
+    naula_layout_accepted *accepted;
 } sync_model;
 
 /**
@@ -314,16 +315,23 @@ naula_status sync_org_move_describe(cli_context *context, const char *name, cons
 /** Whether the org `declaring_id` declares waits on an org change this run. */
 int sync_gate_pending(const sync_gate *gate, const char *declaring_id);
 
-/** The accounts this root accepted for sub-orgs' own placements, as the root file and this run record them. */
-const naula_home *sync_gate_accepted(const sync_gate *gate, size_t *count);
+/**
+ * Whether the root accepted `account` for the sub-org entry `suborg` of the org `declaring_id` declares: kept beside
+ * that org's applied state in the secrets place, or accepted by this run.
+ */
+int sync_gate_accepts(const sync_gate *gate, const char *declaring_id, const char *suborg, const naula_home *account);
+
+/** Every accepted sub-org account, as the layout takes them; release `list` with naula_memory_release. */
+naula_status sync_gate_accepted_list(const sync_gate *gate, naula_layout_accepted **list, size_t *count);
 
 /**
- * Records, in the gate and in the root file `request` writes, each own-placement account of a sub-org that a change
- * applied this run adds or changes against the applied state: every such one when a listed key signed it or
- * `--accept-org` accepted it, else those `--accept-account` names. An account the applied state already named, as at
- * trust on first use, is never recorded by accepting another change, and ownership alone never records one.
+ * For each org whose change applies this run, drops the accepted accounts its tip no longer places for that sub-org,
+ * and accepts each own-placement account of a sub-org the change adds or changes against the applied state: every such
+ * one when a listed key signed it or `--accept-org` accepted it, else those `--accept-account` names. An account the
+ * applied state already named, as at trust on first use, is never accepted by another change, and ownership alone
+ * never accepts one. Nothing is recorded until sync_gate_record records the applied state, in the same step.
  */
-naula_status sync_gate_accept_suborg_accounts(sync_gate *gate, const cli_context *context, sync_request *request);
+naula_status sync_gate_accept_suborg_accounts(sync_gate *gate, const cli_context *context);
 
 /**
  * The name an org named `name` at its applied state goes by once this run applies its declaring repo's change, NULL

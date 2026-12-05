@@ -409,6 +409,103 @@ naula_status naula_org_applied_record(const char *secrets_place, const char *roo
     return status;
 }
 
+/** Whether `lines` holds only `<sub-org>\t<provider>[@<host>]:<account>` lines, with no blank inside either part. */
+static int are_accepted_lines(const char *lines, size_t length) {
+    size_t start = 0;
+    while (start < length) {
+        const char *line = lines + start;
+        const char *end = memchr(line, '\n', length - start);
+        size_t size = end == NULL ? length - start : (size_t)(end - line);
+        const char *tab = memchr(line, '\t', size);
+        const char *colon = tab == NULL ? NULL : memchr(tab, ':', size - (size_t)(tab - line));
+        if (tab == NULL || tab == line || colon == NULL || colon == tab + 1 || colon + 1 == line + size) {
+            return 0;
+        }
+        for (size_t index = 0; index < size; index++) {
+            if (line + index != tab && (unsigned char)line[index] <= ' ') {
+                return 0;
+            }
+        }
+        start += size + 1;
+    }
+    return 1;
+}
+
+naula_status naula_org_accepted_read(const char *secrets_place, const char *root, const char *declaring_id, char **lines,
+                                     naula_refusal *refusal) {
+    *lines = NULL;
+    if (secrets_place == NULL || root == NULL || !is_declaring_id(declaring_id)) {
+        return refuse_question(refusal, "a secrets place, a root and a git id");
+    }
+    char *below = applied_below(root, declaring_id);
+    char *path = below == NULL ? NULL : join(secrets_place, below);
+    char *file = path == NULL ? NULL : concat(path, ".accepted");
+    naula_memory_release(below);
+    naula_memory_release(path);
+    if (file == NULL) {
+        return NAULA_OUT_OF_MEMORY;
+    }
+    uint8_t *bytes = NULL;
+    size_t length = 0;
+    unsigned long error = 0;
+    naula_status status = disk_file_read(file, &bytes, &length, &error);
+    if (status == NAULA_NOT_FOUND) {
+        naula_memory_release(file);
+        return NAULA_OK;
+    }
+    if (status == NAULA_OK && are_accepted_lines((const char *)bytes, length)) {
+        *lines = naula_memory_allocate(length + 1);
+        status = *lines == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+        if (status == NAULA_OK) {
+            memcpy(*lines, bytes, length);
+            (*lines)[length] = '\0';
+        }
+    } else if (status != NAULA_OUT_OF_MEMORY) {
+        naula_refuse(refusal, "accepted-state-unreadable",
+                     "restore the record, or delete it and accept the sub-org accounts again with naula sync "
+                     "--accept-account",
+                     "the accepted sub-org accounts %s cannot be read", file);
+        status = NAULA_REFUSED;
+    }
+    naula_memory_release(bytes);
+    naula_memory_release(file);
+    return status;
+}
+
+naula_status naula_org_accepted_record(const char *secrets_place, const char *root, const char *declaring_id,
+                                       const char *lines, naula_refusal *refusal) {
+    if (secrets_place == NULL || root == NULL || !is_declaring_id(declaring_id) || lines == NULL ||
+        !are_accepted_lines(lines, strlen(lines))) {
+        return refuse_question(refusal, "a secrets place, a root, a git id and accepted lines");
+    }
+    char *below = applied_below(root, declaring_id);
+    char *file = below == NULL ? NULL : concat(below, ".accepted");
+    char *folder = below == NULL ? NULL : naula_memory_duplicate_text(below);
+    naula_status status = file == NULL || folder == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+    if (status == NAULA_OK) {
+        *strrchr(folder, '/') = '\0';
+        status = make_folder(secrets_place, "applied", refusal);
+    }
+    if (status == NAULA_OK) {
+        status = make_folder(secrets_place, folder, refusal);
+    }
+    if (status == NAULA_OK && lines[0] != '\0') {
+        status = write_secret(secrets_place, file, lines, refusal);
+    } else if (status == NAULA_OK) {
+        unsigned long error = 0;
+        status = disk_file_remove(secrets_place, file, DISK_FOR_NAULA_FILE, &error);
+        status = status == NAULA_NOT_FOUND ? NAULA_OK : status;
+        if (status == NAULA_REFUSED) {
+            naula_refuse(refusal, "secrets-unwritable", "make the secrets place a folder naula may write in",
+                         "cannot remove %s in the secrets place %s", file, secrets_place);
+        }
+    }
+    naula_memory_release(folder);
+    naula_memory_release(file);
+    naula_memory_release(below);
+    return status;
+}
+
 static int is_key_type(const char *type, size_t length) {
     static const char *const prefixes[] = {"ssh-", "ecdsa-sha2-", "sk-ssh-", "sk-ecdsa-sha2-"};
     for (size_t index = 0; index < sizeof prefixes / sizeof prefixes[0]; index++) {

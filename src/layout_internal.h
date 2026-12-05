@@ -115,7 +115,7 @@ typedef struct layout_tree {
     size_t capacity;
     layout_confirmation *confirmations;
     size_t confirmation_count;
-    const naula_home *accepted_accounts;
+    const naula_layout_accepted *accepted_accounts;
     size_t accepted_account_count;
     layout_left_out *left_out;
     size_t left_out_count;

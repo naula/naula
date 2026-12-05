@@ -134,6 +134,7 @@ void sync_model_release(sync_model *model) {
     naula_memory_release(model->declarations);
     naula_memory_release(model->org_ids);
     naula_memory_release(model->layout_repos);
+    naula_memory_release(model->accepted);
     for (size_t index = 0; index < model->copy_count; index++) {
         naula_id_release(&model->copies[index].id);
         naula_memory_release(model->copies[index].place);
@@ -1436,8 +1437,10 @@ naula_status sync_input(const sync_request *request, sync_model *model, naula_la
     input->extra_orgs = (const char *const *)request->root_file.extra_orgs;
     input->existing_links = model->links.links;
     input->existing_link_count = model->links.count;
-    input->accepted_accounts = sync_gate_accepted(request->gate, &input->accepted_account_count);
-    return NAULA_OK;
+    naula_memory_release(model->accepted);
+    return sync_gate_accepted_list(request->gate, &model->accepted, &input->accepted_account_count) == NAULA_OK
+               ? (input->accepted_accounts = model->accepted, NAULA_OK)
+               : NAULA_OUT_OF_MEMORY;
 }
 
 naula_status sync_scan_checkouts(sync_model *model, const char *root) {

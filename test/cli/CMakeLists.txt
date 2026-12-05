@@ -178,6 +178,8 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         ci_and_check_name_what_a_waiting_org_move_would_move
         a_sync_by_the_old_name_follows_the_rename_it_carries
         an_accepted_toggle_keeps_the_moved_repos_held
+        an_accepted_account_holds_only_its_own_suborg
+        a_dropped_suborg_drops_its_accepted_account
         an_unsigned_change_of_a_suborg_account_waits
         owning_a_suborg_account_alone_never_holds_it
         accepting_an_unrelated_change_holds_no_suborg_account

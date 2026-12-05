@@ -60,18 +60,6 @@ int cli_home_is_allowed(const cli_context *context, const naula_home *home, cons
     return 0;
 }
 
-/** Whether the root accepted `account` for a sub-org's own placement. */
-static int is_accepted(const sync_gate *gate, const naula_home *account) {
-    size_t count = 0;
-    const naula_home *accepted = sync_gate_accepted(gate, &count);
-    for (size_t index = 0; index < count; index++) {
-        if (naula_home_same_account(&accepted[index], account)) {
-            return 1;
-        }
-    }
-    return 0;
-}
-
 /**
  * The sub-org entry of a held org, as the gate judged it, that places its repos in `served` by its own placement, when
  * the root accepted that account; `parent` receives the org listing it.
@@ -92,7 +80,8 @@ static const naula_org_declaration *accepted_suborg_of(cli_context *context, con
             const naula_placement *placements = naula_org_placements(suborg, &placement_count);
             for (size_t account = 0; account < suborg->account_count; account++) {
                 if ((account >= placement_count || !placements[account].in_parent) &&
-                    same_account(&suborg->accounts[account], served) && is_accepted(context->gate, served)) {
+                    same_account(&suborg->accounts[account], served) &&
+                    sync_gate_accepts(context->gate, declaring_id, suborg->name, served)) {
                     *parent = org;
                     return suborg;
                 }
@@ -213,7 +202,7 @@ static void add_accepted_suborg_accounts(sync_held *held, const naula_resolution
         for (size_t index = 0; index < suborg->account_count && held->count < HELD_ACCOUNT_LIMIT; index++) {
             const naula_home *account = &suborg->accounts[index];
             if ((index < placement_count && placements[index].in_parent) || account->kind != NAULA_HOME_PROVIDER ||
-                !is_accepted(request->gate, account)) {
+                !sync_gate_accepts(request->gate, reference->id, suborg->name, account)) {
                 continue;
             }
             held->homes[held->count++] = *account;

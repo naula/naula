@@ -66,15 +66,20 @@ A C library and command line that lays out, identifies and renames git repos fro
   accepted a change that adds or changes it against the applied state: `--accept-account` naming it, `--accept-org`,
   or a listed key's signature, applied by `naula sync` or the helper; the change's `org-change-pending` names those
   accounts. One the applied state named from the start, as at trust on first use, is never held by accepting another
-  change. The root records each such account in `.naula.json`'s `accepted`, never in a repo file, so the repos a
-  toggle moved stay held with no `memberOf` written by hand. Owning an account never holds it.
+  change. The root records each such account beside the org's applied state in the secrets place, keyed by the
+  declaring repo, the sub-org's name and the account, in the step that records that applied state, so a run failing
+  in between records nothing; it holds that account for that sub-org alone, never for another org or sub-org naming it,
+  and it is dropped once an applied state no longer places that sub-org there. The repos a toggle moved so stay held
+  with no `memberOf` written by hand. Owning an account never holds it.
 - **The secrets place** is spisor's S-51 file store under naula's own name: `NAULA_SECRETS` when it names an absolute
   folder, else `%LOCALAPPDATA%/naula` on Windows, `~/Library/Application Support/naula` on macOS, and
   `$XDG_STATE_HOME/naula` (taken only when absolute), else `~/.local/state/naula`, elsewhere. It holds `signers` (his
   public keys, one per line as ssh-keygen prints them), `applied/<sha256 of the root's key>/<hex>` (the commit of each
   declaring repo a root last applied; the key is the root's real folder, links and junctions resolved, folded to lower
-  case on Windows, so another spelling of one root is that root), and the files naula writes from them for git. Nothing
-  is read from it but these, and a record that cannot be read refuses (`applied-state-unreadable`). A relative
+  case on Windows, so another spelling of one root is that root), beside each `<hex>.accepted` (the sub-org accounts that
+  root accepted of that org, one `<sub-org>\t<provider>[@<host>]:<account>` per line, absent for none), and the files
+  naula writes from them for git. Nothing is read from it but these, and a record that cannot be read refuses
+  (`applied-state-unreadable`, `accepted-state-unreadable`). A relative
   `NAULA_SECRETS` is refused (`secrets-place-invalid`). On POSIX the place is made with mode 0700 and refused
   (`secrets-place-unsafe`) while anyone but its owner may read it, and so is a `signers` file; on
   Windows it takes the ACL its parent passes on, as spisor's runtime does, which under `%LOCALAPPDATA%` admits only the

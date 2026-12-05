@@ -752,10 +752,16 @@ static int places_own_account(const layout_tree *tree, const layout_org *org, co
     return 0;
 }
 
-/** Whether the root accepted `account` and `org` is a sub-org entry placing its repos there, which confirms it. */
+/**
+ * Whether the root accepted `account` for this very sub-org entry, the declaring repo and the entry's name both
+ * matching, and the entry places its repos there, which confirms it.
+ */
 static int is_accepted_own_account(const layout_tree *tree, const layout_org *org, const naula_home *account) {
     for (size_t index = 0; index < tree->accepted_account_count; index++) {
-        if (same_account(&tree->accepted_accounts[index], account)) {
+        const naula_layout_accepted *accepted = &tree->accepted_accounts[index];
+        if (accepted->declaring != NULL && org->rules_repository != NULL && accepted->suborg != NULL &&
+            org->declaration->name != NULL && layout_same_repository(accepted->declaring, org->rules_repository) &&
+            layout_same_name(accepted->suborg, org->declaration->name) && same_account(accepted->account, account)) {
             return places_own_account(tree, org, account);
         }
     }

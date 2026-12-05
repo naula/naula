@@ -6772,12 +6772,31 @@ static void a_toggle_moves_only_the_suborgs_members_out_of_the_parent(void) {
     CHECK(served_as("alpha", "docs") != NULL && served_as("kit", "docs") == NULL);
 }
 
+/** The sub-org accounts the root accepted of the org declared by `hex`, as the secrets place records them; "" for none. */
+static void accepted_record(const char *hex, char *out, size_t capacity) {
+    out[0] = '\0';
+    char applied[1100];
+    snprintf(applied, sizeof applied, "%s/secrets/applied", here.folder);
+    char **keys = NULL;
+    size_t key_count = 0;
+    unsigned long error = 0;
+    if (disk_names(applied, &keys, &key_count, &error) != NAULA_OK || key_count != 1) {
+        disk_names_release(keys, key_count);
+        return;
+    }
+    char path[1400];
+    snprintf(path, sizeof path, "%s/%s/%s.accepted", applied, keys[0], hex);
+    disk_names_release(keys, key_count);
+    if (exists(path)) {
+        read_text(path, out, capacity);
+    }
+}
+
 /**
- * A toggle the run accepted moves a sub-org's repo into the sub-org's own account, and the root records that account,
- * so the repo stays held and linked in later runs with no `memberOf` written.
+ * alpha's sub-org kit lives inside alpha and lists gear; a toggle to kit's own account, accepted by naming it, moves
+ * gear there. `alpha` is alpha's declaring repo's root.
  */
-static void an_accepted_toggle_keeps_the_moved_repos_held(void) {
-    start_case();
+static void make_accepted_toggle(char *root, char alpha[65]) {
     const char *gear_files[] = {"repo.json", "{\"format\":2,\"name\":\"gear\"}\n", NULL};
     make_repo("alpha-gear", gear_files);
     serve(103, "alpha", "gear", "alpha-gear", NULL);
@@ -6794,7 +6813,9 @@ static void an_accepted_toggle_keeps_the_moved_repos_held(void) {
     const char *docs_files[] = {"repo.json", docs, NULL};
     make_repo("alpha-docs", docs_files);
     serve(101, "alpha", "docs", "alpha-docs", NULL);
-    char root[1024];
+    char docs_path[1024];
+    path_in(docs_path, "alpha-docs");
+    root_commit(docs_path, alpha);
     init_root(root);
     expect_path(root, "kit/gear", 1, "gear is laid out in kit's folder inside alpha");
     snprintf(docs, sizeof docs,
@@ -6803,19 +6824,87 @@ static void an_accepted_toggle_keeps_the_moved_repos_held(void) {
              gear);
     commit_file("alpha-docs", "repo.json", docs);
     expect_exit(naula("sync", "--root", root, "--accept-account", "forge:kit", NULL), 0, "the accepted toggle");
+}
+
+/**
+ * A toggle the run accepted moves a sub-org's repo into the sub-org's own account, and the root records that account
+ * for that sub-org beside the org's applied state, so the repo stays held and linked in later runs with no `memberOf`
+ * written.
+ */
+static void an_accepted_toggle_keeps_the_moved_repos_held(void) {
+    start_case();
+    char root[1024];
+    char alpha[65];
+    make_accepted_toggle(root, alpha);
     read_forge();
     CHECK(served_as("kit", "gear") != NULL);
     expect_output("account-not-owned", 0, "the account the toggle moved into is kit's");
     expect_output("not-held", 0, "gear stays held");
     expect_path(root, "kit/gear", 1, "gear keeps its link");
+    char record[TEXT_SIZE];
+    accepted_record(alpha, record, sizeof record);
+    expect_text(record, "kit\tforge:kit", 1, "the secrets place records the account for kit");
     char root_file[1100];
     char text[TEXT_SIZE];
     snprintf(root_file, sizeof root_file, "%s/.naula.json", root);
     read_text(root_file, text, sizeof text);
-    expect_text(text, "\"forge:kit\"", 1, "the root records the account the run accepted");
+    expect_text(text, "accepted", 0, "and the root file keeps none of it");
     expect_exit(naula("sync", "--root", root, NULL), 0, "a later sync with no acceptance");
     expect_output("account-not-owned", 0, "still kit's");
     expect_path(root, "kit/gear", 1, "gear keeps its link with no memberOf written");
+}
+
+/**
+ * The account accepted for alpha's kit holds for that sub-org alone: an org held later whose own sub-org names the
+ * same account gets nothing from it.
+ */
+static void an_accepted_account_holds_only_its_own_suborg(void) {
+    start_case();
+    char root[1024];
+    char alpha[65];
+    make_accepted_toggle(root, alpha);
+    const char *beta_files[] = {
+        "repo.json",
+        "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"beta\",\"accounts\":[{\"provider\":\"forge\"}],"
+        "\"suborgs\":{\"tools\":{\"accounts\":[{\"provider\":\"forge\",\"account\":\"kit\"}]}}}}\n",
+        NULL};
+    make_repo("beta-docs", beta_files);
+    serve(201, "beta", "docs", "beta-docs", NULL);
+    expect_exit(naula("hold", "forge:201", "--root", root, NULL), 0, "hold beta");
+    naula("sync", "--root", root, NULL);
+    expect_output("tools names the account kit on forge, but", 1, "beta's sub-org holds nothing by alpha's acceptance");
+    expect_path(root, "kit/gear", 1, "gear stays kit's");
+}
+
+/** An org change that drops a sub-org drops the account the root accepted for it, in the run that applies it. */
+static void a_dropped_suborg_drops_its_accepted_account(void) {
+    start_case();
+    const char *docs_files[] = {
+        "repo.json",
+        "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\"}],"
+        "\"suborgs\":{\"kit\":{\"accounts\":[{\"provider\":\"forge\",\"in\":\"parent\"}]}}}}\n",
+        NULL};
+    make_repo("alpha-docs", docs_files);
+    serve(101, "alpha", "docs", "alpha-docs", NULL);
+    char docs[1024];
+    char alpha[65];
+    path_in(docs, "alpha-docs");
+    root_commit(docs, alpha);
+    char root[1024];
+    init_root(root);
+    commit_file("alpha-docs", "repo.json",
+                "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":"
+                "\"forge\"}],\"suborgs\":{\"kit\":{\"accounts\":[{\"provider\":\"forge\"}]}}}}\n");
+    expect_exit(naula("sync", "--root", root, "--accept-account", "forge:kit", NULL), 0, "kit's own account accepted");
+    char record[TEXT_SIZE];
+    accepted_record(alpha, record, sizeof record);
+    expect_text(record, "kit\tforge:kit", 1, "kit's account is recorded");
+    commit_file("alpha-docs", "repo.json",
+                "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":"
+                "\"forge\"}]}}\n");
+    expect_exit(naula("sync", "--root", root, "--accept-org", "alpha", NULL), 0, "the change dropping kit accepted");
+    accepted_record(alpha, record, sizeof record);
+    expect_text(record, "kit", 0, "the dropped sub-org's account is gone");
 }
 
 /** `secret` in the account `personal`, which holds only it and which the person owns. */
@@ -7506,6 +7595,8 @@ static const test_entry tests[] = {
     {"ci_and_check_name_what_a_waiting_org_move_would_move", ci_and_check_name_what_a_waiting_org_move_would_move},
     {"a_sync_by_the_old_name_follows_the_rename_it_carries", a_sync_by_the_old_name_follows_the_rename_it_carries},
     {"an_accepted_toggle_keeps_the_moved_repos_held", an_accepted_toggle_keeps_the_moved_repos_held},
+    {"an_accepted_account_holds_only_its_own_suborg", an_accepted_account_holds_only_its_own_suborg},
+    {"a_dropped_suborg_drops_its_accepted_account", a_dropped_suborg_drops_its_accepted_account},
     {"an_unsigned_change_of_a_suborg_account_waits", an_unsigned_change_of_a_suborg_account_waits},
     {"owning_a_suborg_account_alone_never_holds_it", owning_a_suborg_account_alone_never_holds_it},
     {"accepting_an_unrelated_change_holds_no_suborg_account", accepting_an_unrelated_change_holds_no_suborg_account},
