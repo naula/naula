@@ -301,6 +301,29 @@ static naula_status check_file_rules(helper *session, const pushed_tip *tip, con
     return status;
 }
 
+/**
+ * Refuses a working branch whose `implements` entries or dependency pins `naula check` refuses against their standards
+ * (`standard-unsupported`, and `standard-behind` without `pinned`), judged as check judges a push to the working
+ * branch.
+ */
+static naula_status check_version_rules(helper *session, const pushed_tip *tip, naula_refusal *refusal) {
+    if (!tip->has_file) {
+        return NAULA_OK;
+    }
+    check_findings *findings = naula_memory_allocate(sizeof *findings);
+    if (findings == NULL) {
+        return NAULA_OUT_OF_MEMORY;
+    }
+    memset(findings, 0, sizeof *findings);
+    check_standard_scope scope = {&session->context, 1, findings};
+    check_implementations(&scope, &tip->file);
+    check_dependency_standards(&scope, &tip->file);
+    naula_status status = findings->out_of_memory ? NAULA_OUT_OF_MEMORY : refuse_first_error(findings, refusal);
+    check_findings_release(findings);
+    naula_memory_release(findings);
+    return status;
+}
+
 /** The commit the change is judged against: `previous` when the tip fast-forwards from it, else their merge base. */
 static void take_homes_base(check_run *run, const char *previous, const char *tip) {
     if (previous == NULL || !check_git_has_commit(run->repository, previous)) {
@@ -381,6 +404,9 @@ static naula_status check_working_branch(helper *session, const helper_push_spec
     }
     if (status == NAULA_OK) {
         status = check_file_rules(session, &tip, previous, refusal);
+    }
+    if (status == NAULA_OK) {
+        status = check_version_rules(session, &tip, refusal);
     }
     if (status == NAULA_OK) {
         status = check_homes_rules(session, &tip, previous, refusal);

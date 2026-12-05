@@ -940,6 +940,50 @@ static void helper_refuses_a_home_check_refuses(void) {
  * A home proposed while the org of the serving account cannot be heard is refused, as `naula check` fails it: for a
  * host that times out, and for one whose request budget is spent, which the run then asks nothing more.
  */
+/** `app`'s repo.json implementing the standard `root` at `version`, held by `pinned` (NULL for none), then `extra`. */
+static void implementing_app(char *out, const char *root, const char *version, const char *pinned, const char *extra) {
+    char members[1024];
+    char pin[64] = "";
+    if (pinned != NULL) {
+        snprintf(pin, sizeof pin, ",\"pinned\":\"%s\"", pinned);
+    }
+    snprintf(members, sizeof members, ",\"implements\":[{\"id\":\"git:%s\",\"at\":[\"forge:301\"],\"version\":%s%s}]%s",
+             root, version, pin, extra == NULL ? "" : extra);
+    homes_file(out, "app", "alpha", NULL, members);
+}
+
+/** A push to the working branch that `naula check` refuses against its standard is refused before it is sent. */
+static void helper_refuses_a_push_its_standard_refuses(void) {
+    start_case();
+    char standard_file[TEXT_SIZE];
+    homes_file(standard_file, "std", "alpha", NULL, ",\"standard\":{\"version\":3,\"oldest\":2}");
+    const char *files[] = {"repo.json", standard_file, NULL};
+    make_repo("std", files);
+    serve(301, "alpha", "std", "std", NULL);
+    char standard[1024];
+    char standard_root[65];
+    path_in(standard, "std");
+    root_commit(standard, standard_root);
+    char root[1024];
+    char checkout[1200];
+    char hex[65];
+    make_app_root(NULL, 0, root, checkout, hex);
+    char file[TEXT_SIZE];
+    implementing_app(file, standard_root, "2", NULL, NULL);
+    commit_in(checkout, "repo.json", file);
+    expect_push_refused(checkout, "standard-behind", "a push behind its standard");
+    implementing_app(file, standard_root, "1", "S-4", NULL);
+    commit_in(checkout, "repo.json", file);
+    expect_push_refused(checkout, "standard-unsupported", "a push below the standard's oldest");
+    implementing_app(file, standard_root, "2", "S-4", ",\"standard\":{\"version\":2,\"oldest\":1}");
+    commit_in(checkout, "repo.json", file);
+    expect_git(git_through_helper(checkout, "push", "--quiet", "origin", "main", NULL), 1,
+               "a push behind its standard held by a task");
+    implementing_app(file, standard_root, "2", "S-4", ",\"standard\":{\"version\":1,\"oldest\":1}");
+    commit_in(checkout, "repo.json", file);
+    expect_push_refused(checkout, "standard-lowered", "a push lowering its own standard");
+}
+
 static void helper_refuses_a_proposed_home_while_an_org_is_unheard(void) {
     start_case();
     char root[1024];
@@ -997,6 +1041,7 @@ static const test_entry tests[] = {
     {"helper_refuses_a_rename_the_orgs_naming_refuses", helper_refuses_a_rename_the_orgs_naming_refuses},
     {"helper_refuses_a_home_check_refuses", helper_refuses_a_home_check_refuses},
     {"helper_refuses_a_proposed_home_while_an_org_is_unheard", helper_refuses_a_proposed_home_while_an_org_is_unheard},
+    {"helper_refuses_a_push_its_standard_refuses", helper_refuses_a_push_its_standard_refuses},
 };
 
 int main(int count, char **values) {
