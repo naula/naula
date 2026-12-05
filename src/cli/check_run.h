@@ -109,4 +109,21 @@ void check_import_name_kept(check_run *run);
 /** The id rules of spec 12.3 step 5; `context` NULL judges only what the clone's own history can. */
 void check_identity(check_run *run, cli_context *context);
 
+/** The branch `--ref` names, `refs/heads/` dropped; NULL when the pushed ref is unknown. */
+const char *check_pushed_branch(const check_run *run);
+
+/**
+ * The version standard's rules for every `implements` entry (intisy/docs VERSIONS.md), each judged against the
+ * standard its repo's true tip declares: `standard-unsupported` below its `oldest`, above its `version`, or naming a
+ * repo that declares none; `standard-behind` below its `version`.
+ */
+void check_implementations(check_run *run, cli_context *context);
+
+/**
+ * `standard-behind` for dependency `index`, resolved as `resolution`, when its repo's true tip declares a standard
+ * and the repo.json at the pinned commit states a lower version or none.
+ */
+void check_dependency_standard(check_run *run, cli_context *context, size_t index,
+                               const naula_resolution *resolution);
+
 #endif

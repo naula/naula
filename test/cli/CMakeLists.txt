@@ -78,6 +78,10 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         an_owner_and_name_after_a_host_stay_a_literal
         a_package_scope_is_no_literal
         a_climb_after_an_unknown_variable_is_not_judged
+        an_implementation_behind_its_standard_is_a_note_on_a_feature_branch_and_an_error_on_development
+        a_pinned_implementation_behind_is_only_noted_on_development
+        an_implementation_outside_its_standard_is_unsupported
+        a_dependency_pinned_behind_its_standard_is_behind
         a_format_one_repo_in_the_account_claims_nothing
         a_repo_adopting_and_moving_in_one_version_resolves_and_transfers
         sync_says_the_metadata_members_the_host_took

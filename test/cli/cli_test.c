@@ -132,6 +132,140 @@ static void check_refuses_an_owner_repo_literal_outside_exempt_places(void) {
     expect_output(".github/workflows", 0, "the workflow is exempt");
 }
 
+#define FEATURE_REF "refs/heads/feature/x"
+#define DEVELOPMENT_REF "refs/heads/development"
+
+/** A repo `std` at forge number 201 declaring `standard` as `declaration`, its id into `root`. */
+static void make_standard(const char *declaration, char root[65]) {
+    char file[TEXT_SIZE];
+    app_file(file, "std", "alpha", declaration);
+    const char *files[] = {"repo.json", file, NULL};
+    make_repo("std", files);
+    serve(201, "alpha", "std", "std", NULL);
+    char standard[1024];
+    path_in(standard, "std");
+    root_commit(standard, root);
+}
+
+/** `app`'s repo.json implementing the standard `root` at `version`, with `pinned` (NULL for none). */
+static void implementing_file(char *out, const char *root, const char *version, const char *pinned) {
+    char extra[512];
+    char pin[64] = "";
+    if (pinned != NULL) {
+        snprintf(pin, sizeof pin, ",\"pinned\":\"%s\"", pinned);
+    }
+    snprintf(extra, sizeof extra, ",\"implements\":[{\"id\":\"git:%s\",\"at\":[\"forge:201\"],\"version\":%s%s}]", root,
+             version, pin);
+    app_file(out, "app", "alpha", extra);
+}
+
+static void make_implementing_app(const char *root, const char *version, const char *pinned) {
+    char file[TEXT_SIZE];
+    implementing_file(file, root, version, pinned);
+    const char *files[] = {"repo.json", file, NULL};
+    make_repo("app", files);
+    serve(701, "alpha", "app", "app", NULL);
+}
+
+static int check_app_at(const char *ref) {
+    char repo[1024];
+    path_in(repo, "app");
+    return naula("check", "--repo", repo, "--ref", ref, NULL);
+}
+
+static void an_implementation_behind_its_standard_is_a_note_on_a_feature_branch_and_an_error_on_development(void) {
+    start_case();
+    char root[65];
+    make_standard(",\"standard\":{\"version\":3,\"oldest\":2}", root);
+    make_implementing_app(root, "3", NULL);
+    expect_exit(check_app_at(DEVELOPMENT_REF), 0, "a current implementation passes on development");
+    expect_output("standard-", 0, "a current implementation is not reported");
+    char file[TEXT_SIZE];
+    implementing_file(file, root, "2", NULL);
+    commit_file("app", "repo.json", file);
+    expect_exit(check_app_at(FEATURE_REF), 0, "behind on a feature branch passes");
+    expect_output("note standard-behind", 1, "behind on a feature branch is a note");
+    expect_output("implements version 2", 1, "the note names the implemented version");
+    expect_output("current version is 3", 1, "the note names the standard's version");
+    expect_exit(check_app_at(DEVELOPMENT_REF), 1, "behind on development fails");
+    expect_output("error standard-behind", 1, "behind on development is an error");
+    expect_output("fix: ", 1, "the error names its fix");
+}
+
+static void a_pinned_implementation_behind_is_only_noted_on_development(void) {
+    start_case();
+    char root[65];
+    make_standard(",\"standard\":{\"version\":3,\"oldest\":2}", root);
+    make_implementing_app(root, "2", "S-1");
+    expect_exit(check_app_at(DEVELOPMENT_REF), 0, "a pinned implementation passes on development");
+    expect_output("note standard-behind", 1, "a pinned implementation behind is a note");
+    expect_output("S-1", 1, "the note names the task holding the pin");
+}
+
+static void an_implementation_outside_its_standard_is_unsupported(void) {
+    start_case();
+    char root[65];
+    make_standard(",\"standard\":{\"version\":5,\"oldest\":3}", root);
+    make_implementing_app(root, "2", "S-1");
+    expect_exit(check_app_at(FEATURE_REF), 1, "below oldest fails even pinned on a feature branch");
+    expect_output("error standard-unsupported", 1, "below oldest is unsupported");
+    expect_output("oldest accepted is 3", 1, "the error names the oldest accepted");
+    char file[TEXT_SIZE];
+    implementing_file(file, root, "6", NULL);
+    commit_file("app", "repo.json", file);
+    expect_exit(check_app_at(FEATURE_REF), 1, "above the standard's version fails");
+    expect_output("error standard-unsupported", 1, "above the version is unsupported");
+    expect_output("current version is 5", 1, "the error names the standard's version");
+    char plain[TEXT_SIZE];
+    app_file(plain, "std", "alpha", NULL);
+    commit_file("std", "repo.json", plain);
+    implementing_file(file, root, "5", NULL);
+    commit_file("app", "repo.json", file);
+    expect_exit(check_app_at(FEATURE_REF), 1, "a repo declaring no standard fails");
+    expect_output("declares no standard", 1, "naming a repo with no standard is unsupported");
+}
+
+static void a_dependency_pinned_behind_its_standard_is_behind(void) {
+    start_case();
+    char root[65];
+    make_standard(",\"standard\":{\"version\":1,\"oldest\":1}", root);
+    char standard[1024];
+    char first[65];
+    path_in(standard, "std");
+    revision(standard, "HEAD", first);
+    char raised[TEXT_SIZE];
+    app_file(raised, "std", "alpha", ",\"standard\":{\"version\":2,\"oldest\":1}");
+    commit_file("std", "repo.json", raised);
+    char tip[65];
+    revision(standard, "HEAD", tip);
+    char dependency[512];
+    char file[TEXT_SIZE];
+    snprintf(dependency, sizeof dependency,
+             ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[\"forge:201\"],\"commit\":\"%s\"}]", root, tip);
+    app_file(file, "app", "alpha", dependency);
+    const char *files[] = {"repo.json", file, NULL};
+    make_repo("app", files);
+    serve(701, "alpha", "app", "app", NULL);
+    expect_exit(check_app_at(DEVELOPMENT_REF), 0, "a pin at the standard's tip passes");
+    expect_output("standard-", 0, "a current pin is not reported");
+    snprintf(dependency, sizeof dependency,
+             ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[\"forge:201\"],\"commit\":\"%s\"}]", root, first);
+    app_file(file, "app", "alpha", dependency);
+    commit_file("app", "repo.json", file);
+    expect_exit(check_app_at(FEATURE_REF), 0, "a pin behind on a feature branch passes");
+    expect_output("note standard-behind", 1, "a pin behind is a note on a feature branch");
+    expect_output("version 1", 1, "the note names the pinned version");
+    expect_exit(check_app_at(DEVELOPMENT_REF), 1, "a pin behind on development fails");
+    expect_output("error standard-behind", 1, "a pin behind is an error on development");
+    snprintf(dependency, sizeof dependency,
+             ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[\"forge:201\"],\"commit\":\"%s\",\"pinned\":\"S-2\"}]",
+             root, first);
+    app_file(file, "app", "alpha", dependency);
+    commit_file("app", "repo.json", file);
+    expect_exit(check_app_at(DEVELOPMENT_REF), 0, "a pin held by a task passes on development");
+    expect_output("note standard-behind", 1, "a pin held by a task is a note");
+}
+
 typedef struct proxy_entry {
     const char *repo;
     const char *revision;
@@ -7633,6 +7767,12 @@ static const test_entry tests[] = {
     {"a_climb_after_an_unknown_variable_is_not_judged", a_climb_after_an_unknown_variable_is_not_judged},
     {"check_refuses_an_owner_repo_literal_outside_exempt_places",
      check_refuses_an_owner_repo_literal_outside_exempt_places},
+    {"an_implementation_behind_its_standard_is_a_note_on_a_feature_branch_and_an_error_on_development",
+     an_implementation_behind_its_standard_is_a_note_on_a_feature_branch_and_an_error_on_development},
+    {"a_pinned_implementation_behind_is_only_noted_on_development",
+     a_pinned_implementation_behind_is_only_noted_on_development},
+    {"an_implementation_outside_its_standard_is_unsupported", an_implementation_outside_its_standard_is_unsupported},
+    {"a_dependency_pinned_behind_its_standard_is_behind", a_dependency_pinned_behind_its_standard_is_behind},
     {"siblings_clones_nested_paths", siblings_clones_nested_paths},
     {"siblings_refuses_a_copy", siblings_refuses_a_copy},
     {"sync_is_a_no_op_on_a_laid_out_root", sync_is_a_no_op_on_a_laid_out_root},

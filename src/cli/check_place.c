@@ -150,8 +150,7 @@ typedef struct served_branch {
     char tip[65];
 } served_branch;
 
-/** The branch `--ref` names, `refs/heads/` dropped; NULL when the pushed ref is unknown. */
-static const char *pushed_branch(const check_run *run) {
+const char *check_pushed_branch(const check_run *run) {
     const char *ref = run->arguments->ref;
     if (ref == NULL) {
         return NULL;
@@ -165,7 +164,7 @@ static int read_other_branches(check_run *run, served_branch *branches) {
     if (served == NULL) {
         return -1;
     }
-    const char *pushed = pushed_branch(run);
+    const char *pushed = check_pushed_branch(run);
     int count = 0;
     for (const char *line = served; *line != '\0' && count < SERVED_BRANCH_LIMIT;) {
         size_t length = strcspn(line, "\r\n");

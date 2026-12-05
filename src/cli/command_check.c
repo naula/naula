@@ -228,6 +228,7 @@ static void check_dependencies(check_run *run, cli_context *context) {
         naula_status status = cli_resolve(context, &dependency->reference, &resolution, &refusal);
         if (status == NAULA_OK) {
             weigh_resolution(run, index, &resolution);
+            check_dependency_standard(run, context, index, &resolution);
         } else if (status == NAULA_TIMED_OUT || status == NAULA_UNREACHABLE) {
             check_add(&run->findings, CHECK_WARNING, "dependency-unverifiable", "run the check again once its homes answer",
                       "dependencies[%zu] (%s) could not be heard: %s: %s", index, cli_dependency_label(dependency), refusal.code,
@@ -649,6 +650,7 @@ static void check_homes(check_run *run, cli_context *context) {
         check_naming_name(&run->naming, &run->file, &run->findings);
     }
     check_dependencies(run, context);
+    check_implementations(run, context);
     check_name_free(run, context);
     check_unique(run, context);
 }
@@ -663,7 +665,7 @@ static void check_offline(check_run *run) {
     }
     check_identity(run, NULL);
     check_add(&run->findings, CHECK_NOTE, "offline", NULL,
-              "offline: no dependency was resolved and no home was asked whether it holds the name");
+              "offline: no dependency or standard was resolved and no home was asked whether it holds the name");
 }
 
 static void read_own_root(check_run *run) {
