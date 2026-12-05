@@ -6996,6 +6996,41 @@ static void accepting_an_unrelated_change_holds_no_suborg_account(void) {
     expect_absent(root, "kit/secret", "the personal repo stays outside the root");
 }
 
+/**
+ * A change adding many sub-org accounts waits naming every one, the last included, however long the line grows: what
+ * accepting it records is exactly what the wait showed.
+ */
+static void the_wait_names_every_suborg_account_a_change_adds(void) {
+    start_case();
+    make_personal_secret();
+    const char *before =
+        "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\","
+        "\"account\":\"alpha\"}]}}\n";
+    const char *docs_files[] = {"repo.json", before, NULL};
+    make_repo("alpha-docs", docs_files);
+    serve(101, "alpha", "docs", "alpha-docs", NULL);
+    char root[1024];
+    init_root(root);
+    static char after[TEXT_SIZE];
+    size_t used = (size_t)snprintf(after, sizeof after,
+                                   "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{"
+                                   "\"provider\":\"forge\",\"account\":\"alpha\"}],\"suborgs\":{");
+    for (int index = 0; index < 30; index++) {
+        used += (size_t)snprintf(after + used, sizeof after - used,
+                                 "\"padding%02d\":{\"accounts\":[{\"provider\":\"forge\",\"account\":"
+                                 "\"padding-account-number-%02d-xxxxxxxxxx\"}]},",
+                                 index, index);
+    }
+    snprintf(after + used, sizeof after - used,
+             "\"zkit\":{\"accounts\":[{\"provider\":\"forge\",\"account\":\"personal\"}]}}}}\n");
+    commit_file("alpha-docs", "repo.json", after);
+    naula("sync", "--root", root, NULL);
+    expect_output("padding00 forge:padding-account-number-00-xxxxxxxxxx", 1, "the wait names the first account");
+    expect_output("zkit forge:personal", 1, "and the last one, past any fixed length");
+    naula("sync", "--root", root, "--accept-org", "alpha", NULL);
+    expect_output("accepted forge:personal for sub-org zkit", 1, "accepting records the account the wait named");
+}
+
 static const char *const OMEGA_DOCS =
     "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"omega\",\"accounts\":[{\"provider\":\"forge\",\"rename\":"
     "\"transfer\"}]}}\n";
@@ -7600,6 +7635,7 @@ static const test_entry tests[] = {
     {"an_unsigned_change_of_a_suborg_account_waits", an_unsigned_change_of_a_suborg_account_waits},
     {"owning_a_suborg_account_alone_never_holds_it", owning_a_suborg_account_alone_never_holds_it},
     {"accepting_an_unrelated_change_holds_no_suborg_account", accepting_an_unrelated_change_holds_no_suborg_account},
+    {"the_wait_names_every_suborg_account_a_change_adds", the_wait_names_every_suborg_account_a_change_adds},
     {"a_spent_budget_is_unheard_and_asked_nothing_more", a_spent_budget_is_unheard_and_asked_nothing_more},
     {"new_in_a_suborg_commits_members_unsigned_while_no_signer_is_listed",
      new_in_a_suborg_commits_members_unsigned_while_no_signer_is_listed},

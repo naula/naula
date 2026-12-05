@@ -64,8 +64,8 @@ A C library and command line that lays out, identifies and renames git repos fro
   A sub-org entry's own account (a placement not `"in": "parent"`, and no account its parent names) is held by the
   layout and by `naula sync`'s writes, and a repo served there derives its homes from that entry, only once a run
   accepted a change that adds or changes it against the applied state: `--accept-account` naming it, `--accept-org`,
-  or a listed key's signature, applied by `naula sync` or the helper; the change's `org-change-pending` names those
-  accounts. One the applied state named from the start, as at trust on first use, is never held by accepting another
+  or a listed key's signature, applied by `naula sync` or the helper; the change's `org-change-pending` names every one
+  of those accounts, the list never cut short, and a run that cannot build it refuses rather than accept unseen ones. One the applied state named from the start, as at trust on first use, is never held by accepting another
   change. The root records each such account beside the org's applied state in the secrets place, keyed by the
   declaring repo, the sub-org's name and the account, in the step that records that applied state, so a run failing
   in between records nothing; it holds that account for that sub-org alone, never for another org or sub-org naming it,

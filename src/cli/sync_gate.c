@@ -458,22 +458,28 @@ static int adds_suborg_account(const naula_org_declaration *before, const naula_
            !keeps_account(suborg_of(before, suborg->name), suborg, index);
 }
 
-/** Every sub-org account `after` adds against `before`, `<sub-org> <provider>[@<host>]:<account>` each, into `list`. */
-static void list_suborg_accounts_added(const naula_org_declaration *before, const naula_org_declaration *after,
-                                       char *list, size_t capacity) {
-    list[0] = '\0';
-    for (size_t entry = 0; after != NULL && entry < after->suborg_count; entry++) {
+/**
+ * Every sub-org account `after` adds against `before`, `<sub-org> <provider>[@<host>]:<account>` each, all of them and
+ * never cut short, so the wait names everything accepting would record; NULL when memory ran out.
+ */
+static char *list_suborg_accounts_added(const naula_org_declaration *before, const naula_org_declaration *after) {
+    char *list = naula_memory_duplicate_text("");
+    for (size_t entry = 0; list != NULL && after != NULL && entry < after->suborg_count; entry++) {
         const naula_org_declaration *suborg = &after->suborgs[entry];
-        for (size_t index = 0; index < suborg->account_count; index++) {
+        for (size_t index = 0; list != NULL && index < suborg->account_count; index++) {
             const naula_home *home = &suborg->accounts[index];
-            size_t used = strlen(list);
-            if (adds_suborg_account(before, suborg, index) && used + 1 < capacity) {
-                snprintf(list + used, capacity - used, "%s%s %s%s%s:%s", used == 0 ? "" : ", ",
-                         suborg->name == NULL ? "?" : suborg->name, home->provider, home->host == NULL ? "" : "@",
-                         home->host == NULL ? "" : home->host, home->account == NULL ? "" : home->account);
+            if (!adds_suborg_account(before, suborg, index)) {
+                continue;
             }
+            char *grown = cli_format("%s%s%s %s%s%s:%s", list, list[0] == '\0' ? "" : ", ",
+                                     suborg->name == NULL ? "?" : suborg->name, home->provider,
+                                     home->host == NULL ? "" : "@", home->host == NULL ? "" : home->host,
+                                     home->account == NULL ? "" : home->account);
+            naula_memory_release(list);
+            list = grown;
         }
     }
+    return list;
 }
 
 /**
@@ -571,13 +577,16 @@ static naula_status judge_fetched(cli_context *context, const sync_request *requ
         org->outcome = change.outcome;
         snprintf(org->tip, sizeof org->tip, "%s", change.tip);
         snprintf(org->applied, sizeof org->applied, "%s", change.applied);
-        char suborg_accounts[1024] = "";
-        if (change.outcome == NAULA_ORG_CHANGE_PENDING) {
-            list_suborg_accounts_added(applied_read ? applied_file.org : NULL, org->tip_file.org, suborg_accounts,
-                                       sizeof suborg_accounts);
+        char *suborg_accounts = list_suborg_accounts_added(applied_read ? applied_file.org : NULL, org->tip_file.org);
+        if (suborg_accounts == NULL) {
+            org->outcome = NAULA_ORG_CHANGE_PENDING;
+            status = NAULA_OUT_OF_MEMORY;
+        } else {
+            print_outcome(gate->say, org, &change, request->carries_org_changes,
+                          change.outcome == NAULA_ORG_CHANGE_PENDING ? suborg_accounts : "");
         }
-        print_outcome(gate->say, org, &change, request->carries_org_changes, suborg_accounts);
-        if (change.outcome == NAULA_ORG_CHANGE_PENDING || applies(change.outcome)) {
+        naula_memory_release(suborg_accounts);
+        if (status == NAULA_OK && (change.outcome == NAULA_ORG_CHANGE_PENDING || applies(change.outcome))) {
             org->applied_read = read_file_at(repository, org->applied, &org->applied_file);
         }
     }
