@@ -62,9 +62,10 @@ A C library and command line that lays out, identifies and renames git repos fro
   one sub-org holds as `member-proposed`, with the `naula org commit` that lists it, and never commits it;
   `naula adopt <sub-org>` lists the adopted repo's id the same way `new` does.
   A sub-org entry's own account (a placement not `"in": "parent"`, and no account its parent names) is held by the
-  layout and by `naula sync`'s writes once the person's credential owns it (provider `account_role`), and a repo served
-  there derives its homes from that entry, since an accepted toggle moves the sub-org's repos only into an account he
-  owns: the moved repos stay held and laid out with no `memberOf` written by hand.
+  layout and by `naula sync`'s writes, and a repo served there derives its homes from that entry, only once a run
+  accepted it: `--accept-account` naming it, `--accept-org`, or a change a listed key signed, applied by `naula sync`
+  or the helper. The root records each such account in `.naula.json`'s `accepted`, never in a repo file, so the repos a
+  toggle moved stay held with no `memberOf` written by hand. Owning an account never holds it.
 - **The secrets place** is spisor's S-51 file store under naula's own name: `NAULA_SECRETS` when it names an absolute
   folder, else `%LOCALAPPDATA%/naula` on Windows, `~/Library/Application Support/naula` on macOS, and
   `$XDG_STATE_HOME/naula` (taken only when absolute), else `~/.local/state/naula`, elsewhere. It holds `signers` (his

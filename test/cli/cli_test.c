@@ -6770,6 +6770,11 @@ static void an_accepted_toggle_keeps_the_moved_repos_held(void) {
     expect_output("account-not-owned", 0, "the account the toggle moved into is kit's");
     expect_output("not-held", 0, "gear stays held");
     expect_path(root, "kit/gear", 1, "gear keeps its link");
+    char root_file[1100];
+    char text[TEXT_SIZE];
+    snprintf(root_file, sizeof root_file, "%s/.naula.json", root);
+    read_text(root_file, text, sizeof text);
+    expect_text(text, "\"forge:kit\"", 1, "the root records the account the run accepted");
     expect_exit(naula("sync", "--root", root, NULL), 0, "a later sync with no acceptance");
     expect_output("account-not-owned", 0, "still kit's");
     expect_path(root, "kit/gear", 1, "gear keeps its link with no memberOf written");
@@ -6809,6 +6814,27 @@ static void an_unsigned_change_of_a_suborg_account_waits(void) {
     naula("new", "kit", "planted", "--root", root, NULL);
     read_forge();
     CHECK(served_as("personal", "planted") == NULL);
+}
+
+/**
+ * A sub-org's own account is held only once a run accepted it or a listed key signed the change that names it: one the
+ * person owns, taken on trust at first use, is not.
+ */
+static void owning_a_suborg_account_alone_never_holds_it(void) {
+    start_case();
+    make_personal_secret();
+    const char *docs =
+        "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\","
+        "\"account\":\"alpha\"}],\"suborgs\":{\"kit\":{\"accounts\":[{\"provider\":\"forge\",\"account\":"
+        "\"personal\"}]}}}}\n";
+    const char *docs_files[] = {"repo.json", docs, NULL};
+    make_repo("alpha-docs", docs_files);
+    serve(101, "alpha", "docs", "alpha-docs", NULL);
+    char root[1024];
+    init_root(root);
+    expect_absent(root, "kit/secret", "an owned account no run accepted holds nothing");
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a later sync");
+    expect_absent(root, "kit/secret", "still nothing");
 }
 
 static const char *const OMEGA_DOCS =
@@ -7410,6 +7436,7 @@ static const test_entry tests[] = {
     {"a_sync_by_the_old_name_follows_the_rename_it_carries", a_sync_by_the_old_name_follows_the_rename_it_carries},
     {"an_accepted_toggle_keeps_the_moved_repos_held", an_accepted_toggle_keeps_the_moved_repos_held},
     {"an_unsigned_change_of_a_suborg_account_waits", an_unsigned_change_of_a_suborg_account_waits},
+    {"owning_a_suborg_account_alone_never_holds_it", owning_a_suborg_account_alone_never_holds_it},
     {"a_spent_budget_is_unheard_and_asked_nothing_more", a_spent_budget_is_unheard_and_asked_nothing_more},
     {"new_in_a_suborg_commits_members_unsigned_while_no_signer_is_listed",
      new_in_a_suborg_commits_members_unsigned_while_no_signer_is_listed},

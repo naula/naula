@@ -125,8 +125,6 @@ typedef struct sync_model {
     char (*held_ids)[65];
     size_t held_id_count;
     naula_refusal first_held;
-    naula_home *owned_accounts;
-    size_t owned_account_count;
 } sync_model;
 
 /**
@@ -166,9 +164,6 @@ typedef struct sync_held sync_held;
 sync_held *sync_held_gather(cli_context *context, const sync_request *request);
 const naula_home *sync_held_homes(const sync_held *held, size_t *count);
 void sync_held_release(sync_held *held);
-
-/** Whether the person's credential owns `account`; a host not answering, or a provider without roles, answers no. */
-int sync_account_is_owned(cli_context *context, const naula_home *account);
 
 /** Whether the model holds a repo with this id. */
 int sync_model_holds(const sync_model *model, const naula_id *id);
@@ -318,6 +313,16 @@ naula_status sync_org_move_describe(cli_context *context, const char *name, cons
 
 /** Whether the org `declaring_id` declares waits on an org change this run. */
 int sync_gate_pending(const sync_gate *gate, const char *declaring_id);
+
+/** The accounts this root accepted for sub-orgs' own placements, as the root file and this run record them. */
+const naula_home *sync_gate_accepted(const sync_gate *gate, size_t *count);
+
+/**
+ * Records, in the gate and in the root file `request` writes, each own-placement account of a sub-org that a change
+ * applied this run brings: every one when a listed key signed it or `--accept-org` accepted it, else those
+ * `--accept-account` names. Ownership alone never records one.
+ */
+naula_status sync_gate_accept_suborg_accounts(sync_gate *gate, const cli_context *context, sync_request *request);
 
 /**
  * The name an org named `name` at its applied state goes by once this run applies its declaring repo's change, NULL

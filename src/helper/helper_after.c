@@ -70,6 +70,11 @@ static void reconcile(helper *session, const char *root) {
                   "where it was; run naula sync to resume it\n",
                   stderr);
         }
+        if (moves_carried && (sync_gate_accept_suborg_accounts(gate, &session->context, &request) != NAULA_OK ||
+                              (request.write_root_file &&
+                               naula_root_file_write(root, &request.root_file, &refusal) != NAULA_OK))) {
+            warn(&refusal);
+        }
         held = sync_held_gather(&session->context, &request);
     }
     size_t held_count = 0;

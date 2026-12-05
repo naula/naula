@@ -134,7 +134,6 @@ void sync_model_release(sync_model *model) {
     naula_memory_release(model->declarations);
     naula_memory_release(model->org_ids);
     naula_memory_release(model->layout_repos);
-    naula_memory_release(model->owned_accounts);
     for (size_t index = 0; index < model->copy_count; index++) {
         naula_id_release(&model->copies[index].id);
         naula_memory_release(model->copies[index].place);
@@ -1354,56 +1353,6 @@ static naula_status place_checkouts(sync_model *model) {
     return NAULA_OK;
 }
 
-int sync_account_is_owned(cli_context *context, const naula_home *account) {
-    const naula_provider *provider = naula_providers_find(context->providers, account->provider, NULL);
-    uint32_t supported = 0;
-    int anonymous = 0;
-    uint32_t role = NAULA_ACCOUNT_ABSENT;
-    return provider != NULL && naula_provider_offers_accounts(provider) &&
-           provider->describe(provider->context, &supported, &anonymous) == NAULA_OK &&
-           (supported & NAULA_OP_ACCOUNT_ROLE) != 0 &&
-           provider->account_role(provider->context, account->host, account->account,
-                                  cli_credentials_token(context->credentials, account->provider, account->host), &role,
-                                  NULL) == NAULA_OK &&
-           role == NAULA_ACCOUNT_OWNER;
-}
-
-static naula_status add_owned(cli_context *context, sync_model *model, const naula_org_declaration *entry) {
-    size_t placement_count = 0;
-    const naula_placement *placements = naula_org_placements(entry, &placement_count);
-    for (size_t index = 0; index < entry->account_count; index++) {
-        const naula_home *account = &entry->accounts[index];
-        if ((index < placement_count && placements[index].in_parent) || account->kind != NAULA_HOME_PROVIDER ||
-            !sync_account_is_owned(context, account)) {
-            continue;
-        }
-        naula_home *grown = naula_memory_reallocate(model->owned_accounts,
-                                                    (model->owned_account_count + 1) * sizeof *grown);
-        if (grown == NULL) {
-            return NAULA_OUT_OF_MEMORY;
-        }
-        model->owned_accounts = grown;
-        model->owned_accounts[model->owned_account_count++] = *account;
-    }
-    return NAULA_OK;
-}
-
-/**
- * The accounts of the held orgs' sub-org entries, placed by their own placement, that the person owns: an accepted
- * toggle moves a sub-org's repos only into such an account, and that ownership confirms it for the layout.
- */
-static naula_status gather_owned_accounts(cli_context *context, sync_model *model) {
-    naula_status status = NAULA_OK;
-    for (size_t index = 0; status == NAULA_OK && index < model->org_count; index++) {
-        const naula_org_declaration *declaration = model->orgs[index].declaration;
-        for (size_t entry = 0; status == NAULA_OK && declaration != NULL && entry < declaration->suborg_count;
-             entry++) {
-            status = add_owned(context, model, &declaration->suborgs[entry]);
-        }
-    }
-    return status;
-}
-
 naula_status sync_gather(cli_context *context, const sync_request *request, sync_model *model,
                          naula_refusal *refusal) {
     memset(model, 0, sizeof *model);
@@ -1440,9 +1389,6 @@ naula_status sync_gather(cli_context *context, const sync_request *request, sync
     }
     if (status == NAULA_OK) {
         status = place_checkouts(model);
-    }
-    if (status == NAULA_OK) {
-        status = gather_owned_accounts(context, model);
     }
     if (status == NAULA_OK && model->unread_count > 0) {
         if (refusal != NULL) {
@@ -1490,8 +1436,7 @@ naula_status sync_input(const sync_request *request, sync_model *model, naula_la
     input->extra_orgs = (const char *const *)request->root_file.extra_orgs;
     input->existing_links = model->links.links;
     input->existing_link_count = model->links.count;
-    input->owned_accounts = model->owned_accounts;
-    input->owned_account_count = model->owned_account_count;
+    input->accepted_accounts = sync_gate_accepted(request->gate, &input->accepted_account_count);
     return NAULA_OK;
 }
 

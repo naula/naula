@@ -39,6 +39,8 @@ typedef struct sync_gate_org {
 struct sync_gate {
     sync_gate_org orgs[GATE_ORG_LIMIT];
     size_t count;
+    naula_home *accepted;
+    size_t accepted_count;
     char *secrets;
     char *root_key;
     int root_key_provisional;
@@ -375,27 +377,35 @@ static int trusts_first_use(const sync_request *request, const char *id, const c
            strcmp(request->trusted_org, id) == 0 && applied[0] == '\0';
 }
 
-/** Whether `named`, `<provider>[@<host>]:<account>` as --accept-account takes it, names `account`. */
-static int names_account(const char *named, const naula_home *account) {
+/** Reads `named`, `<provider>[@<host>]:<account>` as --accept-account takes it, into `home`, owning its texts. */
+static naula_status account_of(const char *named, naula_home *home) {
+    memset(home, 0, sizeof *home);
+    home->size = sizeof *home;
+    home->kind = NAULA_HOME_PROVIDER;
     const char *colon = strrchr(named, ':');
     const char *at = colon == NULL ? NULL : memchr(named, '@', (size_t)(colon - named));
     if (colon == NULL) {
+        return NAULA_REFUSED;
+    }
+    home->provider = cli_format("%.*s", (int)((at != NULL ? at : colon) - named), named);
+    home->host = at == NULL ? NULL : cli_format("%.*s", (int)(colon - at - 1), at + 1);
+    home->account = cli_format("%s", colon + 1);
+    if (home->provider == NULL || home->account == NULL || (at != NULL && home->host == NULL)) {
+        naula_home_release(home);
+        return NAULA_OUT_OF_MEMORY;
+    }
+    return NAULA_OK;
+}
+
+/** Whether `named`, `<provider>[@<host>]:<account>` as --accept-account takes it, names `account`. */
+static int names_account(const char *named, const naula_home *account) {
+    naula_home home;
+    if (account_of(named, &home) != NAULA_OK) {
         return 0;
     }
-    char provider[128];
-    char host[256];
-    char name[256];
-    snprintf(provider, sizeof provider, "%.*s", (int)((at != NULL ? at : colon) - named), named);
-    snprintf(host, sizeof host, "%.*s", at == NULL ? 0 : (int)(colon - at - 1), at == NULL ? "" : at + 1);
-    snprintf(name, sizeof name, "%s", colon + 1);
-    naula_home home;
-    memset(&home, 0, sizeof home);
-    home.size = sizeof home;
-    home.kind = NAULA_HOME_PROVIDER;
-    home.provider = provider;
-    home.host = at == NULL ? NULL : host;
-    home.account = name;
-    return naula_home_same_account(&home, account);
+    int same = naula_home_same_account(&home, account);
+    naula_home_release(&home);
+    return same;
 }
 
 static int in_parent_at(const naula_org_declaration *org, size_t index) {
@@ -640,6 +650,26 @@ static naula_status judge(cli_context *context, const sync_request *request, syn
     return status;
 }
 
+static int is_accepted_account(const sync_gate *gate, const naula_home *account) {
+    for (size_t index = 0; index < gate->accepted_count; index++) {
+        if (naula_home_same_account(&gate->accepted[index], account)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static naula_status keep_accepted(sync_gate *gate, const char *named) {
+    naula_home *grown = naula_memory_reallocate(gate->accepted, (gate->accepted_count + 1) * sizeof *grown);
+    if (grown == NULL) {
+        return NAULA_OUT_OF_MEMORY;
+    }
+    gate->accepted = grown;
+    naula_status status = account_of(named, &gate->accepted[gate->accepted_count]);
+    gate->accepted_count += status == NAULA_OK;
+    return status == NAULA_OUT_OF_MEMORY ? status : NAULA_OK;
+}
+
 naula_status sync_gate_open(cli_context *context, const sync_request *request, FILE *say, sync_gate **opened,
                             naula_refusal *refusal) {
     sync_gate *gate = naula_memory_allocate(sizeof *gate);
@@ -650,6 +680,9 @@ naula_status sync_gate_open(cli_context *context, const sync_request *request, F
     memset(gate, 0, sizeof *gate);
     gate->say = say;
     naula_status status = cli_open_secrets_place(&gate->secrets, refusal);
+    for (size_t index = 0; status == NAULA_OK && index < request->root_file.accepted_count; index++) {
+        status = keep_accepted(gate, request->root_file.accepted[index]);
+    }
     const naula_root_file *root = &request->root_file;
     for (size_t index = 0; status == NAULA_OK && index <= root->added_count; index++) {
         status = judge(context, request, gate, index == 0 ? &root->top : &root->added[index - 1], refusal);
@@ -752,6 +785,65 @@ const char *sync_gate_renamed(const sync_gate *gate, const char *name) {
     return NULL;
 }
 
+const naula_home *sync_gate_accepted(const sync_gate *gate, size_t *count) {
+    *count = gate == NULL ? 0 : gate->accepted_count;
+    return gate == NULL ? NULL : gate->accepted;
+}
+
+/** Records `account` as accepted in the gate and the root file, once. */
+static naula_status record_accepted(sync_gate *gate, sync_request *request, const naula_home *account) {
+    if (is_accepted_account(gate, account)) {
+        return NAULA_OK;
+    }
+    char *text = cli_format("%s%s%s:%s", account->provider, account->host == NULL ? "" : "@",
+                            account->host == NULL ? "" : account->host, account->account);
+    char **grown = text == NULL ? NULL
+                                : naula_memory_reallocate(request->root_file.accepted,
+                                                          (request->root_file.accepted_count + 1) * sizeof *grown);
+    if (grown == NULL) {
+        naula_memory_release(text);
+        return NAULA_OUT_OF_MEMORY;
+    }
+    request->root_file.accepted = grown;
+    naula_status status = keep_accepted(gate, text);
+    if (status == NAULA_OK) {
+        grown[request->root_file.accepted_count++] = text;
+        request->write_root_file = 1;
+        fprintf(gate->say, "accepted %s for a sub-org of this root\n", text);
+    } else {
+        naula_memory_release(text);
+    }
+    return status;
+}
+
+naula_status sync_gate_accept_suborg_accounts(sync_gate *gate, const cli_context *context, sync_request *request) {
+    naula_status status = NAULA_OK;
+    for (size_t index = 0; gate != NULL && status == NAULA_OK && index < gate->count; index++) {
+        const sync_gate_org *org = &gate->orgs[index];
+        int signed_or_whole = org->outcome == NAULA_ORG_CHANGE_SIGNED ||
+                              (org->outcome == NAULA_ORG_CHANGE_ACCEPTED && !org->by_account);
+        if ((!signed_or_whole && org->outcome != NAULA_ORG_CHANGE_ACCEPTED) || !org->tip_read ||
+            org->tip_file.org == NULL) {
+            continue;
+        }
+        const naula_org_declaration *tip = org->tip_file.org;
+        for (size_t entry = 0; status == NAULA_OK && entry < tip->suborg_count; entry++) {
+            const naula_org_declaration *suborg = &tip->suborgs[entry];
+            for (size_t account = 0; status == NAULA_OK && account < suborg->account_count; account++) {
+                const naula_home *home = &suborg->accounts[account];
+                int named = signed_or_whole;
+                for (size_t each = 0; !named && each < context->arguments->accept_account_count; each++) {
+                    named = names_account(context->arguments->accept_account[each], home);
+                }
+                if (home->kind == NAULA_HOME_PROVIDER && named && !in_parent_at(suborg, account)) {
+                    status = record_accepted(gate, request, home);
+                }
+            }
+        }
+    }
+    return status;
+}
+
 int sync_gate_any_pending(const sync_gate *gate) {
     for (size_t index = 0; gate != NULL && index < gate->count; index++) {
         if (gate->orgs[index].outcome == NAULA_ORG_CHANGE_PENDING) {
@@ -791,6 +883,7 @@ void sync_gate_release(sync_gate *gate) {
         }
     }
     if (gate != NULL) {
+        naula_homes_release(gate->accepted, gate->accepted_count);
         naula_memory_release(gate->secrets);
         naula_memory_release(gate->root_key);
     }

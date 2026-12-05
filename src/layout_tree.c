@@ -752,10 +752,10 @@ static int places_own_account(const layout_tree *tree, const layout_org *org, co
     return 0;
 }
 
-/** Whether the person owns `account` and `org` is a sub-org entry placing its repos there, which confirms it. */
-static int is_owned_own_account(const layout_tree *tree, const layout_org *org, const naula_home *account) {
-    for (size_t index = 0; index < tree->owned_account_count; index++) {
-        if (same_account(&tree->owned_accounts[index], account)) {
+/** Whether the root accepted `account` and `org` is a sub-org entry placing its repos there, which confirms it. */
+static int is_accepted_own_account(const layout_tree *tree, const layout_org *org, const naula_home *account) {
+    for (size_t index = 0; index < tree->accepted_account_count; index++) {
+        if (same_account(&tree->accepted_accounts[index], account)) {
             return places_own_account(tree, org, account);
         }
     }
@@ -766,7 +766,7 @@ static layout_claim claim_on(const layout_tree *tree, const layout_org *org, con
     if (is_homed_under(tree, org->rules_repository, account)) {
         return LAYOUT_CLAIM_DECLARED;
     }
-    return is_confirmed(tree, org, account) || is_owned_own_account(tree, org, account) ? LAYOUT_CLAIM_CONFIRMED
+    return is_confirmed(tree, org, account) || is_accepted_own_account(tree, org, account) ? LAYOUT_CLAIM_CONFIRMED
                                                                                           : LAYOUT_CLAIM_NONE;
 }
 
@@ -993,9 +993,10 @@ naula_status layout_tree_build(const naula_layout_input *input, layout_tree *tre
     naula_status status = tree->root == NULL ? NAULA_OUT_OF_MEMORY : collect_held(input, tree, refusal);
     if (status == NAULA_OK) {
         status = collect_confirmations(input, tree);
-        if (input->size >= offsetof(naula_layout_input, owned_account_count) + sizeof input->owned_account_count) {
-            tree->owned_accounts = input->owned_accounts;
-            tree->owned_account_count = input->owned_account_count;
+        if (input->size >= offsetof(naula_layout_input, accepted_account_count) +
+                               sizeof input->accepted_account_count) {
+            tree->accepted_accounts = input->accepted_accounts;
+            tree->accepted_account_count = input->accepted_account_count;
         }
     }
     if (status == NAULA_OK) {

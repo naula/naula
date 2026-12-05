@@ -65,11 +65,23 @@ int cli_home_is_allowed(const cli_context *context, const naula_home *home, cons
  * `members` list: membership never moves where a served repo's homes are written (spec 7.6, 8.2.1). Every level is the
  * gate's judged declaration, and while an org change is pending none is derived, since placements are gated.
  */
+/** Whether the root accepted `account` for a sub-org's own placement. */
+static int is_accepted(const sync_gate *gate, const naula_home *account) {
+    size_t count = 0;
+    const naula_home *accepted = sync_gate_accepted(gate, &count);
+    for (size_t index = 0; index < count; index++) {
+        if (naula_home_same_account(&accepted[index], account)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 /**
  * The sub-org entry of a held org, as the gate judged it, that places its repos in `served` by its own placement, when
- * the person owns that account; `parent` receives the org listing it.
+ * the root accepted that account; `parent` receives the org listing it.
  */
-static const naula_org_declaration *owned_suborg_of(cli_context *context, const naula_home *served,
+static const naula_org_declaration *accepted_suborg_of(cli_context *context, const naula_home *served,
                                                     const naula_org_declaration **parent) {
     for (size_t index = 0; index < sync_gate_org_count(context->gate); index++) {
         const char *declaring_id = NULL;
@@ -85,7 +97,7 @@ static const naula_org_declaration *owned_suborg_of(cli_context *context, const 
             const naula_placement *placements = naula_org_placements(suborg, &placement_count);
             for (size_t account = 0; account < suborg->account_count; account++) {
                 if ((account >= placement_count || !placements[account].in_parent) &&
-                    same_account(&suborg->accounts[account], served) && sync_account_is_owned(context, served)) {
+                    same_account(&suborg->accounts[account], served) && is_accepted(context->gate, served)) {
                     *parent = org;
                     return suborg;
                 }
@@ -103,7 +115,7 @@ static naula_status derive_for_reconcile(void *opaque, const char *id, const nau
     naula_status status = cli_org_of_account(context, served, &orgs);
     const naula_org_declaration *parent = NULL;
     const naula_org_declaration *suborg =
-        status == NAULA_OK && orgs.chain.level_count == 0 ? owned_suborg_of(context, served, &parent) : NULL;
+        status == NAULA_OK && orgs.chain.level_count == 0 ? accepted_suborg_of(context, served, &parent) : NULL;
     if (suborg != NULL) {
         const naula_org_declaration *owned_levels[] = {suborg, parent};
         naula_org_chain owned_chain = {sizeof owned_chain, owned_levels, 2};
@@ -188,11 +200,11 @@ static void add_owned_accounts(sync_held *held, const naula_resolution *resoluti
 }
 
 /**
- * A sub-org entry's own account (a placement not inside its parent) that the person owns is held as well, as the
- * layout holds it: an accepted toggle moves the sub-org's repos only into such an account.
+ * A sub-org entry's own account (a placement not inside its parent) that the root accepted is held as well, as the
+ * layout holds it: a toggle moves the sub-org's repos only into an account its run accepted.
  */
-static void add_owned_suborg_accounts(cli_context *context, sync_held *held, const naula_resolution *resolution,
-                                      const naula_reference *reference, const sync_request *request) {
+static void add_accepted_suborg_accounts(sync_held *held, const naula_resolution *resolution,
+                                         const naula_reference *reference, const sync_request *request) {
     const naula_org_declaration *org = sync_gate_declaration(request->gate, reference->id, resolution->file.org);
     for (size_t entry = 0; org != NULL && entry < org->suborg_count; entry++) {
         const naula_org_declaration *suborg = &org->suborgs[entry];
@@ -201,7 +213,7 @@ static void add_owned_suborg_accounts(cli_context *context, sync_held *held, con
         for (size_t index = 0; index < suborg->account_count && held->count < HELD_ACCOUNT_LIMIT; index++) {
             const naula_home *account = &suborg->accounts[index];
             if ((index < placement_count && placements[index].in_parent) || account->kind != NAULA_HOME_PROVIDER ||
-                !sync_account_is_owned(context, account)) {
+                !is_accepted(request->gate, account)) {
                 continue;
             }
             held->homes[held->count++] = *account;
@@ -228,7 +240,7 @@ static void gather_held(cli_context *context, const sync_request *request, sync_
     naula_resolution *top = hold(context, held, &request->root_file.top);
     if (top != NULL) {
         add_owned_accounts(held, top, &request->root_file.top, request);
-        add_owned_suborg_accounts(context, held, top, &request->root_file.top, request);
+        add_accepted_suborg_accounts(held, top, &request->root_file.top, request);
     }
     const naula_org_declaration *declaration =
         top == NULL ? NULL : sync_gate_declaration(request->gate, request->root_file.top.id, top->file.org);
@@ -236,14 +248,14 @@ static void gather_held(cli_context *context, const sync_request *request, sync_
         naula_resolution *org = hold(context, held, &declaration->hold[index]);
         if (org != NULL && !(org->file.org != NULL && is_dropped(request, org->file.org->name))) {
             add_owned_accounts(held, org, &declaration->hold[index], request);
-            add_owned_suborg_accounts(context, held, org, &declaration->hold[index], request);
+            add_accepted_suborg_accounts(held, org, &declaration->hold[index], request);
         }
     }
     for (size_t index = 0; index < request->root_file.added_count; index++) {
         naula_resolution *org = hold(context, held, &request->root_file.added[index]);
         if (org != NULL) {
             add_owned_accounts(held, org, &request->root_file.added[index], request);
-            add_owned_suborg_accounts(context, held, org, &request->root_file.added[index], request);
+            add_accepted_suborg_accounts(held, org, &request->root_file.added[index], request);
         }
     }
 }

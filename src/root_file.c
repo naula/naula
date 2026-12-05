@@ -12,13 +12,17 @@
 #define ROOT_FILE_NAME ".naula.json"
 
 static const char *const ROOT_FILE_FIX = "write .naula.json as naula hold and naula release do: an object with top, "
-                                         "and optionally added, dropped and extra";
-static const char *const ROOT_MEMBERS[] = {"top", "added", "dropped", "extra", NULL};
+                                         "and optionally added, dropped, extra and accepted";
+static const char *const ROOT_MEMBERS[] = {"top", "added", "dropped", "extra", "accepted", NULL};
 static const char *const REFERENCE_MEMBERS[] = {"id", "url", "at", NULL};
 static const char *const EXTRA_MEMBERS[] = {"repo", "org", NULL};
 
 static int covers_extra_orgs(const naula_root_file *file) {
     return file->size >= offsetof(naula_root_file, extra_orgs) + sizeof file->extra_orgs;
+}
+
+static int covers_accepted(const naula_root_file *file) {
+    return file->size >= offsetof(naula_root_file, accepted_count) + sizeof file->accepted_count;
 }
 
 static int covers_first_shape(const naula_root_file *file) {
@@ -50,6 +54,12 @@ void naula_root_file_release(naula_root_file *file) {
     }
     naula_memory_release(file->extra);
     naula_memory_release(orgs);
+    for (size_t index = 0; covers_accepted(file) && index < file->accepted_count; index++) {
+        naula_memory_release(file->accepted[index]);
+    }
+    if (covers_accepted(file)) {
+        naula_memory_release(file->accepted);
+    }
     start(file);
 }
 
@@ -178,6 +188,47 @@ static naula_status read_extra(const cJSON *json, const member_path *path, naula
     return NAULA_OK;
 }
 
+int naula_root_file_is_account_text(const char *text) {
+    const char *colon = text == NULL ? NULL : strrchr(text, ':');
+    if (colon == NULL || colon == text || colon[1] == '\0') {
+        return 0;
+    }
+    for (const char *at = text; *at != '\0'; at++) {
+        if ((unsigned char)*at <= ' ' || *at == '/' || *at == '\\') {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static naula_status read_accepted(const cJSON *json, const member_path *path, naula_root_file *file,
+                                  naula_refusal *refusal) {
+    size_t count = 0;
+    naula_status status = require_array(json, path, "accepted", &count, refusal);
+    if (status != NAULA_OK || count == 0 || !covers_accepted(file)) {
+        return status;
+    }
+    file->accepted = repo_file_allocate_array(count, sizeof *file->accepted);
+    if (file->accepted == NULL) {
+        return NAULA_OUT_OF_MEMORY;
+    }
+    member_path list = member_path_child(path, "accepted");
+    const cJSON *item = NULL;
+    cJSON_ArrayForEach(item, cJSON_GetObjectItemCaseSensitive(json, "accepted")) {
+        member_path child = member_path_index(&list, file->accepted_count);
+        if (!cJSON_IsString(item) || !naula_root_file_is_account_text(item->valuestring)) {
+            return repo_file_refuse(refusal, &child, "name an account as <provider>[@<host>]:<account>",
+                                    "is not an account");
+        }
+        file->accepted[file->accepted_count] = naula_memory_duplicate_text(item->valuestring);
+        if (file->accepted[file->accepted_count] == NULL) {
+            return NAULA_OUT_OF_MEMORY;
+        }
+        file->accepted_count++;
+    }
+    return NAULA_OK;
+}
+
 static naula_status read_root_file(const cJSON *json, naula_root_file *file, naula_refusal *refusal) {
     member_path path = member_path_root();
     naula_status status = repo_file_check_members(json, &path, ROOT_MEMBERS, refusal);
@@ -196,6 +247,9 @@ static naula_status read_root_file(const cJSON *json, naula_root_file *file, nau
     }
     if (status == NAULA_OK) {
         status = read_extra(json, &path, file, refusal);
+    }
+    if (status == NAULA_OK) {
+        status = read_accepted(json, &path, file, refusal);
     }
     return status;
 }
@@ -350,6 +404,13 @@ static cJSON *root_file_json(const naula_root_file *file) {
         built = name != NULL && cJSON_AddItemToArray(dropped, name);
     }
     built = built && add_extra(json, file);
+    size_t accepted_count = covers_accepted(file) ? file->accepted_count : 0;
+    cJSON *accepted = built && accepted_count > 0 ? cJSON_AddArrayToObject(json, "accepted") : NULL;
+    built = built && (accepted_count == 0 || accepted != NULL);
+    for (size_t index = 0; built && index < accepted_count; index++) {
+        cJSON *account = cJSON_CreateString(file->accepted[index]);
+        built = account != NULL && cJSON_AddItemToArray(accepted, account);
+    }
     if (!built) {
         cJSON_Delete(json);
         return NULL;
@@ -366,6 +427,12 @@ static naula_status check_written_file(const naula_root_file *file, naula_refusa
     for (size_t index = 0; index < file->dropped_count; index++) {
         if (!repo_file_is_folder_name(file->dropped[index])) {
             naula_refuse(refusal, "root-file-invalid", ROOT_FILE_FIX, "dropped[%zu] is not an org name", index);
+            return NAULA_REFUSED;
+        }
+    }
+    for (size_t index = 0; covers_accepted(file) && index < file->accepted_count; index++) {
+        if (!naula_root_file_is_account_text(file->accepted[index])) {
+            naula_refuse(refusal, "root-file-invalid", ROOT_FILE_FIX, "accepted[%zu] is not an account", index);
             return NAULA_REFUSED;
         }
     }

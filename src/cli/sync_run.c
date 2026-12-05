@@ -758,6 +758,9 @@ naula_status sync_run(cli_context *context, sync_request *request, naula_refusal
     if (status == NAULA_OK && moves_ran) {
         status = sync_org_moves(context, request, stdout, &incomplete);
     }
+    if (status == NAULA_OK && moves_ran) {
+        status = sync_gate_accept_suborg_accounts(gate, context, request);
+    }
     const char *named = request->org_filter;
     const char *renamed = status == NAULA_OK ? sync_gate_renamed(gate, named) : NULL;
     if (renamed != NULL) {

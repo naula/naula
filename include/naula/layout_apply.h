@@ -164,7 +164,9 @@ void naula_layout_links_release(naula_layout_links *links);
 /**
  * `<root>/.naula.json`: the top org, the orgs added and dropped against its `org.hold`, and `extra`, the single repos
  * kept from accounts no held org owns, `extra_orgs[i]` naming the org `extra[i]` is kept in, NULL for the top org.
- * First shape ends at `extra_count`.
+ * First shape ends at `extra_count`. `accepted`, appended and read only when `size` covers `accepted_count`, are the
+ * accounts, each `<provider>[@<host>]:<account>`, that a run of this root accepted or found signed for a sub-org's own
+ * placement; only such an account is held for a sub-org that names it.
  */
 typedef struct naula_root_file {
     uint32_t size;
@@ -176,6 +178,8 @@ typedef struct naula_root_file {
     naula_reference *extra;
     size_t extra_count;
     char **extra_orgs;
+    char **accepted;
+    size_t accepted_count;
 } naula_root_file;
 
 /**
@@ -186,6 +190,9 @@ typedef struct naula_root_file {
  * missing; the root itself must exist.
  */
 naula_status naula_root_hold(const char *root, naula_refusal *refusal);
+
+/** Whether `text` reads as one entry of the root file's `accepted`: `<provider>[@<host>]:<account>`, no blank or slash. */
+int naula_root_file_is_account_text(const char *text);
 void naula_root_unhold(void);
 
 /**
