@@ -209,6 +209,27 @@ static void a_rate_limit_and_a_missing_token_are_refused_with_their_own_codes(vo
     }
 }
 
+/** A 403 is told apart by the rate limit headers the transport now hands back, and the reset time is named. */
+static void a_403_is_told_apart_by_its_rate_limit_headers(void) {
+    const char *const headers[] = {"X-RateLimit-Remaining: 0\r\nX-RateLimit-Reset: 1764939600\r\n",
+                                   "x-ratelimit-remaining: 4999\r\nX-RateLimit-Reset: 1764939600\r\n",
+                                   "Retry-After: 60\r\n"};
+    const char *const codes[] = {"rate_limited", "forbidden", "rate_limited"};
+    for (size_t index = 0; index < 3; index++) {
+        http_route routes[1] = {route(REPOSITORY_ROUTE, 403, "{}")};
+        routes[0].extra_headers = headers[index];
+        http_fixture *server = serve(routes, 1);
+        naula_repository repository = fresh_repository();
+        naula_refusal refusal = fresh_refusal();
+        CHECK(lookup(NUMBER, NULL, &repository, &refusal) == NAULA_REFUSED);
+        check_text(refusal.code, codes[index], "a 403 by its headers");
+        naula_memory_release(finish(server));
+        if (index == 0) {
+            CHECK(strstr(refusal.detail, "resets at 2025-12-05T13:00:00Z") != NULL);
+        }
+    }
+}
+
 static void a_timeout_is_timed_out_not_not_found(void) {
     char *body = load("repository.json");
     http_route routes[1] = {route(REPOSITORY_ROUTE, 200, body)};
@@ -797,6 +818,7 @@ int main(void) {
     lookup_refuses_an_answer_above_the_cap();
     a_404_by_number_is_not_found();
     a_rate_limit_and_a_missing_token_are_refused_with_their_own_codes();
+    a_403_is_told_apart_by_its_rate_limit_headers();
     the_token_is_sent_only_when_given_and_never_repeated();
     a_lookup_struct_smaller_than_its_first_shape_is_refused();
     find_reads_the_number_and_answers_zero_for_a_missing_name();

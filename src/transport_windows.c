@@ -256,6 +256,27 @@ static char *header_text(HINTERNET handle, DWORD query, int *out_of_memory) {
     return text;
 }
 
+/** Takes the rate limit headers the answer sent into `answer`, each asked of WinHTTP by its name. */
+static void take_limits(HINTERNET handle, naula_fetch_answer *answer) {
+    static const wchar_t *const wide_names[] = {L"X-RateLimit-Remaining", L"X-RateLimit-Reset", L"Retry-After"};
+    static const char *const names[] = {"x-ratelimit-remaining", "x-ratelimit-reset", "retry-after"};
+    naula_fetch_limits_start(answer);
+    for (size_t index = 0; index < sizeof names / sizeof names[0]; index++) {
+        wchar_t value[64];
+        DWORD size = sizeof value;
+        if (!WinHttpQueryHeaders(handle, WINHTTP_QUERY_CUSTOM, wide_names[index], value, &size,
+                                 WINHTTP_NO_HEADER_INDEX)) {
+            continue;
+        }
+        char narrow[64];
+        size_t length = 0;
+        for (; length < size / sizeof(wchar_t) && length + 1 < sizeof narrow && value[length] != 0; length++) {
+            narrow[length] = value[length] < 128 ? (char)value[length] : '?';
+        }
+        naula_fetch_take_limit(answer, names[index], strlen(names[index]), narrow, length);
+    }
+}
+
 static long status_of(HINTERNET handle) {
     DWORD status = 0;
     DWORD size = sizeof status;
@@ -457,6 +478,7 @@ static int read_body(const naula_fetch_request *request, deadline_watch *watch, 
 }
 
 typedef struct response_head {
+    naula_fetch_answer *answer;
     long status;
     char *etag;
     char *last_modified;
@@ -473,6 +495,7 @@ static int read_head(deadline_watch *watch, const wchar_t *current, int follows,
         if (is_redirect(head->status) && follows) {
             head->next = redirect_target(handle, current, &head->out_of_memory);
         } else {
+            take_limits(handle, head->answer);
             head->etag = header_text(handle, WINHTTP_QUERY_ETAG, &head->out_of_memory);
             head->last_modified = header_text(handle, WINHTTP_QUERY_LAST_MODIFIED, &head->out_of_memory);
             head->reading.declared_known =
@@ -526,6 +549,7 @@ static int exchange(const naula_fetch_request *request, const url_parts *parts, 
     int follows = naula_fetch_request_follows_redirects(request);
     response_head head;
     memset(&head, 0, sizeof head);
+    head.answer = answer;
     head.reading.deadline = deadline;
     if (!read_head(watch, parts->wide_url, follows, &head)) {
         refuse_error(request, ERROR_WINHTTP_OPERATION_CANCELLED, answer);
@@ -638,6 +662,7 @@ static void take_hops(const naula_fetch_request *request, origin *first, naula_f
 
 void naula_fetch_over_network(const naula_fetch_request *request, naula_fetch_sink *sink,
                                 naula_fetch_answer *answer) {
+    naula_fetch_limits_start(answer);
     if (!naula_fetch_request_is_usable(request, answer)) {
         return;
     }

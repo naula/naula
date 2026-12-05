@@ -215,9 +215,9 @@ static naula_status hold_org(cli_context *context, const sync_request *request, 
         return status;
     }
     if (org->resolution.file.org == NULL) {
-        naula_refuse(refusal, "not-an-org", "hold the repo that declares the org in its repo.json",
-                     "%s declares no org", reference->id);
-        return NAULA_REFUSED;
+        cli_print_verdicts(&org->resolution);
+        return cli_refuse_without_org(&org->resolution, reference->id,
+                                      "hold the repo that declares the org in its repo.json", refusal);
     }
     status = sync_gate_judge(context, request, request->gate, reference->id, &org->resolution, refusal);
     org->declaration = sync_gate_declaration(request->gate, reference->id, org->resolution.file.org);

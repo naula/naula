@@ -83,7 +83,10 @@ typedef enum naula_fetch_outcome {
  * with a `detail` and `fix` when the deadline ended the transfer, which says nothing about whether the host is gone;
  * REFUSED its own detail and fix; RECEIVED and NOT_MODIFIED may carry the validators the answer sent, released with
  * naula_memory_release. First shape ends at `fix`; `host_unresolved`, appended, is 1 on a REFUSED answer whose host name
- * did not resolve, and is read only when `size` covers it.
+ * did not resolve, and is read only when `size` covers it. `rate_remaining`, `rate_reset` and `retry_after`, appended
+ * after it, are what the last answer's `X-RateLimit-Remaining`, `X-RateLimit-Reset` (seconds since 1970, UTC) and
+ * `Retry-After` (in seconds) said, -1 for a header it did not send or that is no whole number; they are filled only
+ * when `size` covers `retry_after`.
  */
 typedef struct naula_fetch_answer {
     uint32_t size;
@@ -95,6 +98,9 @@ typedef struct naula_fetch_answer {
     char detail[NAULA_FETCH_DETAIL_SIZE];
     const char *fix;
     int host_unresolved;
+    int64_t rate_remaining;
+    int64_t rate_reset;
+    int64_t retry_after;
 } naula_fetch_answer;
 
 void naula_fetch_refuse(naula_fetch_answer *answer, const char *fix, const char *format, ...);

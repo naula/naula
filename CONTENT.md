@@ -19,6 +19,12 @@ A C library and command line that lays out, identifies and renames git repos fro
 - **Providers** (`naula/provider.h`): GitHub, Gitea and Forgejo are built in, and a plugin adds a word. Each reads a
   repository by its number, including `release_index`, the named asset of its latest or tagged release with the address
   that release offers it at. What each host was measured to answer is in `docs/providers.md`.
+  A host's spent request budget is `rate_limited`, naming when it resets: the transport hands back
+  `X-RateLimit-Remaining`, `X-RateLimit-Reset` and `Retry-After`, so a 403 with no budget left is told from one
+  refusing the token (`forbidden`). The command line remembers, for one run, every lookup, find, listing, account role
+  and file read at a full commit id a host answered, forgets a host's answers at any write through its provider, and
+  asks a host that answered `rate_limited` nothing more in that run (a settled sync of a two-repo org asked 77
+  questions before and 14 after). A declaring repo whose file could not be read is `home-unheard`, never `not-an-org`.
 - **The resolver** (`naula/resolve.h`, `naula/session.h`, `naula/history.h`): from a dependency's `{ id, at }` to the
   homes that speak for that id. Trust starts at the numbers `at` holds, never at a name, and the answer is the homes
   custody admits at the true tip. An id is the first-parent root of the tip a home serves, at first contact too: a

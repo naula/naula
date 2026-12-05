@@ -5635,6 +5635,87 @@ static void new_refuses_an_unsignable_members_commit_before_creating_anything(vo
     CHECK(strstr(here.log, "\"create ") == NULL);
 }
 
+/** Runs naula with `variable` set, counting every read it asks the forge into `reads`; answers how many it asked. */
+static size_t count_reads(const char *variable, char *reads, size_t capacity, const char *first, ...) {
+    static char entry[1200];
+    snprintf(reads, capacity, "%s/reads.txt", here.folder);
+    snprintf(entry, sizeof entry, "NAULA_TEST_FORGE_READS=%s", reads);
+    write_text(reads, "");
+    here.environment[0] = entry;
+    here.environment[1] = variable;
+    const char *arguments[8] = {first};
+    size_t count = 1;
+    va_list more;
+    va_start(more, first);
+    for (const char *each = va_arg(more, const char *); each != NULL && count < 7; each = va_arg(more, const char *)) {
+        arguments[count++] = each;
+    }
+    va_end(more);
+    naula(arguments[0], arguments[1], arguments[2], arguments[3], arguments[4], arguments[5], arguments[6], NULL);
+    here.environment[0] = NULL;
+    here.environment[1] = NULL;
+    static char text[65536];
+    read_text(reads, text, sizeof text);
+    size_t lines = 0;
+    for (const char *at = text; *at != '\0'; at++) {
+        lines += *at == '\n';
+    }
+    return lines;
+}
+
+/**
+ * The live proof spent GitHub's hourly budget in a few syncs of a two-repo org. Before one run remembered what a
+ * host answered, a settled sync of alpha's two repos asked the forge 77 questions, 53 of them one lookup again.
+ */
+static void a_settled_sync_asks_a_host_each_question_once(void) {
+    start_case();
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    make_orgs(alpha, beta_app, gamma);
+    char root[1024];
+    init_root(root);
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a first sync");
+    char reads[1100];
+    size_t asked = count_reads(NULL, reads, sizeof reads, "sync", "--root", root, NULL);
+    expect_exit(here.last.exit_code, 0, "a settled sync");
+    if (asked == 0 || asked > 14) {
+        fprintf(stderr, "a settled sync of two repos asked the forge %zu questions\n", asked);
+        check_failures++;
+    }
+}
+
+/**
+ * A host whose request budget is spent is asked nothing more in that run, and a declaring repo whose file could not be
+ * read is `home-unheard` naming the limit, never `not-an-org` and never `out-of-memory`.
+ */
+static void a_spent_budget_is_unheard_and_asked_nothing_more(void) {
+    start_case();
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    make_orgs(alpha, beta_app, gamma);
+    char root[1024];
+    init_root(root);
+    char reads[1100];
+    const char *runs[2][4] = {{"sync", "--root", root, NULL}, {"sync", "--dry-run", "--root", root}};
+    for (size_t run = 0; run < 2; run++) {
+        size_t asked = count_reads("NAULA_TEST_FORGE_RATE_LIMITED=0", reads, sizeof reads, runs[run][0], runs[run][1],
+                                   runs[run][2], runs[run][3], NULL);
+        expect_exit(here.last.exit_code, 1, "a sync while the budget is spent");
+        expect_output("home-unheard", 1, "the declaring repo is unheard");
+        expect_output("resets at 2026-12-05T13:00:00Z", 1, "with the time the budget resets");
+        expect_output("not-an-org", 0, "never read as declaring no org");
+        expect_output("out-of-memory", 0, "never read as memory running out");
+        if (asked != 1) {
+            fprintf(stderr, "a run asked a spent host %zu questions\n", asked);
+            check_failures++;
+        }
+    }
+}
+
+
+
 /** kit's own account holds gear, which confirms kit's account through memberOf and is on no members list. */
 static void make_gear(const char *alpha, char gear[65]) {
     char file[TEXT_SIZE];
@@ -7188,6 +7269,8 @@ static const test_entry tests[] = {
     {"siblings_never_reads_a_replaced_commit_under_siblings", siblings_never_reads_a_replaced_commit_under_siblings},    {"init_records_the_laid_out_tip_as_applied_and_prints_it", init_records_the_laid_out_tip_as_applied_and_prints_it},
     {"only_naula_org_commit_writes_the_trailer", only_naula_org_commit_writes_the_trailer},
     {"new_in_a_suborg_commits_its_id_to_members", new_in_a_suborg_commits_its_id_to_members},
+    {"a_settled_sync_asks_a_host_each_question_once", a_settled_sync_asks_a_host_each_question_once},
+    {"a_spent_budget_is_unheard_and_asked_nothing_more", a_spent_budget_is_unheard_and_asked_nothing_more},
     {"new_in_a_suborg_commits_members_unsigned_while_no_signer_is_listed",
      new_in_a_suborg_commits_members_unsigned_while_no_signer_is_listed},
     {"new_refuses_an_unsignable_members_commit_before_creating_anything",

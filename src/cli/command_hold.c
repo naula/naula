@@ -11,9 +11,8 @@ naula_status sync_org_name(cli_context *context, const naula_reference *referenc
     *name = NULL;
     naula_status status = cli_resolve(context, reference, &resolution, refusal);
     if (status == NAULA_OK && (resolution.file.org == NULL || resolution.file.org->name == NULL)) {
-        naula_refuse(refusal, "not-an-org", "hold the repo that declares the org in its repo.json",
-                     "%s declares no org", reference->id == NULL ? reference->url : reference->id);
-        status = NAULA_REFUSED;
+        status = cli_refuse_without_org(&resolution, reference->id == NULL ? reference->url : reference->id,
+                                        "hold the repo that declares the org in its repo.json", refusal);
     }
     if (status == NAULA_OK) {
         *name = naula_memory_duplicate_text(resolution.file.org->name);

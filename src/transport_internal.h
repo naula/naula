@@ -24,4 +24,14 @@ naula_fetch_body naula_fetch_request_body(const naula_fetch_request *request);
 /** Only a GET is redirected; any other method answers its 3xx as STATUS. */
 int naula_fetch_request_follows_redirects(const naula_fetch_request *request);
 
+/** Sets the answer's rate limit members to -1, as for an answer that sent none, when its size covers them. */
+void naula_fetch_limits_start(naula_fetch_answer *answer);
+
+/**
+ * Takes one response header into the answer's rate limit members when it is one of theirs (the name in any case);
+ * any other header, or a value that is no whole number, changes nothing.
+ */
+void naula_fetch_take_limit(naula_fetch_answer *answer, const char *name, size_t name_length, const char *value,
+                            size_t value_length);
+
 #endif

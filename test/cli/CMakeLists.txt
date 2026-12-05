@@ -173,6 +173,8 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         init_records_the_laid_out_tip_as_applied_and_prints_it
         only_naula_org_commit_writes_the_trailer
         new_in_a_suborg_commits_its_id_to_members
+        a_settled_sync_asks_a_host_each_question_once
+        a_spent_budget_is_unheard_and_asked_nothing_more
         new_in_a_suborg_commits_members_unsigned_while_no_signer_is_listed
         new_refuses_an_unsignable_members_commit_before_creating_anything
         sync_adds_a_repo_found_in_the_suborgs_own_account_to_members

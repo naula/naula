@@ -384,6 +384,9 @@ naula_status cli_context_open(const cli_arguments *arguments, cli_context *conte
         if (status == NAULA_OK && arguments->dry_run) {
             status = open_rehearsal_cache(context, refusal);
         }
+        if (status == NAULA_OK) {
+            status = naula_providers_remember(context->providers);
+        }
     }
     if (status == NAULA_OK) {
         context->credentials = cli_credentials_open();
@@ -482,6 +485,24 @@ int cli_serves_true_tip(const naula_resolution *resolution, size_t home) {
         }
     }
     return 0;
+}
+
+naula_status cli_refuse_without_org(const naula_resolution *resolution, const char *named, const char *fix,
+                                    naula_refusal *refusal) {
+    if (resolution->state == NAULA_CURRENT) {
+        naula_refuse(refusal, "not-an-org", fix, "%s declares no org", named);
+        return NAULA_REFUSED;
+    }
+    const char *why = "no home answered";
+    for (size_t index = 0; index < resolution->verdict_count; index++) {
+        if (strcmp(resolution->verdicts[index].code, "home-unheard") == 0) {
+            why = resolution->verdicts[index].detail;
+            break;
+        }
+    }
+    naula_refuse(refusal, "home-unheard", "run again once the host answers; nothing was changed",
+                 "the declaration of %s could not be read, so whether it declares an org is unknown: %s", named, why);
+    return NAULA_UNREACHABLE;
 }
 
 void cli_print_verdicts(const naula_resolution *resolution) {
