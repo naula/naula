@@ -318,15 +318,42 @@ static int is_held_name(const char *name, size_t length, const char *const *name
     return 0;
 }
 
+static int is_host_letter(char letter) {
+    return isalnum((unsigned char)letter) || letter == '.' || letter == '-';
+}
+
 /**
- * `account/name` at `at`, where `name` is one of `names`, the repos the account's org holds, with no `/` on either side:
- * `.../account/name` and `account/name/...` are paths through a folder, and a name no repo has is a file or a folder.
+ * Whether the `/` just before `at` ends a host, so what follows is a URL's owner and name: a dotted host after
+ * `://`, or a dotted host standing as its own word, as `github.com/` is and `include/` is not.
+ */
+static int follows_a_host(const char *text, size_t at) {
+    size_t end = at - 1;
+    size_t start = end;
+    int dotted = 0;
+    while (start > 0 && is_host_letter(text[start - 1])) {
+        start--;
+        dotted |= text[start] == '.';
+    }
+    if (start == end || !dotted) {
+        return 0;
+    }
+    if (start >= 3 && memcmp(text + start - 3, "://", 3) == 0) {
+        return 1;
+    }
+    return start == 0 || !is_separator(text[start - 1]);
+}
+
+/**
+ * `account/name` at `at`, where `name` is one of `names`, the repos the account's org holds, with no `/` on either side
+ * but one that ends a host: `.../account/name` and `account/name/...` are paths through a folder, while
+ * `github.com/account/name` is a URL's owner and name, `.git` dropped; a name no repo has is a file or a folder.
  */
 static int matches_account(const char *text, size_t length, size_t at, const char *account, size_t *end,
                            const char *const *names, size_t name_count) {
     size_t account_length = strlen(account);
     if (at + account_length + 1 >= length ||
-        (at > 0 && (is_word_or_dot(text[at - 1]) || text[at - 1] == '-' || is_separator(text[at - 1])))) {
+        (at > 0 && (is_word_or_dot(text[at - 1]) || text[at - 1] == '-' ||
+                    (is_separator(text[at - 1]) && !follows_a_host(text, at))))) {
         return 0;
     }
     for (size_t index = 0; index < account_length; index++) {
@@ -345,6 +372,9 @@ static int matches_account(const char *text, size_t length, size_t at, const cha
     int continues = cursor < length && text[cursor] == '/';
     while (cursor > name_start && text[cursor - 1] == '.') {
         cursor--;
+    }
+    if (cursor - name_start > 4 && memcmp(text + cursor - 4, ".git", 4) == 0) {
+        cursor -= 4;
     }
     *end = cursor;
     return cursor > name_start && isalnum((unsigned char)text[name_start]) && !continues &&

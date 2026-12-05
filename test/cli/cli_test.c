@@ -1153,6 +1153,41 @@ static void a_climb_after_an_unknown_variable_is_not_judged(void) {
     }
 }
 
+/** A URL's owner and name execute: a `/` that ends a host keeps them a literal, where a folder's `/` does not. */
+static void an_owner_and_name_after_a_host_stay_a_literal(void) {
+    start_case();
+    char file[TEXT_SIZE];
+    app_file(file, "app", "alpha", NULL);
+    const char *files[] = {"repo.json", file, "build.sh", "cc -I include/alpha/c x.c\n", NULL};
+    make_repo("app", files);
+    serve(701, "alpha", "app", "app", NULL);
+    const char *beta_files[] = {"README.md", "beta\n", NULL};
+    make_repo("beta", beta_files);
+    serve(702, "alpha", "beta", "beta", NULL);
+    char repo[1024];
+    path_in(repo, "app");
+    expect_exit(naula("check", "--repo", repo, NULL), 0, "a path through a folder");
+    const char *urls[] = {"https://github.com/alpha/beta", "github.com/alpha/beta", "git@github.com:alpha/beta.git"};
+    const char *places[] = {"fetch.sh", ".github/workflows/fetch.yml"};
+    for (size_t url = 0; url < 3; url++) {
+        for (size_t place = 0; place < 2; place++) {
+            char text[400];
+            if (place == 0) {
+                snprintf(text, sizeof text, "git clone %s\n", urls[url]);
+            } else {
+                snprintf(text, sizeof text, "jobs:\n  t:\n    steps:\n      - run: git clone %s\n", urls[url]);
+            }
+            commit_file("app", places[place], text);
+            expect_exit(naula("check", "--repo", repo, NULL), 1, urls[url]);
+            char where[200];
+            snprintf(where, sizeof where, "%s:%s names alpha/beta", places[place], place == 0 ? "1" : "4");
+            expect_output(where, 1, "a URL's owner and name");
+            git(repo, "rm", "--quiet", places[place], NULL);
+            git(repo, "commit", "--quiet", "-m", "remove", NULL);
+        }
+    }
+}
+
 /** A name with `/` before it is a path through a folder, as `include/alpha/c` and `include/alpha/core.h` are. */
 static void a_name_after_a_slash_is_a_path(void) {
     start_case();
@@ -7568,6 +7603,7 @@ static const test_entry tests[] = {
     {"a_literal_names_a_repo_the_org_holds", a_literal_names_a_repo_the_org_holds},
     {"only_files_where_a_literal_executes_are_checked", only_files_where_a_literal_executes_are_checked},
     {"a_name_after_a_slash_is_a_path", a_name_after_a_slash_is_a_path},
+    {"an_owner_and_name_after_a_host_stay_a_literal", an_owner_and_name_after_a_host_stay_a_literal},
     {"a_climb_after_an_unknown_variable_is_not_judged", a_climb_after_an_unknown_variable_is_not_judged},
     {"check_refuses_an_owner_repo_literal_outside_exempt_places",
      check_refuses_an_owner_repo_literal_outside_exempt_places},
