@@ -305,6 +305,13 @@ A C library and command line that lays out, identifies and renames git repos fro
   not derive is `homes-not-derivable`, with the line to keep; stated homes that are exactly those are the note `homes-derivable` with the
   line to delete, unless a version in the checkout's history states a home the list drops. A rename that would change
   the import name, `name` where `importName` is left out, is `import-name-would-change`, with the line that keeps it.
+  The version standard (`intisy/docs` `VERSIONS.md`): a standard's repo states `"standard": { "version", "oldest" }`
+  and an implementation `"implements": [ { "id", "at", "version" } ]`, each entry judged against the `standard` its
+  repo's true tip states. Below `oldest`, above `version`, or naming a repo that declares none is
+  `standard-unsupported`, always an error; below `version` is `standard-behind`, and so is a dependency pinned at a
+  commit whose `repo.json` states a lower version than its tip. `standard-behind` is an error on `--ref` `development`
+  and a note on any other ref and wherever the entry carries `"pinned": "<task id>"`. A standard that could not be
+  heard is the warning `standard-unverifiable`; one that cannot be resolved is `standard-unresolved`.
 - **The remote helper** (`git-remote-naula`, `src/helper`): git runs it for a remote written `naula::git:<hex>`, the
   form `clone` and `sync` give every checkout, keeping beside it the `at` the repo was resolved with as the remote's
   `naula-at` (a repo placed from its host alone, unadopted or archived, keeps its host's url, since the helper
