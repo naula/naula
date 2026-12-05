@@ -24,6 +24,8 @@
 #define REPO_FILE_PORT_DIGITS_LIMIT 5
 #define REPO_FILE_NUMBER_DIGITS_LIMIT 19
 #define REPO_FILE_URL_LENGTH_LIMIT 2048
+#define REPO_FILE_TASK_ID_LENGTH_LIMIT 64
+#define REPO_FILE_STANDARD_VERSION_LIMIT 2147483647
 
 #define REPO_FILE_WEB_PROVIDER "web"
 
@@ -77,6 +79,8 @@ extern const size_t REPO_FILE_RULE_COUNT;
 #define REPO_FILE_ORG_REFERENCE "/definitions/orgReference"
 #define REPO_FILE_SUBORG "/definitions/suborg"
 #define REPO_FILE_NAMING "/definitions/naming"
+#define REPO_FILE_STANDARD "/definitions/standard"
+#define REPO_FILE_IMPLEMENTATION "/definitions/implementation"
 
 /** Whether the object at `object_location` (empty for the file itself) names `name` under its `properties`. */
 int repo_file_rules_allow_member(const char *object_location, const char *name);
