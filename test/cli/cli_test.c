@@ -125,10 +125,10 @@ static void check_refuses_an_owner_repo_literal_outside_exempt_places(void) {
     char repo[1024];
     path_in(repo, "app");
     expect_exit(naula("check", "--repo", repo, NULL), 0, "exempt places may name a repo");
-    commit_file("app", "README.md", "Build it beside alpha/other-tool.\n");
+    commit_file("app", "build.sh", "git clone https://example.org/alpha/other-tool\n");
     expect_exit(naula("check", "--repo", repo, NULL), 1, "a literal outside the exempt places");
     expect_output("owner-repo-literal", 1, "the literal");
-    expect_output("README.md:1", 1, "where the literal is");
+    expect_output("build.sh:1", 1, "where the literal is");
     expect_output(".github/workflows", 0, "the workflow is exempt");
 }
 
@@ -1040,7 +1040,7 @@ static void check_fails_closed_past_its_finding_limit(void) {
              "{\"format\":2,\"name\":\"app\",\"importName\":\"app\",\"homes\":[{\"provider\":\"forge\",\"account\":"
              "\"alpha\"}]%s}\n",
              dependencies);
-    const char *files[] = {"repo.json", file, "README.md", "Build it beside alpha/other-tool.\n", NULL};
+    const char *files[] = {"repo.json", file, "build.sh", "git clone alpha/other-tool\n", NULL};
     make_repo("app", files);
     char app[1024];
     path_in(app, "app");
@@ -1086,7 +1086,7 @@ static void check_prints_findings_as_json_with_the_verdict(void) {
     start_case();
     char file[TEXT_SIZE];
     app_file(file, "app", "alpha", NULL);
-    const char *files[] = {"repo.json", file, "README.md", "It lives at alpha/app.\n", NULL};
+    const char *files[] = {"repo.json", file, "build.sh", "git clone alpha/app\n", NULL};
     make_repo("app", files);
     char app[1024];
     path_in(app, "app");
@@ -1106,7 +1106,7 @@ static void a_literal_names_a_repo_the_org_holds(void) {
     const char *files[] = {"repo.json", file,
                            "include/alpha/status.h", "int alpha_status;\n",
                            "include/alpha/home.h", "#include \"alpha/status.h\"\n#include <alpha/app/x.h>\n",
-                           "README.md", "See alpha/app/README.md and alpha/tools/run, never alpha/nothing.\n", NULL};
+                           "build.sh", "cat alpha/app/README.md alpha/tools/run alpha/nothing\n", NULL};
     make_repo("app", files);
     serve(701, "alpha", "app", "app", NULL);
     const char *tool_files[] = {"README.md", "a tool\n", NULL};
@@ -1116,9 +1116,44 @@ static void a_literal_names_a_repo_the_org_holds(void) {
     path_in(repo, "app");
     expect_exit(naula("check", "--repo", repo, NULL), 0, "an include path, a file and a longer path are no literal");
     expect_output("owner-repo-literal", 0, "no literal");
-    commit_file("app", "NOTES.md", "Build it beside alpha/tool.\n");
+    commit_file("app", "notes.sh", "git clone alpha/tool\n");
     expect_exit(naula("check", "--repo", repo, NULL), 1, "a repo the org holds, named by owner and name");
-    expect_output("NOTES.md:1 names alpha/tool", 1, "the literal");
+    expect_output("notes.sh:1 names alpha/tool", 1, "the literal");
+}
+
+/**
+ * A literal is refused only where it executes: Markdown prose may name a repo of the org, and a workflow's run line,
+ * a CMakeLists.txt and C source may not.
+ */
+static void only_files_where_a_literal_executes_are_checked(void) {
+    start_case();
+    char file[TEXT_SIZE];
+    app_file(file, "app", "alpha", NULL);
+    const char *files[] = {"repo.json", file,
+                           "README.md", "Build it beside alpha/beta.\n",
+                           "DECISIONS.md", "We chose alpha/beta.\n",
+                           "docs/x.md", "See alpha/beta.\n", NULL};
+    make_repo("app", files);
+    serve(701, "alpha", "app", "app", NULL);
+    const char *beta_files[] = {"README.md", "beta\n", NULL};
+    make_repo("beta", beta_files);
+    serve(702, "alpha", "beta", "beta", NULL);
+    char repo[1024];
+    path_in(repo, "app");
+    expect_exit(naula("check", "--repo", repo, NULL), 0, "Markdown prose names a repo of the org");
+    expect_output("owner-repo-literal", 0, "prose is exempt");
+    const char *places[][2] = {{".github/workflows/test.yml", "jobs:\n  t:\n    steps:\n      - run: echo alpha/beta\n"},
+                               {"CMakeLists.txt", "set(BETA alpha/beta)\n"},
+                               {"src/main.c", "const char *beta = \"alpha/beta\";\n"}};
+    for (size_t index = 0; index < 3; index++) {
+        commit_file("app", places[index][0], places[index][1]);
+        expect_exit(naula("check", "--repo", repo, NULL), 1, "a literal where it executes");
+        char where[200];
+        snprintf(where, sizeof where, "%s:%s names alpha/beta", places[index][0], index == 0 ? "4" : "1");
+        expect_output(where, 1, "named where it executes");
+        git(repo, "rm", "--quiet", places[index][0], NULL);
+        git(repo, "commit", "--quiet", "-m", "remove", NULL);
+    }
 }
 
 static void check_exempts_uses_only_as_a_step_key(void) {
@@ -7477,6 +7512,7 @@ static const test_entry tests[] = {
     {"check_warns_on_a_narrow_at_and_prints_the_line", check_warns_on_a_narrow_at_and_prints_the_line},
     {"check_warns_on_a_url_dependency", check_warns_on_a_url_dependency},
     {"a_literal_names_a_repo_the_org_holds", a_literal_names_a_repo_the_org_holds},
+    {"only_files_where_a_literal_executes_are_checked", only_files_where_a_literal_executes_are_checked},
     {"check_refuses_an_owner_repo_literal_outside_exempt_places",
      check_refuses_an_owner_repo_literal_outside_exempt_places},
     {"siblings_clones_nested_paths", siblings_clones_nested_paths},

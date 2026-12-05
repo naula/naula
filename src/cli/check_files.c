@@ -11,7 +11,8 @@
 
 static const char *const build_extensions[] = {".gradle", ".kts", ".ps1", ".sh", ".yml", ".yaml", ".properties",
                                                ".cmake"};
-static const char *const source_extensions[] = {".ts", ".tsx", ".mts", ".js", ".mjs"};
+static const char *const source_extensions[] = {".ts", ".tsx", ".mts", ".js", ".mjs", ".c", ".h",
+                                                ".java", ".rs", ".lua", ".py"};
 static const char *const record_folders[] = {"spec", "specs", "plan", "plans", "archive", "superpowers",
                                              "measurements", "sdd-records"};
 static const char *const record_files[] = {"TASKS.md", "ECOSYSTEM.md", "TRAPS.md"};
@@ -49,6 +50,15 @@ static int is_source_file(const char *path) {
 
 static int is_workflow(const char *path) {
     return strncmp(path, ".github/workflows/", 18) == 0;
+}
+
+/**
+ * Whether a literal in the file executes: a build file, a workflow or source code. Prose never does, Markdown above all,
+ * so it may name a repo by owner and name (spisor rev 336); repo.json names its own homes.
+ */
+static int executes_literals(const char *path) {
+    return strcmp(path, "repo.json") != 0 && !ends_with(path, ".md") &&
+           (is_build_file(path) || is_workflow(path) || is_source_file(path));
 }
 
 static int segment_is_record_folder(const char *segment, size_t length) {
@@ -383,7 +393,7 @@ naula_status check_tracked_files(const char *repository, const char *const *acco
         scan.source = is_source_file(path);
         scan.climbs = is_build_file(path) || scan.source;
         scan.depth = depth_of(path);
-        scan.literals = account_count > 0 && name_count > 0 && strcmp(path, "repo.json") != 0 && !is_record(path);
+        scan.literals = account_count > 0 && name_count > 0 && executes_literals(path) && !is_record(path);
         scan.accounts = accounts;
         scan.account_count = account_count;
         scan.names = names;
