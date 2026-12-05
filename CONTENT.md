@@ -90,7 +90,11 @@ A C library and command line that lays out, identifies and renames git repos fro
   of the trailer: it commits the declaring repo's repo.json, refused when the change reaches past its `org` member,
   signed with his own git signing configuration onto its working branch, and with `<sub-org> <id>` first adds the id to
   that sub-org's `members`, refused (`org-commit-unclean`) unless the file equals HEAD's and nothing is staged, so the
-  signed commit carries that one id alone; pushing it is his.
+  commit carries that one id alone; pushing it is his. `members` is ungated, so that commit is signed only where
+  `signers` names a key and is otherwise made unsigned whatever git is set to do, and a failed commit puts the file
+  back. `new <sub-org>` runs every refusal of that commit before it creates anything: the checkout missing or
+  unclean, the sub-org unknown to it, its working branch not checked out, and where it signs, a key git cannot sign
+  with (`org-commit-unsignable`, found by signing an object no ref names).
 - **The command line** (`naula`, `src/cli`): `init`, `hold`, `release`, `sync` and `clone` lay a root out from the
   orgs it holds; `resolve` prints the homes that speak for an id; `repos` lists an org's repos; `stamp` prints what a
   release is published under; `check` is the gate a repo passes before a push;

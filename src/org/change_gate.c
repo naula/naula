@@ -475,8 +475,8 @@ static naula_status add_signer(text *allowed, const char *line, size_t length, s
     return allowed->failed ? NAULA_OUT_OF_MEMORY : NAULA_OK;
 }
 
-/** Writes the allowed-signers file from the secrets place's `signers`; `keys` 0 is a fully manual root. */
-static naula_status generate_allowed_signers(const char *secrets_place, size_t *keys, naula_refusal *refusal) {
+/** Reads the secrets place's `signers` into allowed-signers lines in `allowed`; `keys` 0 for none or no file. */
+static naula_status read_signers(const char *secrets_place, text *allowed, size_t *keys, naula_refusal *refusal) {
     *keys = 0;
     char *path = join(secrets_place, "signers");
     if (path == NULL) {
@@ -505,22 +505,38 @@ static naula_status generate_allowed_signers(const char *secrets_place, size_t *
         }
         return status;
     }
-    text allowed = {NULL, 0, 0, 0};
     const char *cursor = (const char *)bytes;
     const char *stop = cursor + length;
     while (status == NAULA_OK && cursor < stop) {
         const char *newline = memchr(cursor, '\n', (size_t)(stop - cursor));
         size_t line = newline == NULL ? (size_t)(stop - cursor) : (size_t)(newline - cursor);
-        status = add_signer(&allowed, cursor, line, keys, refusal);
+        status = add_signer(allowed, cursor, line, keys, refusal);
         cursor += line + 1;
     }
     naula_memory_release(bytes);
+    return status;
+}
+
+/** Writes the allowed-signers file from the secrets place's `signers`; `keys` 0 is a fully manual root. */
+static naula_status generate_allowed_signers(const char *secrets_place, size_t *keys, naula_refusal *refusal) {
+    text allowed = {NULL, 0, 0, 0};
+    naula_status status = read_signers(secrets_place, &allowed, keys, refusal);
     if (status == NAULA_OK && *keys > 0) {
         status = write_secret(secrets_place, "allowed-signers", allowed.bytes, refusal);
     }
     if (status == NAULA_OK) {
         status = write_secret(secrets_place, "empty-git-config", "", refusal);
     }
+    release_text(&allowed);
+    return status;
+}
+
+naula_status naula_org_signers_listed(const char *secrets_place, size_t *keys, naula_refusal *refusal) {
+    if (keys == NULL || secrets_place == NULL) {
+        return refuse_question(refusal, "a secrets place and a count");
+    }
+    text allowed = {NULL, 0, 0, 0};
+    naula_status status = read_signers(secrets_place, &allowed, keys, refusal);
     release_text(&allowed);
     return status;
 }

@@ -3,6 +3,7 @@
 
 #include "naula/git.h"
 #include "naula/memory.h"
+#include "naula/org_change.h"
 #include "naula/repo_file.h"
 #include "repo_file_internal.h"
 #include "sync_internal.h"
@@ -109,14 +110,9 @@ static naula_status add_member(naula_repo_file *file, const char *suborg, const 
     return NAULA_OK;
 }
 
-/**
- * Commits repo.json alone onto the working branch, signed with his own git signing configuration, carrying the one
- * trailer spec 7.6 accepts: naula writes `Naula-Org` here and nowhere else.
- */
-static naula_status commit_signed(const char *checkout, const char *id_text, const char *subject,
-                                  naula_refusal *refusal) {
-    char *branch = NULL;
-    naula_status status = cli_working_branch(checkout, &branch, refusal);
+/** Refuses `org-commit-off-branch` unless the declaring repo has its working branch checked out, into `branch`. */
+static naula_status refuse_off_branch(const char *checkout, char **branch, naula_refusal *refusal) {
+    naula_status status = cli_working_branch(checkout, branch, refusal);
     char *current = NULL;
     if (status == NAULA_OK) {
         const char *arguments[] = {"symbolic-ref", "--quiet", "--short", "HEAD", NULL};
@@ -129,30 +125,82 @@ static naula_status commit_signed(const char *checkout, const char *id_text, con
             status = current == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
         }
     }
-    if (status == NAULA_OK && strcmp(current, branch) != 0) {
+    if (status == NAULA_OK && strcmp(current, *branch) != 0) {
         naula_refuse(refusal, "org-commit-off-branch", "check out the declaring repo's working branch first",
-                     "the declaring repo has %s checked out, and its working branch is %s", current, branch);
+                     "the declaring repo has %s checked out, and its working branch is %s", current, *branch);
         status = NAULA_REFUSED;
     }
+    naula_memory_release(current);
+    if (status != NAULA_OK) {
+        naula_memory_release(*branch);
+        *branch = NULL;
+    }
+    return status;
+}
+
+static const char *const SIGNING_FIX =
+    "set up git commit signing (user.signingkey, gpg.format) for the declaring repo, then run again";
+
+/**
+ * Commits repo.json alone onto the working branch, carrying the one trailer spec 7.6 accepts: naula writes `Naula-Org`
+ * here and nowhere else. `sign` signs it with his own git signing configuration; unsigned, git is told not to sign.
+ */
+static naula_status commit_declaration(const char *checkout, const char *id_text, const char *subject, int sign,
+                                       naula_refusal *refusal) {
+    char *branch = NULL;
+    naula_status status = refuse_off_branch(checkout, &branch, refusal);
     char *trailer = status == NAULA_OK ? cli_format("Naula-Org: %s %s", id_text, branch) : NULL;
     if (status == NAULA_OK && trailer == NULL) {
         status = NAULA_OUT_OF_MEMORY;
     }
     if (status == NAULA_OK) {
-        const char *arguments[] = {"commit", "--quiet", "-S", "-m", subject, "-m", trailer, "--", "repo.json", NULL};
+        const char *arguments[] = {"commit", "--quiet", sign ? "-S" : "--no-gpg-sign", "-m", subject, "-m", trailer,
+                                   "--", "repo.json", NULL};
         naula_run_result result;
         status = cli_git(checkout, arguments, &result, refusal);
         if (status == NAULA_OK) {
             naula_run_result_release(&result);
-            printf("committed %s to the declaring repo, signed, on %s; push it to apply it\n", subject, branch);
-        } else if (status == NAULA_REFUSED) {
-            refusal->fix = "set up git commit signing (user.signingkey, gpg.format) for the declaring repo, then run "
-                           "again";
+            printf("committed %s to the declaring repo, %s, on %s; push it to apply it\n", subject,
+                   sign ? "signed" : "unsigned", branch);
+        } else if (status == NAULA_REFUSED && sign) {
+            refusal->fix = SIGNING_FIX;
         }
     }
     naula_memory_release(trailer);
-    naula_memory_release(current);
     naula_memory_release(branch);
+    return status;
+}
+
+/**
+ * Whether a members commit is signed. `members` is ungated (spec 7.6), so it needs no signature to apply, and it is
+ * signed only where the signers list names a key, as his own setup that signs every org change.
+ */
+static naula_status members_are_signed(int *sign, naula_refusal *refusal) {
+    *sign = 0;
+    char *secrets = cli_secrets_place();
+    if (secrets == NULL) {
+        return NAULA_OK;
+    }
+    size_t keys = 0;
+    naula_status status = naula_org_signers_listed(secrets, &keys, refusal);
+    naula_memory_release(secrets);
+    *sign = keys > 0;
+    return status;
+}
+
+/** Signs a throwaway commit object, which no ref names, so a key git cannot use is refused before anything is made. */
+static naula_status refuse_unsignable(const char *checkout, naula_refusal *refusal) {
+    const char *arguments[] = {"commit-tree", "-S", "-m", "naula signing probe", "HEAD^{tree}", NULL};
+    naula_run_result result;
+    naula_status status = cli_git(checkout, arguments, &result, refusal);
+    if (status == NAULA_OK) {
+        naula_run_result_release(&result);
+    } else if (status == NAULA_REFUSED) {
+        char detail[sizeof refusal->detail];
+        snprintf(detail, sizeof detail, "%s", refusal->detail);
+        naula_refuse(refusal, "org-commit-unsignable", SIGNING_FIX,
+                     "the signers list names a key, so the members commit is signed, and git cannot sign: %s", detail);
+    }
     return status;
 }
 
@@ -185,14 +233,55 @@ static naula_status refuse_unclean(const char *checkout, naula_refusal *refusal)
     return NAULA_REFUSED;
 }
 
-naula_status cli_org_commit_ready(const char *root, const char *declaring_id, naula_refusal *refusal) {
+naula_status cli_org_commit_ready(const char *root, const char *declaring_id, const char *suborg,
+                                  naula_refusal *refusal) {
     char *checkout = NULL;
     naula_status status = find_checkout(root, declaring_id, &checkout, refusal);
     if (status == NAULA_OK) {
         status = refuse_unclean(checkout, refusal);
     }
+    naula_repo_file working;
+    memset(&working, 0, sizeof working);
+    working.size = sizeof working;
+    int read = 0;
+    if (status == NAULA_OK) {
+        status = cli_read_repo_file(checkout, &working, refusal);
+        read = status == NAULA_OK;
+    }
+    if (status == NAULA_OK && suborg_named(working.org, suborg) == NULL) {
+        naula_refuse(refusal, "suborg-unknown", "name a sub-org the org's suborgs member declares",
+                     "the org declares no sub-org %s", suborg);
+        status = NAULA_REFUSED;
+    }
+    char *branch = NULL;
+    if (status == NAULA_OK) {
+        status = refuse_off_branch(checkout, &branch, refusal);
+    }
+    int sign = 0;
+    if (status == NAULA_OK) {
+        status = members_are_signed(&sign, refusal);
+    }
+    if (status == NAULA_OK && sign) {
+        status = refuse_unsignable(checkout, refusal);
+    }
+    if (read) {
+        naula_repo_file_release(&working);
+    }
+    naula_memory_release(branch);
     naula_memory_release(checkout);
     return status;
+}
+
+/** Puts back the declaring repo's repo.json, clean before naula added the id, when the members commit failed. */
+static void restore_declaration(const char *checkout) {
+    const char *arguments[] = {"checkout", "--quiet", "HEAD", "--", "repo.json", NULL};
+    naula_run_result result;
+    memset(&result, 0, sizeof result);
+    result.size = sizeof result;
+    naula_refusal ignored = cli_fresh_refusal();
+    if (naula_git_run(checkout, arguments, NULL, 0, &result, &ignored) == NAULA_OK) {
+        naula_run_result_release(&result);
+    }
 }
 
 naula_status cli_org_commit(const char *root, const char *declaring_id, const char *org_name, const char *suborg,
@@ -241,7 +330,16 @@ naula_status cli_org_commit(const char *root, const char *declaring_id, const ch
         if (unchanged) {
             printf("the declaring repo of %s already says this; nothing to commit\n", org_name);
         } else if (status == NAULA_OK) {
-            status = commit_signed(checkout, declaring_id, subject, refusal);
+            int sign = 1;
+            if (member_id != NULL) {
+                status = members_are_signed(&sign, refusal);
+            }
+            if (status == NAULA_OK) {
+                status = commit_declaration(checkout, declaring_id, subject, sign, refusal);
+            }
+            if (status != NAULA_OK && member_id != NULL) {
+                restore_declaration(checkout);
+            }
         }
     }
     if (read) {

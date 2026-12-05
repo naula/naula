@@ -306,14 +306,20 @@ int sync_gate_pending(const sync_gate *gate, const char *declaring_id);
 
 void sync_gate_release(sync_gate *gate);
 
-/** Refuses `org-commit-unclean` before anything is made when a members commit could not sign the id alone. */
-naula_status cli_org_commit_ready(const char *root, const char *declaring_id, naula_refusal *refusal);
+/**
+ * Every refusal a members commit for `suborg` can meet, run before anything is made: the declaring repo's checkout
+ * missing or unclean, the sub-org unknown to it, its working branch not checked out, and, where the commit would be
+ * signed, a key git cannot sign with.
+ */
+naula_status cli_org_commit_ready(const char *root, const char *declaring_id, const char *suborg,
+                                  naula_refusal *refusal);
 
 /**
  * `naula org commit`'s path, the only writer of the `Naula-Org` trailer (spec 7.6): commits the declaring repo
  * `declaring_id`'s repo.json in its checkout under `root`, signed, onto its working branch, refusing a change outside
- * its `org` member. With `member_id` it first adds that id to the `members` of the sub-org `suborg`. `naula new` and
- * `naula adopt` in a sub-org call it for the id they add.
+ * its `org` member. With `member_id` it first adds that id to the `members` of the sub-org `suborg`, a change the gate
+ * does not cover, committed signed only where the signers list names a key and put back if the commit fails. `naula
+ * new` and `naula adopt` in a sub-org call it for the id they add.
  */
 naula_status cli_org_commit(const char *root, const char *declaring_id, const char *org_name, const char *suborg,
                             const char *member_id, naula_refusal *refusal);

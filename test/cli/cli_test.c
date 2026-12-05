@@ -5581,6 +5581,60 @@ static void new_in_a_suborg_commits_its_id_to_members(void) {
     expect_text(message, trailer, 1, "through naula org commit's path");
 }
 
+/** The live proof: with no signers listed, git set to sign every commit and no key it can use, a members edit is
+ * committed unsigned, since spec 7.6 leaves `members` ungated. */
+static void new_in_a_suborg_commits_members_unsigned_while_no_signer_is_listed(void) {
+    start_case();
+    char alpha[65];
+    char root[1024];
+    char checkout[1100];
+    make_kit_root(alpha, root, checkout);
+    char missing[1100];
+    snprintf(missing, sizeof missing, "%s/no_such_key", here.folder);
+    git(checkout, "config", "gpg.format", "ssh", NULL);
+    git(checkout, "config", "user.signingkey", missing, NULL);
+    git(checkout, "config", "commit.gpgsign", "true", NULL);
+    expect_exit(naula("new", "kit", "widget", "--root", root, NULL), 0, "a new repo in the sub-org kit");
+    char message[TEXT_SIZE];
+    head_message(checkout, message, sizeof message);
+    expect_text(message, "list git:", 1, "the members edit is committed");
+    expect_text(message, "gpgsig", 0, "unsigned");
+    const char *status[] = {"git", "status", "--porcelain", NULL};
+    naula_run_result result;
+    if (run_in(checkout, status, NULL, &result)) {
+        CHECK(result.exit_code == 0 && (result.output == NULL || result.output[0] == '\0'));
+        naula_run_result_release(&result);
+    }
+}
+
+/** A listed signer whose key git cannot use refuses `new` before any repo is created. */
+static void new_refuses_an_unsignable_members_commit_before_creating_anything(void) {
+    start_case();
+    char alpha[65];
+    char root[1024];
+    char checkout[1100];
+    make_kit_root(alpha, root, checkout);
+    sign_with_a_throwaway_key(checkout);
+    char public_path[1200];
+    snprintf(public_path, sizeof public_path, "%s/signing_key.pub", here.folder);
+    char line[2048];
+    read_text(public_path, line, sizeof line);
+    char signers[1200];
+    snprintf(signers, sizeof signers, "%s/secrets/signers", here.folder);
+    write_text(signers, line);
+#if !defined(_WIN32)
+    chmod(signers, 0600);
+#endif
+    char missing[1100];
+    snprintf(missing, sizeof missing, "%s/no_such_key", here.folder);
+    git(checkout, "config", "user.signingkey", missing, NULL);
+    expect_exit(naula("new", "kit", "widget", "--root", root, NULL), 1, "a key git cannot sign with");
+    expect_output("org-commit-unsignable", 1, "refused for the key");
+    read_forge();
+    CHECK(find_served(900) == NULL);
+    CHECK(strstr(here.log, "\"create ") == NULL);
+}
+
 /** kit's own account holds gear, which confirms kit's account through memberOf and is on no members list. */
 static void make_gear(const char *alpha, char gear[65]) {
     char file[TEXT_SIZE];
@@ -7134,6 +7188,10 @@ static const test_entry tests[] = {
     {"siblings_never_reads_a_replaced_commit_under_siblings", siblings_never_reads_a_replaced_commit_under_siblings},    {"init_records_the_laid_out_tip_as_applied_and_prints_it", init_records_the_laid_out_tip_as_applied_and_prints_it},
     {"only_naula_org_commit_writes_the_trailer", only_naula_org_commit_writes_the_trailer},
     {"new_in_a_suborg_commits_its_id_to_members", new_in_a_suborg_commits_its_id_to_members},
+    {"new_in_a_suborg_commits_members_unsigned_while_no_signer_is_listed",
+     new_in_a_suborg_commits_members_unsigned_while_no_signer_is_listed},
+    {"new_refuses_an_unsignable_members_commit_before_creating_anything",
+     new_refuses_an_unsignable_members_commit_before_creating_anything},
     {"sync_adds_a_repo_found_in_the_suborgs_own_account_to_members", sync_adds_a_repo_found_in_the_suborgs_own_account_to_members},
     {"a_scheduled_sync_never_signs_or_commits", a_scheduled_sync_never_signs_or_commits},
     {"writes_target_only_homes_admitted_under_the_applied_state", writes_target_only_homes_admitted_under_the_applied_state},

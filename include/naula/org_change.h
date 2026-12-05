@@ -91,6 +91,12 @@ naula_status naula_org_applied_read(const char *secrets_place, const char *root,
 naula_status naula_org_applied_record(const char *secrets_place, const char *root, const char *declaring_id,
                                       const char *commit, naula_refusal *refusal);
 
+/**
+ * How many keys the `signers` list in `secrets_place` names, 0 where it names none or does not exist; a list naula
+ * cannot read is refused as the gate refuses it.
+ */
+naula_status naula_org_signers_listed(const char *secrets_place, size_t *keys, naula_refusal *refusal);
+
 #ifdef __cplusplus
 }
 #endif

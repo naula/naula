@@ -486,7 +486,7 @@ int cli_command_new(int count, char **values) {
         status = take_the_judged_org(&run, &refusal);
     }
     if (status == NAULA_OK && run.suborg != NULL) {
-        status = cli_org_commit_ready(run.request.root, run.declaring_reference->id, &refusal);
+        status = cli_org_commit_ready(run.request.root, run.declaring_reference->id, run.suborg->name, &refusal);
     }
     if (status == NAULA_OK) {
         status = make_file(&run, arguments.positional[1], &refusal);
