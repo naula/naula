@@ -1153,6 +1153,31 @@ static void a_climb_after_an_unknown_variable_is_not_judged(void) {
     }
 }
 
+/**
+ * An owner right after `@` is a package scope, a compiler-facing coordinate and never an owner and name (spec 3.1),
+ * while a git URL's `@` precedes its host and leaves the owner and name a literal.
+ */
+static void a_package_scope_is_no_literal(void) {
+    start_case();
+    char file[TEXT_SIZE];
+    app_file(file, "app", "alpha", NULL);
+    const char *files[] = {"repo.json", file,
+                           "package.json", "{\n  \"name\": \"@alpha/beta\"\n}\n",
+                           "src/index.ts", "import x from \"@alpha/beta\";\n", NULL};
+    make_repo("app", files);
+    serve(701, "alpha", "app", "app", NULL);
+    const char *beta_files[] = {"README.md", "beta\n", NULL};
+    make_repo("beta", beta_files);
+    serve(702, "alpha", "beta", "beta", NULL);
+    char repo[1024];
+    path_in(repo, "app");
+    expect_exit(naula("check", "--repo", repo, NULL), 0, "a package scope in package.json and an import");
+    expect_output("owner-repo-literal", 0, "a scope is no literal");
+    commit_file("app", "fetch.sh", "git clone git@github.com:alpha/beta.git\n");
+    expect_exit(naula("check", "--repo", repo, NULL), 1, "a git URL's @ precedes its host");
+    expect_output("fetch.sh:1 names alpha/beta", 1, "the URL's owner and name");
+}
+
 /** A URL's owner and name execute: a `/` that ends a host keeps them a literal, where a folder's `/` does not. */
 static void an_owner_and_name_after_a_host_stay_a_literal(void) {
     start_case();
@@ -7604,6 +7629,7 @@ static const test_entry tests[] = {
     {"only_files_where_a_literal_executes_are_checked", only_files_where_a_literal_executes_are_checked},
     {"a_name_after_a_slash_is_a_path", a_name_after_a_slash_is_a_path},
     {"an_owner_and_name_after_a_host_stay_a_literal", an_owner_and_name_after_a_host_stay_a_literal},
+    {"a_package_scope_is_no_literal", a_package_scope_is_no_literal},
     {"a_climb_after_an_unknown_variable_is_not_judged", a_climb_after_an_unknown_variable_is_not_judged},
     {"check_refuses_an_owner_repo_literal_outside_exempt_places",
      check_refuses_an_owner_repo_literal_outside_exempt_places},

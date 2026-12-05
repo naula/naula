@@ -346,13 +346,14 @@ static int follows_a_host(const char *text, size_t at) {
 /**
  * `account/name` at `at`, where `name` is one of `names`, the repos the account's org holds, with no `/` on either side
  * but one that ends a host: `.../account/name` and `account/name/...` are paths through a folder, while
- * `github.com/account/name` is a URL's owner and name, `.git` dropped; a name no repo has is a file or a folder.
+ * `github.com/account/name` is a URL's owner and name, `.git` dropped. `@account/name` is a package scope, a
+ * compiler-facing coordinate (spec 3.1), never a literal; a name no repo has is a file or a folder.
  */
 static int matches_account(const char *text, size_t length, size_t at, const char *account, size_t *end,
                            const char *const *names, size_t name_count) {
     size_t account_length = strlen(account);
     if (at + account_length + 1 >= length ||
-        (at > 0 && (is_word_or_dot(text[at - 1]) || text[at - 1] == '-' ||
+        (at > 0 && (is_word_or_dot(text[at - 1]) || text[at - 1] == '-' || text[at - 1] == '@' ||
                     (is_separator(text[at - 1]) && !follows_a_host(text, at))))) {
         return 0;
     }
