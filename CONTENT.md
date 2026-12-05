@@ -79,7 +79,8 @@ A C library and command line that lays out, identifies and renames git repos fro
 - **The org change gate** (`naula/org_change.h`, in `naula_git`): `naula_org_change_applicable` says whether a root may
   apply its org's declaring repo at its true tip. A tip whose history since the applied state changes no gated member
   (`name`, `accounts` and placements, `hold`, `rules`, `visibility`) applies; a change to `name` or accounts alone applies when the
-  hosts already match, no placement was added or toggled and every account is owned; otherwise every commit that
+  hosts already match, no placement was added or toggled, no account changed (a changed account on a kept placement
+  counts as added, whatever its source account holds) and every account is owned; otherwise every commit that
   changes a gated member, merges judged against each parent, must verify with `git verify-commit` against an
   allowed-signers file naula writes from `signers`, with no global or system git configuration and the repository's
   signer and program keys overridden, and carry `Naula-Org: <id> <branch>`; else it is `org-change-pending` until

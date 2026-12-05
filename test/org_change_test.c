@@ -273,6 +273,18 @@ static const char *const ACCOUNT_SPELLED =
     "\"account\":\"spisor-org\"}],\"rules\":\"RULES.md\",\"suborgs\":{\"forebay\":{\"accounts\":[{\"provider\":"
     "\"github\"}]}}}}\n";
 
+/** spisor renamed while its placement names the account it already had, so the hosts already hold the change. */
+static const char *const NAME_ONLY_CHANGED =
+    "{\"format\":2,\"name\":\"organization\",\"org\":{\"name\":\"spiral\",\"accounts\":[{\"provider\":\"github\","
+    "\"account\":\"spisor\"}],\"rules\":\"RULES.md\",\"suborgs\":{\"forebay\":{\"accounts\":[{\"provider\":"
+    "\"github\"}]}}}}\n";
+
+/** NAME_ONLY_CHANGED after ACCOUNT_SPELLED: renamed, keeping the account spelled as github forces it. */
+static const char *const SPELLED_NAME_CHANGED =
+    "{\"format\":2,\"name\":\"organization\",\"org\":{\"name\":\"spiral\",\"accounts\":[{\"provider\":\"github\","
+    "\"account\":\"spisor-org\"}],\"rules\":\"RULES.md\",\"suborgs\":{\"forebay\":{\"accounts\":[{\"provider\":"
+    "\"github\"}]}}}}\n";
+
 static const char *const CODEBERG_ADDED =
     "{\"format\":2,\"name\":\"organization\",\"org\":{\"name\":\"spisor\",\"accounts\":[{\"provider\":\"github\"},"
     "{\"provider\":\"forgejo\",\"host\":\"codeberg.org\"}],\"rules\":\"RULES.md\",\"suborgs\":{\"forebay\":{"
@@ -318,7 +330,7 @@ static void a_rules_or_hold_change_never_advances_on_matching_hosts(void) {
 static void hosts_matching_advances_only_when_every_account_is_owned_and_none_added(void) {
     gate_case here;
     start_case(&here);
-    commit_org(&here, ACCOUNT_SPELLED, NULL, "chore(org): spell the account as github forces it");
+    commit_org(&here, NAME_ONLY_CHANGED, NULL, "chore(org): rename spisor, keeping its account");
     hosts_answer owned = {1, 1};
     hosts_answer not_owned = {1, 0};
     hosts_answer apart = {0, 1};
@@ -333,10 +345,27 @@ static void hosts_matching_advances_only_when_every_account_is_owned_and_none_ad
     naula_org_change_release(&change);
 }
 
+/**
+ * A placement whose account changes names an account the applied state lacks: it waits for his signature or an
+ * acceptance however well the hosts match, so an unsigned edit never steers his credentials into another account.
+ */
+static void a_changed_account_on_a_kept_placement_waits_on_matching_hosts(void) {
+    hosts_answer owned = {1, 1};
+    const char *const changes[] = {ACCOUNT_SPELLED, ORG_RENAMED};
+    for (size_t index = 0; index < 2; index++) {
+        gate_case here;
+        start_case(&here);
+        commit_org(&here, changes[index], NULL, "chore(org): change an account");
+        naula_org_change change = ask_for(&here, here.root, 0, &owned);
+        CHECK(change.outcome == NAULA_ORG_CHANGE_PENDING && change.account_added);
+        naula_org_change_release(&change);
+    }
+}
+
 static void a_change_whose_hosts_already_match_advances_without_prompt(void) {
     gate_case here;
     start_case(&here);
-    commit_org(&here, ORG_RENAMED, NULL, "chore(org): rename spisor");
+    commit_org(&here, NAME_ONLY_CHANGED, NULL, "chore(org): rename spisor, keeping its account");
     hosts_answer hosts = {1, 1};
     naula_org_change change = ask_for(&here, here.root, 0, &hosts);
     CHECK(change.outcome == NAULA_ORG_CHANGE_HOSTS_MATCH && change.pending == NULL);
@@ -486,7 +515,7 @@ static void a_second_machine_converges_on_signature_or_matching_hosts(void) {
     head_of(first.repository, tip);
     record(&first, first.root, tip);
     record(&second, second.root, tip);
-    commit_org(&first, ORG_RENAMED, NULL, "chore(org): rename spisor");
+    commit_org(&first, SPELLED_NAME_CHANGED, NULL, "chore(org): rename spisor, keeping its account");
     expect_outcome(&first, 1, NULL, NAULA_ORG_CHANGE_ACCEPTED, "the first machine accepts and writes");
     hosts_answer hosts = {1, 1};
     expect_outcome(&second, 0, &hosts, NAULA_ORG_CHANGE_HOSTS_MATCH, "the second machine finds the hosts written");
@@ -550,6 +579,7 @@ int main(void) {
     a_rules_change_is_gated_and_local();
     a_rules_or_hold_change_never_advances_on_matching_hosts();
     hosts_matching_advances_only_when_every_account_is_owned_and_none_added();
+    a_changed_account_on_a_kept_placement_waits_on_matching_hosts();
     a_change_whose_hosts_already_match_advances_without_prompt();
     an_applied_state_not_an_ancestor_of_the_tip_waits();
     a_signed_change_laundered_through_an_unsigned_merge_waits();

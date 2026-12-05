@@ -1,3 +1,4 @@
+#include <ctype.h>
 #if !defined(_WIN32)
 #define _POSIX_C_SOURCE 200809L
 #endif
@@ -759,10 +760,26 @@ static int same_place(const naula_home *left, const naula_home *right) {
            (left->host != NULL && right->host != NULL && strcmp(left->host, right->host) == 0);
 }
 
-/** Whether `before` places on the provider and host of `after`'s entry `index`, inside its parent or not alike. */
+static int same_account_name(const char *left, const char *right) {
+    if (left == NULL || right == NULL) {
+        return left == right;
+    }
+    for (; *left != '\0' && *right != '\0'; left++, right++) {
+        if (tolower((unsigned char)*left) != tolower((unsigned char)*right)) {
+            return 0;
+        }
+    }
+    return *left == *right;
+}
+
+/**
+ * Whether `before` has `after`'s entry `index` as it is: the same provider, host and account, inside its parent or
+ * not alike.
+ */
 static int keeps_placement(const naula_org_declaration *before, const naula_org_declaration *after, size_t index) {
     for (size_t earlier = 0; before != NULL && earlier < before->account_count; earlier++) {
         if (same_place(&before->accounts[earlier], &after->accounts[index]) &&
+            same_account_name(before->accounts[earlier].account, after->accounts[index].account) &&
             in_parent_at(before, earlier) == in_parent_at(after, index)) {
             return 1;
         }
@@ -780,14 +797,11 @@ static const naula_org_declaration *suborg_named(const naula_org_declaration *or
 }
 
 /**
- * Whether `after` adds a placement `before` lacks: a provider and host no entry of that org or sub-org had, or one
- * moved into or out of its parent (a toggle), or more accounts than it had, since a rename keeps their count and only
- * an added account grows it. A renamed account on a kept placement adds none.
+ * Whether `after` names an account `before` lacks: a provider, host or account no entry of that org or sub-org had,
+ * or one moved into or out of its parent (a toggle). A renamed account on a kept placement is an added account, so it
+ * applies only on his signature or acceptance, whatever its source account holds.
  */
 static int adds_a_placement(const naula_org_declaration *before, const naula_org_declaration *after) {
-    if (before != NULL && after->account_count > before->account_count) {
-        return 1;
-    }
     for (size_t index = 0; index < after->account_count; index++) {
         if (!keeps_placement(before, after, index)) {
             return 1;

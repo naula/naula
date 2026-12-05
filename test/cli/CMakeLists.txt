@@ -177,6 +177,7 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         ci_and_check_name_what_a_waiting_org_move_would_move
         a_sync_by_the_old_name_follows_the_rename_it_carries
         an_accepted_toggle_keeps_the_moved_repos_held
+        an_unsigned_change_of_a_suborg_account_waits
         a_spent_budget_is_unheard_and_asked_nothing_more
         new_in_a_suborg_commits_members_unsigned_while_no_signer_is_listed
         new_refuses_an_unsignable_members_commit_before_creating_anything
@@ -217,7 +218,7 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         a_recorded_acceptance_never_covers_an_account_change
         a_stated_account_does_not_follow_the_org_name
         an_org_change_moves_the_repos_of_its_second_account_on_one_host
-        hosts_match_only_when_every_repo_of_the_org_is_served_at_the_tip
+        a_rename_moved_by_hand_waits_even_once_the_hosts_match
         an_org_move_reads_the_workflows_of_a_repo_the_root_never_laid_out
         an_org_move_refuses_while_a_moving_repos_workflows_cannot_be_read
         an_account_acceptance_opens_only_a_change_naming_every_account_it_moves_into

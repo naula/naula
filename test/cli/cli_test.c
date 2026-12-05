@@ -6775,6 +6775,42 @@ static void an_accepted_toggle_keeps_the_moved_repos_held(void) {
     expect_path(root, "kit/gear", 1, "gear keeps its link with no memberOf written");
 }
 
+/** `secret` in the account `personal`, which holds only it and which the person owns. */
+static void make_personal_secret(void) {
+    const char *secret_files[] = {"repo.json", "{\"format\":2,\"name\":\"secret\"}\n", NULL};
+    make_repo("personal-secret", secret_files);
+    serve(301, "personal", "secret", "personal-secret", NULL);
+}
+
+/**
+ * An unsigned commit moving a sub-org's placement to another account, one the person owns, is an added account: it
+ * waits for his signature or acceptance whatever that account holds, and nothing is laid out or created there.
+ */
+static void an_unsigned_change_of_a_suborg_account_waits(void) {
+    start_case();
+    make_personal_secret();
+    const char *before =
+        "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\","
+        "\"account\":\"alpha\"}],\"suborgs\":{\"kit\":{\"accounts\":[{\"provider\":\"forge\",\"account\":\"kit\"}]}}}}\n";
+    const char *docs_files[] = {"repo.json", before, NULL};
+    make_repo("alpha-docs", docs_files);
+    serve(101, "alpha", "docs", "alpha-docs", NULL);
+    char root[1024];
+    init_root(root);
+    const char *after =
+        "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\","
+        "\"account\":\"alpha\"}],\"suborgs\":{\"kit\":{\"accounts\":[{\"provider\":\"forge\",\"account\":"
+        "\"personal\"}]}}}}\n";
+    commit_file("alpha-docs", "repo.json", after);
+    naula("sync", "--root", root, NULL);
+    expect_output("org-change-pending", 1, "an unsigned change of a sub-org's account waits");
+    expect_output("hosts already match", 0, "an account changed is an account added");
+    expect_absent(root, "kit/secret", "nothing is laid out from the account the change names");
+    naula("new", "kit", "planted", "--root", root, NULL);
+    read_forge();
+    CHECK(served_as("personal", "planted") == NULL);
+}
+
 static const char *const OMEGA_DOCS =
     "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"omega\",\"accounts\":[{\"provider\":\"forge\",\"rename\":"
     "\"transfer\"}]}}\n";
@@ -6898,10 +6934,10 @@ static void an_org_change_moves_the_repos_of_its_second_account_on_one_host(void
 }
 
 /**
- * docs alone was moved to omega by hand and tool was not: the hosts do not hold the unsigned rename, so it waits and
- * nothing records it applied. Once tool is there too, the hosts hold it.
+ * docs alone was moved to omega by hand, then tool too: the rename names an account the applied state lacks, so it
+ * waits for a signature or an acceptance whether or not the hosts already serve every repo there.
  */
-static void hosts_match_only_when_every_repo_of_the_org_is_served_at_the_tip(void) {
+static void a_rename_moved_by_hand_waits_even_once_the_hosts_match(void) {
     start_case();
     char root[1024];
     make_alpha_placed_by_transfer(root);
@@ -6915,7 +6951,8 @@ static void hosts_match_only_when_every_repo_of_the_org_is_served_at_the_tip(voi
     CHECK(served_as("alpha", "tool") != NULL && served_as("omega", "tool") == NULL);
     snprintf(find_served(102)->account, sizeof find_served(102)->account, "omega");
     naula("sync", "--root", root, NULL);
-    expect_output("hosts already match", 1, "every repo of the org is served at omega");
+    expect_output("hosts already match", 0, "an account changed is an account added");
+    expect_output("org-change-pending", 1, "the rename still waits");
 }
 
 /** flows, never laid out in the root, holds a reusable workflow: it is read from its host and the move refused. */
@@ -7372,6 +7409,7 @@ static const test_entry tests[] = {
     {"ci_and_check_name_what_a_waiting_org_move_would_move", ci_and_check_name_what_a_waiting_org_move_would_move},
     {"a_sync_by_the_old_name_follows_the_rename_it_carries", a_sync_by_the_old_name_follows_the_rename_it_carries},
     {"an_accepted_toggle_keeps_the_moved_repos_held", an_accepted_toggle_keeps_the_moved_repos_held},
+    {"an_unsigned_change_of_a_suborg_account_waits", an_unsigned_change_of_a_suborg_account_waits},
     {"a_spent_budget_is_unheard_and_asked_nothing_more", a_spent_budget_is_unheard_and_asked_nothing_more},
     {"new_in_a_suborg_commits_members_unsigned_while_no_signer_is_listed",
      new_in_a_suborg_commits_members_unsigned_while_no_signer_is_listed},
@@ -7416,7 +7454,7 @@ static const test_entry tests[] = {
     {"a_stated_account_does_not_follow_the_org_name", a_stated_account_does_not_follow_the_org_name},
     {"an_org_change_moves_the_repos_of_its_second_account_on_one_host",
      an_org_change_moves_the_repos_of_its_second_account_on_one_host},
-    {"hosts_match_only_when_every_repo_of_the_org_is_served_at_the_tip", hosts_match_only_when_every_repo_of_the_org_is_served_at_the_tip},
+    {"a_rename_moved_by_hand_waits_even_once_the_hosts_match", a_rename_moved_by_hand_waits_even_once_the_hosts_match},
     {"an_org_move_reads_the_workflows_of_a_repo_the_root_never_laid_out", an_org_move_reads_the_workflows_of_a_repo_the_root_never_laid_out},
     {"an_org_move_refuses_while_a_moving_repos_workflows_cannot_be_read", an_org_move_refuses_while_a_moving_repos_workflows_cannot_be_read},
     {"an_account_acceptance_opens_only_a_change_naming_every_account_it_moves_into", an_account_acceptance_opens_only_a_change_naming_every_account_it_moves_into},
