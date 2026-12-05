@@ -295,7 +295,10 @@ A C library and command line that lays out, identifies and renames git repos fro
   import name (`import-name-would-change`) and, only where the root above the checkout holds the account serving the
   repo, the naming rules of the org holding that account on a rename (`name-abbreviation`, `name-retired` and the
   rest), the org read from the hosts as check reads it; elsewhere, or when that org cannot be read, the naming is left
-  to `naula check` in CI. It also refuses a new
+  to `naula check` in CI. It refuses a proposed home check refuses, judged as check judges it from the serving home
+  against the tip the push replaces (`home-unheld` in another org's account that org never consented to,
+  `home-outside-orgs` in an account no org holds that the repo's org does not list in `incoming`), so the reconcile
+  never moves a repo where check would not. It also refuses a new
   `name` another repo holds under a home's account (`name-taken`, or `name-unverifiable` for a host that cannot be
   heard), sending nothing; git is told each ref's result once one admitted home has it. Then it reconciles as `naula sync`
   does, with the root's held accounts and the accounts kept as accepted, accepting none itself: a home that needs

@@ -75,6 +75,13 @@ void check_look_up_home(check_run *run, cli_context *context);
 void check_find_base(check_run *run, cli_context *context);
 void check_collect_proposals(check_run *run);
 void check_read_orgs(check_run *run, cli_context *context);
+
+/**
+ * The homes rule of check_read_orgs alone (spec 7.2, 12.3 step 3): reads the org of the pushed place's account and of
+ * every proposed home, and judges each proposal (`home-unheld`, `home-outside-orgs`). Reads nothing when the change
+ * proposes no home.
+ */
+void check_judge_homes(check_run *run, cli_context *context);
 void check_missing_file(check_run *run);
 void check_run_release_base(check_run *run);
 
