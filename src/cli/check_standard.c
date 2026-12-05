@@ -141,7 +141,8 @@ void check_dependency_standard(check_run *run, cli_context *context, size_t inde
                                const naula_resolution *resolution) {
     const naula_dependency *dependency = &run->file.dependencies[index];
     const naula_standard *current = naula_repo_file_standard(&resolution->file);
-    if (resolution->state != NAULA_CURRENT || current == NULL || strcmp(dependency->commit, resolution->true_tip) == 0) {
+    int pinned_at_tip = strcmp(dependency->commit, resolution->true_tip) == 0;
+    if (resolution->state != NAULA_CURRENT || current == NULL || pinned_at_tip) {
         return;
     }
     uint32_t version = 0;

@@ -1278,7 +1278,8 @@ static void a_standard_out_of_shape_is_refused(void) {
     expect_text_refused(STANDARD_HEAD "{ \"version\": 0, \"oldest\": 0 } }", "standard.version", "a version below one");
     expect_text_refused(STANDARD_HEAD "{ \"version\": 1.5, \"oldest\": 1 } }", "standard.version",
                         "a version that is no whole number");
-    expect_text_refused(STANDARD_HEAD "{ \"version\": \"7\", \"oldest\": 6 } }", "standard.version", "a version as text");
+    expect_text_refused(STANDARD_HEAD "{ \"version\": \"7\", \"oldest\": 6 } }", "standard.version",
+                        "a version as text");
     expect_text_refused(STANDARD_HEAD "{ \"version\": 2147483648, \"oldest\": 1 } }", "standard.version",
                         "a version past the limit");
     expect_text_refused(STANDARD_HEAD "{ \"version\": 7 } }", "standard.oldest", "a standard without its oldest");
@@ -1298,7 +1299,8 @@ static void an_implementation_out_of_shape_is_refused(void) {
                         "an implementation by url");
     expect_text_refused(IMPLEMENTS_HEAD "{ \"id\": \"local:b\", \"at\": [ \"github:1\" ], \"version\": 1 } ] }",
                         "implements[0].id", "an implementation of a local repo");
-    expect_text_refused(IMPLEMENTS_HEAD "{ \"id\": \"git:" HEX40 "/kit\", \"at\": [ \"github:1\" ], \"version\": 1 } ] }",
+    expect_text_refused(IMPLEMENTS_HEAD "{ \"id\": \"git:" HEX40 "/kit\", \"at\": [ \"github:1\" ], "
+                                        "\"version\": 1 } ] }",
                         "implements[0].id", "an implementation of a part of a repo");
     expect_text_refused(IMPLEMENTS_HEAD IMPLEMENTATION("1") ", " IMPLEMENTATION("2") " ] }", "implements[1].id",
                         "one standard implemented twice");
