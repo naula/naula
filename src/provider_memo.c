@@ -4,11 +4,11 @@
 #include "provider_memo_internal.h"
 #include "resolve_internal.h"
 
-typedef enum memo_kind { MEMO_LOOKUP, MEMO_FIND, MEMO_FILE, MEMO_LIST, MEMO_ROLE } memo_kind;
+typedef enum memo_kind { MEMO_LOOKUP, MEMO_FIND, MEMO_FILE, MEMO_ROLE } memo_kind;
 
 /**
  * One answer a host gave in this run, keyed by what was asked and the token it was asked with. `repositories` holds
- * one repository for a lookup and the listing for a list; `number` a find's answer, `bytes` a file, `role` a role.
+ * a lookup's one repository; `found` a find's answer, `bytes` a file, `role` a role.
  */
 typedef struct memo_entry {
     memo_kind kind;
@@ -289,6 +289,10 @@ static naula_status memo_commit(void *context, const char *host, uint64_t number
                  refusal);
 }
 
+/**
+ * @implNote A listing is always asked again: an org move's preflight must see the account as it stands before its
+ * first write, never a listing an earlier step of the run took.
+ */
 static naula_status memo_list_repos(void *context, const char *host, const char *account, const char *token,
                                     naula_repository **out, size_t *count, naula_refusal *refusal) {
     memo *subject = context;
@@ -296,19 +300,8 @@ static naula_status memo_list_repos(void *context, const char *host, const char 
     if (refuse_spent(subject, host, &status, refusal)) {
         return status;
     }
-    const memo_entry *kept = find_entry(subject, MEMO_LIST, host, token, 0, account, NULL);
-    if (kept != NULL) {
-        status = copy_repositories(kept->repositories, kept->repository_count, out);
-        *count = status == NAULA_OK ? kept->repository_count : 0;
-        return status;
-    }
-    status = heard(subject, host,
-                   subject->real.list_repos(subject->real.context, host, account, token, out, count, refusal), refusal);
-    memo_entry *entry = status == NAULA_OK ? add_entry(subject, MEMO_LIST, host, token, 0, account, NULL) : NULL;
-    if (entry != NULL && copy_repositories(*out, *count, &entry->repositories) == NAULA_OK) {
-        entry->repository_count = *count;
-    }
-    return status;
+    return heard(subject, host,
+                 subject->real.list_repos(subject->real.context, host, account, token, out, count, refusal), refusal);
 }
 
 static naula_status memo_release_index(void *context, const char *host, uint64_t number, const char *tag,
