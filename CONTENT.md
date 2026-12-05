@@ -308,10 +308,16 @@ A C library and command line that lays out, identifies and renames git repos fro
   The version standard (`intisy/docs` `VERSIONS.md`): a standard's repo states `"standard": { "version", "oldest" }`
   and an implementation `"implements": [ { "id", "at", "version" } ]`, each entry judged against the `standard` its
   repo's true tip states. Below `oldest`, above `version`, or naming a repo that declares none is
-  `standard-unsupported`, always an error; below `version` is `standard-behind`, and so is a dependency pinned at a
-  commit whose `repo.json` states a lower version than its tip. `standard-behind` is an error on `--ref` `development`
-  and a note on any other ref and wherever the entry carries `"pinned": "<task id>"`. A standard that could not be
-  heard is the warning `standard-unverifiable`; one that cannot be resolved is `standard-unresolved`.
+  `standard-unsupported`, an error even with `"pinned"`, since only a consumer may hold an old version; below
+  `version` is `standard-behind`. A dependency pinned at a commit whose `repo.json` states a version below the
+  standard's `oldest` is `standard-unsupported`, one below its `version` or stating none is `standard-behind`, and
+  either is a note naming the task where the entry carries `"pinned": "<task id>"`. `standard-behind` is an error on a
+  push to the working branch, the one custody reads (`--ref` `development`, or the default branch where the place,
+  else the clone, has no `development`), and a note elsewhere. A standard that could not be heard is the warning
+  `standard-unverifiable`; one that cannot be resolved is `standard-unresolved`. On the standard's own repo, a change
+  lowering `version` against its base is `standard-lowered`, an error, and one raising `oldest` is the note
+  `standard-window-closed`. Whether a repo implements a standard it should is not checked: no repo declares its role
+  yet, so a missing `implements` entry is not enforceable.
 - **The remote helper** (`git-remote-naula`, `src/helper`): git runs it for a remote written `naula::git:<hex>`, the
   form `clone` and `sync` give every checkout, keeping beside it the `at` the repo was resolved with as the remote's
   `naula-at` (a repo placed from its host alone, unadopted or archived, keeps its host's url, since the helper
@@ -328,7 +334,9 @@ A C library and command line that lays out, identifies and renames git repos fro
   branch) it refuses a rebase or replacement across the root (`id-changed`, the fork exception allowed), every rule
   `naula check` applies to a change of `repo.json`, judged by check's own code against the tip it replaces and refused
   with check's code and line: a deletion (`repo-file-deleted`), a file that does not parse, a rename changing the
-  import name (`import-name-would-change`) and, only where the root above the checkout holds the account serving the
+  import name (`import-name-would-change`), a standard's lowered version (`standard-lowered`), an `implements` entry or
+  dependency pin check refuses against its standard (`standard-unsupported`, `standard-behind` without `pinned`) and,
+  only where the root above the checkout holds the account serving the
   repo, the naming rules of the org holding that account on a rename (`name-abbreviation`, `name-retired` and the
   rest), the org read from the hosts as check reads it; elsewhere, or when that org cannot be read, the naming is left
   to `naula check` in CI. It refuses a proposed home check refuses, judged as check judges it from the serving home
