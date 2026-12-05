@@ -76,6 +76,7 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         a_literal_names_a_repo_the_org_holds only_files_where_a_literal_executes_are_checked
         a_name_after_a_slash_is_a_path
         an_owner_and_name_after_a_host_stay_a_literal
+        a_package_scope_is_no_literal
         a_climb_after_an_unknown_variable_is_not_judged
         a_format_one_repo_in_the_account_claims_nothing
         a_repo_adopting_and_moving_in_one_version_resolves_and_transfers
