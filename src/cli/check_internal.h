@@ -75,7 +75,7 @@ void check_dependency_standard(const check_standard_scope *scope, const naula_de
 /** check_dependency_standard for every dependency by id of `file`, each resolved here. */
 void check_dependency_standards(const check_standard_scope *scope, const naula_repo_file *file);
 
-/** `standard-lowered` for a change lowering its own standard's version; `standard-window-closed` for raising `oldest`. */
+/** `standard-lowered` for a change lowering its standard's version, `standard-window-closed` for raising `oldest`. */
 void check_standard_change(const naula_repo_file *base, const naula_repo_file *change, check_findings *findings);
 
 /** The `repo-file-deleted` refusal, `why` from check_deletion_reason. */

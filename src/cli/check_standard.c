@@ -152,8 +152,8 @@ static void judge_pin(const check_standard_scope *scope, size_t index, const nau
         check_add(scope->findings, pinned == NULL ? CHECK_ERROR : CHECK_NOTE, "standard-unsupported",
                   PIN_BELOW_OLDEST_FIX,
                   "dependencies[%zu] (%s) is pinned at %s, whose repo.json states version %" PRIu32
-                  " of the standard it declares, and the oldest accepted is %" PRIu32 " (the current version is %" PRIu32
-                  ")%s",
+                  " of the standard it declares, and the oldest accepted is %" PRIu32
+                  " (the current version is %" PRIu32 ")%s",
                   index, label, dependency->commit, version, current->oldest, current->version, held);
         return;
     }
