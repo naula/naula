@@ -448,7 +448,7 @@ static naula_status create_homes(creation *run, naula_refusal *refusal) {
  */
 static void say_members_unlisted(const creation *run, const char *id, naula_refusal *refusal) {
     char why[sizeof refusal->detail];
-    snprintf(why, sizeof why, "%s: %s", refusal->code, refusal->detail);
+    snprintf(why, sizeof why, "%.60s: %.700s", refusal->code, refusal->detail);
     char *place = naula_place_text(&run->first_home);
     char fix[600];
     snprintf(fix, sizeof fix, "naula org commit %s %s %s", run->declaring.file.org->name, run->suborg->name, id);
