@@ -119,7 +119,7 @@ static void report_unread(const check_standard_scope *scope, size_t index, const
 
 static void judge_resolved_implementation(const check_standard_scope *scope, size_t index,
                                           const naula_implementation *entry, const naula_resolution *resolution) {
-    char label[32];
+    char label[48];
     snprintf(label, sizeof label, "implements[%zu]", index);
     check_at_narrow(scope->findings, label, entry->reference.id, &entry->reference, resolution);
     if (!heard_in_full(resolution)) {
