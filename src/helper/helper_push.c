@@ -301,6 +301,12 @@ static naula_status check_file_rules(helper *session, const pushed_tip *tip, con
     return status;
 }
 
+/** The helper gates only a push to the working branch, so it judges every rule as one. */
+static int always_working(void *decider) {
+    (void)decider;
+    return 1;
+}
+
 /**
  * Refuses a working branch whose `implements` entries or dependency pins `naula check` refuses against their standards
  * (`standard-unsupported`, and `standard-behind` without `pinned`), judged as check judges a push to the working
@@ -315,7 +321,7 @@ static naula_status check_version_rules(helper *session, const pushed_tip *tip, 
         return NAULA_OUT_OF_MEMORY;
     }
     memset(findings, 0, sizeof *findings);
-    check_standard_scope scope = {&session->context, 1, findings};
+    check_standard_scope scope = {&session->context, session->git_dir, always_working, NULL, findings};
     check_implementations(&scope, &tip->file);
     check_dependency_standards(&scope, &tip->file);
     naula_status status = findings->out_of_memory ? NAULA_OUT_OF_MEMORY : refuse_first_error(findings, refusal);
