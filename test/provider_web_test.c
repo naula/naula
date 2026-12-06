@@ -139,6 +139,20 @@ static void web_a_domain_that_does_not_resolve_is_unreachable_never_not_found(vo
     naula_web_use_root(NULL);
 }
 
+/** A body shorter than the length it declares is cut off, which says the host is unreachable, never that it was slow. */
+static void web_a_body_shorter_than_it_declares_is_cut_off(void) {
+    http_route routes[1] = {route(200, DOCUMENT)};
+    routes[0].declared_length = (long long)strlen(DOCUMENT) + 500;
+    http_fixture *server = serve(routes);
+    naula_refusal refusal = fresh_refusal();
+    uint8_t *bytes = NULL;
+    size_t length = 0;
+    CHECK(read_document("naula.dev", HEX, &bytes, &length, &refusal) == NAULA_UNREACHABLE);
+    check_text(refusal.code, "cut_off", "a body shorter than it declares");
+    CHECK(bytes == NULL);
+    naula_memory_release(finish(server));
+}
+
 /** A resolver reads 2130706433 as 127.0.0.1, so a home spelling a host that way could reach this machine unseen. */
 static void web_a_host_spelled_as_a_number_is_refused_unsent(void) {
     http_route routes[1] = {route(200, DOCUMENT)};
@@ -231,6 +245,7 @@ int main(void) {
     web_refuses_a_document_that_is_not_an_identity_document();
     web_a_missing_document_is_not_found_and_other_statuses_are_not();
     web_a_timeout_is_timed_out();
+    web_a_body_shorter_than_it_declares_is_cut_off();
     web_a_domain_that_does_not_resolve_is_unreachable_never_not_found();
     web_a_host_spelled_as_a_number_is_refused_unsent();
     web_refuses_a_domain_or_an_identity_it_cannot_address();

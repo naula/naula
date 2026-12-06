@@ -57,7 +57,7 @@ if(WIN32)
 endif()
 
 naula_test(provider_gitea_test http_fixture.c)
-target_link_libraries(provider_gitea_test PRIVATE naula_test_hooks naula_allocator)
+target_link_libraries(provider_gitea_test PRIVATE naula_test_hooks naula_allocator_counting)
 target_compile_definitions(provider_gitea_test PRIVATE NAULA_FORGEJO_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/forgejo")
 
 naula_test(provider_github_write_test http_fixture.c)
