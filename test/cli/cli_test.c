@@ -10,12 +10,12 @@
 #include "check.h"
 #include "cli_fixture.h"
 #include "disk.h"
+#include "download/sha256.h"
 #include "naula/json.h"
 #include "naula/layout_apply.h"
 #include "naula/memory.h"
 #include "naula/org_change.h"
 #include "naula/run.h"
-#include "naula/sha256.h"
 
 #if defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN
@@ -3363,11 +3363,11 @@ static void adopt_refuses_to_invent_an_org(void) {
 
 /** Writes `hints` as the hint file of the checkout of `root_hex` whose history listed the homes `anchor` joins. */
 static void plant_hints(const char *root_hex, const char *anchor, const char *hints) {
-    naula_sha256 hash;
-    char key[NAULA_SHA256_HEX_SIZE];
-    naula_sha256_start(&hash);
-    naula_sha256_add(&hash, (const uint8_t *)anchor, strlen(anchor));
-    naula_sha256_hex(&hash, key);
+    download_sha256 hash;
+    char key[DOWNLOAD_SHA256_HEX_SIZE];
+    download_sha256_start(&hash);
+    download_sha256_add(&hash, (const uint8_t *)anchor, strlen(anchor));
+    download_sha256_hex(&hash, key);
     char homes[1100];
     char name[200];
     snprintf(homes, sizeof homes, "%s/cache/homes", here.folder);

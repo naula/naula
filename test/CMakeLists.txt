@@ -11,9 +11,6 @@ function(naula_test name)
     set_tests_properties(${name} PROPERTIES TIMEOUT 120)
 endfunction()
 
-naula_test(sha256_test)
-target_link_libraries(sha256_test PRIVATE naula naula_allocator)
-
 set(NAULA_CONFORMANCE_DIR "${CMAKE_SOURCE_DIR}/siblings/conformance" CACHE PATH "The conformance kit checkout naula's tests read vectors from")
 if(NOT EXISTS "${NAULA_CONFORMANCE_DIR}/vectors/standard/identity")
     message(FATAL_ERROR "the conformance kit is missing at ${NAULA_CONFORMANCE_DIR}: check it out at the commit repo.json pins, or set NAULA_CONFORMANCE_DIR")
@@ -25,34 +22,6 @@ target_link_libraries(shape_test PRIVATE naula_git naula naula_allocator)
 naula_test(id_test)
 target_link_libraries(id_test PRIVATE naula naula_allocator_counting)
 target_compile_definitions(id_test PRIVATE NAULA_IDENTITY_VECTORS="${NAULA_CONFORMANCE_DIR}/vectors/standard/identity")
-
-naula_test(transport_sink_test)
-target_link_libraries(transport_sink_test PRIVATE naula naula_allocator)
-target_compile_definitions(transport_sink_test PRIVATE NAULA_TEST_SCRATCH="${CMAKE_CURRENT_BINARY_DIR}")
-
-naula_test(transport_shipped_test http_fixture.c)
-target_link_libraries(transport_shipped_test PRIVATE naula naula_allocator)
-
-naula_test(transport_network_test)
-target_link_libraries(transport_network_test PRIVATE naula naula_allocator)
-set_tests_properties(transport_network_test PROPERTIES LABELS network)
-
-naula_test(transport_test http_fixture.c)
-target_link_libraries(transport_test PRIVATE naula_test_hooks naula_allocator)
-if(NOT WIN32)
-    add_library(fake_curl_reporting_receive_error MODULE fake_curl_reporting_receive_error.c)
-    add_dependencies(transport_test fake_curl_reporting_receive_error)
-    target_compile_definitions(transport_test PRIVATE NAULA_FAKE_CURL="$<TARGET_FILE:fake_curl_reporting_receive_error>")
-endif()
-
-naula_test(transport_memory_test http_fixture.c)
-target_link_libraries(transport_memory_test PRIVATE naula_test_hooks naula_allocator_counting)
-
-if(WIN32)
-    target_link_libraries(transport_memory_test PRIVATE ws2_32)
-    target_link_libraries(transport_shipped_test PRIVATE ws2_32)
-    target_link_libraries(transport_test PRIVATE ws2_32)
-endif()
 
 set(NAULA_FIXTURE_ROOT "${CMAKE_CURRENT_BINARY_DIR}/git_fixtures")
 naula_test(git_test)
@@ -139,6 +108,12 @@ target_compile_definitions(resolve_test PRIVATE NAULA_TEST_SCRATCH="${CMAKE_CURR
 if(WIN32)
     target_link_libraries(resolve_test PRIVATE ws2_32)
 endif()
+
+# download's test hooks, plain http among them, which these tests take for a loopback fixture.
+foreach(name provider_github_test provider_gitea_test provider_github_write_test provider_gitea_write_test
+        provider_web_test resolve_test)
+    target_include_directories(${name} PRIVATE ${download_SOURCE_DIR}/src)
+endforeach()
 
 naula_test(custody_test fake_forge.c fake_cache.c)
 target_link_libraries(custody_test PRIVATE naula_test_hooks naula_allocator)

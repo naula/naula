@@ -12,7 +12,8 @@
 #include "naula/memory.h"
 #include "naula/provider.h"
 #include "provider_github_hooks.h"
-#include "transport_hooks.h"
+#include "forge_hooks.h"
+#include "hooks.h"
 #include "naula/json.h"
 
 #ifndef NAULA_GITHUB_FIXTURES
@@ -235,12 +236,12 @@ static void a_timeout_is_timed_out_not_not_found(void) {
     http_route routes[1] = {route(REPOSITORY_ROUTE, 200, body)};
     routes[0].stall_milliseconds = 1500;
     http_fixture *server = serve(routes, 1);
-    naula_fetch_use_deadline(300);
+    naula_forge_use_deadline(300);
     naula_repository repository = fresh_repository();
     naula_refusal refusal = fresh_refusal();
     CHECK(lookup(NUMBER, NULL, &repository, &refusal) == NAULA_TIMED_OUT);
     CHECK(refusal.fix != NULL);
-    naula_fetch_use_deadline(0);
+    naula_forge_use_deadline(0);
     naula_memory_release(finish(server));
     naula_memory_release(body);
 }
@@ -824,7 +825,7 @@ static void register_refuses_a_second_provider_for_a_word(void) {
 
 int main(void) {
     naula_json_use_allocator();
-    naula_fetch_allow_plain_http(1);
+    download_allow_plain_http(1);
     lookup_reads_a_repository_with_its_etag();
     lookup_compares_the_echoed_number();
     lookup_reads_the_fork_parent();

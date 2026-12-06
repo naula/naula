@@ -11,12 +11,12 @@
 #endif
 
 #include "disk.h"
+#include "download/sha256.h"
 #include "naula/git.h"
 #include "naula/memory.h"
 #include "naula/org_change.h"
 #include "naula/repo_file.h"
 #include "naula/run.h"
-#include "naula/sha256.h"
 
 #define HEX_LIMIT 64
 #define SIGNER_PRINCIPAL "naula-signer"
@@ -285,15 +285,15 @@ static char *concat(const char *first, const char *second) {
     return joined;
 }
 
-static void root_key(const char *root, char key[NAULA_SHA256_HEX_SIZE]) {
-    naula_sha256 hash;
-    naula_sha256_start(&hash);
-    naula_sha256_add(&hash, (const uint8_t *)root, strlen(root));
-    naula_sha256_hex(&hash, key);
+static void root_key(const char *root, char key[DOWNLOAD_SHA256_HEX_SIZE]) {
+    download_sha256 hash;
+    download_sha256_start(&hash);
+    download_sha256_add(&hash, (const uint8_t *)root, strlen(root));
+    download_sha256_hex(&hash, key);
 }
 
 static char *applied_below(const char *root, const char *declaring_id) {
-    char key[NAULA_SHA256_HEX_SIZE];
+    char key[DOWNLOAD_SHA256_HEX_SIZE];
     root_key(root, key);
     size_t length = strlen("applied/") + strlen(key) + 1 + strlen(declaring_id) + 1;
     char *below = naula_memory_allocate(length);
