@@ -150,8 +150,7 @@ typedef struct served_branch {
     char tip[65];
 } served_branch;
 
-/** The branch `--ref` names, `refs/heads/` dropped; NULL when the pushed ref is unknown. */
-static const char *pushed_branch(const check_run *run) {
+const char *check_pushed_branch(const check_run *run) {
     const char *ref = run->arguments->ref;
     if (ref == NULL) {
         return NULL;
@@ -165,7 +164,7 @@ static int read_other_branches(check_run *run, served_branch *branches) {
     if (served == NULL) {
         return -1;
     }
-    const char *pushed = pushed_branch(run);
+    const char *pushed = check_pushed_branch(run);
     int count = 0;
     for (const char *line = served; *line != '\0' && count < SERVED_BRANCH_LIMIT;) {
         size_t length = strcspn(line, "\r\n");
@@ -658,4 +657,84 @@ void check_run_release_base(check_run *run) {
     if (run->has_replaced_file) {
         naula_repo_file_release(&run->replaced_file);
     }
+}
+
+/** A place whose branches cannot be listed is taken to serve `development`, which fails no push, and is warned. */
+static int place_serves_development(check_run *run) {
+    char *served = check_git_served_branches(run->repository, run->home_repository.clone_url);
+    if (served == NULL) {
+        check_add(&run->findings, CHECK_WARNING, "standard-unverifiable", UNREAD_FIX,
+                  "the branches of the place could not be listed, so whether %s is the working branch could not be "
+                  "decided: standard-behind is only a note there",
+                  run->home_repository.default_branch);
+        return 1;
+    }
+    int serves = strstr(served, "\trefs/heads/development\n") != NULL ||
+                 strstr(served, "\trefs/heads/development\r") != NULL;
+    naula_memory_release(served);
+    return serves;
+}
+
+/** Whether git answers `arguments` in the clone with exit 0 and, when `expected` is given, prints it. */
+static int clone_answers(const check_run *run, const char *const *arguments, const char *expected) {
+    naula_run_result result;
+    naula_refusal refusal = cli_fresh_refusal();
+    if (naula_git_run(run->repository, arguments, NULL, 0, &result, &refusal) != NAULA_OK) {
+        return 0;
+    }
+    int answered = result.exit_code == 0 &&
+                   (expected == NULL || strncmp(result.output, expected, strlen(expected)) == 0);
+    naula_run_result_release(&result);
+    return answered;
+}
+
+static int clone_has_development(const check_run *run) {
+    const char *local[] = {"rev-parse", "--verify", "--quiet", "refs/heads/development", NULL};
+    const char *remote[] = {"rev-parse", "--verify", "--quiet", "refs/remotes/origin/development", NULL};
+    return clone_answers(run, local, NULL) || clone_answers(run, remote, NULL);
+}
+
+static int is_clone_default_branch(const check_run *run, const char *branch) {
+    const char *head[] = {"symbolic-ref", "--quiet", "refs/remotes/origin/HEAD", NULL};
+    char *expected = cli_format("refs/remotes/origin/%s\n", branch);
+    int answered = expected != NULL && clone_answers(run, head, expected);
+    naula_memory_release(expected);
+    return answered;
+}
+
+/** Takes the push as one to another branch, which fails no push, and warns that the working branch is undecided. */
+static int undecided(check_run *run, const char *why) {
+    check_add(&run->findings, CHECK_WARNING, "standard-unverifiable", HOME_FIX,
+              "%s, so whether the push is to the working branch could not be decided: standard-behind is only a note",
+              why);
+    return 0;
+}
+
+static int is_working_branch(check_run *run) {
+    const char *pushed = check_pushed_branch(run);
+    if (pushed == NULL) {
+        return undecided(run, "no --ref names the branch the change was pushed to");
+    }
+    if (strcmp(pushed, "development") == 0) {
+        return 1;
+    }
+    if (run->home_known && run->home_repository.clone_url != NULL) {
+        return names_branch(pushed, run->home_repository.default_branch) && !place_serves_development(run);
+    }
+    if (clone_has_development(run)) {
+        return 0;
+    }
+    const char *head[] = {"symbolic-ref", "--quiet", "refs/remotes/origin/HEAD", NULL};
+    if (!clone_answers(run, head, NULL)) {
+        return undecided(run, "no --home was read and the clone's origin names no default branch");
+    }
+    return is_clone_default_branch(run, pushed);
+}
+
+int check_on_working_branch(check_run *run) {
+    if (!run->working_branch_read) {
+        run->on_working_branch = is_working_branch(run);
+        run->working_branch_read = 1;
+    }
+    return run->on_working_branch;
 }

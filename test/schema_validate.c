@@ -124,6 +124,14 @@ static int check_length(const char *keyword, const cJSON *value, const cJSON *in
     return strcmp(keyword, "minLength") == 0 ? length >= value->valuedouble : length <= value->valuedouble;
 }
 
+static int check_bound(const char *keyword, const cJSON *value, const cJSON *instance) {
+    if (!cJSON_IsNumber(instance)) {
+        return 1;
+    }
+    return strcmp(keyword, "minimum") == 0 ? instance->valuedouble >= value->valuedouble
+                                           : instance->valuedouble <= value->valuedouble;
+}
+
 static int check_unique(const cJSON *value, const cJSON *instance) {
     if (!cJSON_IsArray(instance) || !cJSON_IsTrue(value)) {
         return 1;
@@ -259,6 +267,9 @@ static int check_keyword(validation *state, const cJSON *schema, const cJSON *ke
     }
     if (is_one_of(name, "minLength", "maxLength", NULL)) {
         return check_length(name, keyword, instance);
+    }
+    if (is_one_of(name, "minimum", "maximum", NULL)) {
+        return check_bound(name, keyword, instance);
     }
     int is_items_schema = strcmp(name, "items") == 0 && !cJSON_IsArray(keyword);
     if (is_one_of(name, "minItems", "maxItems", "uniqueItems") || is_items_schema) {

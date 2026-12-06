@@ -525,5 +525,26 @@
       "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "caf\u00e9"
     ]
+  },
+  "/definitions/taskId": {
+    "accept": [
+      "S-155",
+      "ORG-11",
+      "17i",
+      "F-12",
+      "weivel.rev-15",
+      "S111111111111111111111111111111111111111111111111111111111111111"
+    ],
+    "refuse": [
+      "",
+      "until later",
+      "-1",
+      ".x",
+      "a/b",
+      "a\tb",
+      "S-155\n",
+      "caf\u00e9",
+      "S1111111111111111111111111111111111111111111111111111111111111111"
+    ]
   }
 }

@@ -25,7 +25,7 @@ static const char *const VALID_FIXTURES[] = {"valid",           "valid-fork",
                                              "derived-homes",   "derived-import-name",
                                              "org-registries",  "rules-in-another-repo",
                                              "org-account-defaulted", "dependency-without-import-name",
-                                             "suborg-in-parent"};
+                                             "suborg-in-parent", "versions"};
 #define VALID_FIXTURE_COUNT (sizeof VALID_FIXTURES / sizeof VALID_FIXTURES[0])
 
 typedef struct file_bytes {
@@ -714,7 +714,35 @@ static int same_member_of(const naula_reference *left, const naula_reference *ri
 
 static int same_dependency(const naula_dependency *left, const naula_dependency *right) {
     return same_reference(&left->reference, &right->reference) && same_text(left->commit, right->commit) &&
-           same_text(left->path, right->path);
+           same_text(left->path, right->path) &&
+           same_text(naula_dependency_pinned(left), naula_dependency_pinned(right));
+}
+
+static int same_standard(const naula_repo_file *left, const naula_repo_file *right) {
+    const naula_standard *left_standard = naula_repo_file_standard(left);
+    const naula_standard *right_standard = naula_repo_file_standard(right);
+    if (left_standard == NULL || right_standard == NULL) {
+        return left_standard == right_standard;
+    }
+    return left_standard->version == right_standard->version && left_standard->oldest == right_standard->oldest;
+}
+
+static int same_implementations(const naula_repo_file *left, const naula_repo_file *right) {
+    size_t left_count = 0;
+    size_t right_count = 0;
+    const naula_implementation *left_entries = naula_repo_file_implementations(left, &left_count);
+    const naula_implementation *right_entries = naula_repo_file_implementations(right, &right_count);
+    if (left_count != right_count) {
+        return 0;
+    }
+    for (size_t index = 0; index < left_count; index++) {
+        if (!same_reference(&left_entries[index].reference, &right_entries[index].reference) ||
+            left_entries[index].version != right_entries[index].version ||
+            !same_text(left_entries[index].pinned, right_entries[index].pinned)) {
+            return 0;
+        }
+    }
+    return 1;
 }
 
 static int same_json(const cJSON *left, const cJSON *right) {
@@ -736,7 +764,8 @@ static int same_file(const naula_repo_file *left, const naula_repo_file *right) 
         !same_text(left->id, right->id) || !same_metadata(&left->metadata, &right->metadata) ||
         !same_text(left->registry_npm, right->registry_npm) || !same_text(left->registry_maven, right->registry_maven) ||
         left->dependency_count != right->dependency_count || !same_org(left->org, right->org) ||
-        !same_member_of(left->member_of, right->member_of) || !same_json(left->access, right->access)) {
+        !same_member_of(left->member_of, right->member_of) || !same_json(left->access, right->access) ||
+        !same_standard(left, right) || !same_implementations(left, right)) {
         return 0;
     }
     for (size_t index = 0; index < left->dependency_count; index++) {
@@ -1205,6 +1234,84 @@ static void accounts_compare_ignoring_case(void) {
     CHECK(naula_homes_equal(&lower, 1, &upper, 1));
 }
 
+static void the_versions_fixture_reads_standard_implements_and_pinned(void) {
+    naula_repo_file file;
+    naula_refusal refusal;
+    if (parse_fixture("versions", &file, &refusal) != NAULA_OK) {
+        check_failures++;
+        return;
+    }
+    const naula_standard *standard = naula_repo_file_standard(&file);
+    CHECK(standard != NULL && standard->version == 7 && standard->oldest == 6);
+    size_t count = 0;
+    const naula_implementation *implementations = naula_repo_file_implementations(&file, &count);
+    CHECK(count == 2 && implementations != NULL);
+    if (count == 2 && implementations != NULL) {
+        check_text(implementations[0].reference.id, "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd", "standard id");
+        CHECK(implementations[0].reference.at_count == 1 && implementations[0].reference.at[0].number == 1222336612);
+        CHECK(implementations[0].version == 4 && implementations[0].pinned == NULL);
+        CHECK(implementations[1].version == 2);
+        check_text(implementations[1].pinned, "S-155", "pinned implementation");
+    }
+    CHECK(file.dependency_count == 1);
+    check_text(file.dependency_count == 1 ? naula_dependency_pinned(&file.dependencies[0]) : NULL, "ORG-11",
+               "pinned dependency");
+    naula_repo_file_release(&file);
+    naula_repo_file valid;
+    if (parse_fixture("valid", &valid, &refusal) == NAULA_OK) {
+        CHECK(naula_repo_file_standard(&valid) == NULL);
+        CHECK(naula_repo_file_implementations(&valid, &count) == NULL && count == 0);
+        CHECK(naula_dependency_pinned(&valid.dependencies[0]) == NULL);
+        naula_repo_file_release(&valid);
+    }
+}
+
+#define STANDARD_HEAD FILE_HEAD GITHUB_HOME ", \"standard\": "
+#define IMPLEMENTS_HEAD FILE_HEAD GITHUB_HOME ", \"implements\": [ "
+#define IMPLEMENTATION(version) "{ \"id\": " GIT_ID ", \"at\": [ \"github:1\" ], \"version\": " version " }"
+#define IMPLEMENTATION_PINNED(pinned) \
+    "{ \"id\": " GIT_ID ", \"at\": [ \"github:1\" ], \"version\": 1, \"pinned\": " pinned " } ] }"
+
+static void a_standard_out_of_shape_is_refused(void) {
+    expect_text_refused(STANDARD_HEAD "{ \"version\": 6, \"oldest\": 7 } }", "standard.oldest",
+                        "an oldest above the version");
+    expect_text_refused(STANDARD_HEAD "{ \"version\": 0, \"oldest\": 0 } }", "standard.version", "a version below one");
+    expect_text_refused(STANDARD_HEAD "{ \"version\": 1.5, \"oldest\": 1 } }", "standard.version",
+                        "a version that is no whole number");
+    expect_text_refused(STANDARD_HEAD "{ \"version\": \"7\", \"oldest\": 6 } }", "standard.version",
+                        "a version as text");
+    expect_text_refused(STANDARD_HEAD "{ \"version\": 2147483648, \"oldest\": 1 } }", "standard.version",
+                        "a version past the limit");
+    expect_text_refused(STANDARD_HEAD "{ \"version\": 7 } }", "standard.oldest", "a standard without its oldest");
+    expect_text_refused(STANDARD_HEAD "{ \"version\": 7, \"oldest\": 6, \"name\": \"x\" } }", "\"name\"",
+                        "a member the standard does not name");
+    expect_text_refused(STANDARD_HEAD "7 }", "standard", "a standard that is no object");
+}
+
+static void an_implementation_out_of_shape_is_refused(void) {
+    expect_text_refused(IMPLEMENTS_HEAD "] }", "implements", "an empty implements");
+    expect_text_refused(IMPLEMENTS_HEAD IMPLEMENTATION("0") " ] }", "implements[0].version", "a version below one");
+    expect_text_refused(IMPLEMENTS_HEAD "{ \"id\": " GIT_ID ", \"version\": 1 } ] }", "implements[0].at",
+                        "an implementation with no at");
+    expect_text_refused(IMPLEMENTS_HEAD "{ \"id\": " GIT_ID ", \"at\": [ \"github:1\" ] } ] }", "implements[0].version",
+                        "an implementation with no version");
+    expect_text_refused(IMPLEMENTS_HEAD "{ \"url\": \"https://github.com/a/b\", \"version\": 1 } ] }", "implements[0]",
+                        "an implementation by url");
+    expect_text_refused(IMPLEMENTS_HEAD "{ \"id\": \"local:b\", \"at\": [ \"github:1\" ], \"version\": 1 } ] }",
+                        "implements[0].id", "an implementation of a local repo");
+    expect_text_refused(IMPLEMENTS_HEAD "{ \"id\": \"git:" HEX40 "/kit\", \"at\": [ \"github:1\" ], "
+                                        "\"version\": 1 } ] }",
+                        "implements[0].id", "an implementation of a part of a repo");
+    expect_text_refused(IMPLEMENTS_HEAD IMPLEMENTATION("1") ", " IMPLEMENTATION("2") " ] }", "implements[1].id",
+                        "one standard implemented twice");
+    expect_text_refused(IMPLEMENTS_HEAD IMPLEMENTATION_PINNED("\"\""), "implements[0].pinned", "an empty task id");
+    expect_text_refused(IMPLEMENTS_HEAD IMPLEMENTATION_PINNED("\"until later\""), "implements[0].pinned",
+                        "a task id with a space");
+    expect_text_refused(FILE_HEAD GITHUB_HOME ", \"dependencies\": [ { \"id\": " GIT_ID ", \"at\": [ \"github:1\" ], "
+                                              "\"commit\": \"" HEX40 "\", \"pinned\": true } ] }",
+                        "dependencies[0].pinned", "a pinned that is no text");
+}
+
 int main(void) {
     naula_json_use_allocator();
     every_valid_fixture_parses();
@@ -1252,6 +1359,9 @@ int main(void) {
     rules_name_a_file_in_another_repo();
     a_defaulted_import_name_must_be_import_shaped();
     accounts_compare_ignoring_case();
+    the_versions_fixture_reads_standard_implements_and_pinned();
+    a_standard_out_of_shape_is_refused();
+    an_implementation_out_of_shape_is_refused();
     out_of_memory_is_answered_at_every_allocation();
     return check_summary("repo_file_test");
 }

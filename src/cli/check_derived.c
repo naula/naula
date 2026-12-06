@@ -156,7 +156,8 @@ void check_derived_homes(check_run *run) {
     }
 }
 
-void check_file_change(const naula_repo_file *base, const naula_repo_file *change, check_findings *findings) {
+static void check_import_name_change(const naula_repo_file *base, const naula_repo_file *change,
+                                     check_findings *findings) {
     if (base->name == NULL || change->name == NULL || strcmp(base->name, change->name) == 0) {
         return;
     }
@@ -170,8 +171,49 @@ void check_file_change(const naula_repo_file *base, const naula_repo_file *chang
     check_attach_line(findings, cli_format("\"importName\": \"%s\"", kept));
 }
 
-void check_import_name_kept(check_run *run) {
+void check_file_change(const naula_repo_file *base, const naula_repo_file *change, check_findings *findings) {
+    check_import_name_change(base, change, findings);
+    check_standard_change(base, change, findings);
+}
+
+static int holds_finding(const check_findings *findings, const check_finding *wanted) {
+    for (size_t index = 0; index < findings->count; index++) {
+        if (strcmp(findings->items[index].code, wanted->code) == 0 &&
+            strcmp(findings->items[index].detail, wanted->detail) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/** The rules against the tip a force push replaced, each said once where the base already gave it. */
+static void check_file_against_replaced(check_run *run) {
+    check_findings *replaced = naula_memory_allocate(sizeof *replaced);
+    if (replaced == NULL) {
+        run->findings.out_of_memory = 1;
+        return;
+    }
+    memset(replaced, 0, sizeof *replaced);
+    check_file_change(&run->replaced_file, &run->file, replaced);
+    run->findings.out_of_memory = run->findings.out_of_memory || replaced->out_of_memory;
+    for (size_t index = 0; index < replaced->count; index++) {
+        const check_finding *finding = &replaced->items[index];
+        if (!holds_finding(&run->findings, finding)) {
+            check_add(&run->findings, finding->level, finding->code, finding->fix, "%s", finding->detail);
+            if (finding->line != NULL) {
+                check_attach_line(&run->findings, naula_memory_duplicate_text(finding->line));
+            }
+        }
+    }
+    check_findings_release(replaced);
+    naula_memory_release(replaced);
+}
+
+void check_file_kept(check_run *run) {
     if (run->has_base_file) {
         check_file_change(&run->base_file, &run->file, &run->findings);
+    }
+    if (run->has_replaced_file) {
+        check_file_against_replaced(run);
     }
 }

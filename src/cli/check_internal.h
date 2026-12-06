@@ -50,6 +50,59 @@ void check_file_change(const naula_repo_file *base, const naula_repo_file *chang
  */
 const char *check_deletion_reason(const char *repository, int base_has_file, const char *replaced, const char *tip);
 
+/**
+ * Where the version standard's findings go: `repository` is the clone a pinned commit is fetched into when no provider
+ * home serves it, and `on_working_branch(decider)` says, asked only once a finding needs it, whether the push is to
+ * the working branch, where `standard-behind` fails.
+ */
+typedef struct check_standard_scope {
+    cli_context *context;
+    const char *repository;
+    int (*on_working_branch)(void *decider);
+    void *decider;
+    check_findings *findings;
+} check_standard_scope;
+
+/**
+ * `at-narrow` for `label` (`dependencies[0]`, `implements[1]`) naming `name`, when its `at` names fewer homes than
+ * `resolution` admits, with the line to commit.
+ */
+void check_at_narrow(check_findings *findings, const char *label, const char *name, const naula_reference *reference,
+                     const naula_resolution *resolution);
+
+/**
+ * The version standard's rules for every `implements` entry (intisy/docs VERSIONS.md), each judged against the
+ * standard its repo's true tip declares: `standard-unsupported` below its `oldest`, above its `version`, or naming a
+ * repo that declares none, whether pinned or not; `standard-behind` below its `version`.
+ */
+void check_implementations(const check_standard_scope *scope, const naula_repo_file *file);
+
+/**
+ * The version standard's rules for one dependency resolved as `resolution`, whose repo's true tip declares a
+ * standard: the repo.json at the pinned commit stating a version below the standard's `oldest` is
+ * `standard-unsupported`, one below its `version` or none at all `standard-behind`, one above it `standard-lowered`;
+ * with `pinned` the first two are notes. A standard not heard in full, or a pin that cannot be read, is
+ * `standard-unverifiable` or `standard-unresolved`.
+ */
+void check_dependency_standard(const check_standard_scope *scope, const naula_dependency *dependency, size_t index,
+                               const naula_resolution *resolution);
+
+/**
+ * The rules of check_dependency_standard for a dependency named by `url`: its working branch's tip and the pinned
+ * commit are fetched into the scope's repository and their repo.json read there.
+ */
+void check_url_dependency_standard(const check_standard_scope *scope, const naula_dependency *dependency,
+                                   size_t index);
+
+/** check_dependency_standard for every dependency of `file`, each resolved here, by url included. */
+void check_dependency_standards(const check_standard_scope *scope, const naula_repo_file *file);
+
+/**
+ * `standard-dropped` for a change dropping its standard, `standard-lowered` for one lowering its version, and
+ * `standard-window-closed` for raising `oldest`.
+ */
+void check_standard_change(const naula_repo_file *base, const naula_repo_file *change, check_findings *findings);
+
 /** The `repo-file-deleted` refusal, `why` from check_deletion_reason. */
 void check_file_deleted(check_findings *findings, const char *why);
 

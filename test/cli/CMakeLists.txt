@@ -78,6 +78,23 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         an_owner_and_name_after_a_host_stay_a_literal
         a_package_scope_is_no_literal
         a_climb_after_an_unknown_variable_is_not_judged
+        an_implementation_behind_its_standard_is_a_note_on_a_feature_branch_and_an_error_on_development
+        a_pinned_implementation_behind_is_only_noted_on_development
+        an_implementation_outside_its_standard_is_unsupported
+        a_dependency_pinned_behind_its_standard_is_behind
+        behind_is_an_error_on_the_default_branch_of_a_repo_without_development
+        a_dependency_pinned_below_oldest_is_unsupported_unless_pinned_by_a_task
+        lowering_or_dropping_a_standard_is_refused_and_raising_oldest_is_noted
+        an_implementation_whose_standard_is_half_heard_is_unverifiable
+        a_pin_whose_standard_is_half_heard_is_unverifiable
+        a_pin_answered_only_from_the_cache_is_unverifiable
+        an_implementation_naming_part_of_its_homes_is_narrow
+        a_force_push_lowering_the_standard_is_judged_against_the_replaced_tip
+        a_pin_above_its_standards_tip_says_the_standard_was_lowered
+        a_pin_whose_file_cannot_be_read_is_unresolved
+        a_pin_by_url_to_a_standard_repo_is_judged
+        an_undecided_working_branch_is_warned
+        the_clone_decides_the_working_branch_without_a_place
         a_format_one_repo_in_the_account_claims_nothing
         a_repo_adopting_and_moving_in_one_version_resolves_and_transfers
         sync_says_the_metadata_members_the_host_took
@@ -276,3 +293,12 @@ naula_expect_exit(resolve_needs_an_id 2 ARGUMENTS resolve forge:1)
 
 # The remote helper's tests drive real git through the helper, with the same home and forge as the commands' tests.
 add_subdirectory(${PROJECT_SOURCE_DIR}/test/helper ${CMAKE_CURRENT_BINARY_DIR}/../helper)
+
+# The check's internals against a place that cannot be listed, which no fake forge case can make alone.
+add_executable(check_working_branch_test check_working_branch_test.c)
+target_include_directories(check_working_branch_test PRIVATE ${PROJECT_SOURCE_DIR}/src/cli ${PROJECT_SOURCE_DIR}/test)
+target_link_libraries(check_working_branch_test PRIVATE naula_cli_testing naula_allocator)
+target_compile_definitions(check_working_branch_test PRIVATE NAULA_TEST_SCRATCH="${CMAKE_CURRENT_BINARY_DIR}")
+naula_strict_warnings(check_working_branch_test)
+add_test(NAME check_working_branch_test COMMAND check_working_branch_test)
+set_tests_properties(check_working_branch_test PROPERTIES TIMEOUT 120 ENVIRONMENT "${NAULA_CLI_ENVIRONMENT}")
