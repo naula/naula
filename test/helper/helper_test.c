@@ -294,6 +294,7 @@ static void expect_the_helper_writes_nothing(const char *variable, const char *l
         check_failures++;
     }
     expect_output("org-gate-unread", 1, label);
+    naula_run_result_release(&here.last);
 }
 
 static void the_helper_writes_nothing_when_the_gate_cannot_judge(void) {
@@ -936,10 +937,6 @@ static void helper_refuses_a_home_check_refuses(void) {
     }
 }
 
-/**
- * A home proposed while the org of the serving account cannot be heard is refused, as `naula check` fails it: for a
- * host that times out, and for one whose request budget is spent, which the run then asks nothing more.
- */
 /** `app`'s repo.json implementing the standard `root` at `version`, held by `pinned` (NULL for none), then `extra`. */
 static void implementing_app(char *out, const char *root, const char *version, const char *pinned, const char *extra) {
     char members[1024];
@@ -987,6 +984,33 @@ static void helper_refuses_a_push_its_standard_refuses(void) {
     expect_push_refused(checkout, "standard-dropped", "a push dropping its own standard");
 }
 
+/** A force push back to a lower version is refused against `previous`, as `naula check` refuses it. */
+static void helper_refuses_a_force_push_lowering_the_standard(void) {
+    start_case();
+    char root[1024];
+    char checkout[1200];
+    char hex[65];
+    make_app_root(",\"standard\":{\"version\":2,\"oldest\":1}", 0, root, checkout, hex);
+    char file[TEXT_SIZE];
+    homes_file(file, "app", "alpha", NULL, ",\"standard\":{\"version\":3,\"oldest\":1}");
+    commit_in(checkout, "repo.json", file);
+    expect_git(git_through_helper(checkout, "push", "--quiet", "origin", "main", NULL), 1, "raising the standard");
+    git(checkout, "reset", "--quiet", "--hard", "HEAD~1", NULL);
+    commit_in(checkout, "OTHER.md", "a rewritten line\n");
+    char before[65];
+    char after[65];
+    revision(served(501)->path, "refs/heads/main", before);
+    expect_git(git_through_helper(checkout, "push", "--force", "origin", "main", NULL), 0,
+               "a force push back to the lower version");
+    expect_output("standard-lowered", 1, "refused with check's code");
+    revision(served(501)->path, "refs/heads/main", after);
+    check_text(after, before, "nothing reached the home");
+}
+
+/**
+ * A home proposed while the org of the serving account cannot be heard is refused, as `naula check` fails it: for a
+ * host that times out, and for one whose request budget is spent, which the run then asks nothing more.
+ */
 static void helper_refuses_a_proposed_home_while_an_org_is_unheard(void) {
     start_case();
     char root[1024];
@@ -1045,6 +1069,7 @@ static const test_entry tests[] = {
     {"helper_refuses_a_home_check_refuses", helper_refuses_a_home_check_refuses},
     {"helper_refuses_a_proposed_home_while_an_org_is_unheard", helper_refuses_a_proposed_home_while_an_org_is_unheard},
     {"helper_refuses_a_push_its_standard_refuses", helper_refuses_a_push_its_standard_refuses},
+    {"helper_refuses_a_force_push_lowering_the_standard", helper_refuses_a_force_push_lowering_the_standard},
 };
 
 int main(int count, char **values) {
