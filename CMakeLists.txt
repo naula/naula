@@ -22,11 +22,12 @@ function(naula_strict_warnings target)
 endfunction()
 
 # download builds before anything is placed for naula itself, so a build from nothing fetches its pin into
-# siblings/download first (naula/workflows' setup-naula); a project that builds naula as a sibling places it beside it.
+# siblings/download first (the setup-naula action of naula's workflows); a project that builds naula as a sibling
+# places it beside it.
 set(NAULA_DOWNLOAD_DIR "${CMAKE_SOURCE_DIR}/siblings/download" CACHE PATH "The download checkout naula builds on")
 if(NOT TARGET download)
     if(NOT EXISTS "${NAULA_DOWNLOAD_DIR}/CMakeLists.txt")
-        message(FATAL_ERROR "download is missing at ${NAULA_DOWNLOAD_DIR}: check out intisy/download there at the commit repo.json pins, or set NAULA_DOWNLOAD_DIR")
+        message(FATAL_ERROR "download is missing at ${NAULA_DOWNLOAD_DIR}: check out download there at the commit repo.json pins, or set NAULA_DOWNLOAD_DIR")
     endif()
     set(DOWNLOAD_TESTS OFF)
     set(DOWNLOAD_TEST_HOOKS_LIBRARY ON)
