@@ -307,19 +307,25 @@ A C library and command line that lays out, identifies and renames git repos fro
   the import name, `name` where `importName` is left out, is `import-name-would-change`, with the line that keeps it.
   The version standard (`intisy/docs` `VERSIONS.md`): a standard's repo states `"standard": { "version", "oldest" }`
   and an implementation `"implements": [ { "id", "at", "version" } ]`, each entry judged against the `standard` its
-  repo's true tip states. Below `oldest`, above `version`, or naming a repo that declares none is
-  `standard-unsupported`, an error even with `"pinned"`, since only a consumer may hold an old version; below
-  `version` is `standard-behind`. A dependency pinned at a commit whose `repo.json` states a version below the
-  standard's `oldest` is `standard-unsupported`, one below its `version` or stating none is `standard-behind`, and
-  either is a note naming the task where the entry carries `"pinned": "<task id>"`. `standard-behind` is an error on a
-  push to the working branch, the one custody reads (`--ref` `development`, or the default branch where the place,
-  else the clone, has no `development`), and a note elsewhere; a place whose branches cannot be listed counts as having
-  one, with the warning `standard-unverifiable`. A standard that could not be heard is the warning
-  `standard-unverifiable`; one that cannot be resolved is `standard-unresolved`. On the standard's own repo, a change
-  lowering `version` against its base is `standard-lowered` and one dropping `standard` is `standard-dropped`, both
-  errors, and one raising `oldest` is the note
-  `standard-window-closed`. Whether a repo implements a standard it should is not checked: no repo declares its role
-  yet, so a missing `implements` entry is not enforceable.
+  repo's true tip states (and warned `at-narrow` as a dependency is). Below `oldest`, above `version`, or naming a repo
+  that declares none is `standard-unsupported`, an error even with `"pinned"`, since only a consumer may hold an old
+  version; below `version` is `standard-behind`. A dependency, by id or by `url`, pinned at a commit whose `repo.json`
+  states a version below the standard's `oldest` is `standard-unsupported`, one below its `version` or stating none is
+  `standard-behind`, and either is a note naming the task where the entry carries `"pinned": "<task id>"`; one stating a
+  version above the tip's is `standard-lowered`, an error, since it proves the standard was lowered. `standard-behind`
+  is an error on a push to the working branch, the one custody reads (`--ref` `development`, or the default branch where
+  the place, else the clone, has no `development`), and a note elsewhere. Where that cannot be decided (no `--ref`, a
+  place whose branches cannot be listed, a clone whose origin names no default branch) it is a note, with the warning
+  `standard-unverifiable`. So is a standard whose homes were not all heard serving its true tip, or one answered only
+  from the cache, except that for an `implements` entry on the working branch it is an error, since the gate cannot
+  prove the implementation current. A pinned commit's `repo.json` is read from the home serving the standard, else
+  fetched through git from a home with a url; a permanent refusal to read it is `standard-unresolved`, an error. On the
+  standard's own repo, a change lowering `version` against its base or the tip a force push replaced is
+  `standard-lowered` and one dropping `standard` is `standard-dropped`, both errors, and one raising `oldest` is the note
+  `standard-window-closed`. A lowered standard is otherwise seen only by a pin above its tip: an `implements` entry
+  equal to the lowered version looks current, so the standard's own check is the gate for it. Whether a repo implements
+  a standard it should is not checked: no repo declares its role yet, so a missing `implements` entry is not
+  enforceable.
 - **The remote helper** (`git-remote-naula`, `src/helper`): git runs it for a remote written `naula::git:<hex>`, the
   form `clone` and `sync` give every checkout, keeping beside it the `at` the repo was resolved with as the remote's
   `naula-at` (a repo placed from its host alone, unadopted or archived, keeps its host's url, since the helper
