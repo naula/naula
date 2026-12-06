@@ -214,7 +214,7 @@ static void weigh_resolution(check_run *run, size_t index, const naula_resolutio
                   "dependencies[%zu] (%s) answered only from the cache", index, cli_dependency_label(dependency));
         return;
     }
-    char label[32];
+    char label[48];
     snprintf(label, sizeof label, "dependencies[%zu]", index);
     check_at_narrow(&run->findings, label, cli_dependency_label(dependency), &dependency->reference, resolution);
 }
