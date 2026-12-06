@@ -85,6 +85,16 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         behind_is_an_error_on_the_default_branch_of_a_repo_without_development
         a_dependency_pinned_below_oldest_is_unsupported_unless_pinned_by_a_task
         lowering_or_dropping_a_standard_is_refused_and_raising_oldest_is_noted
+        an_implementation_whose_standard_is_half_heard_is_unverifiable
+        a_pin_whose_standard_is_half_heard_is_unverifiable
+        a_pin_answered_only_from_the_cache_is_unverifiable
+        an_implementation_naming_part_of_its_homes_is_narrow
+        a_force_push_lowering_the_standard_is_judged_against_the_replaced_tip
+        a_pin_above_its_standards_tip_says_the_standard_was_lowered
+        a_pin_whose_file_cannot_be_read_is_unresolved
+        a_pin_by_url_to_a_standard_repo_is_judged
+        an_undecided_working_branch_is_warned
+        the_clone_decides_the_working_branch_without_a_place
         a_format_one_repo_in_the_account_claims_nothing
         a_repo_adopting_and_moving_in_one_version_resolves_and_transfers
         sync_says_the_metadata_members_the_host_took

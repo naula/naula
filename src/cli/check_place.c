@@ -702,15 +702,33 @@ static int is_clone_default_branch(const check_run *run, const char *branch) {
     return answered;
 }
 
+/** Takes the push as one to another branch, which fails no push, and warns that the working branch is undecided. */
+static int undecided(check_run *run, const char *why) {
+    check_add(&run->findings, CHECK_WARNING, "standard-unverifiable", HOME_FIX,
+              "%s, so whether the push is to the working branch could not be decided: standard-behind is only a note",
+              why);
+    return 0;
+}
+
 static int is_working_branch(check_run *run) {
     const char *pushed = check_pushed_branch(run);
-    if (pushed == NULL || strcmp(pushed, "development") == 0) {
-        return pushed != NULL;
+    if (pushed == NULL) {
+        return undecided(run, "no --ref names the branch the change was pushed to");
+    }
+    if (strcmp(pushed, "development") == 0) {
+        return 1;
     }
     if (run->home_known && run->home_repository.clone_url != NULL) {
         return names_branch(pushed, run->home_repository.default_branch) && !place_serves_development(run);
     }
-    return is_clone_default_branch(run, pushed) && !clone_has_development(run);
+    if (clone_has_development(run)) {
+        return 0;
+    }
+    const char *head[] = {"symbolic-ref", "--quiet", "refs/remotes/origin/HEAD", NULL};
+    if (!clone_answers(run, head, NULL)) {
+        return undecided(run, "no --home was read and the clone's origin names no default branch");
+    }
+    return is_clone_default_branch(run, pushed);
 }
 
 int check_on_working_branch(check_run *run) {
