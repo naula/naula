@@ -284,6 +284,45 @@ static void write_dependencies(container *into, const naula_repo_file *file) {
         write_reference_members(&object, &dependency->reference);
         write_text_member(&object, "commit", dependency->commit);
         write_text_member(&object, "path", dependency->path);
+        write_text_member(&object, "pinned", naula_dependency_pinned(dependency));
+        close_container(&object);
+    }
+    close_container(&list);
+}
+
+static void write_whole_number(container *into, const char *key, uint32_t value) {
+    char digits[16];
+    snprintf(digits, sizeof digits, "%" PRIu32, value);
+    next_key(into, key);
+    append_text(into->builder, digits);
+}
+
+static void write_standard(container *into, const naula_repo_file *file) {
+    const naula_standard *standard = naula_repo_file_standard(file);
+    if (standard == NULL) {
+        return;
+    }
+    next_key(into, "standard");
+    container object = open_container(into->builder, into->level + 1, '{');
+    write_whole_number(&object, "version", standard->version);
+    write_whole_number(&object, "oldest", standard->oldest);
+    close_container(&object);
+}
+
+static void write_implementations(container *into, const naula_repo_file *file) {
+    size_t count = 0;
+    const naula_implementation *entries = naula_repo_file_implementations(file, &count);
+    if (count == 0) {
+        return;
+    }
+    next_key(into, "implements");
+    container list = open_container(into->builder, into->level + 1, '[');
+    for (size_t index = 0; index < count; index++) {
+        next_entry(&list);
+        container object = open_container(into->builder, into->level + 2, '{');
+        write_reference_members(&object, &entries[index].reference);
+        write_whole_number(&object, "version", entries[index].version);
+        write_text_member(&object, "pinned", entries[index].pinned);
         close_container(&object);
     }
     close_container(&list);
@@ -480,6 +519,8 @@ static void write_file(text_builder *builder, const naula_repo_file *file) {
     write_text_member(&object, "id", file->id);
     write_metadata(&object, &file->metadata);
     write_registries(&object, file->registry_npm, file->registry_maven);
+    write_standard(&object, file);
+    write_implementations(&object, file);
     write_dependencies(&object, file);
     if (file->org != NULL) {
         next_key(&object, "org");

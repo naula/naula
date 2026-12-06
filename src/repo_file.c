@@ -1,3 +1,4 @@
+#include <ctype.h>
 #include <math.h>
 #include <string.h>
 
@@ -22,6 +23,27 @@ static const char *const DEPENDENCY_IMPORT_NAME_FIX =
     "drop importName: naula reads it from the dependency's own repo.json at commit; write path where the dependency "
     "sits elsewhere than siblings/<importName> or its file at commit gives none";
 static const char *const REGISTRY_FIX = "name the maven group, for example \"com.spisor\"";
+static const char *const STANDARD_FIX =
+    "write \"standard\": { \"version\": <current>, \"oldest\": <oldest accepted> }, whole numbers with 1 <= oldest <= "
+    "version";
+static const char *const IMPLEMENTS_FIX =
+    "list each standard once as { \"id\": \"git:<root of the standard's repo>\", \"at\": [ ... ], \"version\": <the "
+    "standard version implemented> }";
+static const char *const TASK_ID_FIX = "name the task that ends the pin as its queue writes it, for example \"S-155\"";
+
+int repo_file_is_task_id(const char *text) {
+    size_t length = strlen(text);
+    if (length == 0 || length > REPO_FILE_TASK_ID_LENGTH_LIMIT || !isalnum((unsigned char)text[0])) {
+        return 0;
+    }
+    for (const char *character = text; *character != '\0'; character++) {
+        unsigned char byte = (unsigned char)*character;
+        if (byte >= 0x80 || (!isalnum(byte) && strchr("._-", byte) == NULL)) {
+            return 0;
+        }
+    }
+    return 1;
+}
 
 int repo_file_is_repo_name(const char *text) {
     return strlen(text) <= REPO_FILE_NAME_LENGTH_LIMIT && repo_file_is_folder_name(text);
@@ -171,6 +193,152 @@ static naula_status read_dependency(const cJSON *json, const member_path *path, 
                                      "\"siblings/kernel\"",
                                      &dependency->path, refusal);
     }
+    if (status == NAULA_OK) {
+        status = repo_file_read_text(json, path, "pinned", repo_file_is_task_id, TASK_ID_FIX, &dependency->pinned,
+                                     refusal);
+    }
+    return status;
+}
+
+static naula_status read_version(const cJSON *object, const member_path *path, const char *name, const char *fix,
+                                 uint32_t *version, naula_refusal *refusal) {
+    naula_status status = repo_file_require(object, path, name, fix, refusal);
+    if (status != NAULA_OK) {
+        return status;
+    }
+    const cJSON *member = cJSON_GetObjectItemCaseSensitive(object, name);
+    double value = cJSON_IsNumber(member) ? member->valuedouble : 0;
+    if (value != floor(value) || value < 1 || value > REPO_FILE_STANDARD_VERSION_LIMIT) {
+        member_path child = member_path_child(path, name);
+        return repo_file_refuse(refusal, &child, fix, "is not a whole number from 1 to %d",
+                                REPO_FILE_STANDARD_VERSION_LIMIT);
+    }
+    *version = (uint32_t)value;
+    return NAULA_OK;
+}
+
+static naula_status read_standard_members(const cJSON *json, const member_path *path, naula_standard *standard,
+                                          naula_refusal *refusal) {
+    standard->size = sizeof *standard;
+    naula_status status = repo_file_check_schema_members(json, path, REPO_FILE_STANDARD, refusal);
+    if (status == NAULA_OK) {
+        status = read_version(json, path, "version", STANDARD_FIX, &standard->version, refusal);
+    }
+    if (status == NAULA_OK) {
+        status = read_version(json, path, "oldest", STANDARD_FIX, &standard->oldest, refusal);
+    }
+    if (status == NAULA_OK && standard->oldest > standard->version) {
+        member_path oldest = member_path_child(path, "oldest");
+        return repo_file_refuse(refusal, &oldest, STANDARD_FIX, "%u is above the version %u", standard->oldest,
+                                standard->version);
+    }
+    return status;
+}
+
+static naula_status read_standard(const cJSON *object, naula_repo_file *file, naula_refusal *refusal) {
+    const cJSON *json = cJSON_GetObjectItemCaseSensitive(object, "standard");
+    if (json == NULL) {
+        return NAULA_OK;
+    }
+    member_path root = member_path_root();
+    member_path path = member_path_child(&root, "standard");
+    naula_standard standard;
+    memset(&standard, 0, sizeof standard);
+    naula_status status = read_standard_members(json, &path, &standard, refusal);
+    if (status != NAULA_OK || !repo_file_carries_versions(file)) {
+        return status;
+    }
+    file->standard = repo_file_allocate_array(1, sizeof *file->standard);
+    if (file->standard == NULL) {
+        return NAULA_OUT_OF_MEMORY;
+    }
+    *file->standard = standard;
+    return NAULA_OK;
+}
+
+static naula_status refuse_non_standard_id(const cJSON *json, const member_path *path, naula_refusal *refusal) {
+    naula_status status = repo_file_require(json, path, "id", IMPLEMENTS_FIX, refusal);
+    const cJSON *id = cJSON_GetObjectItemCaseSensitive(json, "id");
+    if (status != NAULA_OK || (cJSON_IsString(id) && repo_file_is_org_reference_id(id->valuestring))) {
+        return status;
+    }
+    member_path id_path = member_path_child(path, "id");
+    return repo_file_refuse(refusal, &id_path, IMPLEMENTS_FIX, "names no whole repo by its git id");
+}
+
+static naula_status read_implementation(const cJSON *json, const member_path *path, naula_implementation *entry,
+                                        naula_refusal *refusal) {
+    entry->size = sizeof *entry;
+    entry->reference.size = sizeof entry->reference;
+    naula_status status = repo_file_check_schema_members(json, path, REPO_FILE_IMPLEMENTATION, refusal);
+    if (status == NAULA_OK) {
+        status = refuse_non_standard_id(json, path, refusal);
+    }
+    if (status == NAULA_OK) {
+        status = repo_file_require(json, path, "at", IMPLEMENTS_FIX, refusal);
+    }
+    if (status == NAULA_OK) {
+        status = read_version(json, path, "version", IMPLEMENTS_FIX, &entry->version, refusal);
+    }
+    if (status == NAULA_OK) {
+        status = repo_file_read_reference(json, path, &entry->reference, refusal);
+    }
+    if (status == NAULA_OK) {
+        status = repo_file_read_text(json, path, "pinned", repo_file_is_task_id, TASK_ID_FIX, &entry->pinned, refusal);
+    }
+    return status;
+}
+
+static naula_status refuse_repeated_standard(const naula_implementation *entries, size_t index,
+                                             const member_path *path, naula_refusal *refusal) {
+    for (size_t earlier = 0; earlier < index; earlier++) {
+        if (strcmp(entries[earlier].reference.id, entries[index].reference.id) == 0) {
+            member_path id_path = member_path_child(path, "id");
+            return repo_file_refuse(refusal, &id_path, IMPLEMENTS_FIX, "names the standard implements[%zu] names",
+                                    earlier);
+        }
+    }
+    return NAULA_OK;
+}
+
+static naula_status read_implementation_list(const cJSON *list, const member_path *path,
+                                             naula_implementation *entries, naula_refusal *refusal) {
+    size_t index = 0;
+    for (const cJSON *entry = list->child; entry != NULL; entry = entry->next, index++) {
+        member_path entry_path = member_path_index(path, index);
+        naula_status status = read_implementation(entry, &entry_path, &entries[index], refusal);
+        if (status == NAULA_OK) {
+            status = refuse_repeated_standard(entries, index, &entry_path, refusal);
+        }
+        if (status != NAULA_OK) {
+            return status;
+        }
+    }
+    return NAULA_OK;
+}
+
+static naula_status read_implementations(const cJSON *object, naula_repo_file *file, naula_refusal *refusal) {
+    const cJSON *list = cJSON_GetObjectItemCaseSensitive(object, "implements");
+    if (list == NULL) {
+        return NAULA_OK;
+    }
+    member_path root = member_path_root();
+    member_path path = member_path_child(&root, "implements");
+    int count = cJSON_GetArraySize(list);
+    if (!cJSON_IsArray(list) || count < 1) {
+        return repo_file_refuse(refusal, &path, IMPLEMENTS_FIX, "is not a list of at least one standard");
+    }
+    naula_implementation *entries = repo_file_allocate_array((size_t)count, sizeof *entries);
+    if (entries == NULL) {
+        return NAULA_OUT_OF_MEMORY;
+    }
+    naula_status status = read_implementation_list(list, &path, entries, refusal);
+    if (status == NAULA_OK && repo_file_carries_versions(file)) {
+        file->implementations = entries;
+        file->implementation_count = (size_t)count;
+        return NAULA_OK;
+    }
+    repo_file_release_implementations(entries, (size_t)count);
     return status;
 }
 
@@ -310,6 +478,12 @@ static naula_status read_file(const cJSON *object, naula_repo_file *file, naula_
     }
     if (status == NAULA_OK) {
         status = read_registries(object, file, refusal);
+    }
+    if (status == NAULA_OK) {
+        status = read_standard(object, file, refusal);
+    }
+    if (status == NAULA_OK) {
+        status = read_implementations(object, file, refusal);
     }
     if (status == NAULA_OK) {
         status = read_dependencies(object, file, refusal);

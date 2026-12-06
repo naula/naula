@@ -37,14 +37,40 @@ typedef struct naula_reference {
 
 /**
  * `path` is NULL when the dependency sits at the default `siblings/<importName>`, the import name the dependency's
- * own repo.json gives at `commit`, so a consumer never writes its dependency's name. First shape ends at `path`.
+ * own repo.json gives at `commit`, so a consumer never writes its dependency's name. First shape ends at `path`;
+ * `pinned` follows it, read through naula_dependency_pinned.
  */
 typedef struct naula_dependency {
     uint32_t size;
     naula_reference reference;
     char *commit;
     char *path;
+    char *pinned;
 } naula_dependency;
+
+/** The task a pin held back on purpose names (`"pinned"`), NULL for none or a struct too small to carry it. */
+const char *naula_dependency_pinned(const naula_dependency *dependency);
+
+/**
+ * What a repo that owns a standard states about it (intisy/docs VERSIONS.md): `version`, the current one, and
+ * `oldest`, the oldest an implementation may still declare, with 1 <= oldest <= version. First shape ends at `oldest`.
+ */
+typedef struct naula_standard {
+    uint32_t size;
+    uint32_t version;
+    uint32_t oldest;
+} naula_standard;
+
+/**
+ * One `implements` entry: the standard's repo by a git id with `at`, the standard version this repo implements, and
+ * `pinned`, the task holding it back on purpose, NULL for none. First shape ends at `pinned`.
+ */
+typedef struct naula_implementation {
+    uint32_t size;
+    naula_reference reference;
+    uint32_t version;
+    char *pinned;
+} naula_implementation;
 
 /** Bits of naula_naming's `stated`, one per member the file writes, so a rewrite keeps a `false` or a `[]`. */
 typedef enum naula_naming_member {
@@ -206,7 +232,8 @@ char *const *naula_org_members(const naula_org_declaration *org, size_t *count);
  * is written in one of two shapes: a declaration, read into `org`, or `{ "memberOf": <reference> }`, read into
  * `member_of`, by which a repo confirms that its account belongs to the org its reference's repo declares; at most one
  * of the two is set. First shape ends at `member_of`. `home_count` 0 is a file that states no `homes`: its homes are
- * its org's placements (spec 8.2.1), and custody keeps the homes an earlier version stated (spec 5.3).
+ * its org's placements (spec 8.2.1), and custody keeps the homes an earlier version stated (spec 5.3). `standard` and
+ * `implementations` follow `member_of`, read through naula_repo_file_standard and naula_repo_file_implementations.
  */
 typedef struct naula_repo_file {
     uint32_t size;
@@ -224,7 +251,16 @@ typedef struct naula_repo_file {
     naula_org_declaration *org;
     cJSON *access;
     naula_reference *member_of;
+    naula_standard *standard;
+    naula_implementation *implementations;
+    size_t implementation_count;
 } naula_repo_file;
+
+/** The standard the repo owns, NULL for none or a struct too small to carry it. */
+const naula_standard *naula_repo_file_standard(const naula_repo_file *file);
+
+/** The repo's `implements` entries and their count; NULL and 0 for none or a struct too small to carry them. */
+const naula_implementation *naula_repo_file_implementations(const naula_repo_file *file, size_t *count);
 
 /**
  * Reads format 2. Bytes that are not JSON answer NAULA_MALFORMED (`repo-file-not-json`); a format 1 file is refused

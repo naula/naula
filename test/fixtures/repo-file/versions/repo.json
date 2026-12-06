@@ -1,0 +1,42 @@
+{
+  "format": 2,
+  "name": "kit",
+  "importName": "kit",
+  "homes": [
+    {
+      "provider": "github",
+      "account": "weivel"
+    }
+  ],
+  "standard": {
+    "version": 7,
+    "oldest": 6
+  },
+  "implements": [
+    {
+      "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
+      "at": [
+        "github:1222336612"
+      ],
+      "version": 4
+    },
+    {
+      "id": "git:4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f",
+      "at": [
+        "github:12"
+      ],
+      "version": 2,
+      "pinned": "S-155"
+    }
+  ],
+  "dependencies": [
+    {
+      "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
+      "at": [
+        "github:1222336612"
+      ],
+      "commit": "0d62d7fd7ac5127a0ad5613bd9fa3643acb3cb39",
+      "pinned": "ORG-11"
+    }
+  ]
+}

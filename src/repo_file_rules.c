@@ -26,6 +26,7 @@
 #define RELATIVE_PATH_PATTERN "^" PATH_SEGMENT "(?:/" PATH_SEGMENT ")*$"
 #define OWN_ID_PATTERN "^(?:git:" HASH "|" LOCAL_NAME ")$"
 #define REFERENCE_ID_PATTERN "^(?:git:" HASH "|" LOCAL_NAME ")(?:/(?!\\.{1,2}(?:/|$))[a-z0-9._-]+)*$"
+#define TASK_ID_PATTERN "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
 #define NUMBERED_PLACE_PATTERN                                                                                        \
     "^(?!" WEB "[:@])" PROVIDER "(?:@" DOMAIN PORT ")?:(?!0+$)[0-9]{1," TEXT_OF(REPO_FILE_NUMBER_DIGITS_LIMIT) "}$"
 
@@ -43,6 +44,8 @@
 #define NAMING REPO_FILE_NAMING
 #define PLACEMENT REPO_FILE_PLACEMENT
 #define RULES_IN_REPO REPO_FILE_RULES_IN_REPO
+#define STANDARD REPO_FILE_STANDARD
+#define IMPLEMENTATION REPO_FILE_IMPLEMENTATION
 #define DEFINITION "/definitions/"
 
 #define VALUE(location, expected) {location, REPO_FILE_RULE_VALUE, expected, NULL}
@@ -91,6 +94,33 @@ const repo_file_rule REPO_FILE_RULES[] = {
     MEMBER_OF(REGISTRIES "/properties/npm", "npmScope"),
     MEMBER_OF(REGISTRIES "/properties/maven", "registry"),
 
+    MEMBER_OF("/properties/standard", "standard"),
+    VALUE(STANDARD "/type", "object"),
+    VALUE(STANDARD "/additionalProperties", "false"),
+    REQUIRED(STANDARD "/required/version"),
+    REQUIRED(STANDARD "/required/oldest"),
+    MEMBER_OF(STANDARD "/properties/version", "standardVersion"),
+    MEMBER_OF(STANDARD "/properties/oldest", "standardVersion"),
+    VALUE(DEFINITION "standardVersion/type", "integer"),
+    VALUE(DEFINITION "standardVersion/minimum", "1"),
+    VALUE(DEFINITION "standardVersion/maximum", TEXT_OF(REPO_FILE_STANDARD_VERSION_LIMIT)),
+
+    MEMBER("/properties/implements"),
+    VALUE("/properties/implements/type", "array"),
+    VALUE("/properties/implements/minItems", "1"),
+    REFERENCE("/properties/implements/items", "implementation"),
+    VALUE(IMPLEMENTATION "/type", "object"),
+    VALUE(IMPLEMENTATION "/additionalProperties", "false"),
+    REQUIRED(IMPLEMENTATION "/required/id"),
+    REQUIRED(IMPLEMENTATION "/required/at"),
+    REQUIRED(IMPLEMENTATION "/required/version"),
+    MEMBER_OF(IMPLEMENTATION "/properties/id", "orgReferenceId"),
+    MEMBER_OF(IMPLEMENTATION "/properties/at", "at"),
+    MEMBER_OF(IMPLEMENTATION "/properties/version", "standardVersion"),
+    MEMBER_OF(IMPLEMENTATION "/properties/pinned", "taskId"),
+    VALUE(DEFINITION "taskId/type", "string"),
+    PATTERN(DEFINITION "taskId/pattern", TASK_ID_PATTERN, repo_file_is_task_id),
+
     MEMBER("/properties/dependencies"),
     VALUE("/properties/dependencies/type", "array"),
     VALUE(DEPENDENCY "/type", "object"),
@@ -101,6 +131,7 @@ const repo_file_rule REPO_FILE_RULES[] = {
     MEMBER_OF(DEPENDENCY "/properties/at", "at"),
     MEMBER_OF(DEPENDENCY "/properties/commit", "commit"),
     MEMBER_OF(DEPENDENCY "/properties/path", "relativePath"),
+    MEMBER_OF(DEPENDENCY "/properties/pinned", "taskId"),
     REFERENCE(DEPENDENCY "/allOf/0", "idOrUrl"),
 
     MEMBER("/properties/org"),

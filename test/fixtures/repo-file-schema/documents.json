@@ -3756,5 +3756,352 @@
         ]
       }
     }
+  },
+  {
+    "name": "a standard",
+    "accepted": true,
+    "document": {
+      "format": 2,
+      "name": "a",
+      "importName": "a",
+      "standard": {
+        "version": 7,
+        "oldest": 6
+      }
+    }
+  },
+  {
+    "name": "a standard with no window",
+    "accepted": true,
+    "document": {
+      "format": 2,
+      "name": "a",
+      "importName": "a",
+      "standard": {
+        "version": 1,
+        "oldest": 1
+      }
+    }
+  },
+  {
+    "name": "a standard version of zero",
+    "accepted": false,
+    "document": {
+      "format": 2,
+      "name": "a",
+      "importName": "a",
+      "standard": {
+        "version": 0,
+        "oldest": 0
+      }
+    }
+  },
+  {
+    "name": "a standard version that is no whole number",
+    "accepted": false,
+    "document": {
+      "format": 2,
+      "name": "a",
+      "importName": "a",
+      "standard": {
+        "version": 1.5,
+        "oldest": 1
+      }
+    }
+  },
+  {
+    "name": "a standard version as text",
+    "accepted": false,
+    "document": {
+      "format": 2,
+      "name": "a",
+      "importName": "a",
+      "standard": {
+        "version": "7",
+        "oldest": 6
+      }
+    }
+  },
+  {
+    "name": "a standard version past the limit",
+    "accepted": false,
+    "document": {
+      "format": 2,
+      "name": "a",
+      "importName": "a",
+      "standard": {
+        "version": 2147483648,
+        "oldest": 1
+      }
+    }
+  },
+  {
+    "name": "a standard without its oldest",
+    "accepted": false,
+    "document": {
+      "format": 2,
+      "name": "a",
+      "importName": "a",
+      "standard": {
+        "version": 7
+      }
+    }
+  },
+  {
+    "name": "a standard with a member it does not name",
+    "accepted": false,
+    "document": {
+      "format": 2,
+      "name": "a",
+      "importName": "a",
+      "standard": {
+        "version": 7,
+        "oldest": 6,
+        "name": "x"
+      }
+    }
+  },
+  {
+    "name": "an implementation",
+    "accepted": true,
+    "document": {
+      "format": 2,
+      "name": "a",
+      "importName": "a",
+      "implements": [
+        {
+          "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
+          "at": [
+            "github:1"
+          ],
+          "version": 1
+        }
+      ]
+    }
+  },
+  {
+    "name": "an implementation pinned by its task",
+    "accepted": true,
+    "document": {
+      "format": 2,
+      "name": "a",
+      "importName": "a",
+      "implements": [
+        {
+          "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
+          "at": [
+            "github:1"
+          ],
+          "version": 1,
+          "pinned": "ORG-11"
+        }
+      ]
+    }
+  },
+  {
+    "name": "an empty implements",
+    "accepted": false,
+    "document": {
+      "format": 2,
+      "name": "a",
+      "importName": "a",
+      "implements": []
+    }
+  },
+  {
+    "name": "an implementation with no at",
+    "accepted": false,
+    "document": {
+      "format": 2,
+      "name": "a",
+      "importName": "a",
+      "implements": [
+        {
+          "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
+          "version": 1
+        }
+      ]
+    }
+  },
+  {
+    "name": "an implementation with no version",
+    "accepted": false,
+    "document": {
+      "format": 2,
+      "name": "a",
+      "importName": "a",
+      "implements": [
+        {
+          "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
+          "at": [
+            "github:1"
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "an implementation of version zero",
+    "accepted": false,
+    "document": {
+      "format": 2,
+      "name": "a",
+      "importName": "a",
+      "implements": [
+        {
+          "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
+          "at": [
+            "github:1"
+          ],
+          "version": 0
+        }
+      ]
+    }
+  },
+  {
+    "name": "an implementation by url",
+    "accepted": false,
+    "document": {
+      "format": 2,
+      "name": "a",
+      "importName": "a",
+      "implements": [
+        {
+          "url": "https://github.com/a/b",
+          "version": 1
+        }
+      ]
+    }
+  },
+  {
+    "name": "an implementation of a local repo",
+    "accepted": false,
+    "document": {
+      "format": 2,
+      "name": "a",
+      "importName": "a",
+      "implements": [
+        {
+          "id": "local:b",
+          "at": [
+            "github:1"
+          ],
+          "version": 1
+        }
+      ]
+    }
+  },
+  {
+    "name": "an implementation of a part of a repo",
+    "accepted": false,
+    "document": {
+      "format": 2,
+      "name": "a",
+      "importName": "a",
+      "implements": [
+        {
+          "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd/kit",
+          "at": [
+            "github:1"
+          ],
+          "version": 1
+        }
+      ]
+    }
+  },
+  {
+    "name": "an implementation with a member it does not name",
+    "accepted": false,
+    "document": {
+      "format": 2,
+      "name": "a",
+      "importName": "a",
+      "implements": [
+        {
+          "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
+          "at": [
+            "github:1"
+          ],
+          "version": 1,
+          "commit": "0d62d7fd7ac5127a0ad5613bd9fa3643acb3cb39"
+        }
+      ]
+    }
+  },
+  {
+    "name": "an implementation pinned with a space",
+    "accepted": false,
+    "document": {
+      "format": 2,
+      "name": "a",
+      "importName": "a",
+      "implements": [
+        {
+          "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
+          "at": [
+            "github:1"
+          ],
+          "version": 1,
+          "pinned": "until later"
+        }
+      ]
+    }
+  },
+  {
+    "name": "a dependency pinned by its task",
+    "accepted": true,
+    "document": {
+      "format": 2,
+      "name": "a",
+      "importName": "a",
+      "dependencies": [
+        {
+          "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
+          "at": [
+            "github:1"
+          ],
+          "commit": "0d62d7fd7ac5127a0ad5613bd9fa3643acb3cb39",
+          "pinned": "S-155"
+        }
+      ]
+    }
+  },
+  {
+    "name": "a dependency pinned by an empty task",
+    "accepted": false,
+    "document": {
+      "format": 2,
+      "name": "a",
+      "importName": "a",
+      "dependencies": [
+        {
+          "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
+          "at": [
+            "github:1"
+          ],
+          "commit": "0d62d7fd7ac5127a0ad5613bd9fa3643acb3cb39",
+          "pinned": ""
+        }
+      ]
+    }
+  },
+  {
+    "name": "a dependency pinned by no text",
+    "accepted": false,
+    "document": {
+      "format": 2,
+      "name": "a",
+      "importName": "a",
+      "dependencies": [
+        {
+          "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
+          "at": [
+            "github:1"
+          ],
+          "commit": "0d62d7fd7ac5127a0ad5613bd9fa3643acb3cb39",
+          "pinned": true
+        }
+      ]
+    }
   }
 ]

@@ -544,6 +544,27 @@ int repo_file_size_holds_first_shape(const naula_repo_file *file) {
     return file->size >= offsetof(naula_repo_file, member_of) + sizeof file->member_of;
 }
 
+int repo_file_carries_versions(const naula_repo_file *file) {
+    return file->size >= offsetof(naula_repo_file, implementation_count) + sizeof file->implementation_count;
+}
+
+const naula_standard *naula_repo_file_standard(const naula_repo_file *file) {
+    return repo_file_carries_versions(file) ? file->standard : NULL;
+}
+
+const naula_implementation *naula_repo_file_implementations(const naula_repo_file *file, size_t *count) {
+    *count = repo_file_carries_versions(file) ? file->implementation_count : 0;
+    return *count == 0 ? NULL : file->implementations;
+}
+
+static int carries_pinned(const naula_dependency *dependency) {
+    return dependency->size >= offsetof(naula_dependency, pinned) + sizeof dependency->pinned;
+}
+
+const char *naula_dependency_pinned(const naula_dependency *dependency) {
+    return carries_pinned(dependency) ? dependency->pinned : NULL;
+}
+
 void naula_repo_file_release(naula_repo_file *file) {
     naula_memory_release(file->name);
     naula_memory_release(file->import_name);
@@ -559,6 +580,9 @@ void naula_repo_file_release(naula_repo_file *file) {
         repo_file_release_reference(&file->dependencies[index].reference);
         naula_memory_release(file->dependencies[index].commit);
         naula_memory_release(file->dependencies[index].path);
+        if (carries_pinned(&file->dependencies[index])) {
+            naula_memory_release(file->dependencies[index].pinned);
+        }
     }
     naula_memory_release(file->dependencies);
     repo_file_release_org(file->org);
@@ -567,7 +591,19 @@ void naula_repo_file_release(naula_repo_file *file) {
         repo_file_release_reference(file->member_of);
         naula_memory_release(file->member_of);
     }
+    if (repo_file_carries_versions(file)) {
+        naula_memory_release(file->standard);
+        repo_file_release_implementations(file->implementations, file->implementation_count);
+    }
     repo_file_start(file);
+}
+
+void repo_file_release_implementations(naula_implementation *entries, size_t count) {
+    for (size_t index = 0; index < count; index++) {
+        repo_file_release_reference(&entries[index].reference);
+        naula_memory_release(entries[index].pinned);
+    }
+    naula_memory_release(entries);
 }
 
 naula_status repo_file_parse_json(const uint8_t *bytes, size_t length, cJSON **json, naula_refusal *refusal) {

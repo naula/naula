@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "repo.json, format 2",
   "description": "What a repo states about itself to naula: its name, where it lives, what it needs and, in an org's rules repo, the org. naula's parser reads exactly this; its suite holds the two to each other.",
-  "$comment": "A validator sees only the parsed value, so four of the parser's rules are left unstated here: a member written twice is refused, the text is well-formed UTF-8, no member name and nothing inside access holds a NUL, and every number in access is finite.",
+  "$comment": "A validator sees only the parsed value, so six of the parser's rules are left unstated here: a member written twice is refused, the text is well-formed UTF-8, no member name and nothing inside access holds a NUL, every number in access is finite, a standard's oldest is at most its version, and implements names each standard once.",
   "type": "object",
   "additionalProperties": false,
   "required": ["format", "name"],
@@ -39,6 +39,16 @@
       }
     },
     "registries": { "$ref": "#/definitions/registries" },
+    "standard": {
+      "description": "In a repo that owns a standard: its current version, and the oldest an implementation may still declare.",
+      "$ref": "#/definitions/standard"
+    },
+    "implements": {
+      "description": "Every standard this repo implements, by its repo's id, with the standard version implemented.",
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/definitions/implementation" }
+    },
     "dependencies": {
       "type": "array",
       "items": {
@@ -50,7 +60,8 @@
           "url": { "$ref": "#/definitions/gitUrl" },
           "at": { "$ref": "#/definitions/at" },
           "commit": { "$ref": "#/definitions/commit" },
-          "path": { "$ref": "#/definitions/relativePath" }
+          "path": { "$ref": "#/definitions/relativePath" },
+          "pinned": { "$ref": "#/definitions/taskId" }
         },
         "allOf": [{ "$ref": "#/definitions/idOrUrl" }]
       }
@@ -122,9 +133,40 @@
       "pattern": "^(?:git:(?:[0-9a-f]{40}|[0-9a-f]{64})|local:[^/ \\t\\n\\r\\v\\f\\x00]+)(?:/(?!\\.{1,2}(?:/|$))[a-z0-9._-]+)*$"
     },
     "orgReferenceId": {
-      "description": "An org's rules are a whole repo with a home: never local:, never a path.",
+      "description": "A whole repo with a home, as an org's rules repo and a standard's repo are: never local:, never a path.",
       "type": "string",
       "pattern": "^git:(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+    },
+    "taskId": {
+      "description": "The task that ends a pin held back on purpose, as its queue writes it.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+    },
+    "standardVersion": {
+      "description": "A standard's version: a whole number that rises on every change an implementation must follow.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 2147483647
+    },
+    "standard": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "oldest"],
+      "properties": {
+        "version": { "$ref": "#/definitions/standardVersion" },
+        "oldest": { "$ref": "#/definitions/standardVersion" }
+      }
+    },
+    "implementation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "at", "version"],
+      "properties": {
+        "id": { "$ref": "#/definitions/orgReferenceId" },
+        "at": { "$ref": "#/definitions/at" },
+        "version": { "$ref": "#/definitions/standardVersion" },
+        "pinned": { "$ref": "#/definitions/taskId" }
+      }
     },
     "gitUrl": {
       "type": "string",

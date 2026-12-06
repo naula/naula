@@ -192,6 +192,21 @@ static char *at_line(const naula_resolution *resolution) {
     return closed;
 }
 
+void check_at_narrow(check_findings *findings, const char *label, const char *name, const naula_reference *reference,
+                     const naula_resolution *resolution) {
+    size_t named = 0;
+    for (size_t home = 0; home < resolution->home_count; home++) {
+        char *text = naula_place_text(&resolution->homes[home]);
+        named += text != NULL && at_names(reference, text);
+        naula_memory_release(text);
+    }
+    if (named < resolution->home_count) {
+        check_add(findings, CHECK_WARNING, "at-narrow", "commit the line below in that entry",
+                  "%s (%s) names %zu of its %zu admitted homes in at", label, name, named, resolution->home_count);
+        check_attach_line(findings, at_line(resolution));
+    }
+}
+
 static void weigh_resolution(check_run *run, size_t index, const naula_resolution *resolution) {
     const naula_dependency *dependency = &run->file.dependencies[index];
     if (resolution->state == NAULA_STALE) {
@@ -199,25 +214,26 @@ static void weigh_resolution(check_run *run, size_t index, const naula_resolutio
                   "dependencies[%zu] (%s) answered only from the cache", index, cli_dependency_label(dependency));
         return;
     }
-    size_t named = 0;
-    for (size_t home = 0; home < resolution->home_count; home++) {
-        char *text = naula_place_text(&resolution->homes[home]);
-        named += text != NULL && at_names(&dependency->reference, text);
-        naula_memory_release(text);
-    }
-    if (named < resolution->home_count) {
-        check_add(&run->findings, CHECK_WARNING, "at-narrow", "commit the line below in that dependency",
-                  "dependencies[%zu] (%s) names %zu of its %zu admitted homes in at", index, cli_dependency_label(dependency),
-                  named, resolution->home_count);
-        check_attach_line(&run->findings, at_line(resolution));
-    }
+    char label[48];
+    snprintf(label, sizeof label, "dependencies[%zu]", index);
+    check_at_narrow(&run->findings, label, cli_dependency_label(dependency), &dependency->reference, resolution);
 }
 
-static void check_dependencies(check_run *run, cli_context *context) {
+static int decide_working_branch(void *run) {
+    return check_on_working_branch(run);
+}
+
+static check_standard_scope standard_scope(check_run *run, cli_context *context) {
+    check_standard_scope scope = {context, run->repository, decide_working_branch, run, &run->findings};
+    return scope;
+}
+
+static void check_dependencies(check_run *run, cli_context *context, const check_standard_scope *scope) {
     int placing = check_naming_needs_dependencies(&run->naming);
     for (size_t index = 0; index < run->file.dependency_count; index++) {
         const naula_dependency *dependency = &run->file.dependencies[index];
         if (dependency->reference.id == NULL) {
+            check_url_dependency_standard(scope, dependency, index);
             if (placing) {
                 check_naming_dependency(context, &run->naming, dependency, index, NAULA_REFUSED, NULL, &run->findings);
             }
@@ -228,6 +244,7 @@ static void check_dependencies(check_run *run, cli_context *context) {
         naula_status status = cli_resolve(context, &dependency->reference, &resolution, &refusal);
         if (status == NAULA_OK) {
             weigh_resolution(run, index, &resolution);
+            check_dependency_standard(scope, dependency, index, &resolution);
         } else if (status == NAULA_TIMED_OUT || status == NAULA_UNREACHABLE) {
             check_add(&run->findings, CHECK_WARNING, "dependency-unverifiable", "run the check again once its homes answer",
                       "dependencies[%zu] (%s) could not be heard: %s: %s", index, cli_dependency_label(dependency), refusal.code,
@@ -643,12 +660,14 @@ static void check_homes(check_run *run, cli_context *context) {
     check_identity(run, context);
     check_org_moves(run, context);
     check_derived_homes(run);
-    check_import_name_kept(run);
+    check_file_kept(run);
     if (run->naming.complete) {
         check_members(run, context);
         check_naming_name(&run->naming, &run->file, &run->findings);
     }
-    check_dependencies(run, context);
+    check_standard_scope scope = standard_scope(run, context);
+    check_dependencies(run, context, &scope);
+    check_implementations(&scope, &run->file);
     check_name_free(run, context);
     check_unique(run, context);
 }
@@ -663,7 +682,7 @@ static void check_offline(check_run *run) {
     }
     check_identity(run, NULL);
     check_add(&run->findings, CHECK_NOTE, "offline", NULL,
-              "offline: no dependency was resolved and no home was asked whether it holds the name");
+              "offline: no dependency or standard was resolved and no home was asked whether it holds the name");
 }
 
 static void read_own_root(check_run *run) {

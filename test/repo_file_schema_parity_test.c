@@ -38,7 +38,7 @@ static const fixture_verdict FIXTURE_VERDICTS[] = {
     {"valid-member-of", 1}, {"member-of-beside-members", 0}, {"member-of-local", 0},
     {"derived-homes", 1},  {"derived-import-name", 1}, {"dependency-without-import-name", 1},
     {"org-registries", 1}, {"rules-in-another-repo", 1}, {"org-account-defaulted", 1},
-    {"suborg-in-parent", 1},
+    {"suborg-in-parent", 1}, {"versions", 1},
 };
 
 typedef struct walk {
