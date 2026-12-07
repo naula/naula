@@ -14,7 +14,8 @@
 #include "naula/metadata.h"
 #include "naula/provider.h"
 #include "provider_gitea_hooks.h"
-#include "transport_hooks.h"
+#include "forge_hooks.h"
+#include "hooks.h"
 
 #ifndef NAULA_FORGEJO_FIXTURES
 #error "NAULA_FORGEJO_FIXTURES names test/fixtures/forgejo"
@@ -536,7 +537,7 @@ static void create_account_posts_the_username_and_needs_a_token(void) {
 
 int main(void) {
     naula_json_use_allocator();
-    naula_fetch_allow_plain_http(1);
+    download_allow_plain_http(1);
     repository_body = load("repository.json");
     account_role_reads_an_organisations_permissions_for_the_token_user();
     account_role_tells_a_missing_account_from_a_user_and_owns_his_own();

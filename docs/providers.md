@@ -21,9 +21,8 @@ lists by a relative address resolves against. naula names no asset itself: the c
   resolve is UNREACHABLE (`host_not_resolved`) and a timeout TIMED_OUT, as for every read.
 - **The token goes to the host the home names and nowhere else.** The asset's bytes are read from an address naula
   builds on that host, never from the `browser_download_url` an answer carries, and a redirect to another host is
-  followed without the token, as the transport does for every GET. On Linux and macOS that rests on libcurl 7.58 or
-  later, which drops a custom Authorization header when a redirect changes host; through an older libcurl a request
-  with a token is refused before it is sent, naming the version, and one without a token still goes.
+  followed without the token, as `intisy/download`, naula's transport, does for every GET: it follows redirects by
+  hand on both stacks and sends Authorization only to the scheme, host and port the url names.
 
 | Code | Meaning |
 |---|---|
@@ -45,13 +44,13 @@ live proof (plan task 20) is the first real write.
 
 - **Before any request**, a write refuses a missing token (`token_needed`) and a name or account that is not a
   plain name of at most 100 characters or that starts with `-` (`invalid_request`).
-- **A write is never redirected.** The transport follows redirects for GET only; any other method answers its 3xx as
+- **A write is never redirected.** download follows redirects for GET only; any other method answers its 3xx as
   a status, refused `redirected`, so a body and its token never reach an address the home does not name.
 - **A 404 on a write** is settled by looking the number up: gone is NOT_FOUND, still there is `not_permitted` (the
   token lacks admin rights), and on Gitea and Forgejo a repository renamed between the lookup and the write is
   `repository_changed`.
 - **A name the host refuses**: 409 on `create` or `rename` is `name_taken`; 422 is `refused_by_validation`, since
-  the transport keeps no body of a refused answer and a 422 can mean a taken name, a reserved one (Gitea) or another
+  download keeps no body of a refused answer and a 422 can mean a taken name, a reserved one (Gitea) or another
   validation failure.
 - **`create`** first asks whether the account is an org (`GET orgs/{account}`); if not, it creates under the token's
   user only when `GET user` answers that same login, and is refused `account_not_writable` otherwise, so a
@@ -258,7 +257,10 @@ supports no `NAULA_OP_` operation, since a domain has no number to look up.
   `host_not_resolved` with the network fix, and a timeout answers TIMED_OUT: neither says the domain is gone. Neither
   libcurl's `CURLE_COULDNT_RESOLVE_HOST` nor WinHTTP's 12007 tells an authoritative NXDOMAIN from an offline machine
   or a blocked resolver, and reading it as dead would let whoever answers one DNS query silence a home that disowns a
-  copy. The transport still marks the case in `naula_fetch_answer.host_unresolved`, which only picks the refusal code.
+  copy. download still marks the case in `download_answer.host_unresolved`, which only picks the refusal code.
+- A home whose host download refuses before sending (a byte past ASCII, or an address spelled as a number such as
+  `2130706433`, which a resolver reads as 127.0.0.1) answers UNREACHABLE, refused `unreachable` with download's detail,
+  and no request is sent.
 - A document for another id is refused `document_for_another_id`; one that is not an identity document is MALFORMED.
 
 ## Nothing local orders a re-registration

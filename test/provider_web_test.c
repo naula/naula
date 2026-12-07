@@ -11,7 +11,8 @@
 #include "naula/memory.h"
 #include "naula/provider.h"
 #include "provider_web_hooks.h"
-#include "transport_hooks.h"
+#include "forge_hooks.h"
+#include "hooks.h"
 #include "naula/json.h"
 
 #define HEX "dd92836cca7c292258635112ecfe1acb7b4f6ecd"
@@ -117,13 +118,13 @@ static void web_a_timeout_is_timed_out(void) {
     http_route routes[1] = {route(200, DOCUMENT)};
     routes[0].stall_milliseconds = 1500;
     http_fixture *server = serve(routes);
-    naula_fetch_use_deadline(300);
+    naula_forge_use_deadline(300);
     naula_refusal refusal = fresh_refusal();
     uint8_t *bytes = NULL;
     size_t length = 0;
     CHECK(read_document("naula.dev", HEX, &bytes, &length, &refusal) == NAULA_TIMED_OUT);
     CHECK(refusal.fix != NULL && bytes == NULL);
-    naula_fetch_use_deadline(0);
+    naula_forge_use_deadline(0);
     naula_memory_release(finish(server));
 }
 
@@ -136,6 +137,42 @@ static void web_a_domain_that_does_not_resolve_is_unreachable_never_not_found(vo
     check_text(refusal.code, "host_not_resolved", "unresolved domain");
     CHECK(refusal.fix != NULL && bytes == NULL);
     naula_web_use_root(NULL);
+}
+
+/** A body shorter than the length it declares is cut off, which says the host is unreachable, never that it was slow. */
+static void web_a_body_shorter_than_it_declares_is_cut_off(void) {
+    http_route routes[1] = {route(200, DOCUMENT)};
+    routes[0].declared_length = (long long)strlen(DOCUMENT) + 500;
+    http_fixture *server = serve(routes);
+    naula_refusal refusal = fresh_refusal();
+    uint8_t *bytes = NULL;
+    size_t length = 0;
+    CHECK(read_document("naula.dev", HEX, &bytes, &length, &refusal) == NAULA_UNREACHABLE);
+    check_text(refusal.code, "cut_off", "a body shorter than it declares");
+    CHECK(bytes == NULL);
+    naula_memory_release(finish(server));
+}
+
+/** A resolver reads 2130706433 as 127.0.0.1, so a home spelling a host that way could reach this machine unseen. */
+static void web_a_host_spelled_as_a_number_is_refused_unsent(void) {
+    http_route routes[1] = {route(200, DOCUMENT)};
+    http_fixture *server = http_fixture_start(routes, 1);
+    CHECK(server != NULL);
+    if (server == NULL) {
+        return;
+    }
+    char root[64];
+    snprintf(root, sizeof root, "http://2130706433:%u", (unsigned)http_fixture_port(server));
+    naula_web_use_root(root);
+    naula_refusal refusal = fresh_refusal();
+    uint8_t *bytes = NULL;
+    size_t length = 0;
+    CHECK(read_document("naula.dev", HEX, &bytes, &length, &refusal) == NAULA_UNREACHABLE);
+    check_text(refusal.code, "unreachable", "a host spelled as a number");
+    CHECK(bytes == NULL);
+    char *log = finish(server);
+    CHECK(log == NULL || strstr(log, "GET ") == NULL);
+    naula_memory_release(log);
 }
 
 static void web_refuses_a_domain_or_an_identity_it_cannot_address(void) {
@@ -202,13 +239,15 @@ static void the_web_provider_refuses_every_write(void) {
 
 int main(void) {
     naula_json_use_allocator();
-    naula_fetch_allow_plain_http(1);
+    download_allow_plain_http(1);
     web_reads_the_well_known_document();
     web_refuses_a_document_for_another_id();
     web_refuses_a_document_that_is_not_an_identity_document();
     web_a_missing_document_is_not_found_and_other_statuses_are_not();
     web_a_timeout_is_timed_out();
+    web_a_body_shorter_than_it_declares_is_cut_off();
     web_a_domain_that_does_not_resolve_is_unreachable_never_not_found();
+    web_a_host_spelled_as_a_number_is_refused_unsent();
     web_refuses_a_domain_or_an_identity_it_cannot_address();
     the_web_provider_supports_no_operation_and_refuses_each();
     the_web_provider_refuses_every_write();

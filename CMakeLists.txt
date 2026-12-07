@@ -21,32 +21,41 @@ function(naula_strict_warnings target)
     endif()
 endfunction()
 
+# download builds before anything is placed for naula itself, so a build from nothing fetches its pin into
+# siblings/download first (the setup-naula action of naula's workflows); a project that builds naula as a sibling
+# places it beside it.
+set(NAULA_DOWNLOAD_DIR "${CMAKE_SOURCE_DIR}/siblings/download" CACHE PATH "The download checkout naula builds on")
+if(NOT TARGET download)
+    if(NOT EXISTS "${NAULA_DOWNLOAD_DIR}/CMakeLists.txt")
+        message(FATAL_ERROR "download is missing at ${NAULA_DOWNLOAD_DIR}: check out download there at the commit repo.json pins, or set NAULA_DOWNLOAD_DIR")
+    endif()
+    set(DOWNLOAD_TESTS OFF)
+    set(DOWNLOAD_TEST_HOOKS_LIBRARY ON)
+    add_subdirectory(${NAULA_DOWNLOAD_DIR} ${CMAKE_BINARY_DIR}/download EXCLUDE_FROM_ALL)
+endif()
+
 add_library(naula_cjson STATIC vendor/cjson/cJSON.c)
 target_include_directories(naula_cjson PUBLIC vendor/cjson)
 target_compile_definitions(naula_cjson PUBLIC CJSON_HIDE_SYMBOLS)
 set_target_properties(naula_cjson PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
 
 if(WIN32)
-    set(naula_transport_platform_source src/transport_windows.c)
     set(naula_cache_platform_source src/cache_file_windows.c src/wide_path_windows.c)
     set(naula_disk_platform_sources src/disk_windows.c src/link_windows.c)
-    set(naula_transport_libraries Winhttp Shlwapi)
+    set(naula_platform_libraries)
 else()
-    find_package(Threads REQUIRED)
-    set(naula_transport_platform_source src/transport_curl.c)
     set(naula_cache_platform_source src/cache_file_posix.c)
     set(naula_disk_platform_sources src/disk_posix.c src/link_posix.c)
-    set(naula_transport_libraries ${CMAKE_DL_LIBS} Threads::Threads m)
+    set(naula_platform_libraries m)
 endif()
-set(naula_sources src/status.c src/id.c src/sha256.c src/home.c src/provider_registry.c src/provider_rehearsal.c src/provider_memo.c src/forge_common.c src/forge_write.c src/forge_create.c src/provider_github.c src/provider_github_write.c src/provider_github_account.c src/provider_gitea.c src/provider_gitea_write.c src/provider_gitea_account.c src/provider_web.c src/json.c src/json_grammar.c src/metadata.c src/repo_file.c src/repo_file_common.c src/repo_file_org.c src/repo_file_write.c src/repo_file_format_one.c src/repo_file_rules.c src/repo_file_naming.c src/org/org_chain.c src/org/placement.c src/windows_name.c src/transport.c src/transport_sink.c ${naula_transport_platform_source} src/session.c src/history_provider.c src/custody_homes.c src/custody.c src/custody_walk.c src/custody_contest.c src/resolve.c src/cache.c ${naula_cache_platform_source} src/layout_path.c src/layout_tree.c src/layout_place.c src/layout_plan.c src/layout_apply.c src/journal.c src/link_record.c src/memory_bank.c src/root_file.c src/root_lock.c ${naula_disk_platform_sources})
+set(naula_sources src/status.c src/id.c src/home.c src/provider_registry.c src/provider_rehearsal.c src/provider_memo.c src/forge_common.c src/forge_write.c src/forge_create.c src/provider_github.c src/provider_github_write.c src/provider_github_account.c src/provider_gitea.c src/provider_gitea_write.c src/provider_gitea_account.c src/provider_web.c src/json.c src/json_grammar.c src/metadata.c src/repo_file.c src/repo_file_common.c src/repo_file_org.c src/repo_file_write.c src/repo_file_format_one.c src/repo_file_rules.c src/repo_file_naming.c src/org/org_chain.c src/org/placement.c src/windows_name.c src/session.c src/history_provider.c src/custody_homes.c src/custody.c src/custody_walk.c src/custody_contest.c src/resolve.c src/cache.c ${naula_cache_platform_source} src/layout_path.c src/layout_tree.c src/layout_place.c src/layout_plan.c src/layout_apply.c src/journal.c src/link_record.c src/memory_bank.c src/root_file.c src/root_lock.c ${naula_disk_platform_sources})
 
 add_library(naula STATIC ${naula_sources})
 target_include_directories(naula PUBLIC include)
-target_link_libraries(naula PUBLIC naula_cjson ${naula_transport_libraries})
+target_link_libraries(naula PUBLIC naula_cjson download ${naula_platform_libraries})
 set_target_properties(naula PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
 naula_strict_warnings(naula)
 
-# The same sources with the loopback and plain http hooks compiled in; only a test links it.
 # The git-driving half: linked by the command line and the helper, never by naula.
 if(WIN32)
     set(naula_run_platform_source src/run_windows.c)
@@ -99,7 +108,7 @@ endif()
 add_library(naula_test_hooks STATIC EXCLUDE_FROM_ALL ${naula_sources})
 target_include_directories(naula_test_hooks PUBLIC include src)
 target_compile_definitions(naula_test_hooks PRIVATE NAULA_TEST_HOOKS)
-target_link_libraries(naula_test_hooks PUBLIC naula_cjson ${naula_transport_libraries})
+target_link_libraries(naula_test_hooks PUBLIC naula_cjson download_test_hooks ${naula_platform_libraries})
 set_target_properties(naula_test_hooks PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
 naula_strict_warnings(naula_test_hooks)
 

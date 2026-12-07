@@ -3,9 +3,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "download/sha256.h"
 #include "fake_forge.h"
 #include "naula/memory.h"
-#include "naula/sha256.h"
 
 #define FAKE_REPO_LIMIT 128
 #define FAKE_COMMIT_LIMIT 256
@@ -104,11 +104,11 @@ const char *fake_root(void) {
 }
 
 static void id_of(const char *label, char id[65], int wide) {
-    naula_sha256 hash;
-    char hex[NAULA_SHA256_HEX_SIZE];
-    naula_sha256_start(&hash);
-    naula_sha256_add(&hash, (const uint8_t *)label, strlen(label));
-    naula_sha256_hex(&hash, hex);
+    download_sha256 hash;
+    char hex[DOWNLOAD_SHA256_HEX_SIZE];
+    download_sha256_start(&hash);
+    download_sha256_add(&hash, (const uint8_t *)label, strlen(label));
+    download_sha256_hex(&hash, hex);
     snprintf(id, 65, "%.*s", wide ? 64 : 40, hex);
 }
 

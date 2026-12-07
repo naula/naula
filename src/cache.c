@@ -6,10 +6,10 @@
 
 #include "cJSON.h"
 #include "cache_internal.h"
+#include "download/sha256.h"
 #include "forge_common.h"
 #include "naula/json.h"
 #include "naula/memory.h"
-#include "naula/sha256.h"
 
 #define CACHE_TEXT_LIMIT 255u
 #define CACHE_AT_TEXT_LIMIT 2048u
@@ -116,15 +116,15 @@ naula_status naula_cache_normal_at(const naula_place *places, size_t count, char
 }
 
 static void hash_texts(char *const *texts, size_t count, char anchor[NAULA_CACHE_ANCHOR_SIZE]) {
-    naula_sha256 hash;
-    naula_sha256_start(&hash);
+    download_sha256 hash;
+    download_sha256_start(&hash);
     for (size_t index = 0; index < count; index++) {
         if (index > 0) {
-            naula_sha256_add(&hash, (const uint8_t *)"\n", 1);
+            download_sha256_add(&hash, (const uint8_t *)"\n", 1);
         }
-        naula_sha256_add(&hash, (const uint8_t *)texts[index], strlen(texts[index]));
+        download_sha256_add(&hash, (const uint8_t *)texts[index], strlen(texts[index]));
     }
-    naula_sha256_hex(&hash, anchor);
+    download_sha256_hex(&hash, anchor);
 }
 
 naula_status naula_cache_anchor(const naula_place *places, size_t count, char anchor[NAULA_CACHE_ANCHOR_SIZE]) {

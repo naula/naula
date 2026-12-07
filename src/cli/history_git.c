@@ -4,9 +4,9 @@
 
 #include "cli.h"
 #include "disk.h"
+#include "download/sha256.h"
 #include "naula/git.h"
 #include "naula/memory.h"
-#include "naula/sha256.h"
 #include "repo_file_internal.h"
 
 #define FETCHED_LIMIT 256
@@ -98,11 +98,11 @@ naula_status cli_history_lookup(cli_history *history, const naula_place *place, 
 }
 
 static void space_of(const char *url, char space[SPACE_SIZE]) {
-    naula_sha256 hash;
-    char hex[NAULA_SHA256_HEX_SIZE];
-    naula_sha256_start(&hash);
-    naula_sha256_add(&hash, (const uint8_t *)url, strlen(url));
-    naula_sha256_hex(&hash, hex);
+    download_sha256 hash;
+    char hex[DOWNLOAD_SHA256_HEX_SIZE];
+    download_sha256_start(&hash);
+    download_sha256_add(&hash, (const uint8_t *)url, strlen(url));
+    download_sha256_hex(&hash, hex);
     memcpy(space, hex, SPACE_SIZE - 1);
     space[SPACE_SIZE - 1] = '\0';
 }

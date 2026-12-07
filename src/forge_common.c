@@ -9,9 +9,9 @@
 #include <string.h>
 #include <time.h>
 
+#include "download/fetch.h"
 #include "naula/json.h"
 #include "naula/memory.h"
-#include "naula/transport.h"
 #include "shape.h"
 
 #define URL_SIZE 2048
@@ -141,16 +141,67 @@ naula_status naula_forge_refuse_unsupported(const forge_flavor *flavor, naula_re
     return NAULA_REFUSED;
 }
 
+/** The response headers naula reads by name, in the order forge_rate_limit_of takes them. */
+static const char *const rate_limit_header_names[] = {"X-RateLimit-Remaining", "X-RateLimit-Reset", "Retry-After",
+                                                      NULL};
+
+/**
+ * What an answer said of the caller's request budget: `remaining`, `reset` (seconds since 1970, UTC) and
+ * `retry_after` (seconds), each -1 for a header the answer did not send or that is no whole number.
+ */
+typedef struct forge_rate_limit {
+    int64_t remaining;
+    int64_t reset;
+    int64_t retry_after;
+} forge_rate_limit;
+
+static int64_t whole_number(const char *value) {
+    if (value == NULL) {
+        return -1;
+    }
+    size_t length = strlen(value);
+    while (length > 0 && (value[0] == ' ' || value[0] == '\t')) {
+        value++;
+        length--;
+    }
+    while (length > 0 && (value[length - 1] == ' ' || value[length - 1] == '\t')) {
+        length--;
+    }
+    if (length == 0 || length > 18) {
+        return -1;
+    }
+    int64_t number = 0;
+    for (size_t index = 0; index < length; index++) {
+        if (value[index] < '0' || value[index] > '9') {
+            return -1;
+        }
+        number = number * 10 + (value[index] - '0');
+    }
+    return number;
+}
+
+static const char *header_value(const download_answer *answer, size_t index) {
+    return answer->header_values != NULL && index < answer->header_count ? answer->header_values[index] : NULL;
+}
+
+static forge_rate_limit forge_rate_limit_of(const download_answer *answer) {
+    forge_rate_limit limit;
+    limit.remaining = whole_number(header_value(answer, 0));
+    limit.reset = whole_number(header_value(answer, 1));
+    limit.retry_after = whole_number(header_value(answer, 2));
+    return limit;
+}
+
 /** Whether the answer's headers say the caller's request budget is spent, or ask it to wait before asking again. */
-static int budget_is_spent(const naula_fetch_answer *answer) {
-    return answer->rate_remaining == 0 || answer->retry_after >= 0;
+static int budget_is_spent(const forge_rate_limit *limit) {
+    return limit->remaining == 0 || limit->retry_after >= 0;
 }
 
 /** When the budget is back: `reset` as a UTC time, else `retry_after` seconds from now, else unknown. */
-static void describe_reset(const naula_fetch_answer *answer, char *out, size_t capacity) {
-    time_t reset = answer->rate_reset >= 0 ? (time_t)answer->rate_reset : (time_t)-1;
-    if (reset == (time_t)-1 && answer->retry_after >= 0) {
-        reset = time(NULL) + (time_t)answer->retry_after;
+static void describe_reset(const forge_rate_limit *limit, char *out, size_t capacity) {
+    time_t reset = limit->reset >= 0 ? (time_t)limit->reset : (time_t)-1;
+    if (reset == (time_t)-1 && limit->retry_after >= 0) {
+        reset = time(NULL) + (time_t)limit->retry_after;
     }
     struct tm parts;
 #if defined(_WIN32)
@@ -163,17 +214,18 @@ static void describe_reset(const naula_fetch_answer *answer, char *out, size_t c
     }
 }
 
-static naula_status refuse_rate_limited(const forge_flavor *flavor, const naula_fetch_answer *answer, const char *url,
+static naula_status refuse_rate_limited(const forge_flavor *flavor, const forge_rate_limit *limit, const char *url,
                                         naula_refusal *refusal) {
     char reset[64];
-    describe_reset(answer, reset, sizeof reset);
+    describe_reset(limit, reset, sizeof reset);
     naula_refuse(refusal, "rate_limited", "wait for the host's rate limit to reset, then try again",
                  "%s is rate limiting this caller at %s; its request budget resets %s", flavor->label, url, reset);
     return NAULA_REFUSED;
 }
 
-static naula_status refuse_answer(const forge_flavor *flavor, const naula_fetch_answer *answer, const char *url,
+static naula_status refuse_answer(const forge_flavor *flavor, const download_answer *answer, const char *url,
                                   naula_refusal *refusal) {
+    forge_rate_limit limit = forge_rate_limit_of(answer);
     if (answer->status >= 300 && answer->status <= 399) {
         naula_refuse(refusal, "redirected",
                      "check that the home names the repository's current host; naula never repeats a write elsewhere",
@@ -196,10 +248,10 @@ static naula_status refuse_answer(const forge_flavor *flavor, const naula_fetch_
                      flavor->label, url);
         return NAULA_REFUSED;
     }
-    if (answer->status == 429 || (answer->status == 403 && budget_is_spent(answer))) {
-        return refuse_rate_limited(flavor, answer, url, refusal);
+    if (answer->status == 429 || (answer->status == 403 && budget_is_spent(&limit))) {
+        return refuse_rate_limited(flavor, &limit, url, refusal);
     }
-    if (answer->status == 403 && answer->rate_remaining > 0) {
+    if (answer->status == 403 && limit.remaining > 0) {
         naula_refuse(refusal, "forbidden", "give a token that reaches the repository",
                      "%s refused this caller at %s, with request budget to spare", flavor->label, url);
         return NAULA_REFUSED;
@@ -215,29 +267,29 @@ static naula_status refuse_answer(const forge_flavor *flavor, const naula_fetch_
     return NAULA_REFUSED;
 }
 
-static naula_status settle_answer(const forge_flavor *flavor, const naula_fetch_answer *answer, const char *url,
+static naula_status settle_answer(const forge_flavor *flavor, const download_answer *answer, const char *url,
                                   naula_refusal *refusal) {
     switch (answer->outcome) {
-    case NAULA_FETCH_RECEIVED:
+    case DOWNLOAD_RECEIVED:
         return NAULA_OK;
-    case NAULA_FETCH_STATUS:
+    case DOWNLOAD_STATUS:
         return refuse_answer(flavor, answer, url, refusal);
-    case NAULA_FETCH_CUT_OFF:
-        if (answer->declared == 0) {
-            naula_refuse(refusal, "timed_out", answer->fix != NULL ? answer->fix : NAULA_FETCH_NETWORK_FIX, "%s",
+    case DOWNLOAD_CUT_OFF:
+        if (answer->cut != DOWNLOAD_CUT_SHORT) {
+            naula_refuse(refusal, "timed_out", answer->fix != NULL ? answer->fix : DOWNLOAD_NETWORK_FIX, "%s",
                          answer->detail);
             return NAULA_TIMED_OUT;
         }
-        naula_refuse(refusal, "cut_off", NAULA_FETCH_NETWORK_FIX, "%s ended before its whole answer arrived", url);
+        naula_refuse(refusal, "cut_off", DOWNLOAD_NETWORK_FIX, "%s ended before its whole answer arrived", url);
         return NAULA_UNREACHABLE;
-    case NAULA_FETCH_STOPPED_BY_SINK:
+    case DOWNLOAD_TOO_LARGE:
         naula_refuse(refusal, "answer_too_large", flavor->host_fix, "%s answered more than is read", url);
         return NAULA_REFUSED;
-    case NAULA_FETCH_OUT_OF_MEMORY:
+    case DOWNLOAD_OUT_OF_MEMORY:
         return NAULA_OUT_OF_MEMORY;
     default:
         naula_refuse(refusal, answer->host_unresolved ? "host_not_resolved" : "unreachable",
-                     answer->fix != NULL ? answer->fix : NAULA_FETCH_NETWORK_FIX, "%s", answer->detail);
+                     answer->fix != NULL ? answer->fix : DOWNLOAD_NETWORK_FIX, "%s", answer->detail);
         return NAULA_UNREACHABLE;
     }
 }
@@ -248,20 +300,60 @@ typedef struct forge_request {
     const char *body;
 } forge_request;
 
-static naula_fetch_request fetch_request_of(const forge_flavor *flavor, const forge_request *sent,
-                                            const char *authorization) {
-    naula_fetch_request request;
+#if defined(NAULA_TEST_HOOKS)
+#include "forge_hooks.h"
+
+static unsigned deadline_override_milliseconds;
+
+void naula_forge_use_deadline(unsigned milliseconds) {
+    deadline_override_milliseconds = milliseconds;
+}
+
+static unsigned deadline_milliseconds(void) {
+    return deadline_override_milliseconds != 0 ? deadline_override_milliseconds : DEADLINE_MILLISECONDS;
+}
+#else
+static unsigned deadline_milliseconds(void) {
+    return DEADLINE_MILLISECONDS;
+}
+#endif
+
+static download_request download_request_of(const forge_flavor *flavor, const forge_request *sent,
+                                            const char *authorization, size_t capacity) {
+    download_request request;
     memset(&request, 0, sizeof request);
     request.size = sizeof request;
     request.url = sent->url;
-    request.deadline_milliseconds = DEADLINE_MILLISECONDS;
-    request.authorization = authorization;
-    request.extra_headers = flavor->request_headers;
     request.method = sent->method;
     request.body = (const uint8_t *)sent->body;
     request.body_length = sent->body == NULL ? 0 : strlen(sent->body);
     request.content_type = sent->body == NULL ? NULL : JSON_CONTENT_TYPE;
+    request.header_lines = flavor->request_headers;
+    request.authorization = authorization;
+    request.deadline_milliseconds = deadline_milliseconds();
+    request.limited = 1;
+    request.byte_limit = capacity;
+    request.response_header_names = rate_limit_header_names;
     return request;
+}
+
+/** naula's own copy of what the answer carries, so its reply is released with naula's allocator like every other. */
+static naula_status keep_reply(download_answer *answer, forge_reply *reply) {
+    size_t length = (size_t)answer->bytes;
+    reply->body = naula_memory_allocate(length == 0 ? 1 : length);
+    reply->etag = answer->etag == NULL ? NULL : naula_memory_allocate(strlen(answer->etag) + 1);
+    if (reply->body == NULL || (answer->etag != NULL && reply->etag == NULL)) {
+        naula_forge_reply_release(reply);
+        return NAULA_OUT_OF_MEMORY;
+    }
+    if (length > 0) {
+        memcpy(reply->body, answer->body, length);
+    }
+    reply->length = length;
+    if (answer->etag != NULL) {
+        memcpy(reply->etag, answer->etag, strlen(answer->etag) + 1);
+    }
+    return NAULA_OK;
 }
 
 static naula_status fetch_with_authorization(const forge_flavor *flavor, const forge_request *sent, const char *token,
@@ -270,28 +362,19 @@ static naula_status fetch_with_authorization(const forge_flavor *flavor, const f
     if (token != NULL) {
         snprintf(authorization, sizeof authorization, "token %s", token);
     }
-    reply->body = naula_memory_allocate(capacity);
-    if (reply->body == NULL) {
-        naula_overwrite(authorization, sizeof authorization);
-        return NAULA_OUT_OF_MEMORY;
-    }
-    naula_fetch_sink sink;
-    naula_fetch_sink_start_memory(&sink, reply->body, capacity);
-    naula_fetch_answer answer;
+    download_answer answer;
     memset(&answer, 0, sizeof answer);
     answer.size = sizeof answer;
-    naula_fetch_request request = fetch_request_of(flavor, sent, token == NULL ? NULL : authorization);
-    naula_fetch_send_into_memory(&request, &sink, &answer);
+    download_request request = download_request_of(flavor, sent, token == NULL ? NULL : authorization, capacity);
+    download_fetch_into_memory(&request, &answer);
     naula_overwrite(authorization, sizeof authorization);
     naula_status status = settle_answer(flavor, &answer, sent->url, refusal);
-    reply->length = (size_t)sink.bytes;
-    reply->etag = answer.etag;
-    answer.etag = NULL;
-    naula_memory_release(answer.last_modified);
-    if (status != NAULA_OK) {
-        naula_forge_reply_release(reply);
-        reply->status = answer.outcome == NAULA_FETCH_STATUS ? answer.status : 0;
+    if (status == NAULA_OK) {
+        status = keep_reply(&answer, reply);
+    } else {
+        reply->status = answer.outcome == DOWNLOAD_STATUS ? answer.status : 0;
     }
+    download_answer_release(&answer);
     return status;
 }
 
