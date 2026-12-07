@@ -14,9 +14,9 @@
 #include "check.h"
 #include "cli_fixture.h"
 #include "disk.h"
+#include "download/sha256.h"
 #include "naula/json.h"
 #include "naula/memory.h"
-#include "naula/sha256.h"
 #include "naula/run.h"
 
 #if !defined(NAULA_FAKE_GIT_FOLDER) || !defined(NAULA_REAL_GIT)
@@ -360,11 +360,11 @@ static void push_never_follows_a_home_only_the_checkout_names(void) {
 
 /** Removes the record the case's cache keeps for `hex` under the `at` that `at_text` writes alone. */
 static void forget_record(const char *hex, const char *at_text) {
-    naula_sha256 hash;
-    char anchor[NAULA_SHA256_HEX_SIZE];
-    naula_sha256_start(&hash);
-    naula_sha256_add(&hash, (const uint8_t *)at_text, strlen(at_text));
-    naula_sha256_hex(&hash, anchor);
+    download_sha256 hash;
+    char anchor[DOWNLOAD_SHA256_HEX_SIZE];
+    download_sha256_start(&hash);
+    download_sha256_add(&hash, (const uint8_t *)at_text, strlen(at_text));
+    download_sha256_hex(&hash, anchor);
     char record[1300];
     snprintf(record, sizeof record, "%s/cache/identities/%s-%s.json", here.folder, hex, anchor);
     CHECK(exists(record));

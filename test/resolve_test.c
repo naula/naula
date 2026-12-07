@@ -28,7 +28,8 @@
 #include "naula/session.h"
 #include "provider_github_hooks.h"
 #include "provider_web_hooks.h"
-#include "transport_hooks.h"
+#include "forge_hooks.h"
+#include "hooks.h"
 
 #define X256 "5e3d9c4b2a1f0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b4a3f2e1d0c9b8a7f6e5d"
 #define SSH_URL "ssh://git@example.org/alpha/lib.git"
@@ -1804,7 +1805,7 @@ static void first_contact_weighs_the_root_a_history_answers(void) {
 
 int main(void) {
     naula_json_use_allocator();
-    naula_fetch_allow_plain_http(1);
+    download_allow_plain_http(1);
     CHECK(naula_providers_open(&registry) == NAULA_OK);
     CHECK(naula_providers_register(registry, fake_forge_provider(), NULL) == NAULA_OK);
     admits_a_single_home_from_at();

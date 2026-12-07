@@ -12,7 +12,9 @@
 #include "naula/memory.h"
 #include "naula/provider.h"
 #include "provider_gitea_hooks.h"
-#include "transport_hooks.h"
+#include "forge_hooks.h"
+#include "hooks.h"
+#include "memory_testing.h"
 #include "naula/json.h"
 
 #ifndef NAULA_FORGEJO_FIXTURES
@@ -198,12 +200,12 @@ static void a_timeout_is_timed_out_not_not_found(void) {
     http_route routes[1] = {route(REPOSITORY_ROUTE, 200, body)};
     routes[0].stall_milliseconds = 1500;
     http_fixture *server = serve(routes, 1);
-    naula_fetch_use_deadline(300);
+    naula_forge_use_deadline(300);
     naula_repository repository = fresh_repository();
     naula_refusal refusal = fresh_refusal();
     CHECK(lookup(NUMBER, NULL, &repository, &refusal) == NAULA_TIMED_OUT);
     CHECK(refusal.fix != NULL);
-    naula_fetch_use_deadline(0);
+    naula_forge_use_deadline(0);
     naula_memory_release(finish(server));
     naula_memory_release(body);
 }
@@ -603,6 +605,46 @@ static void release_index_reads_by_the_looked_up_names_after_the_version(void) {
     naula_memory_release(body);
 }
 
+/**
+ * Every allocation a release index read makes fails cleanly, the copies of each answer's body and etag among them: the
+ * read answers out of memory, hands back nothing and leaves no block behind, though its caller releases a reply only
+ * once the fetch succeeded.
+ */
+static void release_index_out_of_memory_at_any_allocation_leaves_nothing(void) {
+    char *body = load("repository.json");
+    char *release = load("release.json");
+    http_route routes[4] = {route(REPOSITORY_ROUTE, 200, body), route(VERSION_ROUTE, 200, CODEBERG_VERSION),
+                            route(RELEASE_LATEST_ROUTE, 200, release), route(ATTACHMENT_ROUTE, 200, INDEX_BYTES)};
+    for (size_t at = 0; at < 4; at++) {
+        routes[at].etag = "W/one";
+    }
+    http_fixture *server = serve(routes, 4);
+    naula_release_index index = fresh_index();
+    naula_refusal refusal = fresh_refusal();
+    naula_memory_fail_at(0);
+    CHECK(release_index(NULL, INDEX_ASSET, &index, &refusal) == NAULA_OK);
+    naula_release_index_release(&index);
+    uint64_t attempts = naula_memory_attempts();
+    CHECK(attempts > 0);
+    for (uint64_t attempt = 1; attempt <= attempts; attempt++) {
+        uint64_t live = naula_memory_live_blocks();
+        index = fresh_index();
+        naula_memory_fail_at(attempt);
+        naula_status status = release_index(NULL, INDEX_ASSET, &index, &refusal);
+        naula_memory_fail_at(0);
+        if (status != NAULA_OUT_OF_MEMORY || index.bytes != NULL || naula_memory_live_blocks() != live) {
+            fprintf(stderr, "a release index read failing allocation %llu answered %d and left %lld blocks\n",
+                    (unsigned long long)attempt, (int)status,
+                    (long long)naula_memory_live_blocks() - (long long)live);
+            check_failures++;
+        }
+        naula_release_index_release(&index);
+    }
+    naula_memory_release(finish(server));
+    naula_memory_release(release);
+    naula_memory_release(body);
+}
+
 static void release_index_reads_the_attachment_from_the_web_root_beside_the_api(void) {
     char *body = load("repository.json");
     char *release = load("release.json");
@@ -808,7 +850,7 @@ static void forgejo_answers_from_its_own_word_and_the_registry_holds_every_built
 
 int main(void) {
     naula_json_use_allocator();
-    naula_fetch_allow_plain_http(1);
+    download_allow_plain_http(1);
     lookup_reads_a_repository_with_its_etag();
     a_lookup_without_a_token_names_the_fix();
     a_lookup_that_names_no_host_is_refused_with_the_fix();
@@ -835,6 +877,7 @@ int main(void) {
     list_repos_falls_back_to_a_user_and_answers_not_found_for_neither();
     describe_names_the_supported_operations();
     release_index_reads_by_the_looked_up_names_after_the_version();
+    release_index_out_of_memory_at_any_allocation_leaves_nothing();
     release_index_reads_the_attachment_from_the_web_root_beside_the_api();
     release_index_reads_a_tagged_release_and_refuses_an_old_host();
     release_index_refuses_a_missing_release_or_asset_of_a_live_repository();

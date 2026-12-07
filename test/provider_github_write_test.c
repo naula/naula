@@ -16,7 +16,8 @@
 #include "naula/metadata.h"
 #include "naula/provider.h"
 #include "provider_github_hooks.h"
-#include "transport_hooks.h"
+#include "forge_hooks.h"
+#include "hooks.h"
 
 #define NUMBER 1296269u
 #define TOKEN_TEXT "not-a-real-token"
@@ -546,7 +547,7 @@ static void account_role_reads_the_token_users_membership(void) {
 
 int main(void) {
     naula_json_use_allocator();
-    naula_fetch_allow_plain_http(1);
+    download_allow_plain_http(1);
     account_role_reads_the_token_users_membership();
     rename_patches_the_name_keeping_the_number();
     a_409_on_rename_is_the_name_taken_and_a_422_is_refused_by_validation();

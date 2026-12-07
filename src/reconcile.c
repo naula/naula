@@ -6,11 +6,11 @@
 
 #include "cJSON.h"
 #include "disk.h"
+#include "download/sha256.h"
 #include "naula/git.h"
 #include "naula/json.h"
 #include "naula/memory.h"
 #include "naula/reconcile.h"
-#include "naula/sha256.h"
 #include "naula/repo_file.h"
 #include "resolve_internal.h"
 #include "shape.h"
@@ -692,16 +692,16 @@ static naula_status name_the_hints(reconciler *subject) {
     }
     if (status == NAULA_OK) {
         qsort(entries, count, sizeof *entries, by_text);
-        naula_sha256 hash;
-        char key[NAULA_SHA256_HEX_SIZE];
-        naula_sha256_start(&hash);
+        download_sha256 hash;
+        char key[DOWNLOAD_SHA256_HEX_SIZE];
+        download_sha256_start(&hash);
         for (size_t index = 0; index < count; index++) {
             if (index > 0) {
-                naula_sha256_add(&hash, (const uint8_t *)"\n", 1);
+                download_sha256_add(&hash, (const uint8_t *)"\n", 1);
             }
-            naula_sha256_add(&hash, (const uint8_t *)entries[index], strlen(entries[index]));
+            download_sha256_add(&hash, (const uint8_t *)entries[index], strlen(entries[index]));
         }
-        naula_sha256_hex(&hash, key);
+        download_sha256_hex(&hash, key);
         snprintf(subject->hint_name, sizeof subject->hint_name, "%s-%s", subject->commit, key);
     }
     for (size_t index = 0; index < count; index++) {
