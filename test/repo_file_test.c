@@ -352,7 +352,7 @@ static void refused_fixtures_name_the_member(void) {
 
 #define FILE_HEAD "{ \"format\": 2, \"name\": \"a\", \"importName\": \"a\", "
 #define GITHUB_HOME "\"homes\": [ { \"provider\": \"github\", \"account\": \"intisy\" } ]"
-#define HEX40 "0d62d7fd7ac5127a0ad5613bd9fa3643acb3cb39"
+#define HEX40 "32866ac44fbf250f2509e42687d61db489e9da8e"
 #define GIT_ID "\"git:" HEX40 "\""
 
 static void expect_text_refused(const char *text, const char *member, const char *label) {
@@ -858,7 +858,7 @@ static void format_one_reads_paths_and_github_ids(void) {
     check_text(file.dependencies[0].reference.id, "github:1427561829", "first id");
     CHECK(file.dependencies[0].reference.at[0].number == 1427561829u);
     check_text(file.dependencies[3].path, "siblings/typescript/siblings/conformance", "fourth path");
-    check_text(file.dependencies[12].commit, "0d0ef67e66de32b40ef9c7851dcd8652e93af808", "last commit");
+    check_text(file.dependencies[12].commit, "56c4a516ff1efb3ff2802f1122a14c52eb7458cf", "last commit");
     char *json = NULL;
     size_t length = 0;
     CHECK(naula_repo_file_write(&file, &json, &length) == NAULA_MALFORMED && json == NULL);
