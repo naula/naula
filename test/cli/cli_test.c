@@ -2412,6 +2412,52 @@ static void sync_fails_for_a_missing_repo_its_account_does_not_confirm_gone(void
     expect_path(root, checkout, 0, "the checkout is kept");
 }
 
+static void make_alpha_placed_by_transfer(char *root);
+
+static void remove_folder(const char *path) {
+    const char *remove[] = {NAULA_CMAKE, "-E", "remove_directory", path, NULL};
+    naula_run_result result;
+    if (run_in(NULL, remove, NULL, &result)) {
+        naula_run_result_release(&result);
+    }
+}
+
+/** The tool's checkout replaced by a plain clone made before naula: no naula remote, no naula-at, no home hints. */
+static void place_a_pre_naula_checkout_of_the_tool(const char *root) {
+    char tool[1024];
+    char tool_root[65];
+    char checkout[128];
+    char path[1200];
+    char url[1100];
+    char hints[1100];
+    path_in(tool, "alpha-tool");
+    root_commit(tool, tool_root);
+    checkout_of(tool_root, checkout, NULL);
+    snprintf(path, sizeof path, "%s/%s", root, checkout);
+    snprintf(hints, sizeof hints, "%s/cache/homes", here.folder);
+    remove_folder(path);
+    remove_folder(hints);
+    forge_url("alpha-tool", url);
+    git(NULL, "clone", "--quiet", url, path, NULL);
+}
+
+/**
+ * An adopted file states no homes where its org's placements derive them (spec 8.2.1), so a checkout cloned before
+ * naula finds its serving home under an account the root's held orgs hold, and under no other.
+ */
+static void sync_finds_the_serving_home_of_a_pre_naula_checkout_whose_file_states_no_homes(void) {
+    start_case();
+    char root[1024];
+    make_alpha_placed_by_transfer(root);
+    place_a_pre_naula_checkout_of_the_tool(root);
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync of a pre-naula checkout");
+    expect_output("no-home-found", 0, "the held account serving the tool is found");
+    snprintf(served(102)->account, sizeof served(102)->account, "%s", "gamma");
+    place_a_pre_naula_checkout_of_the_tool(root);
+    expect_exit(naula("sync", "--root", root, NULL), 1, "the tool served only by an account no org of the root holds");
+    expect_output("no-home-found", 1, "an account the root does not hold never serves");
+}
+
 /** `app` of alpha, mirrored as a bare clone in account `mirror`, laid out in a root that holds alpha. */
 static void make_app_with_mirror(char *root) {
     make_alpha_docs(NULL);
@@ -8342,6 +8388,8 @@ static const test_entry tests[] = {
     {"sync_keeps_the_checkout_of_a_deleted_repo_and_passes", sync_keeps_the_checkout_of_a_deleted_repo_and_passes},
     {"sync_fails_for_a_missing_repo_its_account_does_not_confirm_gone",
      sync_fails_for_a_missing_repo_its_account_does_not_confirm_gone},
+    {"sync_finds_the_serving_home_of_a_pre_naula_checkout_whose_file_states_no_homes",
+     sync_finds_the_serving_home_of_a_pre_naula_checkout_whose_file_states_no_homes},
     {"new_makes_a_private_repo_in_a_public_org_and_nothing_widens", new_makes_a_private_repo_in_a_public_org_and_nothing_widens},
 };
 

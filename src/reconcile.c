@@ -837,12 +837,40 @@ static naula_status try_at_serving(reconciler *subject, const naula_repo_file *l
     return status;
 }
 
+static int states_provider_homes(const naula_repo_file *file) {
+    for (size_t index = 0; index < file->home_count; index++) {
+        if (file->homes[index].kind == NAULA_HOME_PROVIDER) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/**
+ * The repo under each account the root's held orgs hold, found by the file's name or a name its history gave it and
+ * taken once it holds the id: the homes of a file that states none derive from the account serving it (spec 8.2.1), so
+ * they cannot find it.
+ */
+static naula_status try_held_serving(reconciler *subject, int *located, naula_refusal *refusal) {
+    *located = 0;
+    const naula_reconcile_options *options = subject->options;
+    naula_status status = NAULA_OK;
+    for (size_t index = 0; options != NULL && status == NAULA_OK && !*located && index < options->held_account_count;
+         index++) {
+        const naula_home *held = &options->held_accounts[index];
+        if (held->kind == NAULA_HOME_PROVIDER) {
+            status = try_serving(subject, held->provider, held->host, held->account, located, refusal);
+        }
+    }
+    return status;
+}
+
 /**
  * The first home of the local file found holding this repo, else a place of the checkout's own `naula-at`, else a
- * hinted home of an account the checkout's history
- * listed and a run may write to, since a checkout not pulled since a transfer still names the old account. A hint for
- * any other account is never a serving home (`serving-unproven`): the file it serves would steer every write, and an
- * account the history listed once and dropped since proves nothing on its own.
+ * hinted home of an account the checkout's history listed and a run may write to, since a checkout not pulled since a
+ * transfer still names the old account, else, for a file that states no homes, the repo under a held account. A hint
+ * for any other account is never a serving home (`serving-unproven`): the file it serves would steer every write, and
+ * an account the history listed once and dropped since proves nothing on its own.
  */
 static naula_status find_serving(reconciler *subject, const naula_repo_file *local, naula_refusal *refusal) {
     int located = 0;
@@ -865,6 +893,9 @@ static naula_status find_serving(reconciler *subject, const naula_repo_file *loc
         } else {
             unproven++;
         }
+    }
+    if (status == NAULA_OK && !located && !states_provider_homes(local)) {
+        status = try_held_serving(subject, &located, refusal);
     }
     if (status == NAULA_OK && !located && unproven > 0) {
         naula_refuse(refusal, "serving-unproven", "pull the working branch into the checkout, then run again",

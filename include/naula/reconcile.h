@@ -24,7 +24,9 @@ struct naula_org_move;
  * of the root hold, and `accepted_homes` the homes a person accepted for this run, each written
  * `<provider>[@<host>]:<account>`: a home is written to (created, pushed to, renamed, transferred into or out of, or
  * given metadata), and a hinted home serves the file, only under an account held, accepted for this run or kept as
- * accepted. `say` receives one line for every change made and every home left alone with a reason, `context` beside it.
+ * accepted. A checkout whose file states no homes, and whose serving home neither its `naula-at` nor a hint finds, is
+ * served by the repo of its file's name, or a name its history gave it, under the first held account found holding its
+ * id. `say` receives one line for every change made and every home left alone with a reason, `context` beside it.
  * With `dry_run` the session's providers become rehearsals of themselves (naula_providers_rehearse) for the rest of its
  * life, and the run goes exactly as a real one against them: each write is said as `would <the line the real run says
  * once the host took it>`, and nothing is sent to a host and no push is made. The session's identity cache keeps what
