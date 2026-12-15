@@ -1498,6 +1498,61 @@ static void a_format_three_file_writes_back_byte_equal(void) {
     free(fixture.bytes);
 }
 
+static void a_rich_format_two_file_writes_back_changing_only_its_format(void) {
+    file_bytes fixture = read_fixture("format-two-rich");
+    naula_repo_file file;
+    naula_refusal refusal;
+    start(&file, &refusal);
+    if (fixture.bytes == NULL || naula_repo_file_parse(fixture.bytes, fixture.length, &file, &refusal) != NAULA_OK) {
+        fprintf(stderr, "format-two-rich: %s\n", refusal.detail);
+        check_failures++;
+        free(fixture.bytes);
+        return;
+    }
+    CHECK(file.format == 2 && file.org != NULL && file.dependency_count == 2 && naula_org_naming(file.org) != NULL);
+    char *expected = strstr((char *)fixture.bytes, "\"format\": 2");
+    if (expected != NULL) {
+        expected[strlen("\"format\": ")] = '3';
+    }
+    char *json = NULL;
+    size_t length = 0;
+    CHECK(expected != NULL && naula_repo_file_write(&file, &json, &length) == NAULA_OK);
+    CHECK(json != NULL && length == fixture.length && memcmp(json, fixture.bytes, length) == 0);
+    naula_memory_release(json);
+    naula_repo_file_release(&file);
+    free(fixture.bytes);
+}
+
+static void expect_write_refused(const naula_repo_file *file, const char *label) {
+    char *json = NULL;
+    size_t length = 0;
+    naula_status status = naula_repo_file_write(file, &json, &length);
+    if (status != NAULA_REFUSED || json != NULL) {
+        fprintf(stderr, "%s: write answered %d\n", label, (int)status);
+        check_failures++;
+    }
+    naula_memory_release(json);
+}
+
+static void write_refuses_standards_the_parser_refuses(void) {
+    naula_repo_file file;
+    naula_refusal refusal;
+    if (parse_fixture("versions", &file, &refusal) != NAULA_OK) {
+        check_failures++;
+        return;
+    }
+    naula_implemented_standard *pinned = &file.implementations[0].standards[1];
+    char *waiver = pinned->waived;
+    pinned->waived = "does not fit";
+    expect_write_refused(&file, "an item both waived and pinned");
+    pinned->waived = waiver;
+    size_t count = file.implementations[1].standard_count;
+    file.implementations[1].standard_count = 0;
+    expect_write_refused(&file, "an implements entry naming no standard");
+    file.implementations[1].standard_count = count;
+    naula_repo_file_release(&file);
+}
+
 static void owned_and_implemented_standards_out_of_shape_are_refused(void) {
     expect_text_refused(STANDARDS(""), "standards", "an empty standards");
     expect_text_refused(STANDARDS("{ \"name\": \"docs\", \"version\": 6, \"oldest\": 7 }"), "standards[0].oldest",
@@ -1594,6 +1649,8 @@ int main(void) {
     a_format_two_file_without_standards_still_reads();
     an_org_reads_its_required_standards_repos();
     a_format_three_file_writes_back_byte_equal();
+    a_rich_format_two_file_writes_back_changing_only_its_format();
+    write_refuses_standards_the_parser_refuses();
     owned_and_implemented_standards_out_of_shape_are_refused();
     out_of_memory_is_answered_at_every_allocation();
     return check_summary("repo_file_test");

@@ -598,10 +598,37 @@ static naula_status check_written(const text_builder *builder) {
     return NAULA_MALFORMED;
 }
 
+static int implementation_is_writable(const naula_implementation *entry) {
+    if (entry->standards == NULL || entry->standard_count == 0) {
+        return 0;
+    }
+    for (size_t index = 0; index < entry->standard_count; index++) {
+        if (entry->standards[index].waived != NULL && entry->standards[index].pinned != NULL) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/** A struct the parser could never have answered: an org beside a `memberOf`, or an `implements` entry out of shape. */
+static int is_writable(const naula_repo_file *file) {
+    if (!repo_file_size_holds_first_shape(file) || (file->org != NULL && file->member_of != NULL)) {
+        return 0;
+    }
+    size_t count = 0;
+    const naula_implementation *entries = naula_repo_file_implementations(file, &count);
+    for (size_t index = 0; index < count; index++) {
+        if (!implementation_is_writable(&entries[index])) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
 naula_status naula_repo_file_write(const naula_repo_file *file, char **json, size_t *length) {
     *json = NULL;
     *length = 0;
-    if (!repo_file_size_holds_first_shape(file) || (file->org != NULL && file->member_of != NULL)) {
+    if (!is_writable(file)) {
         return NAULA_REFUSED;
     }
     text_builder builder = {NULL, 0, 0, 0};

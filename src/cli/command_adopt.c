@@ -457,7 +457,6 @@ static naula_status convert(adoption *run, naula_refusal *refusal) {
     if (status == NAULA_OK) {
         status = leave_out_derivable(run, refusal);
     }
-    run->file.format = 2;
     return status;
 }
 
