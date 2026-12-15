@@ -159,11 +159,13 @@ naula_status sync_push_half(cli_context *context, const sync_request *request, i
 typedef struct sync_held sync_held;
 
 /**
- * The accounts the orgs of the root hold, read from their declaring repos; one that does not resolve holds nothing.
+ * The accounts the orgs of the root hold, read from their declaring repos, and every account those orgs and their
+ * sub-orgs name (sync_held_named); one that does not resolve holds nothing.
  * NULL only when memory ran out. Release with sync_held_release.
  */
 sync_held *sync_held_gather(cli_context *context, const sync_request *request);
 const naula_home *sync_held_homes(const sync_held *held, size_t *count);
+const naula_home *sync_held_named(const sync_held *held, size_t *count);
 void sync_held_release(sync_held *held);
 
 /** Whether the model holds a repo with this id. */

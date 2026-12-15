@@ -260,10 +260,12 @@ naula_status cli_refuse_without_org(const naula_resolution *resolution, const ch
 
 /**
  * naula_reconcile for the checkout at `repository`, printing every change on standard output; a home is created or
- * transferred into only in one of the `held` accounts or one `--accept-home` names.
+ * transferred into only in one of the `held` accounts or one `--accept-home` names. `named` are every account the
+ * root's orgs and sub-orgs name, held or not, searched for a repo whose file states no homes.
  */
 naula_status cli_reconcile(cli_context *context, const char *repository, const naula_home *held, size_t held_count,
-                           naula_reconcile_report *report, naula_refusal *refusal);
+                           const naula_home *named, size_t named_count, naula_reconcile_report *report,
+                           naula_refusal *refusal);
 
 /** Whether `home` is one of `held`, or one the run accepted with `--accept-home <provider>[@<host>]:<account>`. */
 int cli_home_is_allowed(const cli_context *context, const naula_home *home, const naula_home *held, size_t held_count);

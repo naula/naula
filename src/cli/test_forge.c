@@ -19,7 +19,8 @@
  * "timed_out"?, "contents_forbidden"?, "refuse_rename"?, "refuse_transfer"?, "topics_shown_for_reads"?,
  * "private"? } ], "log"?: [] }`, each served from the local git repository at `path`. Every write it takes is applied
  * to the file and appended to `log`, and a repo it creates is a bare repository beside the file. A run's listing
- * numbered `NAULA_TEST_LIST_FAILS_AT` (from 1) times out. Every read it answers appends one line `<operation> <subject>`
+ * numbered `NAULA_TEST_LIST_FAILS_AT` (from 1) times out, and so does every find of the `<account>/<name>`
+ * `NAULA_TEST_FIND_TIMES_OUT_FOR` names. Every read it answers appends one line `<operation> <subject>`
  * to the file `NAULA_TEST_FORGE_READS` when that is set, so a test counts what a run asks a host, and while
  * `NAULA_TEST_FORGE_RATE_LIMITED` is set every read past the number it names is refused `rate_limited`, as a host whose
  * budget ran out answers; while `NAULA_TEST_FORGE_SPENT_AT` names a number, the first read of that number is refused so.
@@ -146,11 +147,23 @@ static naula_status forge_lookup(void *context, const char *host, uint64_t numbe
     return repo == NULL ? status : fill(repo, out);
 }
 
+static int find_times_out(const char *account, const char *name) {
+    char *named = cli_environment("NAULA_TEST_FIND_TIMES_OUT_FOR");
+    size_t length = strlen(account);
+    int times_out = named != NULL && strncmp(named, account, length) == 0 && named[length] == '/' &&
+                    strcmp(named + length + 1, name) == 0;
+    naula_memory_release(named);
+    return times_out;
+}
+
 static naula_status forge_find(void *context, const char *host, const char *account, const char *name,
                                const char *token, uint64_t *number, naula_refusal *refusal) {
     naula_status budget = take_read("find", account, 0, refusal);
     if (budget != NAULA_OK) {
         return budget;
+    }
+    if (find_times_out(account, name)) {
+        return refuse(refusal, NAULA_TIMED_OUT, "timed_out", "the find too slowly");
     }
     (void)context;
     (void)host;

@@ -194,7 +194,11 @@ A C library and command line that lays out, identifies and renames git repos fro
   build with a release). Where each home was last found is kept as a hint in `<cache>/homes/<hex>-<anchor>.json`, the
   anchor hashing the homes the checkout's own `repo.json` history listed, so a fork's checkout never shares it; a hint
   is trusted only once the host confirms it again, and serves the file only for an account that history listed and
-  a run may write to (`serving-unproven` otherwise). A host's refusal is reported and the sync answers `reconcile-incomplete` after laying
+  a run may write to (`serving-unproven` otherwise). A checkout whose `repo.json` states no homes, found by neither
+  its `naula-at` nor a hint (one cloned before naula), is looked for by name under every account the root's orgs and
+  sub-orgs hold or name, and is served only by the one repo found holding its id (`id-contested` when two are), only
+  where its org places it (`serving-misplaced` otherwise); an account that cannot be heard is passed over, and refuses
+  as `home-unheard` only when no account holds it. A host's refusal is reported and the sync answers `reconcile-incomplete` after laying
   out. A checkout no home holds any more is kept, since it may hold the only copy of its work, and naula never
   deletes it. Only when every place its `naula-at` names is a number its account, listed with the credential in use
   (the accounts its `repo.json` states, else the root's held ones), no longer holds is it noted once a run as

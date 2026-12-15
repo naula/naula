@@ -261,6 +261,10 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         sync_keeps_the_checkout_of_a_deleted_repo_and_passes
         sync_fails_for_a_missing_repo_its_account_does_not_confirm_gone
         sync_finds_the_serving_home_of_a_pre_naula_checkout_whose_file_states_no_homes
+        sync_refuses_a_pre_naula_checkout_two_held_accounts_serve
+        sync_refuses_a_pre_naula_checkout_served_outside_its_placement
+        sync_finds_a_pre_naula_checkout_past_an_unheard_held_account
+        sync_refuses_a_pre_naula_checkout_whose_copy_sits_in_the_parent_orgs_account
         new_makes_a_private_repo_in_a_public_org_and_nothing_widens)
     add_test(NAME cli/${name} COMMAND cli_test ${name})
     set_tests_properties(cli/${name} PROPERTIES TIMEOUT 300 ENVIRONMENT "${NAULA_CLI_ENVIRONMENT}")
