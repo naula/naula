@@ -310,7 +310,7 @@ A C library and command line that lays out, identifies and renames git repos fro
   not derive is `homes-not-derivable`, with the line to keep; stated homes that are exactly those are the note `homes-derivable` with the
   line to delete, unless a version in the checkout's history states a home the list drops. A rename that would change
   the import name, `name` where `importName` is left out, is `import-name-would-change`, with the line that keeps it.
-  Standards (`docs/standards.md`): a repo names each standard it owns in `standards`, and each it implements under
+  [Standards](docs/standards.md): a repo names each standard it owns in `standards`, and each it implements under
   one `implements` entry per repo owning them; an org's `standards` lists the repos whose `required` standards every
   repo it holds implements. Each implemented name is judged against the same name at its repo's true tip, a dependency
   pin against each standard that tip owns, and a change to the repo's own `standards` against its base and the replaced

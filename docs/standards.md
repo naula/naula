@@ -56,7 +56,10 @@ These members are format 3. A format 2 file stating `standards`, `implements` or
 - **An item states the `version` it follows, or `waived`**, never both and never neither. `waived` is why the standard
   does not fit this repo, one line of at most 160 characters; it is noted on every run.
 - **`pinned`**, a task id, holds a version back on purpose: behind is then a note naming the task, never an error. It
-  never holds an item below `oldest`, and a waived item has no version to hold.
+  never holds an item below `oldest`. Beside `waived` it is refused when the file is read, since a waived item has no
+  version to hold.
+- **A task id**, in `pinned` and `retired` alike, is 1 to 64 letters, digits, `.`, `_` and `-`, starting with a letter
+  or a digit.
 - A repo may implement its own standards: an entry naming its own id is judged as any other.
 
 ### An org requiring standards
@@ -73,7 +76,8 @@ remove one. Entries are unique by id.
 
 A dependency, by id or by `url`, on a repo whose working tip owns standards is judged for each standard the tip owns
 and has not retired, against the version of the same name the `repo.json` at the pinned commit states. A pin at the
-tip is current. The dependency's own `pinned` holds it back as it does an item.
+tip is current. The dependency's own `pinned` makes a pin that is behind a note, and, unlike an item's, one below
+`oldest` too.
 
 ## The working branch
 
@@ -92,7 +96,7 @@ Every finding names the standard as `<repo id> <name>`.
 | `standard-behind` | an item's version is below the standard's `version`; a dependency pinned at a commit stating a version below the tip's, or none | error on the working branch, note elsewhere; a note everywhere with `pinned` |
 | `standard-unsupported` | an item above the standard's `version`, below its `oldest`, naming a name the repo does not own at its tip, or naming a retired one | error, `pinned` or not |
 | `standard-unsupported` | a dependency pinned at a commit stating a version below the standard's `oldest` | error; a note with `pinned`, naming the task that migrates, archives or deletes the repo |
-| `standard-missing` | an org requires a repo, and an item for one of its required standards, not retired, is absent from the entry naming that repo | error on the working branch, note elsewhere |
+| `standard-missing` | an org requires a repo, and an item for one of its required standards, not retired, is absent from the entry naming that repo, or no `implements` entry names that repo at all | error on the working branch, note elsewhere |
 | `standard-waived` | an item carries `waived` | note, every run, with the reason |
 | `standard-lowered` | on the owning repo, a change lowering a standard's `version` against its base or the tip a force push replaced | error |
 | `standard-lowered` | a dependency pinned at a commit stating a version above the tip's: the standard was lowered | error |
@@ -115,6 +119,8 @@ current, so the owning repo's own check is the gate for lowering it.
 `naula check` reports every finding above. Before a push of the working branch, the remote helper judges the pushed
 `repo.json` as check judges a push to the working branch and refuses its first error, with check's code: a change
 lowering or dropping a standard the repo owns (`standard-lowered`, `standard-dropped`), an item or pin check refuses
-(`standard-unsupported`, `standard-behind` without `pinned`, `standard-unverifiable`, `standard-unresolved`), and,
-where the root above the checkout holds the account serving the repo, a required standard with no item
-(`standard-missing`).
+(`standard-unsupported`, `standard-behind` without `pinned`, `standard-unresolved`), a pin above its standard's tip
+(`standard-lowered`), and an item whose standard could not be proven current (`standard-unverifiable`). Where the root
+above the checkout holds the account serving the repo, it also refuses a required standard with no item
+(`standard-missing`) and a required repo that could not be read or proven current (`standard-unresolved`,
+`standard-unverifiable`). A dependency's `standard-unverifiable` is a warning, which refuses no push.
