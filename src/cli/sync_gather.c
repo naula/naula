@@ -345,8 +345,11 @@ static naula_status hold_contested_place(sync_model *model, const naula_id *id, 
     return status;
 }
 
-/** The repo.json the listed home holds on its working branch; `*file` stays empty for an unadopted repo. */
-static naula_status read_listed_file(cli_context *context, sync_model *model, sync_repo *repo,
+/**
+ * The repo.json the listed home holds on its working branch; `*file` stays empty for an unadopted repo, and for an
+ * archived one whose file naula does not read: it can take no new file, and the host alone places it (spec 8.6).
+ */
+static naula_status read_listed_file(cli_context *context, sync_model *model, sync_repo *repo, int archived,
                                      naula_repo_file *file, int *adopted, int *skipped, naula_refusal *refusal) {
     uint8_t *bytes = NULL;
     size_t length = 0;
@@ -370,9 +373,11 @@ static naula_status read_listed_file(cli_context *context, sync_model *model, sy
         return status;
     }
     if (status != NAULA_OK) {
-        record_unread_place(model, "repo-file-invalid", &repo->place, &parsed);
         naula_repo_file_release(file);
-        *skipped = 1;
+        if (!archived) {
+            record_unread_place(model, "repo-file-invalid", &repo->place, &parsed);
+            *skipped = 1;
+        }
         return NAULA_OK;
     }
     *adopted = 1;
@@ -478,7 +483,7 @@ static naula_status derive_listed_id(cli_context *context, sync_model *model, sy
     naula_status status = cli_history_id(context->history, repo->clone_url, listed->default_branch, NULL,
                                          &repo->layout.id, &repo->working_branch, refusal);
     if (status == NAULA_OK) {
-        status = read_listed_file(context, model, repo, file, adopted, skipped, refusal);
+        status = read_listed_file(context, model, repo, listed->archived, file, adopted, skipped, refusal);
     }
     if (status == NAULA_OK && !*skipped && *adopted && file->id != NULL) {
         naula_id_release(&repo->layout.id);

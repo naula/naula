@@ -207,6 +207,8 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         repos_merges_an_orgs_repos_by_id_across_its_accounts
         init_clones_once_a_repo_two_accounts_of_its_org_list
         init_refuses_a_fork_of_its_id_in_a_second_account_of_its_org
+        init_places_an_archived_repo_whose_file_it_cannot_read
+        init_refuses_a_live_repo_whose_file_it_cannot_read
         init_skips_an_unadopted_fork_in_a_second_account_of_its_org
         init_skips_an_archived_fork_in_a_second_account_of_its_org
         init_skips_an_unadopted_fork_whose_account_is_listed_first

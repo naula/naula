@@ -5838,6 +5838,37 @@ static void expect_unadopted_fork_skipped(int archived, int mirror_first, const 
     CHECK(!exists(planted));
 }
 
+/** Serves at alpha a repo whose repo.json is of format 1, which naula no longer reads, archived when asked. */
+static void serve_a_format_one_relic(int archived) {
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    make_orgs(alpha, beta_app, gamma);
+    const char *files[] = {"repo.json", "{\"format\":1,\"id\":\"forge:190\",\"importName\":\"relic\"}\n", NULL};
+    make_repo("alpha-relic", files);
+    serve(190, "alpha", "relic", "alpha-relic", NULL);
+    served(190)->archived = archived;
+}
+
+static void init_places_an_archived_repo_whose_file_it_cannot_read(void) {
+    start_case();
+    serve_a_format_one_relic(1);
+    char root[1024];
+    init_root(root);
+    expect_output("repos-unread", 0, "an archived repo can never be converted, so its file is not asked for");
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync beside it");
+}
+
+static void init_refuses_a_live_repo_whose_file_it_cannot_read(void) {
+    start_case();
+    serve_a_format_one_relic(0);
+    char root[1024];
+    path_in(root, "root");
+    expect_exit(naula("init", root, "forge:101", NULL), 1, "a repo still of format 1");
+    expect_output("repo-file-format-one", 1, "the repo to convert is named");
+    expect_output("repos-unread", 1, "and nothing is laid out from part of a root");
+}
+
 static void init_skips_an_unadopted_fork_in_a_second_account_of_its_org(void) {
     expect_unadopted_fork_skipped(0, 0, "without its repo file");
 }
@@ -9060,6 +9091,9 @@ static const test_entry tests[] = {
     {"init_clones_once_a_repo_two_accounts_of_its_org_list", init_clones_once_a_repo_two_accounts_of_its_org_list},
     {"init_refuses_a_fork_of_its_id_in_a_second_account_of_its_org",
      init_refuses_a_fork_of_its_id_in_a_second_account_of_its_org},
+    {"init_places_an_archived_repo_whose_file_it_cannot_read",
+     init_places_an_archived_repo_whose_file_it_cannot_read},
+    {"init_refuses_a_live_repo_whose_file_it_cannot_read", init_refuses_a_live_repo_whose_file_it_cannot_read},
     {"init_skips_an_unadopted_fork_in_a_second_account_of_its_org",
      init_skips_an_unadopted_fork_in_a_second_account_of_its_org},
     {"init_skips_an_archived_fork_in_a_second_account_of_its_org",
