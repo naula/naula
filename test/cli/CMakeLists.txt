@@ -94,6 +94,7 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         a_waived_item_is_noted_every_run
         an_org_below_inherits_the_required_standards_repos
         a_required_registry_unreadable_is_unverifiable
+        a_registry_implementing_its_own_required_standards_is_accepted
         an_implementation_whose_standard_is_half_heard_is_unverifiable
         a_pin_whose_standard_is_half_heard_is_unverifiable
         a_pin_answered_only_from_the_cache_is_unverifiable

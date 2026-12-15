@@ -8477,6 +8477,29 @@ static void an_org_below_inherits_the_required_standards_repos(void) {
     expect_output("standard-missing", 0, "the parent's repo needs only the parent's standards");
 }
 
+static void a_registry_implementing_its_own_required_standards_is_accepted(void) {
+    start_case();
+    char root[65];
+    const char *owned = ",\"standards\":[{\"name\":\"kit\",\"version\":1,\"oldest\":1,\"required\":true}]";
+    make_standards_repo("std", 201, "alpha", owned, root);
+    char extra[256];
+    requiring(extra, sizeof extra, root, 201);
+    char alpha[65];
+    make_requiring_org("alpha-docs", 101, "alpha", extra, alpha);
+    char entry[512];
+    implements_entry(entry, sizeof entry, root, 201, "{\"name\":\"kit\",\"version\":1}");
+    char declaration[1024];
+    snprintf(declaration, sizeof declaration, "%s,\"implements\":[%s]", owned, entry);
+    char file[TEXT_SIZE];
+    app_file(file, "std", "alpha", declaration);
+    commit_file("std", "repo.json", file);
+    char repo[1024];
+    path_in(repo, "std");
+    expect_exit(naula("check", "--repo", repo, "--ref", DEVELOPMENT_REF, NULL), 0,
+                "a registry implementing its own required standards passes on development");
+    expect_output("standard-", 0, "nothing is reported of its own standards");
+}
+
 static void a_required_registry_unreadable_is_unverifiable(void) {
     start_case();
     char root[65];
@@ -8584,6 +8607,8 @@ static const test_entry tests[] = {
     {"a_waived_item_is_noted_every_run", a_waived_item_is_noted_every_run},
     {"an_org_below_inherits_the_required_standards_repos", an_org_below_inherits_the_required_standards_repos},
     {"a_required_registry_unreadable_is_unverifiable", a_required_registry_unreadable_is_unverifiable},
+    {"a_registry_implementing_its_own_required_standards_is_accepted",
+     a_registry_implementing_its_own_required_standards_is_accepted},
     {"an_implementation_whose_standard_is_half_heard_is_unverifiable",
      an_implementation_whose_standard_is_half_heard_is_unverifiable},
     {"a_pin_whose_standard_is_half_heard_is_unverifiable",
