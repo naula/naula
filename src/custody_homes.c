@@ -221,6 +221,7 @@ static naula_status settle_failure(candidate *subject, naula_status status, cons
     }
     subject->failure = status;
     subject->hidden = hides_the_home(status, refusal);
+    subject->spent = refused_as(refusal, "rate_limited");
     if (status == NAULA_NOT_FOUND) {
         subject->reach = REACH_GONE;
         naula_candidate_settle(subject, "dead-skipped", "%s: %s", refusal->code, refusal->detail);

@@ -110,11 +110,11 @@ Every finding names the standard as `<repo id> <name>`.
 | `standard-lowered` | a dependency pinned at a commit stating a version above the tip's: the standard was lowered | error |
 | `standard-dropped` | on the owning repo, a change deleting an entry that was not retired at the base | error |
 | `standard-window-closed` | on the owning repo, a change raising a standard's `oldest` | note |
-| `standard-unverifiable` | for an item or an org's required repo: not every home of the standards repo was heard serving its true tip, or it answered only from the cache or not at all | error on the working branch, since the gate cannot prove the implementation current; warning elsewhere |
+| `standard-unverifiable` | for an item or an org's required repo: not every home of the standards repo was heard serving its true tip, or it answered only from the cache or not at all, or the request budget of a home's host is spent | error on the working branch, since the gate cannot prove the implementation current; warning elsewhere |
 | `standard-unverifiable` | for an item or an org's required repo: no home could be read, and the host of one answered not found or refused the credential, so the repo is gone or private to this reader | error on the working branch; warning elsewhere |
 | `standard-unverifiable` | for a dependency: not every home heard serving its true tip, or an answer only from the cache, or the pinned commit's `repo.json` could not be fetched | warning |
 | `standard-unverifiable` | whether the push is to the working branch could not be decided | warning |
-| `standard-unresolved` | for an item or an org's required repo: refused for any other reason, as a home that answers and serves another repo, two repos claiming the id, a rewritten history, an unknown provider or a spent request budget | error |
+| `standard-unresolved` | for an item or an org's required repo: refused for any other reason, as a home that answers and serves another repo, two repos claiming the id, a rewritten history or an unknown provider | error |
 | `standard-unresolved` | for a dependency: the `repo.json` at its pinned commit is refused | error |
 
 A host answers not found for a private repo exactly as for one that is gone, so a standards repo no credential of the

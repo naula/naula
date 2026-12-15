@@ -48,8 +48,8 @@ typedef enum naula_trust_start {
  * records its `at` grew from hold different numbers for, none of which the session's `accept_number` took. A home
  * known only by the account a version states it under, whose number was never learned, has `number` 0 and names the
  * account in `detail`. `moves_to` names the account a `move-pending` home moves to, empty otherwise. `hidden` is 1 for
- * a home whose host answered not found or refused the credential: it is gone, or private to this reader. Read either
- * only when `size` covers it. First shape ends at `detail`. An array the library allocates, as `resolution->verdicts`,
+ * a home whose host answered not found or refused the credential: it is gone, or private to this reader. `spent` is 1
+ * for a home whose host refused the read because its request budget is spent. Read each only when `size` covers it. First shape ends at `detail`. An array the library allocates, as `resolution->verdicts`,
  * grows only with a pin bump: an element's `size` does not make it readable by a build that knows a smaller one.
  */
 typedef struct naula_verdict {
@@ -60,6 +60,7 @@ typedef struct naula_verdict {
     char detail[256];
     char moves_to[256];
     int hidden;
+    int spent;
 } naula_verdict;
 
 /**

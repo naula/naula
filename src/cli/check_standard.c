@@ -164,14 +164,28 @@ static int has_hidden_home(const naula_resolution *resolution) {
     return 0;
 }
 
-/** Whether homes that did answer contradict each other, which no home hidden from the credential explains. */
+static int has_spent_home(const naula_resolution *resolution) {
+    for (size_t index = 0; index < resolution->verdict_count; index++) {
+        if (resolution->verdicts[index].spent) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/** Whether homes that did answer contradict each other, which no home left unread explains. */
 static int is_contradicted(const naula_refusal *refusal) {
     return strcmp(refusal->code, "id-contested") == 0 || strcmp(refusal->code, "history-rewritten") == 0;
 }
 
+/** Whether asking again later may read the standards: a home was not heard, or its host's request budget is spent. */
+static int is_unheard_for_now(naula_status status, const naula_resolution *resolution, const naula_refusal *refusal) {
+    return check_is_unheard(status) || (has_spent_home(resolution) && !is_contradicted(refusal));
+}
+
 static int is_hidden_from_credential(naula_status status, const naula_resolution *resolution,
                                      const naula_refusal *refusal) {
-    return has_hidden_home(resolution) && !check_is_unheard(status) && !is_contradicted(refusal);
+    return has_hidden_home(resolution) && !is_unheard_for_now(status, resolution, refusal) && !is_contradicted(refusal);
 }
 
 /** `subject` names what the standards were read for, `implements[0] (git:...)` or the org's requirement. */
@@ -184,7 +198,7 @@ static void report_unread(const check_standard_scope *scope, const char *subject
                   "%s: the standards its repo declares could not be read: the repo is gone, or this credential cannot "
                   "read it: %s",
                   subject, status == NAULA_OK ? "answered only from the cache" : refusal->detail);
-    } else if (status == NAULA_OK || check_is_unheard(status)) {
+    } else if (status == NAULA_OK || is_unheard_for_now(status, resolution, refusal)) {
         check_add(scope->findings, unproven_level(scope), "standard-unverifiable", UNHEARD_FIX,
                   "%s: the standards its repo declares could not be read: %s", subject,
                   status == NAULA_OK ? "answered only from the cache" : refusal->detail);

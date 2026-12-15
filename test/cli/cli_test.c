@@ -8767,6 +8767,44 @@ static void a_dependency_no_credential_can_read_stays_unresolved(void) {
     expect_output("error dependency-unresolved", 1, "a pin the credential cannot read is an error");
 }
 
+static void expect_spent_registry(void) {
+    here.environment[0] = "NAULA_TEST_FORGE_SPENT_AT=201";
+    expect_exit(check_app_at(DEVELOPMENT_REF), 1, "a registry past the request budget fails on development");
+    expect_output("error standard-unverifiable", 1, "the gate cannot prove the standards there");
+    expect_exit(check_app_at(FEATURE_REF), 0, "a registry past the request budget passes elsewhere");
+    expect_output("warning standard-unverifiable", 1, "elsewhere it is warned");
+    expect_output("rate_limited", 1, "the warning names the spent budget");
+    expect_output("this credential cannot read it", 0, "the credential is not blamed");
+    here.environment[0] = NULL;
+}
+
+static void a_registry_whose_host_budget_is_spent_is_unverifiable(void) {
+    start_case();
+    char root[65];
+    make_standards_repo("std", 201, "registry", ",\"standards\":[{\"name\":\"kit\",\"version\":1,\"oldest\":1}]", root);
+    make_app_implementing(root, "{\"name\":\"kit\",\"version\":1}");
+    expect_spent_registry();
+    start_case();
+    make_org_requiring_kit(root);
+    make_app_implementing(root, NULL);
+    expect_spent_registry();
+}
+
+static void a_dependency_whose_host_budget_is_spent_stays_unresolved(void) {
+    start_case();
+    char root[65];
+    char tip[65];
+    make_standards_repo("std", 201, "registry", ",\"standards\":[{\"name\":\"kit\",\"version\":1,\"oldest\":1}]", root);
+    char standard[1024];
+    path_in(standard, "std");
+    revision(standard, "HEAD", tip);
+    pin_app_at(root, tip, NULL, 1);
+    here.environment[0] = "NAULA_TEST_FORGE_SPENT_AT=201";
+    expect_exit(check_app_at(FEATURE_REF), 1, "a dependency past the request budget fails everywhere");
+    expect_output("error dependency-unresolved", 1, "a pin that cannot be read is an error");
+    here.environment[0] = NULL;
+}
+
 typedef struct test_entry {
     const char *name;
     void (*run)(void);
@@ -8875,6 +8913,10 @@ static const test_entry tests[] = {
      a_mirror_of_the_registry_is_judged_as_the_registry},
     {"a_registry_naming_a_standard_it_does_not_declare_is_told_of_the_change",
      a_registry_naming_a_standard_it_does_not_declare_is_told_of_the_change},
+    {"a_registry_whose_host_budget_is_spent_is_unverifiable",
+     a_registry_whose_host_budget_is_spent_is_unverifiable},
+    {"a_dependency_whose_host_budget_is_spent_stays_unresolved",
+     a_dependency_whose_host_budget_is_spent_stays_unresolved},
     {"a_required_registry_no_credential_can_read_is_unverifiable",
      a_required_registry_no_credential_can_read_is_unverifiable},
     {"an_implementation_of_a_registry_no_credential_can_read_is_unverifiable",

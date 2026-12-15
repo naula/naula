@@ -101,6 +101,8 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         a_copy_of_the_registry_never_decides_what_the_org_requires_of_it
         a_mirror_of_the_registry_is_judged_as_the_registry
         a_registry_naming_a_standard_it_does_not_declare_is_told_of_the_change
+        a_registry_whose_host_budget_is_spent_is_unverifiable
+        a_dependency_whose_host_budget_is_spent_stays_unresolved
         a_required_registry_no_credential_can_read_is_unverifiable
         an_implementation_of_a_registry_no_credential_can_read_is_unverifiable
         an_implementation_whose_home_serves_another_repo_is_unresolved
