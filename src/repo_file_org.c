@@ -665,6 +665,10 @@ naula_status repo_file_read_org(const cJSON *json, const member_path *path, cons
         status = read_org_name(json, path, suborg_name, org, refusal);
     }
     if (status == NAULA_OK) {
+        status = repo_file_read_text(json, path, "description", repo_file_is_any_text, "write one short sentence",
+                                     &org->description, refusal);
+    }
+    if (status == NAULA_OK) {
         status = read_optional(json, path, "parent", read_parent, org, refusal);
     }
     if (status == NAULA_OK) {

@@ -383,6 +383,10 @@ static int carries_standards(const naula_org_declaration *org) {
     return org != NULL && org->size >= offsetof(naula_org_declaration, standard_count) + sizeof org->standard_count;
 }
 
+static int carries_description(const naula_org_declaration *org) {
+    return org != NULL && org->size >= offsetof(naula_org_declaration, description) + sizeof org->description;
+}
+
 static void release_org_members(naula_org_declaration *org) {
     naula_memory_release(org->name);
     if (org->parent != NULL) {
@@ -450,6 +454,9 @@ static void release_org_members(naula_org_declaration *org) {
         }
         naula_memory_release(org->standards);
     }
+    if (carries_description(org)) {
+        naula_memory_release(org->description);
+    }
 }
 
 static int carries_appended_members(const naula_org_declaration *org) {
@@ -482,6 +489,10 @@ char *const *naula_org_members(const naula_org_declaration *org, size_t *count) 
 const naula_reference *naula_org_standards(const naula_org_declaration *org, size_t *count) {
     *count = carries_standards(org) ? org->standard_count : 0;
     return *count == 0 ? NULL : org->standards;
+}
+
+const char *naula_org_description(const naula_org_declaration *org) {
+    return carries_description(org) ? org->description : NULL;
 }
 
 int naula_org_adoption_required(const naula_org_declaration *org) {

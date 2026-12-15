@@ -10,6 +10,7 @@
   ],
   "org": {
     "name": "spisor",
+    "description": "Applications for making and sharing media.",
     "parent": {
       "id": "git:8cd1eb2f40e5c0c2a4e3a1f0b6d7c8e9f0a1b2c3",
       "at": [
@@ -77,6 +78,7 @@
     ],
     "suborgs": {
       "forebay": {
+        "description": "Client applications.",
         "accounts": [
           {
             "provider": "github",

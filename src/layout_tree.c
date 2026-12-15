@@ -171,7 +171,8 @@ static int same_appended_members(const naula_org_declaration *left, const naula_
     }
     const naula_placement *left_placements = naula_org_placements(left, &left_count);
     const naula_placement *right_placements = naula_org_placements(right, &right_count);
-    if (left_count != right_count || !same_text(naula_org_registry_npm(left), naula_org_registry_npm(right)) ||
+    if (left_count != right_count || !same_text(naula_org_description(left), naula_org_description(right)) ||
+        !same_text(naula_org_registry_npm(left), naula_org_registry_npm(right)) ||
         !same_text(naula_org_registry_maven(left), naula_org_registry_maven(right)) ||
         !same_optional_reference(naula_org_rules_repo(left), naula_org_rules_repo(right))) {
         return 0;

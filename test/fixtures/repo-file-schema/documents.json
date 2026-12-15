@@ -698,6 +698,35 @@
     }
   },
   {
+    "name": "an org and a sub-org with a description",
+    "accepted": true,
+    "document": {
+      "format": 3,
+      "name": "a",
+      "org": {
+        "name": "x",
+        "description": "What x is for.",
+        "suborgs": {
+          "y": {
+            "description": "What y is for."
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "an org description that is a number",
+    "accepted": false,
+    "document": {
+      "format": 3,
+      "name": "a",
+      "org": {
+        "name": "x",
+        "description": 1
+      }
+    }
+  },
+  {
     "name": "an org npm scope with its at sign",
     "accepted": false,
     "document": {

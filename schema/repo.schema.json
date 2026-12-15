@@ -316,6 +316,7 @@
       "required": ["name"],
       "properties": {
         "name": { "$ref": "#/definitions/importName" },
+        "description": { "$ref": "#/definitions/freeText" },
         "parent": { "$ref": "#/definitions/orgReference" },
         "accounts": { "$ref": "#/definitions/accounts" },
         "registries": { "$ref": "#/definitions/registries" },
@@ -425,6 +426,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "description": { "$ref": "#/definitions/freeText" },
         "accounts": { "$ref": "#/definitions/accounts" },
         "registries": { "$ref": "#/definitions/registries" },
         "rules": { "$ref": "#/definitions/rules" },

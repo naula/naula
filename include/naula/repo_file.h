@@ -169,7 +169,8 @@ typedef struct naula_placement {
  * naula_org_registry_maven and naula_org_rules_repo. `members` follows, a `suborgs` entry's ids of the parent's repos
  * that belong to it (spec 8.2.1 rule 2), read through naula_org_members. `standards` follows it, the repos whose
  * required standards every repo the org holds implements, each by a git id with `at`, read through
- * naula_org_standards. Every `accounts[i].account` is filled, stated or defaulted.
+ * naula_org_standards. `description` follows it, what the org is for in its own words, read through
+ * naula_org_description. Every `accounts[i].account` is filled, stated or defaulted.
  */
 typedef struct naula_org_declaration {
     uint32_t size;
@@ -203,6 +204,7 @@ typedef struct naula_org_declaration {
     size_t member_count;
     naula_reference *standards;
     size_t standard_count;
+    char *description;
 } naula_org_declaration;
 
 /** An org's `visibility`: what `naula new` creates a repo as in the org's accounts. */
@@ -249,6 +251,9 @@ char *const *naula_org_members(const naula_org_declaration *org, size_t *count);
 
 /** The org's own `standards` and their count; NULL and 0 for none or a struct too small to carry them. */
 const naula_reference *naula_org_standards(const naula_org_declaration *org, size_t *count);
+
+/** What the org is for, in its own words; NULL for none or a struct too small to carry it. */
+const char *naula_org_description(const naula_org_declaration *org);
 
 /**
  * `format` is the format the bytes were in, 2 or 3; the writer always writes 3. `import_name` is NULL where the file

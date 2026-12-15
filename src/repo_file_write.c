@@ -515,6 +515,7 @@ static void write_org(text_builder *builder, int level, const naula_org_declarat
     if (!is_suborg) {
         write_text_member(&object, "name", org->name);
     }
+    write_text_member(&object, "description", naula_org_description(org));
     if (org->parent != NULL) {
         next_key(&object, "parent");
         write_reference(builder, level + 1, org->parent);
