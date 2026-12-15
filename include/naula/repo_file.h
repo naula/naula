@@ -292,8 +292,10 @@ const naula_implementation *naula_repo_file_implementations(const naula_repo_fil
 /**
  * Reads formats 2 and 3. Bytes that are not JSON answer NAULA_MALFORMED (`repo-file-not-json`); a format 1 file is
  * refused as `repo-file-format-one`, a format 2 file naming a standard, owned or implemented, as `repo-file-format`,
- * and a member out of shape as `repo-file-invalid` with the member's path in `detail`.
+ * and a member out of shape as `repo-file-invalid` with the member's path in `detail`. More than
+ * NAULA_REPO_FILE_BYTES_LIMIT bytes are refused unread, as `repo-file-too-large`.
  */
+#define NAULA_REPO_FILE_BYTES_LIMIT 65536
 naula_status naula_repo_file_parse(const uint8_t *bytes, size_t length, naula_repo_file *file, naula_refusal *refusal);
 
 /**

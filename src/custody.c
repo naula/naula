@@ -126,7 +126,8 @@ static naula_status names_this_id(const resolver *subject, const naula_repo_file
 
 /**
  * The version at `commit` as `home` serves it, read once in a run: NULL when the commit holds no repo.json that is a
- * format 2 or 3 file of this id. A read that fails for any other reason is answered, so no version is skipped unread.
+ * format 2 or 3 file of this id, one too large to be such a file included. A read that fails for any other reason is
+ * answered, so no version is skipped unread.
  */
 naula_status naula_custody_version(resolver *subject, size_t home, const char *commit, const naula_repo_file **file,
                                    naula_refusal *refusal) {
@@ -142,7 +143,8 @@ naula_status naula_custody_version(resolver *subject, size_t home, const char *c
     size_t length = 0;
     naula_status status =
         history->read_file(history->context, &at(subject, home)->place, commit, REPO_FILE, &bytes, &length, refusal);
-    int absent = status == NAULA_REFUSED && strcmp(refusal->code, "missing_file_or_ref") == 0;
+    int absent = status == NAULA_REFUSED && (strcmp(refusal->code, "missing_file_or_ref") == 0 ||
+                                             strcmp(refusal->code, "repo-file-too-large") == 0);
     if (status != NAULA_OK && !absent) {
         return status;
     }

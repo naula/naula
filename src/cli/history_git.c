@@ -13,6 +13,8 @@
 #define SPACE_SIZE 17
 #define FETCH_TIME_LIMIT_MILLISECONDS (10u * 60u * 1000u)
 #define FETCH_BYTE_LIMIT (1024ull * 1024ull * 1024ull)
+#define TEXT_OF(value) #value
+#define FILTER_UP_TO(limit) "--filter=blob:limit=" TEXT_OF(limit)
 
 typedef enum object_format { FORMAT_SHA1 = 0, FORMAT_SHA256 = 1 } object_format;
 
@@ -321,12 +323,31 @@ static naula_status lock_scratch(const cli_history *history, object_format forma
 }
 
 /**
- * Fetches the whole history, every object kept in a pack (`fetch.unpackLimit=1`) so the bytes it brings can be counted
- * while it runs: a home that sends past the byte limit, or is still sending at the time limit however slowly it
- * trickles, is stopped and refused.
+ * Drops the `remote.<url>` section a filtered fetch writes. While one stands, git asks every such host again for any
+ * object the scratch repo lacks, a commit that exists nowhere included. The next filtered fetch writes its own.
+ */
+static naula_status forget_filtered_remote(const cli_history *history, const fetched_home *home, naula_refusal *refusal) {
+    char *section = cli_format("remote.%s", home->url);
+    if (section == NULL) {
+        return NAULA_OUT_OF_MEMORY;
+    }
+    const char *arguments[] = {"config", "--local", "--remove-section", section, NULL};
+    naula_run_result result;
+    naula_status status = naula_git_run(history->scratch[home->format], arguments, NULL, 0, &result, refusal);
+    naula_memory_release(section);
+    if (status == NAULA_OK) {
+        naula_run_result_release(&result);
+    }
+    return status;
+}
+
+/**
+ * Fetches every commit and tree, and every file up to NAULA_REPO_FILE_BYTES_LIMIT, kept in a pack (`fetch.unpackLimit=1`) so the
+ * bytes it brings can be counted while it runs: a home that sends past the byte limit, or is still sending at the time
+ * limit however slowly it trickles, is stopped and refused.
  *
- * @implNote Custody reads repo.json at every version it walks (spec 5.3), so trees and blobs come too; a commits-only
- * fetch could answer ancestry but not what a version states.
+ * @implNote Custody reads repo.json at every version it walks (spec 5.3) and no other file, so larger ones stay away: a
+ * 3 GB repo of 63 commits took 26 s instead of passing the time limit. A host that cannot filter sends everything.
  */
 static naula_status fetch_held(cli_history *history, fetched_home *home, naula_refusal *refusal) {
     naula_status status = NAULA_OK;
@@ -334,7 +355,8 @@ static naula_status fetch_held(cli_history *history, fetched_home *home, naula_r
     snprintf(refspec, sizeof refspec, "+refs/heads/*:refs/naula/%s/*", home->space);
     const char *arguments[] = {"-c", "gc.auto=0", "-c", "maintenance.auto=false", "-c", "fetch.unpackLimit=1", "-c",
                                "http.lowSpeedLimit=1", "-c", "http.lowSpeedTime=60", "fetch", "--quiet", "--no-tags",
-                               "--prune", "--end-of-options", home->url, refspec, NULL};
+                               "--prune", FILTER_UP_TO(NAULA_REPO_FILE_BYTES_LIMIT), "--end-of-options", home->url,
+                               refspec, NULL};
     fetch_budget budget = {cli_join(history->scratch[home->format], "objects/pack"), 0, history->byte_limit, 0};
     if (budget.packs == NULL) {
         return NAULA_OUT_OF_MEMORY;
@@ -365,6 +387,9 @@ static naula_status fetch_held(cli_history *history, fetched_home *home, naula_r
         naula_refuse(refusal, "fetch-too-slow", "run again once the home answers faster",
                      "fetching the history of %s took longer than %llu ms", home->url,
                      (unsigned long long)history->time_limit);
+    }
+    if (status == NAULA_OK) {
+        status = forget_filtered_remote(history, home, refusal);
     }
     if (status != NAULA_OK && status != NAULA_OUT_OF_MEMORY) {
         naula_status removed = remove_stopped_packs(budget.packs, before, before_count, refusal);
@@ -608,6 +633,26 @@ static naula_status history_root(void *context, const naula_place *place, const 
     return status;
 }
 
+/** Refuses a file `revision` does not hold, or one it holds that was too large for the fetch to bring. */
+static naula_status refuse_unread_file(const char *repository, const char *revision, const char *path,
+                                       naula_refusal *refusal) {
+    const char *arguments[] = {"ls-tree", revision, "--", path, NULL};
+    naula_run_result result;
+    naula_status status = naula_git_run(repository, arguments, NULL, 0, &result, refusal);
+    if (status != NAULA_OK) {
+        return status;
+    }
+    int is_held = result.exit_code == 0 && result.output_length > 0;
+    naula_run_result_release(&result);
+    if (is_held) {
+        naula_refuse(refusal, "repo-file-too-large", "keep repo.json within the limit", "%s of %.64s is larger than %d bytes",
+                     path, revision, NAULA_REPO_FILE_BYTES_LIMIT);
+    } else {
+        naula_refuse(refusal, "missing_file_or_ref", "commit repo.json", "%.64s holds no %s", revision, path);
+    }
+    return NAULA_REFUSED;
+}
+
 static naula_status history_read_file(void *context, const naula_place *place, const char *commit, const char *path,
                                       uint8_t **bytes, size_t *length, naula_refusal *refusal) {
     cli_history *history = context;
@@ -619,8 +664,8 @@ static naula_status history_read_file(void *context, const naula_place *place, c
         return refuse_missing(commit, refusal);
     }
     naula_status status = home_revision(history, place, commit, &home, &revision, refusal);
-    char *object = status == NAULA_OK ? cli_format("%s:%s", revision, path) : NULL;
     naula_memory_release(revision);
+    char *object = status == NAULA_OK ? cli_format("%s:%s", commit, path) : NULL;
     if (status != NAULA_OK || object == NULL) {
         return status == NAULA_OK ? NAULA_OUT_OF_MEMORY : status;
     }
@@ -633,8 +678,7 @@ static naula_status history_read_file(void *context, const naula_place *place, c
     }
     if (result.exit_code != 0) {
         naula_run_result_release(&result);
-        naula_refuse(refusal, "missing_file_or_ref", "commit repo.json", "%s holds no %s", commit, path);
-        return NAULA_REFUSED;
+        return refuse_unread_file(history->scratch[home->format], commit, path, refusal);
     }
     *bytes = (uint8_t *)result.output;
     *length = result.output_length;

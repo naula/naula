@@ -45,6 +45,8 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         clone_names_the_folder_by_twelve_hex siblings_refuses_a_link_in_its_own_siblings_folder
         siblings_refuses_a_link_a_dependency_tracks siblings_compares_paths_ignoring_case
         siblings_checks_every_commit_on_its_own_home_before_cloning siblings_stops_a_fetch_past_its_byte_limit
+        siblings_reads_a_history_without_its_large_files check_refuses_a_repo_file_past_the_largest_size
+        resolve_passes_over_a_repo_file_past_the_largest_size
         siblings_removes_a_held_temporary_pack_of_a_stopped_fetch
         siblings_keeps_a_temporary_pack_that_was_there_before_the_fetch
         siblings_waits_for_another_runs_lock_on_the_history_cache siblings_fetches_beside_a_lock_file_no_run_holds

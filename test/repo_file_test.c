@@ -1431,6 +1431,24 @@ static void a_format_two_file_with_standard_is_refused_with_the_move(void) {
                           "format 2 standards in a sub-org");
 }
 
+static void a_file_is_read_up_to_the_largest_size_and_no_further(void) {
+    static char text[NAULA_REPO_FILE_BYTES_LIMIT + 1];
+    size_t length = strlen(FORMAT_TWO_HEAD " }");
+    memset(text, ' ', sizeof text);
+    memcpy(text, FORMAT_TWO_HEAD " }", length);
+    naula_repo_file file;
+    naula_refusal refusal;
+    memset(&file, 0, sizeof file);
+    file.size = sizeof file;
+    memset(&refusal, 0, sizeof refusal);
+    refusal.size = sizeof refusal;
+    CHECK(naula_repo_file_parse((const uint8_t *)text, NAULA_REPO_FILE_BYTES_LIMIT, &file, &refusal) == NAULA_OK);
+    naula_repo_file_release(&file);
+    file.size = sizeof file;
+    CHECK(naula_repo_file_parse((const uint8_t *)text, sizeof text, &file, &refusal) == NAULA_REFUSED);
+    check_text(refusal.code, "repo-file-too-large", "one byte past the largest size");
+}
+
 static void a_format_two_file_without_standards_still_reads(void) {
     naula_repo_file file;
     naula_refusal refusal;
@@ -1646,6 +1664,7 @@ int main(void) {
     a_duplicate_implements_id_is_refused();
     a_name_twice_in_one_entry_is_refused();
     a_format_two_file_with_standard_is_refused_with_the_move();
+    a_file_is_read_up_to_the_largest_size_and_no_further();
     a_format_two_file_without_standards_still_reads();
     an_org_reads_its_required_standards_repos();
     a_format_three_file_writes_back_byte_equal();

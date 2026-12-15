@@ -1115,6 +1115,76 @@ static void siblings_stops_a_fetch_past_its_byte_limit(void) {
     expect_output("fetch-too-slow", 1, "the time limit");
 }
 
+static int git_succeeds(const char *repository, const char *const *arguments) {
+    naula_run_result result;
+    if (!run_in(repository, arguments, NULL, &result)) {
+        return 0;
+    }
+    int succeeded = result.exit_code == 0;
+    naula_run_result_release(&result);
+    return succeeded;
+}
+
+static void siblings_reads_a_history_without_its_large_files(void) {
+    start_case();
+    char app[1024];
+    char lib[1024];
+    char noise[65];
+    char scratch[1200];
+    make_app_with_lib_holding(743, NULL, 200 * 1024, app);
+    path_in(lib, "lib");
+    revision(lib, "HEAD:noise.bin", noise);
+    expect_exit(naula("siblings", "--repo", app, NULL), 0, "siblings beside a large file");
+    snprintf(scratch, sizeof scratch, "%s/cache/history/sha1.git", here.folder);
+    const char *small[] = {"git", "cat-file", "-e", "refs/heads/none", NULL};
+    char tip[65];
+    revision(lib, "HEAD:repo.json", tip);
+    small[3] = tip;
+    CHECK(git_succeeds(scratch, small));
+    const char *large[] = {"git", "cat-file", "-e", noise, NULL};
+    CHECK(!git_succeeds(scratch, large));
+    const char *promisor[] = {"git", "config", "--local", "--get-regexp", "^remote[.]", NULL};
+    CHECK(!git_succeeds(scratch, promisor));
+}
+
+/** The file of repo `vast`, a valid one but for the spaces that take it past the largest repo.json naula reads. */
+static const char *vast_file(void) {
+    static char file[TEXT_SIZE + NAULA_REPO_FILE_BYTES_LIMIT];
+    app_file(file, "vast", "alpha", NULL);
+    size_t length = strlen(file);
+    memset(file + length, ' ', NAULA_REPO_FILE_BYTES_LIMIT);
+    file[length + NAULA_REPO_FILE_BYTES_LIMIT] = '\0';
+    return file;
+}
+
+static void check_refuses_a_repo_file_past_the_largest_size(void) {
+    start_case();
+    const char *files[] = {"repo.json", vast_file(), NULL};
+    make_repo("vast", files);
+    char path[1024];
+    path_in(path, "vast");
+    expect_exit(naula("check", "--repo", path, "--offline", NULL), 1, "a repo.json past the largest size");
+    expect_output("repo-file-too-large", 1, "the file is named as too large");
+}
+
+static void resolve_passes_over_a_repo_file_past_the_largest_size(void) {
+    start_case();
+    char file[TEXT_SIZE];
+    app_file(file, "vast", "alpha", NULL);
+    const char *files[] = {"repo.json", file, NULL};
+    make_repo("vast", files);
+    commit_file("vast", "repo.json", vast_file());
+    serve(744, "alpha", "vast", "vast", NULL);
+    char path[1024];
+    char root[65];
+    char id[80];
+    path_in(path, "vast");
+    root_commit(path, root);
+    snprintf(id, sizeof id, "git:%s", root);
+    expect_exit(naula("resolve", id, "--at", "forge:744", NULL), 0, "a version whose repo.json is too large");
+    expect_output("admitted", 1, "the home still speaks for the id");
+}
+
 /** A fresh history cache, holding the temporary pack `name` another run's fetch is writing unless that is NULL. */
 static void prepare_cache(const char *cache, const char *packs, const char *name) {
     remove_folder(cache);
@@ -8959,6 +9029,9 @@ static const test_entry tests[] = {
     {"siblings_checks_every_commit_on_its_own_home_before_cloning",
      siblings_checks_every_commit_on_its_own_home_before_cloning},
     {"siblings_stops_a_fetch_past_its_byte_limit", siblings_stops_a_fetch_past_its_byte_limit},
+    {"siblings_reads_a_history_without_its_large_files", siblings_reads_a_history_without_its_large_files},
+    {"check_refuses_a_repo_file_past_the_largest_size", check_refuses_a_repo_file_past_the_largest_size},
+    {"resolve_passes_over_a_repo_file_past_the_largest_size", resolve_passes_over_a_repo_file_past_the_largest_size},
     {"siblings_removes_a_held_temporary_pack_of_a_stopped_fetch", siblings_removes_a_held_temporary_pack_of_a_stopped_fetch},
     {"siblings_keeps_a_temporary_pack_that_was_there_before_the_fetch",
      siblings_keeps_a_temporary_pack_that_was_there_before_the_fetch},

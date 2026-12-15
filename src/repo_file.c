@@ -671,6 +671,11 @@ naula_status naula_repo_file_parse(const uint8_t *bytes, size_t length, naula_re
         return NAULA_REFUSED;
     }
     repo_file_start(file);
+    if (length > NAULA_REPO_FILE_BYTES_LIMIT) {
+        naula_refuse(refusal, "repo-file-too-large", "keep repo.json within the limit",
+                     "repo.json is %zu bytes, and naula reads at most %d", length, NAULA_REPO_FILE_BYTES_LIMIT);
+        return NAULA_REFUSED;
+    }
     cJSON *json = NULL;
     naula_status parsed = repo_file_parse_json(bytes, length, &json, refusal);
     if (parsed != NAULA_OK) {
