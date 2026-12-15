@@ -1,3 +1,4 @@
+#include <stddef.h>
 #include <string.h>
 
 #include "home_internal.h"
@@ -586,6 +587,48 @@ static naula_status read_members(const cJSON *members, const member_path *path, 
     return NAULA_OK;
 }
 
+static const char *const STANDARDS_REPOS_FIX =
+    "list each repo whose required standards the org's repos implement once, as { \"id\": \"git:<root of the repo>\", "
+    "\"at\": [ ... ] }";
+
+static naula_status read_standards_repo(const cJSON *json, const member_path *path, naula_org_declaration *org,
+                                        size_t index, naula_refusal *refusal) {
+    naula_reference *repos = org->standards;
+    repos[index].size = sizeof repos[index];
+    naula_status status = repo_file_check_schema_members(json, path, REPO_FILE_STANDARDS_REPO, refusal);
+    if (status == NAULA_OK) {
+        status = repo_file_read_standards_repo(json, path, STANDARDS_REPOS_FIX, &repos[index], refusal);
+    }
+    size_t earlier = status == NAULA_OK ? repo_file_index_of_text(repos, sizeof *repos, offsetof(naula_reference, id),
+                                                                   index, repos[index].id)
+                                        : index;
+    if (earlier == index) {
+        return status;
+    }
+    member_path id_path = member_path_child(path, "id");
+    return repo_file_refuse(refusal, &id_path, STANDARDS_REPOS_FIX, "names the repo standards[%zu] names", earlier);
+}
+
+static naula_status read_standards_repos(const cJSON *list, const member_path *path, naula_org_declaration *org,
+                                         naula_refusal *refusal) {
+    int count = cJSON_GetArraySize(list);
+    if (!cJSON_IsArray(list) || count < 1) {
+        return repo_file_refuse(refusal, path, STANDARDS_REPOS_FIX, "is not a list of at least one repo");
+    }
+    org->standards = repo_file_allocate_array((size_t)count, sizeof *org->standards);
+    if (org->standards == NULL) {
+        return NAULA_OUT_OF_MEMORY;
+    }
+    org->standard_count = (size_t)count;
+    size_t index = 0;
+    naula_status status = NAULA_OK;
+    for (const cJSON *repo = list->child; repo != NULL && status == NAULA_OK; repo = repo->next, index++) {
+        member_path repo_path = member_path_index(path, index);
+        status = read_standards_repo(repo, &repo_path, org, index, refusal);
+    }
+    return status;
+}
+
 typedef naula_status (*org_member_reader)(const cJSON *member, const member_path *path, naula_org_declaration *org,
                                           naula_refusal *refusal);
 
@@ -641,6 +684,9 @@ naula_status repo_file_read_org(const cJSON *json, const member_path *path, cons
     }
     if (status == NAULA_OK) {
         status = read_optional(json, path, "naming", repo_file_read_naming, org, refusal);
+    }
+    if (status == NAULA_OK) {
+        status = read_optional(json, path, "standards", read_standards_repos, org, refusal);
     }
     if (status == NAULA_OK) {
         status = read_optional(json, path, "adoption", read_adoption, org, refusal);

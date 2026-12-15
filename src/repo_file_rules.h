@@ -2,14 +2,15 @@
 #define NAULA_REPO_FILE_RULES_H
 
 /**
- * The rules of repo.json format 2 as schema/repo.schema.json states them, one entry per schema location the parser
+ * The rules of repo.json format 3 as schema/repo.schema.json states them, one entry per schema location the parser
  * enforces. The parser takes its limits and its member lists from here and its pattern checks from the matchers bound
  * here, and test/repo_file_schema_parity_test.c holds this table and the schema to each other in both directions.
  */
 
 #include <stddef.h>
 
-#define REPO_FILE_FORMAT 2
+#define REPO_FILE_FORMAT 3
+#define REPO_FILE_OLDEST_FORMAT 2
 #define REPO_FILE_NAME_LENGTH_LIMIT 100
 #define REPO_FILE_TOPIC_COUNT_LIMIT 20
 #define REPO_FILE_TOPIC_LENGTH_LIMIT 50
@@ -26,6 +27,7 @@
 #define REPO_FILE_URL_LENGTH_LIMIT 2048
 #define REPO_FILE_TASK_ID_LENGTH_LIMIT 64
 #define REPO_FILE_STANDARD_VERSION_LIMIT 2147483647
+#define REPO_FILE_WAIVER_LENGTH_LIMIT 160
 
 #define REPO_FILE_WEB_PROVIDER "web"
 
@@ -79,8 +81,10 @@ extern const size_t REPO_FILE_RULE_COUNT;
 #define REPO_FILE_ORG_REFERENCE "/definitions/orgReference"
 #define REPO_FILE_SUBORG "/definitions/suborg"
 #define REPO_FILE_NAMING "/definitions/naming"
-#define REPO_FILE_STANDARD "/definitions/standard"
+#define REPO_FILE_OWNED_STANDARD "/definitions/ownedStandard"
 #define REPO_FILE_IMPLEMENTATION "/definitions/implementation"
+#define REPO_FILE_IMPLEMENTED_STANDARD "/definitions/implementedStandard"
+#define REPO_FILE_STANDARDS_REPO "/definitions/standardsRepo"
 
 /** Whether the object at `object_location` (empty for the file itself) names `name` under its `properties`. */
 int repo_file_rules_allow_member(const char *object_location, const char *name);

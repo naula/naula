@@ -152,7 +152,7 @@ naula_status sync_scan_checkouts(sync_model *model, const char *root);
 /**
  * The push half of `naula sync`: reconciles the hosts of every adopted checkout under the root to its true version's
  * repo.json. A checkout whose hosts it could not bring there sets `incomplete` and is named on standard error; one
- * without a repo.json of format 2 is left alone.
+ * without a repo.json naula reads is left alone.
  */
 naula_status sync_push_half(cli_context *context, const sync_request *request, int *incomplete);
 

@@ -23,7 +23,7 @@ static const char usage_text[] =
     "  siblings [--repo <dir>]              clone every dependency at its commit into siblings/\n"
     "  new <org> <name> [--project <p>] [--private]   create a repo with its file, every home and its link;\n"
     "                                       --private makes it private whatever its org's visibility\n"
-    "  adopt [<sub-org>] [--repo <dir>] [--fork-id <hex>]   write repo.json format 2 for a repo in place; with a\n"
+    "  adopt [<sub-org>] [--repo <dir>] [--fork-id <hex>]   write repo.json format 3 for a repo in place; with a\n"
     "                                       sub-org, list it in that sub-org's members\n"
     "  add <home | url> [--repo <dir>]      add a dependency with its id, at, importName and commit\n"
     "  retire <home> [--repo <dir>]         archive an old home once every dependent reaches the new one\n"

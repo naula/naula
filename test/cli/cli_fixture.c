@@ -342,7 +342,7 @@ void expect_output(const char *text, int wanted, const char *label) {
 
 void app_file(char *out, const char *name, const char *account, const char *extra) {
     snprintf(out, TEXT_SIZE,
-             "{\"format\":2,\"name\":\"%s\",\"importName\":\"%s\",\"homes\":[{\"provider\":\"forge\",\"account\":\"%s\"}]%s}\n",
+             "{\"format\":3,\"name\":\"%s\",\"importName\":\"%s\",\"homes\":[{\"provider\":\"forge\",\"account\":\"%s\"}]%s}\n",
              name, name, account, extra == NULL ? "" : extra);
 }
 
@@ -473,7 +473,7 @@ void homes_file(char *out, const char *name, const char *first, const char *seco
         size_t length = strlen(homes);
         snprintf(homes + length, sizeof homes - length, ",{\"provider\":\"forge\",\"account\":\"%s\"}", second);
     }
-    snprintf(out, TEXT_SIZE, "{\"format\":2,\"name\":\"%s\",\"importName\":\"%s\",\"homes\":[%s]%s}\n", name, name,
+    snprintf(out, TEXT_SIZE, "{\"format\":3,\"name\":\"%s\",\"importName\":\"%s\",\"homes\":[%s]%s}\n", name, name,
              homes, extra == NULL ? "" : extra);
 }
 

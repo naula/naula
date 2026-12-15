@@ -46,7 +46,7 @@
   },
   {
     "name": "format 3",
-    "accepted": false,
+    "accepted": true,
     "document": {
       "format": 3,
       "name": "a",
@@ -3758,106 +3758,225 @@
     }
   },
   {
-    "name": "a standard",
+    "name": "named standards",
     "accepted": true,
     "document": {
-      "format": 2,
+      "format": 3,
       "name": "a",
       "importName": "a",
-      "standard": {
-        "version": 7,
-        "oldest": 6
-      }
+      "standards": [
+        {
+          "name": "docs",
+          "version": 2,
+          "oldest": 1,
+          "required": true
+        },
+        {
+          "name": "builds",
+          "version": 2,
+          "oldest": 1,
+          "retired": "S-160"
+        }
+      ]
     }
   },
   {
     "name": "a standard with no window",
     "accepted": true,
     "document": {
-      "format": 2,
+      "format": 3,
       "name": "a",
       "importName": "a",
-      "standard": {
-        "version": 1,
-        "oldest": 1
-      }
+      "standards": [
+        {
+          "name": "docs",
+          "version": 1,
+          "oldest": 1
+        }
+      ]
+    }
+  },
+  {
+    "name": "an empty standards",
+    "accepted": false,
+    "document": {
+      "format": 3,
+      "name": "a",
+      "importName": "a",
+      "standards": []
+    }
+  },
+  {
+    "name": "a standard with no name",
+    "accepted": false,
+    "document": {
+      "format": 3,
+      "name": "a",
+      "importName": "a",
+      "standards": [
+        {
+          "version": 2,
+          "oldest": 1
+        }
+      ]
+    }
+  },
+  {
+    "name": "a standard named out of the import grammar",
+    "accepted": false,
+    "document": {
+      "format": 3,
+      "name": "a",
+      "importName": "a",
+      "standards": [
+        {
+          "name": "Docs",
+          "version": 2,
+          "oldest": 1
+        }
+      ]
     }
   },
   {
     "name": "a standard version of zero",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 3,
       "name": "a",
       "importName": "a",
-      "standard": {
-        "version": 0,
-        "oldest": 0
-      }
+      "standards": [
+        {
+          "name": "docs",
+          "version": 0,
+          "oldest": 0
+        }
+      ]
     }
   },
   {
     "name": "a standard version that is no whole number",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 3,
       "name": "a",
       "importName": "a",
-      "standard": {
-        "version": 1.5,
-        "oldest": 1
-      }
+      "standards": [
+        {
+          "name": "docs",
+          "version": 1.5,
+          "oldest": 1
+        }
+      ]
     }
   },
   {
     "name": "a standard version as text",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 3,
       "name": "a",
       "importName": "a",
-      "standard": {
-        "version": "7",
-        "oldest": 6
-      }
+      "standards": [
+        {
+          "name": "docs",
+          "version": "7",
+          "oldest": 1
+        }
+      ]
     }
   },
   {
     "name": "a standard version past the limit",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 3,
       "name": "a",
       "importName": "a",
-      "standard": {
-        "version": 2147483648,
-        "oldest": 1
-      }
+      "standards": [
+        {
+          "name": "docs",
+          "version": 2147483648,
+          "oldest": 1
+        }
+      ]
     }
   },
   {
     "name": "a standard without its oldest",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 3,
       "name": "a",
       "importName": "a",
-      "standard": {
-        "version": 7
-      }
+      "standards": [
+        {
+          "name": "docs",
+          "version": 7
+        }
+      ]
+    }
+  },
+  {
+    "name": "a standard required false",
+    "accepted": false,
+    "document": {
+      "format": 3,
+      "name": "a",
+      "importName": "a",
+      "standards": [
+        {
+          "name": "docs",
+          "version": 2,
+          "oldest": 1,
+          "required": false
+        }
+      ]
+    }
+  },
+  {
+    "name": "a standard retired by no task",
+    "accepted": false,
+    "document": {
+      "format": 3,
+      "name": "a",
+      "importName": "a",
+      "standards": [
+        {
+          "name": "docs",
+          "version": 2,
+          "oldest": 1,
+          "retired": "until later"
+        }
+      ]
     }
   },
   {
     "name": "a standard with a member it does not name",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 3,
+      "name": "a",
+      "importName": "a",
+      "standards": [
+        {
+          "name": "docs",
+          "version": 2,
+          "oldest": 1,
+          "note": "x"
+        }
+      ]
+    }
+  },
+  {
+    "name": "the one-object standard in format 3",
+    "accepted": false,
+    "document": {
+      "format": 3,
       "name": "a",
       "importName": "a",
       "standard": {
         "version": 7,
-        "oldest": 6,
-        "name": "x"
+        "oldest": 6
       }
     }
   },
@@ -3865,7 +3984,7 @@
     "name": "an implementation",
     "accepted": true,
     "document": {
-      "format": 2,
+      "format": 3,
       "name": "a",
       "importName": "a",
       "implements": [
@@ -3874,7 +3993,12 @@
           "at": [
             "github:1"
           ],
-          "version": 1
+          "standards": [
+            {
+              "name": "docs",
+              "version": 1
+            }
+          ]
         }
       ]
     }
@@ -3883,7 +4007,7 @@
     "name": "an implementation pinned by its task",
     "accepted": true,
     "document": {
-      "format": 2,
+      "format": 3,
       "name": "a",
       "importName": "a",
       "implements": [
@@ -3892,8 +4016,233 @@
           "at": [
             "github:1"
           ],
-          "version": 1,
-          "pinned": "ORG-11"
+          "standards": [
+            {
+              "name": "docs",
+              "version": 1,
+              "pinned": "ORG-11"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "an implementation waived",
+    "accepted": true,
+    "document": {
+      "format": 3,
+      "name": "a",
+      "importName": "a",
+      "implements": [
+        {
+          "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
+          "at": [
+            "github:1"
+          ],
+          "standards": [
+            {
+              "name": "builds",
+              "waived": "client work: follows the client's stack"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "an implementation waived in 160 characters",
+    "accepted": true,
+    "document": {
+      "format": 3,
+      "name": "a",
+      "importName": "a",
+      "implements": [
+        {
+          "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
+          "at": [
+            "github:1"
+          ],
+          "standards": [
+            {
+              "name": "builds",
+              "waived": "\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "an implementation waived in 161 characters",
+    "accepted": false,
+    "document": {
+      "format": 3,
+      "name": "a",
+      "importName": "a",
+      "implements": [
+        {
+          "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
+          "at": [
+            "github:1"
+          ],
+          "standards": [
+            {
+              "name": "builds",
+              "waived": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "an implementation waived and versioned",
+    "accepted": false,
+    "document": {
+      "format": 3,
+      "name": "a",
+      "importName": "a",
+      "implements": [
+        {
+          "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
+          "at": [
+            "github:1"
+          ],
+          "standards": [
+            {
+              "name": "builds",
+              "version": 1,
+              "waived": "x"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "an implementation neither waived nor versioned",
+    "accepted": false,
+    "document": {
+      "format": 3,
+      "name": "a",
+      "importName": "a",
+      "implements": [
+        {
+          "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
+          "at": [
+            "github:1"
+          ],
+          "standards": [
+            {
+              "name": "builds"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "an implementation waived and pinned",
+    "accepted": false,
+    "document": {
+      "format": 3,
+      "name": "a",
+      "importName": "a",
+      "implements": [
+        {
+          "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
+          "at": [
+            "github:1"
+          ],
+          "standards": [
+            {
+              "name": "builds",
+              "waived": "x",
+              "pinned": "S-1"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "an implementation waived with no reason",
+    "accepted": false,
+    "document": {
+      "format": 3,
+      "name": "a",
+      "importName": "a",
+      "implements": [
+        {
+          "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
+          "at": [
+            "github:1"
+          ],
+          "standards": [
+            {
+              "name": "builds",
+              "waived": ""
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "an implementation waived over two lines",
+    "accepted": false,
+    "document": {
+      "format": 3,
+      "name": "a",
+      "importName": "a",
+      "implements": [
+        {
+          "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
+          "at": [
+            "github:1"
+          ],
+          "standards": [
+            {
+              "name": "builds",
+              "waived": "a\nb"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "one name in two repos of standards",
+    "accepted": true,
+    "document": {
+      "format": 3,
+      "name": "a",
+      "importName": "a",
+      "implements": [
+        {
+          "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
+          "at": [
+            "github:1"
+          ],
+          "standards": [
+            {
+              "name": "docs",
+              "version": 1
+            }
+          ]
+        },
+        {
+          "id": "git:4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f",
+          "at": [
+            "github:1"
+          ],
+          "standards": [
+            {
+              "name": "docs",
+              "version": 1
+            }
+          ]
         }
       ]
     }
@@ -3902,32 +4251,55 @@
     "name": "an empty implements",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 3,
       "name": "a",
       "importName": "a",
       "implements": []
     }
   },
   {
-    "name": "an implementation with no at",
+    "name": "an implementation naming no standard",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 3,
       "name": "a",
       "importName": "a",
       "implements": [
         {
           "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
-          "version": 1
+          "at": [
+            "github:1"
+          ],
+          "standards": []
         }
       ]
     }
   },
   {
-    "name": "an implementation with no version",
+    "name": "an implementation with no at",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 3,
+      "name": "a",
+      "importName": "a",
+      "implements": [
+        {
+          "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
+          "standards": [
+            {
+              "name": "docs",
+              "version": 1
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "an implementation with no standards",
+    "accepted": false,
+    "document": {
+      "format": 3,
       "name": "a",
       "importName": "a",
       "implements": [
@@ -3941,10 +4313,10 @@
     }
   },
   {
-    "name": "an implementation of version zero",
+    "name": "the format 2 implementation in format 3",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 3,
       "name": "a",
       "importName": "a",
       "implements": [
@@ -3953,7 +4325,30 @@
           "at": [
             "github:1"
           ],
-          "version": 0
+          "version": 1
+        }
+      ]
+    }
+  },
+  {
+    "name": "an implementation of version zero",
+    "accepted": false,
+    "document": {
+      "format": 3,
+      "name": "a",
+      "importName": "a",
+      "implements": [
+        {
+          "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
+          "at": [
+            "github:1"
+          ],
+          "standards": [
+            {
+              "name": "docs",
+              "version": 0
+            }
+          ]
         }
       ]
     }
@@ -3962,13 +4357,18 @@
     "name": "an implementation by url",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 3,
       "name": "a",
       "importName": "a",
       "implements": [
         {
           "url": "https://github.com/a/b",
-          "version": 1
+          "standards": [
+            {
+              "name": "docs",
+              "version": 1
+            }
+          ]
         }
       ]
     }
@@ -3977,7 +4377,7 @@
     "name": "an implementation of a local repo",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 3,
       "name": "a",
       "importName": "a",
       "implements": [
@@ -3986,7 +4386,12 @@
           "at": [
             "github:1"
           ],
-          "version": 1
+          "standards": [
+            {
+              "name": "docs",
+              "version": 1
+            }
+          ]
         }
       ]
     }
@@ -3995,12 +4400,147 @@
     "name": "an implementation of a part of a repo",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 3,
       "name": "a",
       "importName": "a",
       "implements": [
         {
           "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd/kit",
+          "at": [
+            "github:1"
+          ],
+          "standards": [
+            {
+              "name": "docs",
+              "version": 1
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "an implementation pinned with a space",
+    "accepted": false,
+    "document": {
+      "format": 3,
+      "name": "a",
+      "importName": "a",
+      "implements": [
+        {
+          "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
+          "at": [
+            "github:1"
+          ],
+          "standards": [
+            {
+              "name": "docs",
+              "version": 1,
+              "pinned": "until later"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "an org requiring standards",
+    "accepted": true,
+    "document": {
+      "format": 3,
+      "name": "docs",
+      "org": {
+        "name": "x",
+        "standards": [
+          {
+            "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
+            "at": [
+              "github:1"
+            ]
+          }
+        ],
+        "suborgs": {
+          "y": {
+            "standards": [
+              {
+                "id": "git:4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f",
+                "at": [
+                  "github:2"
+                ]
+              }
+            ]
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "an org requiring no standards repo",
+    "accepted": false,
+    "document": {
+      "format": 3,
+      "name": "docs",
+      "org": {
+        "name": "x",
+        "standards": []
+      }
+    }
+  },
+  {
+    "name": "an org requiring a standards repo by url",
+    "accepted": false,
+    "document": {
+      "format": 3,
+      "name": "docs",
+      "org": {
+        "name": "x",
+        "standards": [
+          {
+            "url": "https://github.com/a/b"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "an org requiring a standards repo with no at",
+    "accepted": false,
+    "document": {
+      "format": 3,
+      "name": "docs",
+      "org": {
+        "name": "x",
+        "standards": [
+          {
+            "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "format 2 with the one-object standard",
+    "accepted": false,
+    "document": {
+      "format": 2,
+      "name": "a",
+      "importName": "a",
+      "standard": {
+        "version": 7,
+        "oldest": 6
+      }
+    }
+  },
+  {
+    "name": "format 2 with implements",
+    "accepted": false,
+    "document": {
+      "format": 2,
+      "name": "a",
+      "importName": "a",
+      "implements": [
+        {
+          "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
           "at": [
             "github:1"
           ],
@@ -4010,41 +4550,79 @@
     }
   },
   {
-    "name": "an implementation with a member it does not name",
+    "name": "format 2 with standards",
     "accepted": false,
     "document": {
       "format": 2,
       "name": "a",
       "importName": "a",
-      "implements": [
+      "standards": [
         {
-          "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
-          "at": [
-            "github:1"
-          ],
-          "version": 1,
-          "commit": "32866ac44fbf250f2509e42687d61db489e9da8e"
+          "name": "docs",
+          "version": 2,
+          "oldest": 1
         }
       ]
     }
   },
   {
-    "name": "an implementation pinned with a space",
+    "name": "format 2 with an org requiring standards",
     "accepted": false,
     "document": {
       "format": 2,
-      "name": "a",
-      "importName": "a",
-      "implements": [
-        {
-          "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
-          "at": [
-            "github:1"
-          ],
-          "version": 1,
-          "pinned": "until later"
+      "name": "docs",
+      "org": {
+        "name": "x",
+        "standards": [
+          {
+            "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
+            "at": [
+              "github:1"
+            ]
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "format 2 with a sub-org requiring standards",
+    "accepted": false,
+    "document": {
+      "format": 2,
+      "name": "docs",
+      "org": {
+        "name": "x",
+        "suborgs": {
+          "y": {
+            "suborgs": {
+              "z": {
+                "standards": [
+                  {
+                    "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
+                    "at": [
+                      "github:1"
+                    ]
+                  }
+                ]
+              }
+            }
+          }
         }
-      ]
+      }
+    }
+  },
+  {
+    "name": "format 2 with an org requiring none",
+    "accepted": true,
+    "document": {
+      "format": 2,
+      "name": "docs",
+      "org": {
+        "name": "x",
+        "suborgs": {
+          "y": {}
+        }
+      }
     }
   },
   {

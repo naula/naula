@@ -1,5 +1,5 @@
 {
-  "format": 2,
+  "format": 3,
   "name": "kit",
   "importName": "kit",
   "homes": [
@@ -8,25 +8,53 @@
       "account": "weivel"
     }
   ],
-  "standard": {
-    "version": 7,
-    "oldest": 6
-  },
+  "standards": [
+    {
+      "name": "docs",
+      "version": 7,
+      "oldest": 6,
+      "required": true
+    },
+    {
+      "name": "builds",
+      "version": 2,
+      "oldest": 1,
+      "retired": "S-160"
+    }
+  ],
   "implements": [
     {
       "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
       "at": [
         "github:1222336612"
       ],
-      "version": 4
+      "standards": [
+        {
+          "name": "docs",
+          "version": 4
+        },
+        {
+          "name": "versions",
+          "version": 2,
+          "pinned": "S-155"
+        },
+        {
+          "name": "builds",
+          "waived": "client work: follows the client's stack"
+        }
+      ]
     },
     {
       "id": "git:4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f",
       "at": [
         "github:12"
       ],
-      "version": 2,
-      "pinned": "S-155"
+      "standards": [
+        {
+          "name": "kit",
+          "version": 1
+        }
+      ]
     }
   ],
   "dependencies": [

@@ -226,7 +226,7 @@ static void release_history(reconciler *subject) {
     subject->history_count = 0;
 }
 
-/** Every format 2 repo.json the first-parent line of `ref` held, newest first: the names and homes the repo had. */
+/** Each repo.json naula reads on the first-parent line of `ref`, newest first: the names and homes the repo had. */
 static naula_status read_history(reconciler *subject, const char *ref, naula_refusal *refusal) {
     release_history(subject);
     char limit[16];
@@ -620,7 +620,7 @@ static naula_status local_identity(reconciler *subject, char **branch, naula_ref
     }
     if (status == NAULA_OK && !present) {
         naula_refuse(refusal, "unadopted", "run naula adopt, commit and push first",
-                     "the working branch %s holds no repo.json of format 2", *branch);
+                     "the working branch %s holds no repo.json naula reads", *branch);
         status = NAULA_REFUSED;
     }
     naula_id id;
@@ -1236,8 +1236,8 @@ static naula_status read_wanted(reconciler *subject, naula_refusal *refusal) {
     int present = 0;
     status = file_at(subject->repository, subject->tip, &subject->file, &present, refusal);
     if (status == NAULA_OK && !present) {
-        naula_refuse(refusal, "true-file-invalid", "push a valid repo.json of format 2 through the helper",
-                     "the true tip holds no valid repo.json of format 2");
+        naula_refuse(refusal, "true-file-invalid", "push a valid repo.json of format 3 through the helper",
+                     "the true tip holds no valid repo.json naula reads");
         status = NAULA_REFUSED;
     }
     if (status == NAULA_OK && subject->file.home_count == 0) {
@@ -2085,7 +2085,7 @@ static naula_status prepare(reconciler *subject, naula_refusal *refusal) {
     }
     read_hints(subject);
     if (subject->history_count == 0) {
-        naula_refuse(refusal, "unadopted", "run naula adopt, commit and push first", "no repo.json of format 2 is committed");
+        naula_refuse(refusal, "unadopted", "run naula adopt, commit and push first", "no repo.json naula reads is committed");
         return NAULA_REFUSED;
     }
     status = find_serving(subject, &subject->history[0], refusal);

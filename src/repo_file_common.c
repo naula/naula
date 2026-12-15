@@ -12,7 +12,7 @@
 #include "windows_name.h"
 #include "shape.h"
 
-static const char *const UNKNOWN_MEMBER_FIX = "remove the member, or spell it as repo.json format 2 does";
+static const char *const UNKNOWN_MEMBER_FIX = "remove the member, or spell it as repo.json format 3 does";
 static const char *const TOPIC_FIX = "list at most " REPO_FILE_TEXT_OF(REPO_FILE_TOPIC_COUNT_LIMIT)
                                      " different topics of lowercase letters, digits and hyphens, "
                                      REPO_FILE_TEXT_OF(REPO_FILE_TOPIC_LENGTH_LIMIT) " characters each";
@@ -379,6 +379,10 @@ void repo_file_release_reference(naula_reference *reference) {
     reference->size = sizeof *reference;
 }
 
+static int carries_standards(const naula_org_declaration *org) {
+    return org != NULL && org->size >= offsetof(naula_org_declaration, standard_count) + sizeof org->standard_count;
+}
+
 static void release_org_members(naula_org_declaration *org) {
     naula_memory_release(org->name);
     if (org->parent != NULL) {
@@ -440,6 +444,12 @@ static void release_org_members(naula_org_declaration *org) {
         }
         naula_memory_release(org->members);
     }
+    if (carries_standards(org)) {
+        for (size_t index = 0; index < org->standard_count; index++) {
+            repo_file_release_reference(&org->standards[index]);
+        }
+        naula_memory_release(org->standards);
+    }
 }
 
 static int carries_appended_members(const naula_org_declaration *org) {
@@ -467,6 +477,11 @@ char *const *naula_org_members(const naula_org_declaration *org, size_t *count) 
     int carries = org != NULL && org->size >= offsetof(naula_org_declaration, member_count) + sizeof org->member_count;
     *count = carries ? org->member_count : 0;
     return *count == 0 ? NULL : org->members;
+}
+
+const naula_reference *naula_org_standards(const naula_org_declaration *org, size_t *count) {
+    *count = carries_standards(org) ? org->standard_count : 0;
+    return *count == 0 ? NULL : org->standards;
 }
 
 int naula_org_adoption_required(const naula_org_declaration *org) {
@@ -544,12 +559,25 @@ int repo_file_size_holds_first_shape(const naula_repo_file *file) {
     return file->size >= offsetof(naula_repo_file, member_of) + sizeof file->member_of;
 }
 
+size_t repo_file_index_of_text(const void *items, size_t stride, size_t offset, size_t count, const char *text) {
+    const char *bytes = items;
+    for (size_t index = 0; index < count; index++) {
+        const char *candidate = NULL;
+        memcpy(&candidate, bytes + index * stride + offset, sizeof candidate);
+        if (candidate != NULL && strcmp(candidate, text) == 0) {
+            return index;
+        }
+    }
+    return count;
+}
+
 int repo_file_carries_versions(const naula_repo_file *file) {
     return file->size >= offsetof(naula_repo_file, implementation_count) + sizeof file->implementation_count;
 }
 
-const naula_standard *naula_repo_file_standard(const naula_repo_file *file) {
-    return repo_file_carries_versions(file) ? file->standard : NULL;
+const naula_owned_standard *naula_repo_file_standards(const naula_repo_file *file, size_t *count) {
+    *count = repo_file_carries_versions(file) ? file->standard_count : 0;
+    return *count == 0 ? NULL : file->standards;
 }
 
 const naula_implementation *naula_repo_file_implementations(const naula_repo_file *file, size_t *count) {
@@ -592,16 +620,33 @@ void naula_repo_file_release(naula_repo_file *file) {
         naula_memory_release(file->member_of);
     }
     if (repo_file_carries_versions(file)) {
-        naula_memory_release(file->standard);
+        repo_file_release_owned_standards(file->standards, file->standard_count);
         repo_file_release_implementations(file->implementations, file->implementation_count);
     }
     repo_file_start(file);
 }
 
+void repo_file_release_owned_standards(naula_owned_standard *standards, size_t count) {
+    for (size_t index = 0; index < count; index++) {
+        naula_memory_release(standards[index].name);
+        naula_memory_release(standards[index].retired);
+    }
+    naula_memory_release(standards);
+}
+
+static void release_implemented_standards(naula_implemented_standard *standards, size_t count) {
+    for (size_t index = 0; index < count; index++) {
+        naula_memory_release(standards[index].name);
+        naula_memory_release(standards[index].pinned);
+        naula_memory_release(standards[index].waived);
+    }
+    naula_memory_release(standards);
+}
+
 void repo_file_release_implementations(naula_implementation *entries, size_t count) {
     for (size_t index = 0; index < count; index++) {
         repo_file_release_reference(&entries[index].reference);
-        naula_memory_release(entries[index].pinned);
+        release_implemented_standards(entries[index].standards, entries[index].standard_count);
     }
     naula_memory_release(entries);
 }

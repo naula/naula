@@ -145,7 +145,7 @@ int cli_command_add(int count, char **values) {
     file.size = sizeof file;
     naula_status status = repository == NULL ? NAULA_OUT_OF_MEMORY : cli_read_repo_file(repository, &file, &refusal);
     if (status == NAULA_NOT_FOUND || (status == NAULA_REFUSED && strcmp(refusal.code, "repo-file-format-one") == 0)) {
-        naula_refuse(&refusal, "unadopted", "run naula adopt first", "the repo has no repo.json of format 2");
+        naula_refuse(&refusal, "unadopted", "run naula adopt first", "the repo has no repo.json naula reads");
         status = NAULA_REFUSED;
     }
     const char *text = arguments.positional[0];

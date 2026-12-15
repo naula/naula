@@ -135,7 +135,7 @@ static void check_refuses_an_owner_repo_literal_outside_exempt_places(void) {
 #define FEATURE_REF "refs/heads/feature/x"
 #define DEVELOPMENT_REF "refs/heads/development"
 
-/** A repo `std` at forge number 201 declaring `standard` as `declaration`, its id into `root`. */
+/** A repo `std` at forge number 201 owning the standards `declaration` writes, its id into `root`. */
 static void make_standard(const char *declaration, char root[65]) {
     char file[TEXT_SIZE];
     app_file(file, "std", "alpha", declaration);
@@ -154,8 +154,10 @@ static void implementing_file(char *out, const char *root, const char *version, 
     if (pinned != NULL) {
         snprintf(pin, sizeof pin, ",\"pinned\":\"%s\"", pinned);
     }
-    snprintf(extra, sizeof extra, ",\"implements\":[{\"id\":\"git:%s\",\"at\":[\"forge:201\"],\"version\":%s%s}]", root,
-             version, pin);
+    snprintf(extra, sizeof extra,
+             ",\"implements\":[{\"id\":\"git:%s\",\"at\":[\"forge:201\"],"
+             "\"standards\":[{\"name\":\"kit\",\"version\":%s%s}]}]",
+             root, version, pin);
     app_file(out, "app", "alpha", extra);
 }
 
@@ -176,7 +178,7 @@ static int check_app_at(const char *ref) {
 static void an_implementation_behind_its_standard_is_a_note_on_a_feature_branch_and_an_error_on_development(void) {
     start_case();
     char root[65];
-    make_standard(",\"standard\":{\"version\":3,\"oldest\":2}", root);
+    make_standard(",\"standards\":[{\"name\":\"kit\",\"version\":3,\"oldest\":2}]", root);
     make_implementing_app(root, "3", NULL);
     expect_exit(check_app_at(DEVELOPMENT_REF), 0, "a current implementation passes on development");
     expect_output("standard-", 0, "a current implementation is not reported");
@@ -195,7 +197,7 @@ static void an_implementation_behind_its_standard_is_a_note_on_a_feature_branch_
 static void a_pinned_implementation_behind_is_only_noted_on_development(void) {
     start_case();
     char root[65];
-    make_standard(",\"standard\":{\"version\":3,\"oldest\":2}", root);
+    make_standard(",\"standards\":[{\"name\":\"kit\",\"version\":3,\"oldest\":2}]", root);
     make_implementing_app(root, "2", "S-1");
     expect_exit(check_app_at(DEVELOPMENT_REF), 0, "a pinned implementation passes on development");
     expect_output("note standard-behind", 1, "a pinned implementation behind is a note");
@@ -205,7 +207,7 @@ static void a_pinned_implementation_behind_is_only_noted_on_development(void) {
 static void an_implementation_outside_its_standard_is_unsupported(void) {
     start_case();
     char root[65];
-    make_standard(",\"standard\":{\"version\":5,\"oldest\":3}", root);
+    make_standard(",\"standards\":[{\"name\":\"kit\",\"version\":5,\"oldest\":3}]", root);
     make_implementing_app(root, "2", "S-1");
     expect_exit(check_app_at(FEATURE_REF), 1, "below oldest fails even pinned on a feature branch");
     expect_output("error standard-unsupported", 1, "below oldest is unsupported");
@@ -228,13 +230,13 @@ static void an_implementation_outside_its_standard_is_unsupported(void) {
 static void a_dependency_pinned_behind_its_standard_is_behind(void) {
     start_case();
     char root[65];
-    make_standard(",\"standard\":{\"version\":1,\"oldest\":1}", root);
+    make_standard(",\"standards\":[{\"name\":\"kit\",\"version\":1,\"oldest\":1}]", root);
     char standard[1024];
     char first[65];
     path_in(standard, "std");
     revision(standard, "HEAD", first);
     char raised[TEXT_SIZE];
-    app_file(raised, "std", "alpha", ",\"standard\":{\"version\":2,\"oldest\":1}");
+    app_file(raised, "std", "alpha", ",\"standards\":[{\"name\":\"kit\",\"version\":2,\"oldest\":1}]");
     commit_file("std", "repo.json", raised);
     char tip[65];
     revision(standard, "HEAD", tip);
@@ -269,7 +271,7 @@ static void a_dependency_pinned_behind_its_standard_is_behind(void) {
 static void behind_is_an_error_on_the_default_branch_of_a_repo_without_development(void) {
     start_case();
     char root[65];
-    make_standard(",\"standard\":{\"version\":3,\"oldest\":2}", root);
+    make_standard(",\"standards\":[{\"name\":\"kit\",\"version\":3,\"oldest\":2}]", root);
     make_implementing_app(root, "2", NULL);
     char repo[1024];
     path_in(repo, "app");
@@ -289,10 +291,10 @@ static void make_standard_raised_past_its_window(char root[65], char none[65], c
     path_in(standard, "std");
     revision(standard, "HEAD", none);
     char file[TEXT_SIZE];
-    app_file(file, "std", "alpha", ",\"standard\":{\"version\":1,\"oldest\":1}");
+    app_file(file, "std", "alpha", ",\"standards\":[{\"name\":\"kit\",\"version\":1,\"oldest\":1}]");
     commit_file("std", "repo.json", file);
     revision(standard, "HEAD", first);
-    app_file(file, "std", "alpha", ",\"standard\":{\"version\":3,\"oldest\":2}");
+    app_file(file, "std", "alpha", ",\"standards\":[{\"name\":\"kit\",\"version\":3,\"oldest\":2}]");
     commit_file("std", "repo.json", file);
 }
 
@@ -344,21 +346,21 @@ static int check_standard_since(const char *previous) {
 static void lowering_or_dropping_a_standard_is_refused_and_raising_oldest_is_noted(void) {
     start_case();
     char root[65];
-    make_standard(",\"standard\":{\"version\":3,\"oldest\":1}", root);
+    make_standard(",\"standards\":[{\"name\":\"kit\",\"version\":3,\"oldest\":1}]", root);
     char standard[1024];
     char before[65];
     path_in(standard, "std");
     revision(standard, "HEAD", before);
     char file[TEXT_SIZE];
-    app_file(file, "std", "alpha", ",\"standard\":{\"version\":2,\"oldest\":1}");
+    app_file(file, "std", "alpha", ",\"standards\":[{\"name\":\"kit\",\"version\":2,\"oldest\":1}]");
     commit_file("std", "repo.json", file);
     expect_exit(check_standard_since(before), 1, "lowering the version fails");
     expect_output("error standard-lowered", 1, "lowering the version is refused");
     expect_output("from 3 to 2", 1, "the error names both versions");
-    app_file(file, "std", "alpha", ",\"standard\":{\"version\":3,\"oldest\":1}");
+    app_file(file, "std", "alpha", ",\"standards\":[{\"name\":\"kit\",\"version\":3,\"oldest\":1}]");
     commit_file("std", "repo.json", file);
     revision(standard, "HEAD", before);
-    app_file(file, "std", "alpha", ",\"standard\":{\"version\":3,\"oldest\":2}");
+    app_file(file, "std", "alpha", ",\"standards\":[{\"name\":\"kit\",\"version\":3,\"oldest\":2}]");
     commit_file("std", "repo.json", file);
     expect_exit(check_standard_since(before), 0, "raising oldest passes");
     expect_output("note standard-window-closed", 1, "raising oldest is noted");
@@ -375,7 +377,7 @@ static void clone_of(const char *folder, const char *local, char *path);
 /** `std` with alpha at 201 and a beta mirror at 202 left at version 2 while alpha moves to 3, its old tip kept. */
 static void make_mirrored_standard(char root[65], char old_tip[65]) {
     char file[TEXT_SIZE];
-    homes_file(file, "std", "alpha", "beta", ",\"standard\":{\"version\":2,\"oldest\":1}");
+    homes_file(file, "std", "alpha", "beta", ",\"standards\":[{\"name\":\"kit\",\"version\":2,\"oldest\":1}]");
     const char *files[] = {"repo.json", file, NULL};
     make_repo("std", files);
     serve(201, "alpha", "std", "std", NULL);
@@ -385,7 +387,7 @@ static void make_mirrored_standard(char root[65], char old_tip[65]) {
     revision(standard, "HEAD", old_tip);
     bare_clone("std", "beta-std.git");
     serve(202, "beta", "std", "beta-std.git", NULL);
-    homes_file(file, "std", "alpha", "beta", ",\"standard\":{\"version\":3,\"oldest\":1}");
+    homes_file(file, "std", "alpha", "beta", ",\"standards\":[{\"name\":\"kit\",\"version\":3,\"oldest\":1}]");
     commit_file("std", "repo.json", file);
 }
 
@@ -404,7 +406,7 @@ static void an_implementation_whose_standard_is_half_heard_is_unverifiable(void)
     make_mirrored_standard(root, old_tip);
     char extra[512];
     snprintf(extra, sizeof extra,
-             ",\"implements\":[{\"id\":\"git:%s\",\"at\":[\"forge:201\",\"forge:202\"],\"version\":2}]", root);
+             ",\"implements\":[{\"id\":\"git:%s\",\"at\":[\"forge:201\",\"forge:202\"],\"standards\":[{\"name\":\"kit\",\"version\":2}]}]", root);
     make_gamma_app(extra);
     served(201)->timed_out = 1;
     expect_exit(check_app_at(DEVELOPMENT_REF), 1,
@@ -432,13 +434,13 @@ static void a_pin_whose_standard_is_half_heard_is_unverifiable(void) {
 static void a_pin_answered_only_from_the_cache_is_unverifiable(void) {
     start_case();
     char root[65];
-    make_standard(",\"standard\":{\"version\":1,\"oldest\":1}", root);
+    make_standard(",\"standards\":[{\"name\":\"kit\",\"version\":1,\"oldest\":1}]", root);
     char standard[1024];
     char first[65];
     path_in(standard, "std");
     revision(standard, "HEAD", first);
     char file[TEXT_SIZE];
-    app_file(file, "std", "alpha", ",\"standard\":{\"version\":2,\"oldest\":1}");
+    app_file(file, "std", "alpha", ",\"standards\":[{\"name\":\"kit\",\"version\":2,\"oldest\":1}]");
     commit_file("std", "repo.json", file);
     pin_app_at(root, first, NULL, 1);
     expect_exit(check_app_at(FEATURE_REF), 0, "the first run is heard");
@@ -451,7 +453,7 @@ static void a_pin_answered_only_from_the_cache_is_unverifiable(void) {
 static void an_implementation_naming_part_of_its_homes_is_narrow(void) {
     start_case();
     char file[TEXT_SIZE];
-    homes_file(file, "std", "alpha", "beta", ",\"standard\":{\"version\":1,\"oldest\":1}");
+    homes_file(file, "std", "alpha", "beta", ",\"standards\":[{\"name\":\"kit\",\"version\":1,\"oldest\":1}]");
     const char *files[] = {"repo.json", file, NULL};
     make_repo("std", files);
     serve(201, "alpha", "std", "std", NULL);
@@ -462,7 +464,7 @@ static void an_implementation_naming_part_of_its_homes_is_narrow(void) {
     path_in(standard, "std");
     root_commit(standard, root);
     char extra[512];
-    snprintf(extra, sizeof extra, ",\"implements\":[{\"id\":\"git:%s\",\"at\":[\"forge:201\"],\"version\":1}]", root);
+    snprintf(extra, sizeof extra, ",\"implements\":[{\"id\":\"git:%s\",\"at\":[\"forge:201\"],\"standards\":[{\"name\":\"kit\",\"version\":1}]}]", root);
     make_gamma_app(extra);
     expect_exit(check_app_at(FEATURE_REF), 0, "a narrow at is a warning");
     expect_output("warning at-narrow", 1, "an implementation's narrow at is warned");
@@ -472,13 +474,13 @@ static void an_implementation_naming_part_of_its_homes_is_narrow(void) {
 static void a_force_push_lowering_the_standard_is_judged_against_the_replaced_tip(void) {
     start_case();
     char root[65];
-    make_standard(",\"standard\":{\"version\":2,\"oldest\":1}", root);
+    make_standard(",\"standards\":[{\"name\":\"kit\",\"version\":2,\"oldest\":1}]", root);
     char standard[1024];
     char first[65];
     path_in(standard, "std");
     revision(standard, "HEAD", first);
     char file[TEXT_SIZE];
-    app_file(file, "std", "alpha", ",\"standard\":{\"version\":3,\"oldest\":1}");
+    app_file(file, "std", "alpha", ",\"standards\":[{\"name\":\"kit\",\"version\":3,\"oldest\":1}]");
     commit_file("std", "repo.json", file);
     char raised[65];
     revision(standard, "HEAD", raised);
@@ -496,13 +498,13 @@ static void a_force_push_lowering_the_standard_is_judged_against_the_replaced_ti
 static void a_pin_above_its_standards_tip_says_the_standard_was_lowered(void) {
     start_case();
     char root[65];
-    make_standard(",\"standard\":{\"version\":3,\"oldest\":2}", root);
+    make_standard(",\"standards\":[{\"name\":\"kit\",\"version\":3,\"oldest\":2}]", root);
     char standard[1024];
     char raised[65];
     path_in(standard, "std");
     revision(standard, "HEAD", raised);
     char file[TEXT_SIZE];
-    app_file(file, "std", "alpha", ",\"standard\":{\"version\":2,\"oldest\":2}");
+    app_file(file, "std", "alpha", ",\"standards\":[{\"name\":\"kit\",\"version\":2,\"oldest\":2}]");
     commit_file("std", "repo.json", file);
     pin_app_at(root, raised, NULL, 1);
     expect_exit(check_app_at(FEATURE_REF), 1, "a pin above the standard's tip fails");
@@ -514,13 +516,13 @@ static void a_pin_above_its_standards_tip_says_the_standard_was_lowered(void) {
 static void a_pin_whose_file_cannot_be_read_is_unresolved(void) {
     start_case();
     char root[65];
-    make_standard(",\"standard\":{\"version\":1,\"oldest\":1}", root);
+    make_standard(",\"standards\":[{\"name\":\"kit\",\"version\":1,\"oldest\":1}]", root);
     char standard[1024];
     char first[65];
     path_in(standard, "std");
     revision(standard, "HEAD", first);
     char file[TEXT_SIZE];
-    app_file(file, "std", "alpha", ",\"standard\":{\"version\":2,\"oldest\":1}");
+    app_file(file, "std", "alpha", ",\"standards\":[{\"name\":\"kit\",\"version\":2,\"oldest\":1}]");
     commit_file("std", "repo.json", file);
     pin_app_at(root, first, NULL, 1);
     served(201)->contents_forbidden = 1;
@@ -531,13 +533,13 @@ static void a_pin_whose_file_cannot_be_read_is_unresolved(void) {
 static void a_pin_by_url_to_a_standard_repo_is_judged(void) {
     start_case();
     char root[65];
-    make_standard(",\"standard\":{\"version\":1,\"oldest\":1}", root);
+    make_standard(",\"standards\":[{\"name\":\"kit\",\"version\":1,\"oldest\":1}]", root);
     char standard[1024];
     char first[65];
     path_in(standard, "std");
     revision(standard, "HEAD", first);
     char file[TEXT_SIZE];
-    app_file(file, "std", "alpha", ",\"standard\":{\"version\":2,\"oldest\":1}");
+    app_file(file, "std", "alpha", ",\"standards\":[{\"name\":\"kit\",\"version\":2,\"oldest\":1}]");
     commit_file("std", "repo.json", file);
     char url[1100];
     char home[1024];
@@ -572,7 +574,7 @@ static void a_pin_by_url_to_a_standard_repo_is_judged(void) {
 static void an_undecided_working_branch_is_warned(void) {
     start_case();
     char root[65];
-    make_standard(",\"standard\":{\"version\":3,\"oldest\":2}", root);
+    make_standard(",\"standards\":[{\"name\":\"kit\",\"version\":3,\"oldest\":2}]", root);
     make_implementing_app(root, "2", NULL);
     char repo[1024];
     path_in(repo, "app");
@@ -585,7 +587,7 @@ static void an_undecided_working_branch_is_warned(void) {
 static void the_clone_decides_the_working_branch_without_a_place(void) {
     start_case();
     char root[65];
-    make_standard(",\"standard\":{\"version\":3,\"oldest\":2}", root);
+    make_standard(",\"standards\":[{\"name\":\"kit\",\"version\":3,\"oldest\":2}]", root);
     make_implementing_app(root, "2", NULL);
     char local[1024];
     clone_of("app", "local", local);
@@ -3240,7 +3242,7 @@ static void adopt_keeps_paths_and_repeats(void) {
     char wanted[200];
     snprintf(path, sizeof path, "%s/repo.json", local);
     read_text(path, text, sizeof text);
-    expect_text(text, "\"format\": 2", 1, "format 2");
+    expect_text(text, "\"format\": 3", 1, "format 3");
     expect_text(text, "\"name\": \"app\"", 1, "the name from the host");
     expect_text(text, "\"provider\": \"forge\"", 1, "the home");
     snprintf(wanted, sizeof wanted, "\"id\": \"git:%s\"", lib_root);
@@ -3322,7 +3324,7 @@ static void adopt_takes_the_home_and_the_name_from_the_remote(void) {
     char text[TEXT_SIZE];
     snprintf(path, sizeof path, "%s/repo.json", local);
     read_text(path, text, sizeof text);
-    expect_text(text, "\"format\": 2", 1, "format 2");
+    expect_text(text, "\"format\": 3", 1, "format 3");
     expect_text(text, "\"name\": \"solo\"", 1, "the name from the host");
     expect_text(text, "\"account\": \"alpha\"", 1, "the home from the remote");
 }
@@ -3371,7 +3373,7 @@ static void adopt_drops_claims_and_place(void) {
     char text[TEXT_SIZE * 2];
     snprintf(path, sizeof path, "%s/repo.json", local);
     read_text(path, text, sizeof text);
-    expect_text(text, "\"format\": 2", 1, "format 2");
+    expect_text(text, "\"format\": 3", 1, "format 3");
     expect_text(text, "claims", 0, "claims are dropped");
     expect_text(text, "place", 0, "place is dropped");
 }

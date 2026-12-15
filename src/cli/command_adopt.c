@@ -181,7 +181,7 @@ static naula_status refuse_an_undeclared_org(const adoption *run, naula_refusal 
     naula_refuse(refusal, "org-undeclared",
                  "write the org member by hand (name, accounts, rules, projects, and parent unless it is the top org), "
                  "then run naula adopt again",
-                 "the format 1 file declares projects, which format 2 holds in an org, and adopt never invents one");
+                 "the format 1 file declares projects, which format 3 holds in an org, and adopt never invents one");
     return NAULA_REFUSED;
 }
 
@@ -407,7 +407,7 @@ static naula_status leave_out_derivable_homes(adoption *run) {
     return status;
 }
 
-/** What format 2 derives is not written: an import name equal to the name, derivable homes, a default path. */
+/** What format 3 derives is not written: an import name equal to the name, derivable homes, a default path. */
 static naula_status leave_out_derivable(adoption *run, naula_refusal *refusal) {
     if (run->file.import_name != NULL && run->file.name != NULL && strcmp(run->file.import_name, run->file.name) == 0) {
         naula_memory_release(run->file.import_name);
@@ -490,8 +490,8 @@ static naula_status read_existing(adoption *run, int *adopted, naula_refusal *re
 }
 
 /**
- * `naula adopt`: writes repo.json format 2 in the working tree and commits nothing. A file already in format 2 is
- * only written again in its canonical form, so a second run changes no byte.
+ * `naula adopt`: writes repo.json format 3 in the working tree and commits nothing. A file already in format 2 or 3
+ * is only written again in its canonical format 3 form, so a second run changes no byte.
  */
 /** Refuses `org-change-pending` while the org whose members list would change waits on an org change (spec 7.6). */
 static naula_status refuse_a_pending_org(adoption *run, const char *root, const char *declaring_id,

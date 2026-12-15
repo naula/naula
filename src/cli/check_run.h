@@ -27,7 +27,7 @@ typedef struct proposal_list {
  * custody on the reading side is. `home` is the place the change was pushed to. `base` is the commit the change is
  * judged against: a held `--previous` the tip fast-forwards from, else their merge base with the replaced tip kept
  * in `replaced`, else the merge base with the place's working branch; empty when there is none, which judges the
- * change as a first version. Each `*_file` is that commit's format 2 repo.json when it carries one.
+ * change as a first version. Each `*_file` is that commit's repo.json when it carries one naula reads.
  */
 typedef struct check_run {
     const cli_arguments *arguments;
