@@ -11,6 +11,7 @@
 #include "cli_fixture.h"
 #include "disk.h"
 #include "download/sha256.h"
+#include "download/sha256.h"
 #include "naula/json.h"
 #include "naula/layout_apply.h"
 #include "naula/memory.h"
@@ -5850,6 +5851,82 @@ static void serve_a_format_one_relic(int archived) {
     served(190)->archived = archived;
 }
 
+static int scratch_holds(const char *store, const char *object) {
+    char path[1200];
+    snprintf(path, sizeof path, "%s/cache/history/%s", here.folder, store);
+    const char *arguments[] = {"git", "cat-file", "-e", object, NULL};
+    naula_run_result result;
+    if (!exists(path) || !run_in(path, arguments, NULL, &result)) {
+        return 0;
+    }
+    int held = result.exit_code == 0;
+    naula_run_result_release(&result);
+    return held;
+}
+
+/** The store naula keeps for the commits of the repo it fetches from `folder`, relative to its history cache. */
+static void commits_store_of(const char *folder, char store[64]) {
+    char url[1100];
+    char hex[DOWNLOAD_SHA256_HEX_SIZE];
+    download_sha256 hash;
+    forge_url(folder, url);
+    download_sha256_start(&hash);
+    download_sha256_add(&hash, (const uint8_t *)url, strlen(url));
+    download_sha256_hex(&hash, hex);
+    snprintf(store, 64, "commits/%.16s.git", hex);
+}
+
+/** An unadopted repo of alpha holding a file of 200 KiB, whose id is all naula asks of its history. */
+static void serve_an_unadopted_vast_repo(char tip[65], char noise[65]) {
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    char vast[1024];
+    char file[1100];
+    make_orgs(alpha, beta_app, gamma);
+    const char *files[] = {"readme.txt", "no repo.json here\n", NULL};
+    make_repo("alpha-vast", files);
+    path_in(vast, "alpha-vast");
+    snprintf(file, sizeof file, "%s/noise.bin", vast);
+    write_noise(file, 200 * 1024);
+    git(vast, "add", "-A", NULL);
+    git(vast, "commit", "--quiet", "-m", "noise", NULL);
+    serve(191, "alpha", "vast", "alpha-vast", NULL);
+    revision(vast, "HEAD", tip);
+    revision(vast, "HEAD:noise.bin", noise);
+}
+
+static void init_reads_an_unadopted_repos_id_from_its_commits_alone(void) {
+    start_case();
+    char tip[65];
+    char noise[65];
+    char store[64];
+    serve_an_unadopted_vast_repo(tip, noise);
+    commits_store_of("alpha-vast", store);
+    char root[1024];
+    init_root(root);
+    CHECK(scratch_holds(store, tip));
+    CHECK(!scratch_holds(store, noise));
+    CHECK(!scratch_holds("sha1.git", tip));
+}
+
+static void sync_reads_the_whole_history_where_the_commits_alone_are_broken(void) {
+    start_case();
+    char tip[65];
+    char noise[65];
+    char store[64];
+    char head[1200];
+    serve_an_unadopted_vast_repo(tip, noise);
+    commits_store_of("alpha-vast", store);
+    char root[1024];
+    init_root(root);
+    snprintf(head, sizeof head, "%s/cache/history/%s/HEAD", here.folder, store);
+    write_text(head, "no ref\n");
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync over a store git no longer opens");
+    expect_output("repos-unread", 0, "the repo is still read");
+    CHECK(scratch_holds("sha1.git", tip));
+}
+
 static void init_places_an_archived_repo_whose_file_it_cannot_read(void) {
     start_case();
     serve_a_format_one_relic(1);
@@ -9091,6 +9168,10 @@ static const test_entry tests[] = {
     {"init_clones_once_a_repo_two_accounts_of_its_org_list", init_clones_once_a_repo_two_accounts_of_its_org_list},
     {"init_refuses_a_fork_of_its_id_in_a_second_account_of_its_org",
      init_refuses_a_fork_of_its_id_in_a_second_account_of_its_org},
+    {"init_reads_an_unadopted_repos_id_from_its_commits_alone",
+     init_reads_an_unadopted_repos_id_from_its_commits_alone},
+    {"sync_reads_the_whole_history_where_the_commits_alone_are_broken",
+     sync_reads_the_whole_history_where_the_commits_alone_are_broken},
     {"init_places_an_archived_repo_whose_file_it_cannot_read",
      init_places_an_archived_repo_whose_file_it_cannot_read},
     {"init_refuses_a_live_repo_whose_file_it_cannot_read", init_refuses_a_live_repo_whose_file_it_cannot_read},

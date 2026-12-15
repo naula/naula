@@ -121,8 +121,9 @@ A C library and command line that lays out, identifies and renames git repos fro
   release is published under; `check` is the gate a repo passes before a push;
   `siblings` checks every dependency out at its commit; `new`, `adopt`, `add` and `retire` are the writing half,
   below. It reads history with the `git` it runs under (2.24 or newer,
-  refused below with the fix), fetching each home's commits once a run into `<cache>/history`, and takes a host's token
-  from `git credential fill`. Every git it runs has the variables that would point it at another repository,
+  refused below with the fix), fetching each home's history once a run into `<cache>/history`, and takes a host's token
+  from `git credential fill`. Where only an id or a pinned commit is asked for, it fetches the commits alone, into a
+  scratch repo of that home, and the whole history where they do not arrive complete. Every git it runs has the variables that would point it at another repository,
   configuration or program (`GIT_DIR`, `GIT_CONFIG_*`, `GIT_EXEC_PATH`, `GIT_SSH` and the like) removed, so a hook or a
   CI step cannot point naula's git elsewhere. `GIT_CONFIG_GLOBAL` is among them: naula's git reads the user's own
   global configuration from where git looks by default (`~/.gitconfig`, or `git/config` under `XDG_CONFIG_HOME`), never
