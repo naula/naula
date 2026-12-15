@@ -62,7 +62,8 @@ These members are format 3. A format 2 file stating `standards`, `implements` or
   or a digit.
 - A repo may implement its own standards. An entry naming its own id is judged against the `standards` of the same
   file, the change under check, and never against the repo's tip, so one push raises a standard, adds one or retires one
-  together with the repo's own item of it.
+  together with the repo's own item of it. A fork or copy shares that id, so its own entry is judged against its own
+  file too: the version it states there is not checked against the original.
 
 ### An org requiring standards
 
@@ -71,8 +72,10 @@ These members are format 3. A format 2 file stating `standards`, `implements` or
 ```
 
 Every repo the org holds then implements every `required` standard, not retired, of every repo listed. A listed repo
-the org holds is included, and what it requires of itself is read from the change under check. An org below inherits its
-parents' list, as it does `naming`: it may add a repo and never remove one. Entries are unique by id.
+the org holds is included, and what it requires of itself is read from the change under check. It counts as the listed
+repo only where the place the change is pushed to is an admitted home of the org's entry, a mirror included, or where no
+place is known. A fork or copy at any other place is held to what the listed repo's tip requires. An org below inherits
+its parents' list, as it does `naming`: it may add a repo and never remove one. Entries are unique by id.
 
 Required standards bind a repo through its `repo.json`. A repo with none is only noted `unadopted`, unless an org
 holding it declares `"adoption": "required"`, which refuses it (`repo-file-required`) until it has one.

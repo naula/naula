@@ -8615,6 +8615,91 @@ static void a_registry_dropping_an_unretired_standard_with_its_own_item_is_refus
     expect_standard_named(root, "kit", 1, "the finding names the dropped standard");
 }
 
+/** The copy `std-fork` at forge:301, in alpha beside the registry, with `declaration` committed at its own tip. */
+static int check_copy(const char *declaration, const char *previous) {
+    char file[TEXT_SIZE];
+    snprintf(file, sizeof file,
+             "{\"format\":3,\"name\":\"std-fork\",\"importName\":\"std\",\"homes\":[{\"provider\":\"forge\","
+             "\"account\":\"alpha\"}]%s}\n",
+             declaration);
+    commit_file("std-fork", "repo.json", file);
+    char copy[1024];
+    path_in(copy, "std-fork");
+    return naula("check", "--repo", copy, "--home", "forge:301", "--ref", DEVELOPMENT_REF,
+                 previous == NULL ? NULL : "--previous", previous, NULL);
+}
+
+static void a_copy_of_the_registry_never_decides_what_the_org_requires_of_it(void) {
+    char root[65];
+    char before[65];
+    make_self_implementing_registry(root, before);
+    char copy[1024];
+    clone_of("std", "std-fork", copy);
+    serve(301, "alpha", "std-fork", "std-fork", NULL);
+    expect_exit(check_copy(",\"standards\":[{\"name\":\"kit\",\"version\":1,\"oldest\":1}]",
+                           before),
+                1, "a copy that stops requiring a standard");
+    expect_output("error standard-missing", 1, "the registry's tip says what is required, not the copy");
+    expect_standard_named(root, "kit", 1, "the finding names the required standard");
+    expect_exit(check_copy("", NULL), 1, "a copy declaring no standards, with no previous tip");
+    expect_output("error standard-missing", 1, "declaring none requires no less");
+}
+
+static void a_mirror_of_the_registry_is_judged_as_the_registry(void) {
+    start_case();
+    char root[65];
+    char file[TEXT_SIZE];
+    homes_file(file, "std", "alpha", "beta", ",\"standards\":[" KIT_AT_ONE "]");
+    const char *files[] = {"repo.json", file, NULL};
+    make_repo("std", files);
+    serve(201, "alpha", "std", "std", NULL);
+    char registry[1024];
+    path_in(registry, "std");
+    root_commit(registry, root);
+    char extra[256];
+    char org[65];
+    requiring(extra, sizeof extra, root, 201);
+    make_requiring_org("alpha-docs", 101, "alpha", extra, org);
+    make_requiring_org("beta-docs", 102, "beta", extra, org);
+    bare_clone("std", "beta-std.git");
+    serve(202, "beta", "std", "beta-std.git", NULL);
+    char before[65];
+    revision(registry, "HEAD", before);
+    char local[1024];
+    clone_of("std", "local", local);
+    char entry[512];
+    char declaration[1024];
+    implements_entry(entry, sizeof entry, root, 201,
+                     "{\"name\":\"kit\",\"version\":1},{\"name\":\"tools\",\"version\":1}");
+    snprintf(declaration, sizeof declaration, ",\"standards\":[%s,%s],\"implements\":[%s]", KIT_AT_ONE,
+             "{\"name\":\"tools\",\"version\":1,\"oldest\":1,\"required\":true}", entry);
+    homes_file(file, "std", "alpha", "beta", declaration);
+    commit_file("local", "repo.json", file);
+    expect_exit(naula("check", "--repo", local, "--home", "forge:202", "--previous", before, "--ref", DEVELOPMENT_REF,
+                      NULL),
+                0, "a standard added through the registry's mirror with its own item");
+    expect_output("standard-", 0, "nothing is reported of it");
+    snprintf(declaration, sizeof declaration, ",\"standards\":[%s,%s]", KIT_AT_ONE,
+             "{\"name\":\"tools\",\"version\":1,\"oldest\":1,\"required\":true}");
+    homes_file(file, "std", "alpha", "beta", declaration);
+    commit_file("local", "repo.json", file);
+    expect_exit(naula("check", "--repo", local, "--home", "forge:202", "--previous", before, "--ref", DEVELOPMENT_REF,
+                      NULL),
+                1, "a standard added through the mirror without its own item");
+    expect_standard_named(root, "tools", 1, "the change itself says what the registry requires");
+}
+
+static void a_registry_naming_a_standard_it_does_not_declare_is_told_of_the_change(void) {
+    char root[65];
+    char before[65];
+    make_self_implementing_registry(root, before);
+    expect_exit(check_registry_change(root, before, FEATURE_REF, KIT_AT_ONE,
+                                      "{\"name\":\"kit\",\"version\":1},{\"name\":\"tools\",\"version\":1}"),
+                1, "an own item naming a standard the change does not declare");
+    expect_output("error standard-unsupported", 1, "it is unsupported");
+    expect_output("this change declares no standard \"tools\"", 1, "the message names the change, not the tip");
+}
+
 /** The registry at forge:201, hidden from this run, is an error on the working branch alone, naming both reasons. */
 static void expect_hidden_registry(void) {
     expect_exit(check_app_at(DEVELOPMENT_REF), 1, "a hidden registry fails on development");
@@ -8784,6 +8869,12 @@ static const test_entry tests[] = {
      a_registry_adds_and_retires_a_required_standard_with_its_own_item},
     {"a_registry_dropping_an_unretired_standard_with_its_own_item_is_refused",
      a_registry_dropping_an_unretired_standard_with_its_own_item_is_refused},
+    {"a_copy_of_the_registry_never_decides_what_the_org_requires_of_it",
+     a_copy_of_the_registry_never_decides_what_the_org_requires_of_it},
+    {"a_mirror_of_the_registry_is_judged_as_the_registry",
+     a_mirror_of_the_registry_is_judged_as_the_registry},
+    {"a_registry_naming_a_standard_it_does_not_declare_is_told_of_the_change",
+     a_registry_naming_a_standard_it_does_not_declare_is_told_of_the_change},
     {"a_required_registry_no_credential_can_read_is_unverifiable",
      a_required_registry_no_credential_can_read_is_unverifiable},
     {"an_implementation_of_a_registry_no_credential_can_read_is_unverifiable",

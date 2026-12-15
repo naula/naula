@@ -1125,6 +1125,31 @@ static void a_push_raising_a_repos_own_standard_is_judged_against_itself(void) {
     expect_push_refused(checkout, "standard-dropped", "a push dropping an unretired standard with its own item");
 }
 
+/** A copy of the registry, served beside it, is held to what the registry's own tip requires. */
+static void a_push_of_a_copy_never_decides_what_the_org_requires(void) {
+    start_case();
+    char root[1024];
+    char checkout[1200];
+    char hex[65];
+    make_app_root(",\"standards\":[" KIT_AT_ONE "]", 0, root, checkout, hex);
+    require_standards_of_app(hex);
+    bare_clone("app", "app-copy.git");
+    serve(503, "alpha", "app-copy", "app-copy.git", NULL);
+    char file[TEXT_SIZE];
+    homes_file(file, "app-copy", "alpha", NULL, ",\"standards\":[" KIT_AT_ONE "]");
+    extend_bare("app-copy.git", "copy-work", "repo.json", file);
+    git(checkout, "config", "--replace-all", "remote.origin.naula-at", "forge:503", NULL);
+    git(checkout, "pull", "--quiet", served(503)->path, "main", NULL);
+    homes_file(file, "app-copy", "alpha", NULL, ",\"standards\":[{\"name\":\"kit\",\"version\":1,\"oldest\":1}]");
+    commit_in(checkout, "repo.json", file);
+    char before[65];
+    char after[65];
+    revision(served(503)->path, "refs/heads/main", before);
+    expect_push_refused(checkout, "standard-missing", "a push of a copy that stops requiring a standard");
+    revision(served(503)->path, "refs/heads/main", after);
+    check_text(after, before, "nothing reached the copy");
+}
+
 typedef struct test_entry {
     const char *name;
     void (*run)(void);
@@ -1165,6 +1190,7 @@ static const test_entry tests[] = {
     {"helper_refuses_a_force_push_lowering_the_standard", helper_refuses_a_force_push_lowering_the_standard},
     {"a_push_raising_a_repos_own_standard_is_judged_against_itself",
      a_push_raising_a_repos_own_standard_is_judged_against_itself},
+    {"a_push_of_a_copy_never_decides_what_the_org_requires", a_push_of_a_copy_never_decides_what_the_org_requires},
     {"a_push_missing_a_required_standard_is_refused_on_the_working_branch",
      a_push_missing_a_required_standard_is_refused_on_the_working_branch},
 };

@@ -6,6 +6,7 @@
 #include "check_run.h"
 #include "cli.h"
 #include "naula/memory.h"
+#include "resolve_internal.h"
 
 static const char *const BEHIND_FIX =
     "move to the standard's current version and declare it, or write \"pinned\": \"<task id>\" on the entry naming "
@@ -123,13 +124,17 @@ static void judge_version(const check_standard_scope *scope, size_t index, const
     }
 }
 
+static int is_own(const check_standard_scope *scope, const char *id) {
+    return strcmp(id, scope->own_id) == 0;
+}
+
 /** A waived item states no version to judge, so only its name is, and the waiver is noted on every run. */
 static void judge_implemented(const check_standard_scope *scope, size_t index, const char *id,
                               const naula_implemented_standard *item, const naula_owned_standard *standard) {
     if (standard == NULL) {
         check_add(scope->findings, CHECK_ERROR, "standard-unsupported", NO_STANDARD_FIX,
-                  "implements[%zu] names %s %s, and that repo declares no standard \"%s\" at its tip", index, id,
-                  item->name, item->name);
+                  "implements[%zu] names %s %s, and %s declares no standard \"%s\"%s", index, id, item->name,
+                  is_own(scope, id) ? "this change" : "that repo", item->name, is_own(scope, id) ? "" : " at its tip");
     } else if (standard->retired != NULL) {
         check_add(scope->findings, CHECK_ERROR, "standard-unsupported", RETIRED_FIX,
                   "implements[%zu] names %s %s, which that repo retires by task %s", index, id, item->name,
@@ -218,15 +223,11 @@ static void judge_followed_implementation(const check_standard_scope *scope, siz
     naula_resolution_release(&resolution);
 }
 
-static int is_own(const check_standard_scope *scope, const naula_reference *reference) {
-    return strcmp(reference->id, scope->own_id) == 0;
-}
-
 void check_implementations(const check_standard_scope *scope, const naula_repo_file *file) {
     size_t count = 0;
     const naula_implementation *entries = naula_repo_file_implementations(file, &count);
     for (size_t index = 0; index < count; index++) {
-        if (is_own(scope, &entries[index].reference)) {
+        if (is_own(scope, entries[index].reference.id)) {
             judge_implementation(scope, index, &entries[index], file);
         } else {
             judge_followed_implementation(scope, index, &entries[index]);
@@ -529,14 +530,26 @@ static void judge_required_names(const check_standard_scope *scope, const char *
     }
 }
 
-static void judge_followed_required_repo(const check_standard_scope *scope, const naula_reference *reference,
+/** Whether `resolution`, of a repo with the judged repo's id, is the judged repo: a copy shares the id, never a home. */
+static int admits_judged_place(const check_standard_scope *scope, const naula_resolution *resolution) {
+    for (size_t index = 0; index < resolution->home_count; index++) {
+        if (naula_resolver_same_place(&resolution->homes[index], NULL, scope->place, NULL)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static void judge_resolved_required_repo(const check_standard_scope *scope, const naula_reference *reference,
                                          const naula_repo_file *file) {
     naula_resolution resolution;
     naula_refusal refusal = cli_fresh_refusal();
     naula_status status = cli_resolve(scope->context, reference, &resolution, &refusal);
     char subject[128];
     snprintf(subject, sizeof subject, "the org's required standards repo %s", reference->id);
-    if (status == NAULA_OK && resolution.state == NAULA_CURRENT) {
+    if (status == NAULA_OK && is_own(scope, reference->id) && admits_judged_place(scope, &resolution)) {
+        judge_required_names(scope, reference->id, file, file);
+    } else if (status == NAULA_OK && resolution.state == NAULA_CURRENT) {
         if (!heard_in_full(&resolution)) {
             check_add(scope->findings, unproven_level(scope), "standard-unverifiable", UNHEARD_FIX,
                       "%s: not every home was heard serving its true tip, so the standards it requires may not be "
@@ -552,10 +565,10 @@ static void judge_followed_required_repo(const check_standard_scope *scope, cons
 
 static void judge_required_repo(const check_standard_scope *scope, const naula_reference *reference,
                                 const naula_repo_file *file) {
-    if (is_own(scope, reference)) {
+    if (is_own(scope, reference->id) && scope->place == NULL) {
         judge_required_names(scope, reference->id, file, file);
     } else {
-        judge_followed_required_repo(scope, reference, file);
+        judge_resolved_required_repo(scope, reference, file);
     }
 }
 
