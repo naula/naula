@@ -211,6 +211,8 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         sync_reads_the_whole_history_where_the_commits_alone_are_broken
         init_never_asks_a_shallow_repo_for_the_commits_it_lacks
         sync_reads_the_whole_history_where_the_commits_alone_are_too_slow
+        sync_never_gives_a_hand_made_clone_of_an_archived_repo_to_a_live_fork
+        sync_gives_a_clean_checkout_of_an_archived_repo_to_the_repo_it_moved_to
         repos_never_answers_from_an_earlier_fetch_where_the_home_is_now_shallow
         sync_never_gives_an_archived_repos_checkout_to_a_live_fork_in_its_account
         sync_never_gives_an_archived_repos_checkout_to_a_live_fork_in_another_org

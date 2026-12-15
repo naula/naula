@@ -6093,9 +6093,9 @@ static void sync_skips_an_archived_fork_in_the_account_of_another_org(void) {
 
 /**
  * alpha's tool is laid out, gains work only its checkout holds, and is archived and renamed on its host; then a live
- * fork of it appears at `account`.
+ * fork of it appears at `account`. With `origin` the checkout is one cloned by hand from there, keeping no naula-at.
  */
-static void expect_archived_checkout_kept(const char *account) {
+static void expect_archived_checkout_kept(const char *account, const char *origin) {
     start_case();
     char alpha[65];
     char beta_app[65];
@@ -6115,6 +6115,10 @@ static void expect_archived_checkout_kept(const char *account) {
     checkout_of(tool, relative, NULL);
     snprintf(path, sizeof path, "%s/%s", root, relative);
     git(path, "commit", "--quiet", "--allow-empty", "-m", "work only this checkout holds", NULL);
+    if (origin != NULL) {
+        git(path, "config", "--unset-all", "remote.origin.naula-at", NULL);
+        git(path, "remote", "set-url", "origin", origin, NULL);
+    }
     served(102)->archived = 1;
     snprintf(served(102)->name, sizeof served(102)->name, "old-tool");
     naula("sync", "--root", root, NULL);
@@ -6132,11 +6136,45 @@ static void expect_archived_checkout_kept(const char *account) {
 }
 
 static void sync_never_gives_an_archived_repos_checkout_to_a_live_fork_in_its_account(void) {
-    expect_archived_checkout_kept("alpha");
+    expect_archived_checkout_kept("alpha", NULL);
 }
 
 static void sync_never_gives_an_archived_repos_checkout_to_a_live_fork_in_another_org(void) {
-    expect_archived_checkout_kept("beta");
+    expect_archived_checkout_kept("beta", NULL);
+}
+
+static void sync_never_gives_a_hand_made_clone_of_an_archived_repo_to_a_live_fork(void) {
+    expect_archived_checkout_kept("alpha", "git@forge.example:alpha/tool.git");
+}
+
+/** alpha's tool moves to another repo number of alpha: the old one is archived, and the clean checkout moves with it. */
+static void sync_gives_a_clean_checkout_of_an_archived_repo_to_the_repo_it_moved_to(void) {
+    start_case();
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    char root[1024];
+    char tool[65];
+    char relative[128];
+    char path[1024];
+    char url[1100];
+    char moved[1024];
+    make_orgs(alpha, beta_app, gamma);
+    init_root(root);
+    path_in(path, "alpha-tool");
+    root_commit(path, tool);
+    checkout_of(tool, relative, NULL);
+    forge_url("alpha-tool", url);
+    path_in(moved, "moved-tool");
+    git(NULL, "clone", "--quiet", url, moved, NULL);
+    git(moved, "config", "uploadpack.allowFilter", "true", NULL);
+    served(102)->archived = 1;
+    snprintf(served(102)->name, sizeof served(102)->name, "old-tool");
+    serve(291, "alpha", "tool", "moved-tool", NULL);
+    naula("sync", "--root", root, NULL);
+    expect_output("id-contested", 0, "a clean checkout holds nothing to lose");
+    expect_path(root, relative, 0, "the moved repo keeps the checkout");
+    expect_path(root, "tools/tool", 1, "and its link");
 }
 
 static void repos_lists_an_archived_fork_in_the_account_of_the_repo_it_forks_as_a_copy(void) {
@@ -9396,6 +9434,10 @@ static const test_entry tests[] = {
      init_never_asks_a_shallow_repo_for_the_commits_it_lacks},
     {"sync_reads_the_whole_history_where_the_commits_alone_are_too_slow",
      sync_reads_the_whole_history_where_the_commits_alone_are_too_slow},
+    {"sync_never_gives_a_hand_made_clone_of_an_archived_repo_to_a_live_fork",
+     sync_never_gives_a_hand_made_clone_of_an_archived_repo_to_a_live_fork},
+    {"sync_gives_a_clean_checkout_of_an_archived_repo_to_the_repo_it_moved_to",
+     sync_gives_a_clean_checkout_of_an_archived_repo_to_the_repo_it_moved_to},
     {"repos_never_answers_from_an_earlier_fetch_where_the_home_is_now_shallow",
      repos_never_answers_from_an_earlier_fetch_where_the_home_is_now_shallow},
     {"sync_never_gives_an_archived_repos_checkout_to_a_live_fork_in_its_account",

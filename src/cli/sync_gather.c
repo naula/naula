@@ -139,7 +139,6 @@ void sync_model_release(sync_model *model) {
         naula_id_release(&model->copies[index].id);
         naula_memory_release(model->copies[index].place);
         naula_memory_release(model->copies[index].name);
-        naula_memory_release(model->copies[index].clone_url);
     }
     naula_memory_release(model->copies);
     for (size_t index = 0; index < model->empty_count; index++) {
@@ -519,12 +518,9 @@ static naula_status add_copy(sync_model *model, sync_repo *repo, const char *nam
     memset(copy, 0, sizeof *copy);
     copy->place = naula_place_text(&repo->place);
     copy->name = copy_text(name);
-    copy->clone_url = copy_text(repo->clone_url);
-    if (copy->place == NULL || (name != NULL && copy->name == NULL) ||
-        (repo->clone_url != NULL && copy->clone_url == NULL)) {
+    if (copy->place == NULL || (name != NULL && copy->name == NULL)) {
         naula_memory_release(copy->place);
         naula_memory_release(copy->name);
-        naula_memory_release(copy->clone_url);
         return NAULA_OUT_OF_MEMORY;
     }
     copy->id = repo->layout.id;
@@ -1193,39 +1189,50 @@ static int checkout_names(const char *path, const char *key, const char *wanted)
     return found;
 }
 
-/**
- * The checkout of the copy's id cloned from the copy's own home, by the number or url it keeps: it holds the copy's
- * work, whatever the copy or its link is called by now, so the repo it copies never takes it over.
- */
-static const sync_checkout *checkout_of_copy(const sync_model *model, const sync_copy *copy) {
-    for (size_t index = 0; index < model->checkout_count; index++) {
-        const sync_checkout *checkout = &model->checkouts[index];
-        if (naula_id_compare(&checkout->id, &copy->id) == 0 &&
-            (checkout_names(checkout->path, "remote.origin.naula-at", copy->place) ||
-             checkout_names(checkout->path, "remote.origin.url", copy->clone_url))) {
-            return checkout;
+/** Whether the checkout was cloned from `repo`'s own home, by the numbers or the url its origin keeps. */
+static int is_cloned_from(const sync_checkout *checkout, const sync_repo *repo) {
+    char *place = naula_place_text(&repo->place);
+    int cloned = checkout_names(checkout->path, "remote.origin.naula-at", place) ||
+                 checkout_names(checkout->path, "remote.origin.url", repo->clone_url);
+    naula_memory_release(place);
+    for (size_t index = 0; !cloned && index < repo->at_count; index++) {
+        cloned = checkout_names(checkout->path, "remote.origin.naula-at", repo->at[index]);
+    }
+    return cloned;
+}
+
+static const sync_repo *laid_out_repo_of(const sync_model *model, const naula_id *id) {
+    for (size_t index = 0; index < model->repo_count; index++) {
+        if (naula_id_compare(&model->repos[index].layout.id, id) == 0) {
+            return &model->repos[index];
         }
     }
     return NULL;
 }
 
-/** Holds the id of every archived copy whose own checkout is under the root, beside a repo this run lays out. */
+/**
+ * Holds the id of every archived copy of a repo this run lays out while a checkout of that id keeps work no home has
+ * and does not name that repo as its origin: the work may be the archived one's, so the live repo never takes it over.
+ */
 static naula_status hold_checked_out_copies(sync_model *model) {
     naula_status status = NAULA_OK;
-    for (size_t index = 0; status == NAULA_OK && index < model->copy_count; index++) {
+    for (size_t index = 0; index < model->copy_count; index++) {
         const sync_copy *copy = &model->copies[index];
-        const sync_checkout *checkout =
-            copy->archived && sync_model_holds(model, &copy->id) ? checkout_of_copy(model, copy) : NULL;
-        if (checkout == NULL) {
-            continue;
+        const sync_repo *repo = copy->archived ? laid_out_repo_of(model, &copy->id) : NULL;
+        for (size_t each = 0; status == NAULA_OK && repo != NULL && each < model->checkout_count; each++) {
+            const sync_checkout *checkout = &model->checkouts[each];
+            if (checkout->clean_and_pushed || naula_id_compare(&checkout->id, &copy->id) != 0 ||
+                is_cloned_from(checkout, repo)) {
+                continue;
+            }
+            naula_refusal refusal = cli_fresh_refusal();
+            naula_refuse(&refusal, "id-contested",
+                         "push the work to the repo it belongs to, or move the checkout out of the root, then run again",
+                         "%s is archived and %s carries its id git:%s, and the checkout at %s holds work no home has "
+                         "and does not name %s as its origin",
+                         copy->place, repo->layout.name, copy->id.commit, checkout->path, repo->layout.name);
+            status = hold_contested(model, &copy->id, copy->place, &refusal);
         }
-        naula_refusal refusal = cli_fresh_refusal();
-        naula_refuse(&refusal, "id-contested",
-                     "push what the checkout holds, move it out of the root, then run again",
-                     "%s is archived and another repo of this root carries its id git:%s, and the checkout at %s was "
-                     "cloned from the archived one",
-                     copy->place, copy->id.commit, checkout->path);
-        status = hold_contested(model, &copy->id, copy->place, &refusal);
     }
     return status;
 }
@@ -1394,7 +1401,6 @@ static void drop_held(sync_model *model) {
             naula_id_release(&model->copies[index].id);
             naula_memory_release(model->copies[index].place);
             naula_memory_release(model->copies[index].name);
-            naula_memory_release(model->copies[index].clone_url);
             memmove(&model->copies[index], &model->copies[index + 1],
                     (model->copy_count - index - 1) * sizeof *model->copies);
             model->copy_count--;
