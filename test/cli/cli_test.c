@@ -2495,7 +2495,7 @@ static void make_alpha_in_two_accounts(char *root) {
     init_root(root);
 }
 
-/** Two held accounts serving the id of a file that states no homes leave nothing to choose by, so nothing is written. */
+/** Two held accounts serving the id of a file that states no homes leave nothing to choose by: nothing is written. */
 static void sync_refuses_a_pre_naula_checkout_two_held_accounts_serve(void) {
     start_case();
     char root[1024];
@@ -2529,24 +2529,37 @@ static void sync_refuses_a_pre_naula_checkout_served_outside_its_placement(void)
     check_text(here.log, before, "nothing is written");
 }
 
-/** An account that cannot be heard is passed over, so the held account that serves the repo is still found. */
-static void sync_finds_a_pre_naula_checkout_past_an_unheard_held_account(void) {
+/**
+ * The repo is unique only once every account has answered: an account that cannot be heard may hold another repo of
+ * the id, so the run refuses until it answers, and then finds the held account that serves it.
+ */
+static void sync_finds_a_pre_naula_checkout_only_once_every_account_answers(void) {
     start_case();
     char root[1024];
     char tool[65];
     char hint[TEXT_SIZE];
+    char before[sizeof here.log];
     make_alpha_in_two_accounts(root);
     place_a_pre_naula_checkout(root, "alpha-tool", NULL, tool);
+    snprintf(before, sizeof before, "%s", here.log);
     here.environment[0] = "NAULA_TEST_FIND_TIMES_OUT_FOR=alpha2/tool";
-    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync while alpha2 cannot be heard");
-    expect_output("home-unheard", 0, "alpha serves the tool");
+    expect_exit(naula("sync", "--root", root, NULL), 1, "a sync while alpha2 cannot be heard");
+    expect_output("home-unheard", 1, "the unheard account is named");
+    check_text(here.log, before, "nothing is written");
+    here.environment[0] = NULL;
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync once every account answers");
     read_hint_of(tool, hint, sizeof hint);
     expect_text(hint, "\"account\":\"alpha\",\"number\":102", 1, "the tool is served from forge:102");
-    snprintf(served(102)->account, sizeof served(102)->account, "%s", "omega");
-    place_a_pre_naula_checkout(root, "alpha-tool", NULL, tool);
-    expect_exit(naula("sync", "--root", root, NULL), 1, "a sync no held account answers the tool in");
-    expect_output("home-unheard", 1, "an unheard account is never taken as holding nothing");
-    expect_output("no-home-found", 0, "nor is the repo called missing");
+}
+
+/** Sub-org beta's tool, stating no homes, in beta's own account, which no run accepted, laid out in a root. */
+static void make_beta_tool(char *root) {
+    char alpha[65];
+    make_alpha_and_beta(alpha);
+    const char *tool_files[] = {"repo.json", "{\"format\":2,\"name\":\"tool\",\"topics\":[\"tools\"]}\n", NULL};
+    make_repo("beta-tool", tool_files);
+    serve(202, "beta", "tool", "beta-tool", NULL);
+    init_root(root);
 }
 
 /**
@@ -2556,15 +2569,10 @@ static void sync_finds_a_pre_naula_checkout_past_an_unheard_held_account(void) {
  */
 static void sync_refuses_a_pre_naula_checkout_whose_copy_sits_in_the_parent_orgs_account(void) {
     start_case();
-    char alpha[65];
     char root[1024];
     char tool[65];
     char before[sizeof here.log];
-    make_alpha_and_beta(alpha);
-    const char *tool_files[] = {"repo.json", "{\"format\":2,\"name\":\"tool\",\"topics\":[\"tools\"]}\n", NULL};
-    make_repo("beta-tool", tool_files);
-    serve(202, "beta", "tool", "beta-tool", NULL);
-    init_root(root);
+    make_beta_tool(root);
     bare_clone("beta-tool", "alpha-tool-copy.git");
     serve(102, "alpha", "tool", "alpha-tool-copy.git", NULL);
     place_a_pre_naula_checkout(root, "beta-tool", "beta", tool);
@@ -2573,6 +2581,66 @@ static void sync_refuses_a_pre_naula_checkout_whose_copy_sits_in_the_parent_orgs
     expect_output("id-contested", 1, "the copy and the tool are refused");
     expect_output("under accounts of the root's orgs", 1, "the checkout's run refuses them too");
     check_text(here.log, before, "nothing is written to the copy or the tool");
+}
+
+/** While the account holding the tool cannot be heard, the copy in alpha is the only repo found, and never serves. */
+static void sync_refuses_a_pre_naula_checkout_whose_placement_is_unheard(void) {
+    start_case();
+    char root[1024];
+    char tool[65];
+    char before[sizeof here.log];
+    make_beta_tool(root);
+    bare_clone("beta-tool", "alpha-tool-copy.git");
+    serve(102, "alpha", "tool", "alpha-tool-copy.git", NULL);
+    place_a_pre_naula_checkout(root, "beta-tool", "beta", tool);
+    snprintf(before, sizeof before, "%s", here.log);
+    here.environment[0] = "NAULA_TEST_FIND_TIMES_OUT_FOR=beta/tool";
+    expect_exit(naula("sync", "--root", root, NULL), 1, "a sync while beta cannot be heard");
+    expect_output("home-unheard", 1, "beta is named as unheard");
+    check_text(here.log, before, "nothing is written to the copy");
+}
+
+/** An account the root's orgs name but no run accepted never serves, even as the only one holding the repo. */
+static void sync_refuses_to_serve_a_pre_naula_checkout_from_an_unaccepted_account(void) {
+    start_case();
+    char root[1024];
+    char tool[65];
+    char before[sizeof here.log];
+    make_beta_tool(root);
+    place_a_pre_naula_checkout(root, "beta-tool", "beta", tool);
+    snprintf(before, sizeof before, "%s", here.log);
+    expect_exit(naula("sync", "--root", root, NULL), 1, "the tool served only in beta's unaccepted account");
+    expect_output("serving-unaccepted", 1, "beta's account is not accepted");
+    expect_output("--accept-home forge:beta", 1, "the fix names the acceptance");
+    check_text(here.log, before, "nothing is written");
+}
+
+static void sync_serves_a_pre_naula_checkout_from_an_account_accepted_for_the_run(void) {
+    start_case();
+    char root[1024];
+    char tool[65];
+    char hint[TEXT_SIZE];
+    make_beta_tool(root);
+    place_a_pre_naula_checkout(root, "beta-tool", "beta", tool);
+    naula("sync", "--root", root, "--accept-home", "forge:beta", NULL);
+    expect_output("serving-unaccepted", 0, "beta's account is accepted for this run");
+    expect_output("no-home-found", 0, "the tool is found");
+    read_hint_of(tool, hint, sizeof hint);
+    expect_text(hint, "\"account\":\"beta\",\"number\":202", 1, "the tool is served from forge:202");
+    CHECK(log_holds("topics 202 1") == 1);
+}
+
+/** A repo no account of the root's orgs serves is refused naming the accounts searched. */
+static void sync_names_the_accounts_searched_for_a_pre_naula_checkout_found_nowhere(void) {
+    start_case();
+    char root[1024];
+    char tool[65];
+    make_alpha_placed_by_transfer(root);
+    snprintf(served(102)->account, sizeof served(102)->account, "%s", "gamma");
+    place_a_pre_naula_checkout(root, "alpha-tool", NULL, tool);
+    expect_exit(naula("sync", "--root", root, NULL), 1, "the tool served only in an account no org names");
+    expect_output("no-home-found", 1, "the tool is found nowhere");
+    expect_output("searched: forge:alpha", 1, "the searched account is named");
 }
 
 /** `app` of alpha, mirrored as a bare clone in account `mirror`, laid out in a root that holds alpha. */
@@ -8509,8 +8577,12 @@ static const test_entry tests[] = {
      sync_finds_the_serving_home_of_a_pre_naula_checkout_whose_file_states_no_homes},
     {"sync_refuses_a_pre_naula_checkout_two_held_accounts_serve", sync_refuses_a_pre_naula_checkout_two_held_accounts_serve},
     {"sync_refuses_a_pre_naula_checkout_served_outside_its_placement", sync_refuses_a_pre_naula_checkout_served_outside_its_placement},
-    {"sync_finds_a_pre_naula_checkout_past_an_unheard_held_account", sync_finds_a_pre_naula_checkout_past_an_unheard_held_account},
+    {"sync_finds_a_pre_naula_checkout_only_once_every_account_answers", sync_finds_a_pre_naula_checkout_only_once_every_account_answers},
     {"sync_refuses_a_pre_naula_checkout_whose_copy_sits_in_the_parent_orgs_account", sync_refuses_a_pre_naula_checkout_whose_copy_sits_in_the_parent_orgs_account},
+    {"sync_refuses_a_pre_naula_checkout_whose_placement_is_unheard", sync_refuses_a_pre_naula_checkout_whose_placement_is_unheard},
+    {"sync_refuses_to_serve_a_pre_naula_checkout_from_an_unaccepted_account", sync_refuses_to_serve_a_pre_naula_checkout_from_an_unaccepted_account},
+    {"sync_serves_a_pre_naula_checkout_from_an_account_accepted_for_the_run", sync_serves_a_pre_naula_checkout_from_an_account_accepted_for_the_run},
+    {"sync_names_the_accounts_searched_for_a_pre_naula_checkout_found_nowhere", sync_names_the_accounts_searched_for_a_pre_naula_checkout_found_nowhere},
     {"new_makes_a_private_repo_in_a_public_org_and_nothing_widens", new_makes_a_private_repo_in_a_public_org_and_nothing_widens},
 };
 

@@ -44,9 +44,10 @@ struct naula_org_move;
  * `named_accounts`, appended after `literal_consumers`, are every account the root's orgs and sub-orgs name, held or
  * not. A checkout whose file states no homes, and whose serving home neither its `naula-at` nor a hint finds, is
  * looked for by its file's name, or a name its history gave it, under every held and named account, and is served
- * only by the one repo found holding its id (`id-contested` when two are), only where `derive_homes` places it
- * (`serving-misplaced` otherwise), and never without `derive_homes`. An account that cannot be heard is passed over,
- * and refuses the run as `home-unheard` only when no account holds the repo.
+ * only by the one repo found holding its id (`id-contested` when two are), once every account answered
+ * (`home-unheard` otherwise), under an account held, accepted for this run or kept as accepted (`serving-unaccepted`
+ * otherwise, a named one being only a rival), only where `derive_homes` places it (`serving-misplaced` otherwise),
+ * and never without `derive_homes`.
  */
 typedef struct naula_reconcile_options {
     uint32_t size;

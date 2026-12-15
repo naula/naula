@@ -941,16 +941,30 @@ static const naula_home *searched_account(const naula_reconcile_options *options
     return named;
 }
 
+static naula_status refuse_unaccepted_serving(reconciler *subject, naula_refusal *refusal) {
+    char *place = place_text(subject->serving_word, subject->serving_host, subject->serving.number);
+    char account[300];
+    account_text(account, subject->serving_word, subject->serving_host, subject->serving.repository.account);
+    naula_refuse(refusal, "serving-unaccepted",
+                 "if that account is meant to hold the repo, run again with --accept-home <the account named>",
+                 "%s is the only repo carrying %s, under an account the root's orgs name but none holds and no run "
+                 "accepted: --accept-home %s",
+                 place == NULL ? "(place)" : place, subject->id_text, account);
+    naula_memory_release(place);
+    return place == NULL ? NAULA_OUT_OF_MEMORY : NAULA_REFUSED;
+}
+
 /**
  * The repo under every account the root's orgs hold or name, found by the file's name or a name its history gave it
  * and taken only once it holds the id: the homes of a file that states none derive from the account serving it (spec
- * 8.2.1), so they cannot find it. A named account is searched although no write goes there, since a copy of the repo
- * in it is a rival as much as one in a held account. The repo serves only where exactly one account holds it
- * (`id-contested` otherwise) and that account is where its org places it (`serving-misplaced` otherwise). An account
- * that cannot be heard is passed over, and refuses `home-unheard` only when no other holds the repo.
+ * 8.2.1), so they cannot find it. A named account is searched although it may not serve, since a copy of the repo in
+ * it is a rival as much as one in a held account. The repo serves only where exactly one account holds it
+ * (`id-contested` otherwise), once every account answered (`home-unheard` otherwise, as an unheard one may hold
+ * another), under an account a run may write to (`serving-unaccepted` otherwise) and where its org places it
+ * (`serving-misplaced` otherwise).
  */
 static naula_status search_the_orgs_accounts(reconciler *subject, const naula_repo_file *local, int *located,
-                                         naula_refusal *refusal) {
+                                             naula_refusal *refusal) {
     *located = 0;
     const naula_reconcile_options *options = subject->options;
     if (!derives_homes(options)) {
@@ -959,6 +973,7 @@ static naula_status search_the_orgs_accounts(reconciler *subject, const naula_re
     size_t total = options->held_account_count + named_account_count(options);
     naula_refusal unheard = fresh_refusal();
     size_t unheard_count = 0;
+    int allowed = 0;
     naula_status status = NAULA_OK;
     for (size_t index = 0; status == NAULA_OK && index < total; index++) {
         const naula_home *account = searched_account(options, index);
@@ -986,14 +1001,50 @@ static naula_status search_the_orgs_accounts(reconciler *subject, const naula_re
             release_found(&found);
         } else if (status == NAULA_OK && holds) {
             *located = 1;
+            allowed = account_is_allowed(subject, account->provider, account->host, account->account);
             status = take_located(subject, provider, account->provider, account->host, &found);
         }
     }
-    if (status == NAULA_OK && !*located && unheard_count > 0) {
+    if (status == NAULA_OK && unheard_count > 0) {
         *refusal = unheard;
-        return NAULA_REFUSED;
+        status = NAULA_REFUSED;
+    } else if (status == NAULA_OK && *located && !allowed) {
+        status = refuse_unaccepted_serving(subject, refusal);
+    } else if (status == NAULA_OK && *located) {
+        status = confirm_placement(subject, local, refusal);
     }
-    return status == NAULA_OK && *located ? confirm_placement(subject, local, refusal) : status;
+    return status;
+}
+
+/** The first few accounts the search looked under, each `<provider>[@<host>]:<account>`, then how many more. */
+static void searched_accounts_text(const reconciler *subject, char *out, size_t capacity) {
+    enum { SHOWN_LIMIT = 3 };
+    const naula_reconcile_options *options = subject->options;
+    size_t total = options == NULL ? 0 : options->held_account_count + named_account_count(options);
+    size_t shown = 0;
+    size_t more = 0;
+    size_t length = 0;
+    out[0] = '\0';
+    for (size_t index = 0; index < total; index++) {
+        const naula_home *account = searched_account(options, index);
+        if (account == NULL || account->kind != NAULA_HOME_PROVIDER) {
+            continue;
+        }
+        if (shown == SHOWN_LIMIT) {
+            more++;
+            continue;
+        }
+        char text[300];
+        account_text(text, account->provider, account->host, account->account);
+        length += (size_t)snprintf(out + length, capacity - length, "%s%s", shown == 0 ? "" : ", ", text);
+        length = length < capacity ? length : capacity - 1;
+        shown++;
+    }
+    if (shown == 0) {
+        snprintf(out, capacity, "none");
+    } else if (more > 0) {
+        snprintf(out + length, capacity - length, " and %zu more", more);
+    }
 }
 
 /**
@@ -1037,9 +1088,12 @@ static naula_status find_serving(reconciler *subject, const naula_repo_file *loc
                      subject->id_text);
         status = NAULA_REFUSED;
     } else if (status == NAULA_OK && !located && homeless) {
+        char searched[600];
+        searched_accounts_text(subject, searched, sizeof searched);
         naula_refuse(refusal, "no-home-found", "push the repo to the account its org places it in, then run again",
-                     "the local repo.json states no homes, and no account the root's orgs hold or name serves %s",
-                     subject->id_text);
+                     "the local repo.json states no homes, and no account the root's orgs hold or name serves %s; "
+                     "searched: %s",
+                     subject->id_text, searched);
         status = NAULA_REFUSED;
     } else if (status == NAULA_OK && !located) {
         naula_refuse(refusal, "no-home-found", "push the repo to a home its repo.json lists, then run again",

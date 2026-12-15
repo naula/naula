@@ -19,8 +19,9 @@ struct sync_held {
     size_t resolution_count;
     naula_home homes[HELD_ACCOUNT_LIMIT];
     size_t count;
-    naula_home named[HELD_ACCOUNT_LIMIT];
+    naula_home *named;
     size_t named_count;
+    int out_of_memory;
 };
 
 static void print_line(void *context, const char *line) {
@@ -224,9 +225,16 @@ static void add_named(sync_held *held, const naula_home *account) {
             return;
         }
     }
-    if (account->kind == NAULA_HOME_PROVIDER && held->named_count < HELD_ACCOUNT_LIMIT) {
-        held->named[held->named_count++] = *account;
+    if (account->kind != NAULA_HOME_PROVIDER) {
+        return;
     }
+    naula_home *grown = naula_memory_reallocate(held->named, (held->named_count + 1) * sizeof *grown);
+    if (grown == NULL) {
+        held->out_of_memory = 1;
+        return;
+    }
+    held->named = grown;
+    held->named[held->named_count++] = *account;
 }
 
 /** Every account the org and its sub-orgs name, a sub-org's placement inside its parent aside. */
@@ -297,6 +305,10 @@ sync_held *sync_held_gather(cli_context *context, const sync_request *request) {
         memset(held, 0, sizeof *held);
         gather_held(context, request, held);
     }
+    if (held != NULL && held->out_of_memory) {
+        sync_held_release(held);
+        held = NULL;
+    }
     return held;
 }
 
@@ -313,6 +325,9 @@ const naula_home *sync_held_named(const sync_held *held, size_t *count) {
 void sync_held_release(sync_held *held) {
     for (size_t index = 0; held != NULL && index < held->resolution_count; index++) {
         naula_resolution_release(&held->resolutions[index]);
+    }
+    if (held != NULL) {
+        naula_memory_release(held->named);
     }
     naula_memory_release(held);
 }

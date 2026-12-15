@@ -263,8 +263,12 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         sync_finds_the_serving_home_of_a_pre_naula_checkout_whose_file_states_no_homes
         sync_refuses_a_pre_naula_checkout_two_held_accounts_serve
         sync_refuses_a_pre_naula_checkout_served_outside_its_placement
-        sync_finds_a_pre_naula_checkout_past_an_unheard_held_account
+        sync_finds_a_pre_naula_checkout_only_once_every_account_answers
         sync_refuses_a_pre_naula_checkout_whose_copy_sits_in_the_parent_orgs_account
+        sync_refuses_a_pre_naula_checkout_whose_placement_is_unheard
+        sync_refuses_to_serve_a_pre_naula_checkout_from_an_unaccepted_account
+        sync_serves_a_pre_naula_checkout_from_an_account_accepted_for_the_run
+        sync_names_the_accounts_searched_for_a_pre_naula_checkout_found_nowhere
         new_makes_a_private_repo_in_a_public_org_and_nothing_widens)
     add_test(NAME cli/${name} COMMAND cli_test ${name})
     set_tests_properties(cli/${name} PROPERTIES TIMEOUT 300 ENVIRONMENT "${NAULA_CLI_ENVIRONMENT}")
