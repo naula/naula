@@ -5940,6 +5940,21 @@ static size_t traced_gits(const char *file) {
     return count;
 }
 
+/** Whether this git reads GIT_NO_LAZY_FETCH, new in 2.45. */
+static int git_knows_no_lazy_fetch(void) {
+    const char *arguments[] = {"git", "--version", NULL};
+    naula_run_result result;
+    int major = 0;
+    int minor = 0;
+    if (run_in(NULL, arguments, NULL, &result)) {
+        if (sscanf(result.output, "git version %d.%d", &major, &minor) != 2) {
+            major = 0;
+        }
+        naula_run_result_release(&result);
+    }
+    return major > 2 || (major == 2 && minor >= 45);
+}
+
 /** A shallow home lacks the commits past its cut, which git would ask it for one by one, each answer another such fetch. */
 static void init_never_asks_a_shallow_repo_for_the_commits_it_lacks(void) {
     start_case();
@@ -5961,9 +5976,34 @@ static void init_never_asks_a_shallow_repo_for_the_commits_it_lacks(void) {
     snprintf(variable, sizeof variable, "GIT_TRACE=%s", trace);
     here.environment[0] = variable;
     char root[1024];
-    init_root(root);
+    path_in(root, "root");
+    expect_exit(naula("init", root, "forge:101", NULL), 1, "init beside a shallow home");
+    expect_output("history-incomplete", 1, "a shallow home is never taken for an empty one");
     CHECK(traced_gits(trace) > 0);
-    CHECK(traced_gits(trace) < 500);
+    CHECK(traced_gits(trace) < 500 || !git_knows_no_lazy_fetch());
+}
+
+static void repos_never_answers_from_an_earlier_fetch_where_the_home_is_now_shallow(void) {
+    start_case();
+    char tip[65];
+    char noise[65];
+    char url[1100];
+    char shallow[1024];
+    serve_an_unadopted_vast_repo(tip, noise);
+    naula("repos", "forge:101", NULL);
+    expect_output("homes forge:191", 1, "the whole home is read");
+    commit_file("alpha-vast", "more.txt", "a commit the first fetch never saw\n");
+    forge_url("alpha-vast", url);
+    path_in(shallow, "alpha-shallow");
+    git(NULL, "clone", "--quiet", "--bare", "--depth", "1", url, shallow, NULL);
+    git(shallow, "config", "uploadpack.allowFilter", "true", NULL);
+    path_in(served(191)->path, "alpha-vast");
+    char kept[1024];
+    path_in(kept, "alpha-vast-whole");
+    CHECK(rename(served(191)->path, kept) == 0);
+    CHECK(rename(shallow, served(191)->path) == 0);
+    naula("repos", "forge:101", NULL);
+    expect_output("unread history-incomplete", 1, "the shallow home is unread");
 }
 
 static int names_a_remote(const char *store) {
@@ -5979,16 +6019,25 @@ static int names_a_remote(const char *store) {
     return named;
 }
 
-static void init_reads_the_whole_history_where_the_commits_alone_are_too_slow(void) {
+static void sync_reads_the_whole_history_where_the_commits_alone_are_too_slow(void) {
     start_case();
     char tip[65];
     char noise[65];
     char store[64];
     serve_an_unadopted_vast_repo(tip, noise);
     commits_store_of("alpha-vast", store);
-    here.environment[0] = "NAULA_TEST_COMMITS_TIME_LIMIT_MS=1";
     char root[1024];
+    char url[1100];
+    char promisor[1200];
+    char path[1200];
     init_root(root);
+    forge_url("alpha-vast", url);
+    snprintf(promisor, sizeof promisor, "remote.%s.promisor", url);
+    snprintf(path, sizeof path, "%s/cache/history/%s", here.folder, store);
+    git(path, "config", promisor, "true", NULL);
+    CHECK(names_a_remote(store));
+    here.environment[0] = "NAULA_TEST_COMMITS_TIME_LIMIT_MS=1";
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync whose commits-only fetch is too slow");
     expect_output("repos-unread", 0, "the repo is still read");
     CHECK(scratch_holds("sha1.git", tip));
     CHECK(!names_a_remote(store));
@@ -6040,6 +6089,54 @@ static void init_skips_an_archived_fork_in_the_account_of_the_repo_it_forks(void
 
 static void sync_skips_an_archived_fork_in_the_account_of_another_org(void) {
     expect_archived_fork_skipped("beta", "forge:201");
+}
+
+/**
+ * alpha's tool is laid out, gains work only its checkout holds, and is archived and renamed on its host; then a live
+ * fork of it appears at `account`.
+ */
+static void expect_archived_checkout_kept(const char *account) {
+    start_case();
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    char root[1024];
+    char tool[65];
+    char relative[128];
+    char path[1200];
+    char url[1100];
+    char fork[1024];
+    char file[TEXT_SIZE];
+    make_orgs(alpha, beta_app, gamma);
+    init_root(root);
+    expect_exit(naula("hold", "forge:201", "--root", root, NULL), 0, "hold beta");
+    path_in(path, "alpha-tool");
+    root_commit(path, tool);
+    checkout_of(tool, relative, NULL);
+    snprintf(path, sizeof path, "%s/%s", root, relative);
+    git(path, "commit", "--quiet", "--allow-empty", "-m", "work only this checkout holds", NULL);
+    served(102)->archived = 1;
+    snprintf(served(102)->name, sizeof served(102)->name, "old-tool");
+    naula("sync", "--root", root, NULL);
+    expect_output("archived-kept-dirty", 1, "the archived tool's checkout is kept for its work");
+    forge_url("alpha-tool", url);
+    path_in(fork, "taker");
+    git(NULL, "clone", "--quiet", url, fork, NULL);
+    git(fork, "config", "uploadpack.allowFilter", "true", NULL);
+    app_file(file, "taker", account, NULL);
+    commit_file("taker", "repo.json", file);
+    serve(290, account, "taker", "taker", NULL);
+    expect_exit(naula("sync", "--root", root, NULL), 1, "a sync beside a live fork of the archived tool");
+    expect_output("id-contested", 1, "the fork never takes the checkout");
+    expect_path(root, relative, 0, "the archived tool keeps its checkout");
+}
+
+static void sync_never_gives_an_archived_repos_checkout_to_a_live_fork_in_its_account(void) {
+    expect_archived_checkout_kept("alpha");
+}
+
+static void sync_never_gives_an_archived_repos_checkout_to_a_live_fork_in_another_org(void) {
+    expect_archived_checkout_kept("beta");
 }
 
 static void repos_lists_an_archived_fork_in_the_account_of_the_repo_it_forks_as_a_copy(void) {
@@ -9297,8 +9394,14 @@ static const test_entry tests[] = {
      sync_reads_the_whole_history_where_the_commits_alone_are_broken},
     {"init_never_asks_a_shallow_repo_for_the_commits_it_lacks",
      init_never_asks_a_shallow_repo_for_the_commits_it_lacks},
-    {"init_reads_the_whole_history_where_the_commits_alone_are_too_slow",
-     init_reads_the_whole_history_where_the_commits_alone_are_too_slow},
+    {"sync_reads_the_whole_history_where_the_commits_alone_are_too_slow",
+     sync_reads_the_whole_history_where_the_commits_alone_are_too_slow},
+    {"repos_never_answers_from_an_earlier_fetch_where_the_home_is_now_shallow",
+     repos_never_answers_from_an_earlier_fetch_where_the_home_is_now_shallow},
+    {"sync_never_gives_an_archived_repos_checkout_to_a_live_fork_in_its_account",
+     sync_never_gives_an_archived_repos_checkout_to_a_live_fork_in_its_account},
+    {"sync_never_gives_an_archived_repos_checkout_to_a_live_fork_in_another_org",
+     sync_never_gives_an_archived_repos_checkout_to_a_live_fork_in_another_org},
     {"init_skips_an_archived_fork_in_the_account_of_the_repo_it_forks",
      init_skips_an_archived_fork_in_the_account_of_the_repo_it_forks},
     {"sync_skips_an_archived_fork_in_the_account_of_another_org",

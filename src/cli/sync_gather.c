@@ -139,6 +139,7 @@ void sync_model_release(sync_model *model) {
         naula_id_release(&model->copies[index].id);
         naula_memory_release(model->copies[index].place);
         naula_memory_release(model->copies[index].name);
+        naula_memory_release(model->copies[index].clone_url);
     }
     naula_memory_release(model->copies);
     for (size_t index = 0; index < model->empty_count; index++) {
@@ -518,9 +519,12 @@ static naula_status add_copy(sync_model *model, sync_repo *repo, const char *nam
     memset(copy, 0, sizeof *copy);
     copy->place = naula_place_text(&repo->place);
     copy->name = copy_text(name);
-    if (copy->place == NULL || (name != NULL && copy->name == NULL)) {
+    copy->clone_url = copy_text(repo->clone_url);
+    if (copy->place == NULL || (name != NULL && copy->name == NULL) ||
+        (repo->clone_url != NULL && copy->clone_url == NULL)) {
         naula_memory_release(copy->place);
         naula_memory_release(copy->name);
+        naula_memory_release(copy->clone_url);
         return NAULA_OUT_OF_MEMORY;
     }
     copy->id = repo->layout.id;
@@ -528,6 +532,7 @@ static naula_status add_copy(sync_model *model, sync_repo *repo, const char *nam
     repo->layout.id.size = sizeof repo->layout.id;
     snprintf(copy->code, sizeof copy->code, "%s", verdict->code);
     snprintf(copy->detail, sizeof copy->detail, "%s", verdict->detail);
+    copy->archived = repo->layout.archived;
     copy->yields_its_link = yields_its_link;
     model->copy_count++;
     return NAULA_OK;
@@ -1171,6 +1176,60 @@ static int is_claimed_checkout(const sync_model *model, const char *path) {
     return 0;
 }
 
+/** Whether one line git config prints for `key` in the checkout at `path` is `wanted`. */
+static int checkout_names(const char *path, const char *key, const char *wanted) {
+    const char *arguments[] = {"config", "--get-all", key, NULL};
+    naula_run_result result;
+    naula_refusal refusal = cli_fresh_refusal();
+    if (wanted == NULL || cli_git(path, arguments, &result, &refusal) != NAULA_OK) {
+        return 0;
+    }
+    int found = 0;
+    for (char *line = result.output_length > 0 ? strtok(result.output, "\r\n") : NULL; line != NULL && !found;
+         line = strtok(NULL, "\r\n")) {
+        found = strcmp(line, wanted) == 0;
+    }
+    naula_run_result_release(&result);
+    return found;
+}
+
+/**
+ * The checkout of the copy's id cloned from the copy's own home, by the number or url it keeps: it holds the copy's
+ * work, whatever the copy or its link is called by now, so the repo it copies never takes it over.
+ */
+static const sync_checkout *checkout_of_copy(const sync_model *model, const sync_copy *copy) {
+    for (size_t index = 0; index < model->checkout_count; index++) {
+        const sync_checkout *checkout = &model->checkouts[index];
+        if (naula_id_compare(&checkout->id, &copy->id) == 0 &&
+            (checkout_names(checkout->path, "remote.origin.naula-at", copy->place) ||
+             checkout_names(checkout->path, "remote.origin.url", copy->clone_url))) {
+            return checkout;
+        }
+    }
+    return NULL;
+}
+
+/** Holds the id of every archived copy whose own checkout is under the root, beside a repo this run lays out. */
+static naula_status hold_checked_out_copies(sync_model *model) {
+    naula_status status = NAULA_OK;
+    for (size_t index = 0; status == NAULA_OK && index < model->copy_count; index++) {
+        const sync_copy *copy = &model->copies[index];
+        const sync_checkout *checkout =
+            copy->archived && sync_model_holds(model, &copy->id) ? checkout_of_copy(model, copy) : NULL;
+        if (checkout == NULL) {
+            continue;
+        }
+        naula_refusal refusal = cli_fresh_refusal();
+        naula_refuse(&refusal, "id-contested",
+                     "push what the checkout holds, move it out of the root, then run again",
+                     "%s is archived and another repo of this root carries its id git:%s, and the checkout at %s was "
+                     "cloned from the archived one",
+                     copy->place, copy->id.commit, checkout->path);
+        status = hold_contested(model, &copy->id, copy->place, &refusal);
+    }
+    return status;
+}
+
 /** Whether `copy` is a copy of a repo this run lays out that yields its link to it, never a rival of it. */
 static int copies_a_repo_of_this_run(const sync_model *model, const sync_copy *copy) {
     return copy->yields_its_link && sync_model_holds(model, &copy->id);
@@ -1335,6 +1394,7 @@ static void drop_held(sync_model *model) {
             naula_id_release(&model->copies[index].id);
             naula_memory_release(model->copies[index].place);
             naula_memory_release(model->copies[index].name);
+            naula_memory_release(model->copies[index].clone_url);
             memmove(&model->copies[index], &model->copies[index + 1],
                     (model->copy_count - index - 1) * sizeof *model->copies);
             model->copy_count--;
@@ -1398,6 +1458,9 @@ naula_status sync_gather(cli_context *context, const sync_request *request, sync
         if (status == NAULA_OK) {
             status = naula_layout_links_scan(request->root, &model->links, refusal);
         }
+    }
+    if (status == NAULA_OK) {
+        status = hold_checked_out_copies(model);
     }
     if (status == NAULA_OK) {
         drop_held(model);

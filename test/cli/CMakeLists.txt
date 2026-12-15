@@ -210,7 +210,10 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         init_reads_an_unadopted_repos_id_from_its_commits_alone
         sync_reads_the_whole_history_where_the_commits_alone_are_broken
         init_never_asks_a_shallow_repo_for_the_commits_it_lacks
-        init_reads_the_whole_history_where_the_commits_alone_are_too_slow
+        sync_reads_the_whole_history_where_the_commits_alone_are_too_slow
+        repos_never_answers_from_an_earlier_fetch_where_the_home_is_now_shallow
+        sync_never_gives_an_archived_repos_checkout_to_a_live_fork_in_its_account
+        sync_never_gives_an_archived_repos_checkout_to_a_live_fork_in_another_org
         init_skips_an_archived_fork_in_the_account_of_the_repo_it_forks
         sync_skips_an_archived_fork_in_the_account_of_another_org
         repos_lists_an_archived_fork_in_the_account_of_the_repo_it_forks_as_a_copy
