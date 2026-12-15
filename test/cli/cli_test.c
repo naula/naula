@@ -135,7 +135,7 @@ static void check_refuses_an_owner_repo_literal_outside_exempt_places(void) {
 #define FEATURE_REF "refs/heads/feature/x"
 #define DEVELOPMENT_REF "refs/heads/development"
 
-/** A repo `std` at forge number 201 declaring `standard` as `declaration`, its id into `root`. */
+/** A repo `std` at forge number 201 owning the standards `declaration` writes, its id into `root`. */
 static void make_standard(const char *declaration, char root[65]) {
     char file[TEXT_SIZE];
     app_file(file, "std", "alpha", declaration);
@@ -154,8 +154,10 @@ static void implementing_file(char *out, const char *root, const char *version, 
     if (pinned != NULL) {
         snprintf(pin, sizeof pin, ",\"pinned\":\"%s\"", pinned);
     }
-    snprintf(extra, sizeof extra, ",\"implements\":[{\"id\":\"git:%s\",\"at\":[\"forge:201\"],\"version\":%s%s}]", root,
-             version, pin);
+    snprintf(extra, sizeof extra,
+             ",\"implements\":[{\"id\":\"git:%s\",\"at\":[\"forge:201\"],"
+             "\"standards\":[{\"name\":\"kit\",\"version\":%s%s}]}]",
+             root, version, pin);
     app_file(out, "app", "alpha", extra);
 }
 
@@ -176,7 +178,7 @@ static int check_app_at(const char *ref) {
 static void an_implementation_behind_its_standard_is_a_note_on_a_feature_branch_and_an_error_on_development(void) {
     start_case();
     char root[65];
-    make_standard(",\"standard\":{\"version\":3,\"oldest\":2}", root);
+    make_standard(",\"standards\":[{\"name\":\"kit\",\"version\":3,\"oldest\":2}]", root);
     make_implementing_app(root, "3", NULL);
     expect_exit(check_app_at(DEVELOPMENT_REF), 0, "a current implementation passes on development");
     expect_output("standard-", 0, "a current implementation is not reported");
@@ -195,7 +197,7 @@ static void an_implementation_behind_its_standard_is_a_note_on_a_feature_branch_
 static void a_pinned_implementation_behind_is_only_noted_on_development(void) {
     start_case();
     char root[65];
-    make_standard(",\"standard\":{\"version\":3,\"oldest\":2}", root);
+    make_standard(",\"standards\":[{\"name\":\"kit\",\"version\":3,\"oldest\":2}]", root);
     make_implementing_app(root, "2", "S-1");
     expect_exit(check_app_at(DEVELOPMENT_REF), 0, "a pinned implementation passes on development");
     expect_output("note standard-behind", 1, "a pinned implementation behind is a note");
@@ -205,7 +207,7 @@ static void a_pinned_implementation_behind_is_only_noted_on_development(void) {
 static void an_implementation_outside_its_standard_is_unsupported(void) {
     start_case();
     char root[65];
-    make_standard(",\"standard\":{\"version\":5,\"oldest\":3}", root);
+    make_standard(",\"standards\":[{\"name\":\"kit\",\"version\":5,\"oldest\":3}]", root);
     make_implementing_app(root, "2", "S-1");
     expect_exit(check_app_at(FEATURE_REF), 1, "below oldest fails even pinned on a feature branch");
     expect_output("error standard-unsupported", 1, "below oldest is unsupported");
@@ -228,13 +230,13 @@ static void an_implementation_outside_its_standard_is_unsupported(void) {
 static void a_dependency_pinned_behind_its_standard_is_behind(void) {
     start_case();
     char root[65];
-    make_standard(",\"standard\":{\"version\":1,\"oldest\":1}", root);
+    make_standard(",\"standards\":[{\"name\":\"kit\",\"version\":1,\"oldest\":1}]", root);
     char standard[1024];
     char first[65];
     path_in(standard, "std");
     revision(standard, "HEAD", first);
     char raised[TEXT_SIZE];
-    app_file(raised, "std", "alpha", ",\"standard\":{\"version\":2,\"oldest\":1}");
+    app_file(raised, "std", "alpha", ",\"standards\":[{\"name\":\"kit\",\"version\":2,\"oldest\":1}]");
     commit_file("std", "repo.json", raised);
     char tip[65];
     revision(standard, "HEAD", tip);
@@ -269,7 +271,7 @@ static void a_dependency_pinned_behind_its_standard_is_behind(void) {
 static void behind_is_an_error_on_the_default_branch_of_a_repo_without_development(void) {
     start_case();
     char root[65];
-    make_standard(",\"standard\":{\"version\":3,\"oldest\":2}", root);
+    make_standard(",\"standards\":[{\"name\":\"kit\",\"version\":3,\"oldest\":2}]", root);
     make_implementing_app(root, "2", NULL);
     char repo[1024];
     path_in(repo, "app");
@@ -289,10 +291,10 @@ static void make_standard_raised_past_its_window(char root[65], char none[65], c
     path_in(standard, "std");
     revision(standard, "HEAD", none);
     char file[TEXT_SIZE];
-    app_file(file, "std", "alpha", ",\"standard\":{\"version\":1,\"oldest\":1}");
+    app_file(file, "std", "alpha", ",\"standards\":[{\"name\":\"kit\",\"version\":1,\"oldest\":1}]");
     commit_file("std", "repo.json", file);
     revision(standard, "HEAD", first);
-    app_file(file, "std", "alpha", ",\"standard\":{\"version\":3,\"oldest\":2}");
+    app_file(file, "std", "alpha", ",\"standards\":[{\"name\":\"kit\",\"version\":3,\"oldest\":2}]");
     commit_file("std", "repo.json", file);
 }
 
@@ -344,21 +346,21 @@ static int check_standard_since(const char *previous) {
 static void lowering_or_dropping_a_standard_is_refused_and_raising_oldest_is_noted(void) {
     start_case();
     char root[65];
-    make_standard(",\"standard\":{\"version\":3,\"oldest\":1}", root);
+    make_standard(",\"standards\":[{\"name\":\"kit\",\"version\":3,\"oldest\":1}]", root);
     char standard[1024];
     char before[65];
     path_in(standard, "std");
     revision(standard, "HEAD", before);
     char file[TEXT_SIZE];
-    app_file(file, "std", "alpha", ",\"standard\":{\"version\":2,\"oldest\":1}");
+    app_file(file, "std", "alpha", ",\"standards\":[{\"name\":\"kit\",\"version\":2,\"oldest\":1}]");
     commit_file("std", "repo.json", file);
     expect_exit(check_standard_since(before), 1, "lowering the version fails");
     expect_output("error standard-lowered", 1, "lowering the version is refused");
     expect_output("from 3 to 2", 1, "the error names both versions");
-    app_file(file, "std", "alpha", ",\"standard\":{\"version\":3,\"oldest\":1}");
+    app_file(file, "std", "alpha", ",\"standards\":[{\"name\":\"kit\",\"version\":3,\"oldest\":1}]");
     commit_file("std", "repo.json", file);
     revision(standard, "HEAD", before);
-    app_file(file, "std", "alpha", ",\"standard\":{\"version\":3,\"oldest\":2}");
+    app_file(file, "std", "alpha", ",\"standards\":[{\"name\":\"kit\",\"version\":3,\"oldest\":2}]");
     commit_file("std", "repo.json", file);
     expect_exit(check_standard_since(before), 0, "raising oldest passes");
     expect_output("note standard-window-closed", 1, "raising oldest is noted");
@@ -375,7 +377,7 @@ static void clone_of(const char *folder, const char *local, char *path);
 /** `std` with alpha at 201 and a beta mirror at 202 left at version 2 while alpha moves to 3, its old tip kept. */
 static void make_mirrored_standard(char root[65], char old_tip[65]) {
     char file[TEXT_SIZE];
-    homes_file(file, "std", "alpha", "beta", ",\"standard\":{\"version\":2,\"oldest\":1}");
+    homes_file(file, "std", "alpha", "beta", ",\"standards\":[{\"name\":\"kit\",\"version\":2,\"oldest\":1}]");
     const char *files[] = {"repo.json", file, NULL};
     make_repo("std", files);
     serve(201, "alpha", "std", "std", NULL);
@@ -385,7 +387,7 @@ static void make_mirrored_standard(char root[65], char old_tip[65]) {
     revision(standard, "HEAD", old_tip);
     bare_clone("std", "beta-std.git");
     serve(202, "beta", "std", "beta-std.git", NULL);
-    homes_file(file, "std", "alpha", "beta", ",\"standard\":{\"version\":3,\"oldest\":1}");
+    homes_file(file, "std", "alpha", "beta", ",\"standards\":[{\"name\":\"kit\",\"version\":3,\"oldest\":1}]");
     commit_file("std", "repo.json", file);
 }
 
@@ -404,7 +406,7 @@ static void an_implementation_whose_standard_is_half_heard_is_unverifiable(void)
     make_mirrored_standard(root, old_tip);
     char extra[512];
     snprintf(extra, sizeof extra,
-             ",\"implements\":[{\"id\":\"git:%s\",\"at\":[\"forge:201\",\"forge:202\"],\"version\":2}]", root);
+             ",\"implements\":[{\"id\":\"git:%s\",\"at\":[\"forge:201\",\"forge:202\"],\"standards\":[{\"name\":\"kit\",\"version\":2}]}]", root);
     make_gamma_app(extra);
     served(201)->timed_out = 1;
     expect_exit(check_app_at(DEVELOPMENT_REF), 1,
@@ -432,13 +434,13 @@ static void a_pin_whose_standard_is_half_heard_is_unverifiable(void) {
 static void a_pin_answered_only_from_the_cache_is_unverifiable(void) {
     start_case();
     char root[65];
-    make_standard(",\"standard\":{\"version\":1,\"oldest\":1}", root);
+    make_standard(",\"standards\":[{\"name\":\"kit\",\"version\":1,\"oldest\":1}]", root);
     char standard[1024];
     char first[65];
     path_in(standard, "std");
     revision(standard, "HEAD", first);
     char file[TEXT_SIZE];
-    app_file(file, "std", "alpha", ",\"standard\":{\"version\":2,\"oldest\":1}");
+    app_file(file, "std", "alpha", ",\"standards\":[{\"name\":\"kit\",\"version\":2,\"oldest\":1}]");
     commit_file("std", "repo.json", file);
     pin_app_at(root, first, NULL, 1);
     expect_exit(check_app_at(FEATURE_REF), 0, "the first run is heard");
@@ -451,7 +453,7 @@ static void a_pin_answered_only_from_the_cache_is_unverifiable(void) {
 static void an_implementation_naming_part_of_its_homes_is_narrow(void) {
     start_case();
     char file[TEXT_SIZE];
-    homes_file(file, "std", "alpha", "beta", ",\"standard\":{\"version\":1,\"oldest\":1}");
+    homes_file(file, "std", "alpha", "beta", ",\"standards\":[{\"name\":\"kit\",\"version\":1,\"oldest\":1}]");
     const char *files[] = {"repo.json", file, NULL};
     make_repo("std", files);
     serve(201, "alpha", "std", "std", NULL);
@@ -462,7 +464,7 @@ static void an_implementation_naming_part_of_its_homes_is_narrow(void) {
     path_in(standard, "std");
     root_commit(standard, root);
     char extra[512];
-    snprintf(extra, sizeof extra, ",\"implements\":[{\"id\":\"git:%s\",\"at\":[\"forge:201\"],\"version\":1}]", root);
+    snprintf(extra, sizeof extra, ",\"implements\":[{\"id\":\"git:%s\",\"at\":[\"forge:201\"],\"standards\":[{\"name\":\"kit\",\"version\":1}]}]", root);
     make_gamma_app(extra);
     expect_exit(check_app_at(FEATURE_REF), 0, "a narrow at is a warning");
     expect_output("warning at-narrow", 1, "an implementation's narrow at is warned");
@@ -472,13 +474,13 @@ static void an_implementation_naming_part_of_its_homes_is_narrow(void) {
 static void a_force_push_lowering_the_standard_is_judged_against_the_replaced_tip(void) {
     start_case();
     char root[65];
-    make_standard(",\"standard\":{\"version\":2,\"oldest\":1}", root);
+    make_standard(",\"standards\":[{\"name\":\"kit\",\"version\":2,\"oldest\":1}]", root);
     char standard[1024];
     char first[65];
     path_in(standard, "std");
     revision(standard, "HEAD", first);
     char file[TEXT_SIZE];
-    app_file(file, "std", "alpha", ",\"standard\":{\"version\":3,\"oldest\":1}");
+    app_file(file, "std", "alpha", ",\"standards\":[{\"name\":\"kit\",\"version\":3,\"oldest\":1}]");
     commit_file("std", "repo.json", file);
     char raised[65];
     revision(standard, "HEAD", raised);
@@ -496,13 +498,13 @@ static void a_force_push_lowering_the_standard_is_judged_against_the_replaced_ti
 static void a_pin_above_its_standards_tip_says_the_standard_was_lowered(void) {
     start_case();
     char root[65];
-    make_standard(",\"standard\":{\"version\":3,\"oldest\":2}", root);
+    make_standard(",\"standards\":[{\"name\":\"kit\",\"version\":3,\"oldest\":2}]", root);
     char standard[1024];
     char raised[65];
     path_in(standard, "std");
     revision(standard, "HEAD", raised);
     char file[TEXT_SIZE];
-    app_file(file, "std", "alpha", ",\"standard\":{\"version\":2,\"oldest\":2}");
+    app_file(file, "std", "alpha", ",\"standards\":[{\"name\":\"kit\",\"version\":2,\"oldest\":2}]");
     commit_file("std", "repo.json", file);
     pin_app_at(root, raised, NULL, 1);
     expect_exit(check_app_at(FEATURE_REF), 1, "a pin above the standard's tip fails");
@@ -514,13 +516,13 @@ static void a_pin_above_its_standards_tip_says_the_standard_was_lowered(void) {
 static void a_pin_whose_file_cannot_be_read_is_unresolved(void) {
     start_case();
     char root[65];
-    make_standard(",\"standard\":{\"version\":1,\"oldest\":1}", root);
+    make_standard(",\"standards\":[{\"name\":\"kit\",\"version\":1,\"oldest\":1}]", root);
     char standard[1024];
     char first[65];
     path_in(standard, "std");
     revision(standard, "HEAD", first);
     char file[TEXT_SIZE];
-    app_file(file, "std", "alpha", ",\"standard\":{\"version\":2,\"oldest\":1}");
+    app_file(file, "std", "alpha", ",\"standards\":[{\"name\":\"kit\",\"version\":2,\"oldest\":1}]");
     commit_file("std", "repo.json", file);
     pin_app_at(root, first, NULL, 1);
     served(201)->contents_forbidden = 1;
@@ -531,13 +533,13 @@ static void a_pin_whose_file_cannot_be_read_is_unresolved(void) {
 static void a_pin_by_url_to_a_standard_repo_is_judged(void) {
     start_case();
     char root[65];
-    make_standard(",\"standard\":{\"version\":1,\"oldest\":1}", root);
+    make_standard(",\"standards\":[{\"name\":\"kit\",\"version\":1,\"oldest\":1}]", root);
     char standard[1024];
     char first[65];
     path_in(standard, "std");
     revision(standard, "HEAD", first);
     char file[TEXT_SIZE];
-    app_file(file, "std", "alpha", ",\"standard\":{\"version\":2,\"oldest\":1}");
+    app_file(file, "std", "alpha", ",\"standards\":[{\"name\":\"kit\",\"version\":2,\"oldest\":1}]");
     commit_file("std", "repo.json", file);
     char url[1100];
     char home[1024];
@@ -572,7 +574,7 @@ static void a_pin_by_url_to_a_standard_repo_is_judged(void) {
 static void an_undecided_working_branch_is_warned(void) {
     start_case();
     char root[65];
-    make_standard(",\"standard\":{\"version\":3,\"oldest\":2}", root);
+    make_standard(",\"standards\":[{\"name\":\"kit\",\"version\":3,\"oldest\":2}]", root);
     make_implementing_app(root, "2", NULL);
     char repo[1024];
     path_in(repo, "app");
@@ -585,7 +587,7 @@ static void an_undecided_working_branch_is_warned(void) {
 static void the_clone_decides_the_working_branch_without_a_place(void) {
     start_case();
     char root[65];
-    make_standard(",\"standard\":{\"version\":3,\"oldest\":2}", root);
+    make_standard(",\"standards\":[{\"name\":\"kit\",\"version\":3,\"oldest\":2}]", root);
     make_implementing_app(root, "2", NULL);
     char local[1024];
     clone_of("app", "local", local);
@@ -1107,11 +1109,7 @@ static void siblings_stops_a_fetch_past_its_byte_limit(void) {
     snprintf(cache, sizeof cache, "%s/cache", here.folder);
     snprintf(packs, sizeof packs, "%s/history/sha1.git/objects/pack", cache);
     CHECK(!holds_a_temporary_pack(packs));
-    const char *forget[] = {NAULA_CMAKE, "-E", "remove_directory", cache, NULL};
-    naula_run_result result;
-    if (run_in(NULL, forget, NULL, &result)) {
-        naula_run_result_release(&result);
-    }
+    remove_folder(cache);
     here.environment[0] = "NAULA_FETCH_TIME_LIMIT_MS=1";
     expect_exit(naula("siblings", "--repo", app, NULL), 1, "a fetch past its time limit");
     expect_output("fetch-too-slow", 1, "the time limit");
@@ -1119,11 +1117,7 @@ static void siblings_stops_a_fetch_past_its_byte_limit(void) {
 
 /** A fresh history cache, holding the temporary pack `name` another run's fetch is writing unless that is NULL. */
 static void prepare_cache(const char *cache, const char *packs, const char *name) {
-    const char *forget[] = {NAULA_CMAKE, "-E", "remove_directory", cache, NULL};
-    naula_run_result result;
-    if (run_in(NULL, forget, NULL, &result)) {
-        naula_run_result_release(&result);
-    }
+    remove_folder(cache);
     char scratch[1200];
     snprintf(scratch, sizeof scratch, "%s/history/sha1.git", cache);
     git(NULL, "init", "--quiet", "--bare", scratch, NULL);
@@ -1230,11 +1224,7 @@ static void siblings_waits_for_another_runs_lock_on_the_history_cache(void) {
 static void prepare_fetch(const char *app, const char *cache, const char *packs) {
     char siblings[1100];
     snprintf(siblings, sizeof siblings, "%s/siblings", app);
-    const char *forget[] = {NAULA_CMAKE, "-E", "remove_directory", siblings, NULL};
-    naula_run_result result;
-    if (run_in(NULL, forget, NULL, &result)) {
-        naula_run_result_release(&result);
-    }
+    remove_folder(siblings);
     prepare_cache(cache, packs, NULL);
 }
 
@@ -1789,21 +1779,15 @@ static int stop_between_move_and_bank(const char *root, const char *from, const 
         char bank[1500];
         char text[16];
         snprintf(text, sizeof text, "%lu", stop);
-        const char *remove[] = {NAULA_CMAKE, "-E", "remove_directory", root, NULL};
-        const char *clear[] = {NAULA_CMAKE, "-E", "remove_directory", banks, NULL};
-        naula_run_result result;
-        if (run_in(NULL, remove, NULL, &result)) {
-            naula_run_result_release(&result);
-        }
-        if (run_in(NULL, clear, NULL, &result)) {
-            naula_run_result_release(&result);
-        }
+        remove_folder(root);
+        remove_folder(banks);
         make_folder(from);
         git(from, "init", "--quiet", "-b", "main", NULL);
         naula_memory_bank_key(from, key, sizeof key);
         snprintf(bank, sizeof bank, "%s/%s", banks, key);
         make_folder(bank);
         const char *arguments[] = {NAULA_STOPPED_MOVE, root, from, to, banks, text, NULL};
+        naula_run_result result;
         if (!run_in(NULL, arguments, NULL, &result)) {
             return 0;
         }
@@ -2080,11 +2064,7 @@ static void sync_takes_the_lock_before_cloning(void) {
     root_commit(tool, tool_root);
     checkout_of(tool_root, checkout, NULL);
     snprintf(path, sizeof path, "%s/%s", root, checkout);
-    const char *remove[] = {NAULA_CMAKE, "-E", "remove_directory", path, NULL};
-    naula_run_result result;
-    if (run_in(NULL, remove, NULL, &result)) {
-        naula_run_result_release(&result);
-    }
+    remove_folder(path);
     char lock[1100];
     char holder[32];
     snprintf(lock, sizeof lock, "%s/.naula-journal/lock", root);
@@ -2410,6 +2390,259 @@ static void sync_fails_for_a_missing_repo_its_account_does_not_confirm_gone(void
     expect_output("no-home-found", 1, "the failure it was");
     expect_output("orphaned-checkout", 0, "never called deleted");
     expect_path(root, checkout, 0, "the checkout is kept");
+}
+
+static void make_alpha_placed_by_transfer(char *root);
+static void make_alpha_and_beta(char alpha[65]);
+
+static void hint_folder(char *out, size_t capacity) {
+    snprintf(out, capacity, "%s/cache/homes", here.folder);
+}
+
+/** The home hint naula keeps for the id `hex` in `out`, empty when it keeps none. */
+static void read_hint_of(const char *hex, char *out, size_t capacity) {
+    char folder[1100];
+    hint_folder(folder, sizeof folder);
+    out[0] = '\0';
+    char **names = NULL;
+    size_t count = 0;
+    unsigned long error = 0;
+    if (disk_names(folder, &names, &count, &error) != NAULA_OK) {
+        return;
+    }
+    for (size_t index = 0; index < count; index++) {
+        if (strncmp(names[index], hex, strlen(hex)) == 0) {
+            char path[1400];
+            snprintf(path, sizeof path, "%s/%s", folder, names[index]);
+            read_text(path, out, capacity);
+        }
+    }
+    disk_names_release(names, count);
+}
+
+static void forget_hints_of(const char *hex) {
+    char folder[1100];
+    hint_folder(folder, sizeof folder);
+    char **names = NULL;
+    size_t count = 0;
+    unsigned long error = 0;
+    if (disk_names(folder, &names, &count, &error) != NAULA_OK) {
+        return;
+    }
+    for (size_t index = 0; index < count; index++) {
+        if (strncmp(names[index], hex, strlen(hex)) == 0) {
+            char path[1400];
+            snprintf(path, sizeof path, "%s/%s", folder, names[index]);
+            remove(path);
+        }
+    }
+    disk_names_release(names, count);
+}
+
+/**
+ * The checkout of the repo at fixture `folder`, below the folder of `org` unless that is NULL, replaced by a plain
+ * clone made before naula: no naula remote, no naula-at and no home hint. `hex` receives the repo's id.
+ */
+static void place_a_pre_naula_checkout(const char *root, const char *folder, const char *org, char hex[65]) {
+    char source[1024];
+    char checkout[128];
+    char path[1200];
+    char url[1100];
+    path_in(source, folder);
+    root_commit(source, hex);
+    checkout_of(hex, checkout, org);
+    snprintf(path, sizeof path, "%s/%s", root, checkout);
+    remove_folder(path);
+    forget_hints_of(hex);
+    forge_url(folder, url);
+    git(NULL, "clone", "--quiet", url, path, NULL);
+}
+
+/**
+ * An adopted file states no homes where its org's placements derive them (spec 8.2.1), so a checkout cloned before
+ * naula finds its serving home under the account the root's held org places it in.
+ */
+static void sync_finds_the_serving_home_of_a_pre_naula_checkout_whose_file_states_no_homes(void) {
+    start_case();
+    char root[1024];
+    char tool[65];
+    char hint[TEXT_SIZE];
+    char before[sizeof here.log];
+    make_alpha_placed_by_transfer(root);
+    place_a_pre_naula_checkout(root, "alpha-tool", NULL, tool);
+    snprintf(before, sizeof before, "%s", here.log);
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync of a pre-naula checkout");
+    expect_output("no-home-found", 0, "the held account serving the tool is found");
+    check_text(here.log, before, "nothing is written");
+    read_hint_of(tool, hint, sizeof hint);
+    expect_text(hint, "\"account\":\"alpha\",\"number\":102", 1, "the tool is served from forge:102");
+}
+
+/**
+ * alpha holds forge accounts alpha and alpha2, its declaring repo homed in both, alpha2 first and the root's `at`; its
+ * repos state no homes, so the first placement, alpha, is where they live. The tool is served at forge:102 in alpha.
+ */
+static void make_alpha_in_two_accounts(char *root) {
+    const char *docs = "{\"format\":2,\"name\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha2\"},"
+                       "{\"provider\":\"forge\",\"account\":\"alpha\"}],\"org\":{\"name\":\"alpha\",\"accounts\":["
+                       "{\"provider\":\"forge\",\"account\":\"alpha\"},{\"provider\":\"forge\",\"account\":\"alpha2\"}]}}\n";
+    const char *docs_files[] = {"repo.json", docs, NULL};
+    make_repo("alpha-docs", docs_files);
+    serve(101, "alpha2", "docs", "alpha-docs", NULL);
+    bare_clone("alpha-docs", "alpha-docs-one.git");
+    serve(100, "alpha", "docs", "alpha-docs-one.git", NULL);
+    const char *tool_files[] = {"repo.json", "{\"format\":2,\"name\":\"tool\"}\n", NULL};
+    make_repo("alpha-tool", tool_files);
+    serve(102, "alpha", "tool", "alpha-tool", NULL);
+    init_root(root);
+}
+
+/** Two held accounts serving the id of a file that states no homes leave nothing to choose by: nothing is written. */
+static void sync_refuses_a_pre_naula_checkout_two_held_accounts_serve(void) {
+    start_case();
+    char root[1024];
+    char tool[65];
+    char before[sizeof here.log];
+    make_alpha_in_two_accounts(root);
+    bare_clone("alpha-tool", "alpha-tool-two.git");
+    serve(112, "alpha2", "tool", "alpha-tool-two.git", NULL);
+    place_a_pre_naula_checkout(root, "alpha-tool", NULL, tool);
+    snprintf(before, sizeof before, "%s", here.log);
+    expect_exit(naula("sync", "--root", root, NULL), 1, "the tool's id served in alpha2 and alpha");
+    expect_output("id-contested", 1, "the two places are refused");
+    expect_output("under accounts of the root's orgs", 1, "the checkout's run refuses them");
+    expect_output("forge:112", 1, "the copy's place is named");
+    expect_output("forge:102", 1, "the tool's place is named");
+    check_text(here.log, before, "nothing is written");
+}
+
+/** A held account that is not where the org places the repo never serves it. */
+static void sync_refuses_a_pre_naula_checkout_served_outside_its_placement(void) {
+    start_case();
+    char root[1024];
+    char tool[65];
+    char before[sizeof here.log];
+    make_alpha_in_two_accounts(root);
+    snprintf(served(102)->account, sizeof served(102)->account, "%s", "alpha2");
+    place_a_pre_naula_checkout(root, "alpha-tool", NULL, tool);
+    snprintf(before, sizeof before, "%s", here.log);
+    expect_exit(naula("sync", "--root", root, NULL), 1, "the tool served only in alpha2");
+    expect_output("serving-misplaced", 1, "alpha2 is not where alpha places the tool");
+    check_text(here.log, before, "nothing is written");
+}
+
+/**
+ * The repo is unique only once every account has answered: an account that cannot be heard may hold another repo of
+ * the id, so the run refuses until it answers, and then finds the held account that serves it.
+ */
+static void sync_finds_a_pre_naula_checkout_only_once_every_account_answers(void) {
+    start_case();
+    char root[1024];
+    char tool[65];
+    char hint[TEXT_SIZE];
+    char before[sizeof here.log];
+    make_alpha_in_two_accounts(root);
+    place_a_pre_naula_checkout(root, "alpha-tool", NULL, tool);
+    snprintf(before, sizeof before, "%s", here.log);
+    here.environment[0] = "NAULA_TEST_FIND_TIMES_OUT_FOR=alpha2/tool";
+    expect_exit(naula("sync", "--root", root, NULL), 1, "a sync while alpha2 cannot be heard");
+    expect_output("home-unheard", 1, "the unheard account is named");
+    check_text(here.log, before, "nothing is written");
+    here.environment[0] = NULL;
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync once every account answers");
+    read_hint_of(tool, hint, sizeof hint);
+    expect_text(hint, "\"account\":\"alpha\",\"number\":102", 1, "the tool is served from forge:102");
+}
+
+/** Sub-org beta's tool, stating no homes, in beta's own account, which no run accepted, laid out in a root. */
+static void make_beta_tool(char *root) {
+    char alpha[65];
+    make_alpha_and_beta(alpha);
+    const char *tool_files[] = {"repo.json", "{\"format\":2,\"name\":\"tool\",\"topics\":[\"tools\"]}\n", NULL};
+    make_repo("beta-tool", tool_files);
+    serve(202, "beta", "tool", "beta-tool", NULL);
+    init_root(root);
+}
+
+/**
+ * A non-fork copy of sub-org beta's tool in alpha's account carries its id too. beta's own account is not held, as no
+ * run accepted it, yet it names the account; serving from the copy would write to it, so the run refuses both and
+ * writes nothing.
+ */
+static void sync_refuses_a_pre_naula_checkout_whose_copy_sits_in_the_parent_orgs_account(void) {
+    start_case();
+    char root[1024];
+    char tool[65];
+    char before[sizeof here.log];
+    make_beta_tool(root);
+    bare_clone("beta-tool", "alpha-tool-copy.git");
+    serve(102, "alpha", "tool", "alpha-tool-copy.git", NULL);
+    place_a_pre_naula_checkout(root, "beta-tool", "beta", tool);
+    snprintf(before, sizeof before, "%s", here.log);
+    expect_exit(naula("sync", "--root", root, NULL), 1, "the tool's id served in alpha and beta");
+    expect_output("id-contested", 1, "the copy and the tool are refused");
+    expect_output("under accounts of the root's orgs", 1, "the checkout's run refuses them too");
+    check_text(here.log, before, "nothing is written to the copy or the tool");
+}
+
+/** While the account holding the tool cannot be heard, the copy in alpha is the only repo found, and never serves. */
+static void sync_refuses_a_pre_naula_checkout_whose_placement_is_unheard(void) {
+    start_case();
+    char root[1024];
+    char tool[65];
+    char before[sizeof here.log];
+    make_beta_tool(root);
+    bare_clone("beta-tool", "alpha-tool-copy.git");
+    serve(102, "alpha", "tool", "alpha-tool-copy.git", NULL);
+    place_a_pre_naula_checkout(root, "beta-tool", "beta", tool);
+    snprintf(before, sizeof before, "%s", here.log);
+    here.environment[0] = "NAULA_TEST_FIND_TIMES_OUT_FOR=beta/tool";
+    expect_exit(naula("sync", "--root", root, NULL), 1, "a sync while beta cannot be heard");
+    expect_output("home-unheard", 1, "beta is named as unheard");
+    check_text(here.log, before, "nothing is written to the copy");
+}
+
+/** An account the root's orgs name but no run accepted never serves, even as the only one holding the repo. */
+static void sync_refuses_to_serve_a_pre_naula_checkout_from_an_unaccepted_account(void) {
+    start_case();
+    char root[1024];
+    char tool[65];
+    char before[sizeof here.log];
+    make_beta_tool(root);
+    place_a_pre_naula_checkout(root, "beta-tool", "beta", tool);
+    snprintf(before, sizeof before, "%s", here.log);
+    expect_exit(naula("sync", "--root", root, NULL), 1, "the tool served only in beta's unaccepted account");
+    expect_output("serving-unaccepted", 1, "beta's account is not accepted");
+    expect_output("--accept-home forge:beta", 1, "the fix names the acceptance");
+    check_text(here.log, before, "nothing is written");
+}
+
+static void sync_serves_a_pre_naula_checkout_from_an_account_accepted_for_the_run(void) {
+    start_case();
+    char root[1024];
+    char tool[65];
+    char hint[TEXT_SIZE];
+    make_beta_tool(root);
+    place_a_pre_naula_checkout(root, "beta-tool", "beta", tool);
+    naula("sync", "--root", root, "--accept-home", "forge:beta", NULL);
+    expect_output("serving-unaccepted", 0, "beta's account is accepted for this run");
+    expect_output("no-home-found", 0, "the tool is found");
+    read_hint_of(tool, hint, sizeof hint);
+    expect_text(hint, "\"account\":\"beta\",\"number\":202", 1, "the tool is served from forge:202");
+    CHECK(log_holds("topics 202 1") == 1);
+}
+
+/** A repo no account of the root's orgs serves is refused naming the accounts searched. */
+static void sync_names_the_accounts_searched_for_a_pre_naula_checkout_found_nowhere(void) {
+    start_case();
+    char root[1024];
+    char tool[65];
+    make_alpha_placed_by_transfer(root);
+    snprintf(served(102)->account, sizeof served(102)->account, "%s", "gamma");
+    place_a_pre_naula_checkout(root, "alpha-tool", NULL, tool);
+    expect_exit(naula("sync", "--root", root, NULL), 1, "the tool served only in an account no org names");
+    expect_output("no-home-found", 1, "the tool is found nowhere");
+    expect_output("searched: forge:alpha", 1, "the searched account is named");
 }
 
 /** `app` of alpha, mirrored as a bare clone in account `mirror`, laid out in a root that holds alpha. */
@@ -3009,7 +3242,7 @@ static void adopt_keeps_paths_and_repeats(void) {
     char wanted[200];
     snprintf(path, sizeof path, "%s/repo.json", local);
     read_text(path, text, sizeof text);
-    expect_text(text, "\"format\": 2", 1, "format 2");
+    expect_text(text, "\"format\": 3", 1, "format 3");
     expect_text(text, "\"name\": \"app\"", 1, "the name from the host");
     expect_text(text, "\"provider\": \"forge\"", 1, "the home");
     snprintf(wanted, sizeof wanted, "\"id\": \"git:%s\"", lib_root);
@@ -3091,7 +3324,7 @@ static void adopt_takes_the_home_and_the_name_from_the_remote(void) {
     char text[TEXT_SIZE];
     snprintf(path, sizeof path, "%s/repo.json", local);
     read_text(path, text, sizeof text);
-    expect_text(text, "\"format\": 2", 1, "format 2");
+    expect_text(text, "\"format\": 3", 1, "format 3");
     expect_text(text, "\"name\": \"solo\"", 1, "the name from the host");
     expect_text(text, "\"account\": \"alpha\"", 1, "the home from the remote");
 }
@@ -3140,7 +3373,7 @@ static void adopt_drops_claims_and_place(void) {
     char text[TEXT_SIZE * 2];
     snprintf(path, sizeof path, "%s/repo.json", local);
     read_text(path, text, sizeof text);
-    expect_text(text, "\"format\": 2", 1, "format 2");
+    expect_text(text, "\"format\": 3", 1, "format 3");
     expect_text(text, "claims", 0, "claims are dropped");
     expect_text(text, "place", 0, "place is dropped");
 }
@@ -8022,6 +8255,264 @@ static void sync_notes_a_misplaced_member(void) {
     expect_output("note member-misplaced: tool is kit's", 1, "sync notes it as check does");
 }
 
+/** A repo at `folder`, served at `number` in `account` and named as its folder, owning `declaration`'s standards. */
+static void make_standards_repo(const char *folder, unsigned number, const char *account, const char *declaration,
+                                char root[65]) {
+    char file[TEXT_SIZE];
+    app_file(file, folder, account, declaration);
+    const char *files[] = {"repo.json", file, NULL};
+    make_repo(folder, files);
+    serve(number, account, folder, folder, NULL);
+    char path[1024];
+    path_in(path, folder);
+    root_commit(path, root);
+}
+
+/** An org named as `account` declared in format 3 at `folder`, served at `number`, its declaration ending `extra`. */
+static void make_requiring_org(const char *folder, unsigned number, const char *account, const char *extra,
+                               char root[65]) {
+    char org[TEXT_SIZE];
+    snprintf(org, sizeof org,
+             ",\"org\":{\"name\":\"%s\",\"accounts\":[{\"provider\":\"forge\",\"account\":\"%s\"}]%s}", account,
+             account, extra == NULL ? "" : extra);
+    char file[TEXT_SIZE];
+    app_file(file, "docs", account, org);
+    const char *files[] = {"repo.json", file, NULL};
+    make_repo(folder, files);
+    serve(number, account, "docs", folder, NULL);
+    char path[1024];
+    path_in(path, folder);
+    root_commit(path, root);
+}
+
+static void requiring(char *out, size_t capacity, const char *root, unsigned number) {
+    snprintf(out, capacity, ",\"standards\":[{\"id\":\"git:%s\",\"at\":[\"forge:%u\"]}]", root, number);
+}
+
+static void implements_entry(char *out, size_t capacity, const char *root, unsigned number, const char *items) {
+    snprintf(out, capacity, "{\"id\":\"git:%s\",\"at\":[\"forge:%u\"],\"standards\":[%s]}", root, number, items);
+}
+
+/** `app` of alpha at forge:701 implementing `items` of the standards repo `root` at forge:201; NULL for none. */
+static void make_app_implementing(const char *root, const char *items) {
+    char entry[1024];
+    char extra[1200] = "";
+    if (items != NULL) {
+        implements_entry(entry, sizeof entry, root, 201, items);
+        snprintf(extra, sizeof extra, ",\"implements\":[%s]", entry);
+    }
+    char file[TEXT_SIZE];
+    app_file(file, "app", "alpha", extra);
+    const char *files[] = {"repo.json", file, NULL};
+    make_repo("app", files);
+    serve(701, "alpha", "app", "app", NULL);
+}
+
+static void expect_standard_named(const char *root, const char *name, int wanted, const char *label) {
+    char text[128];
+    snprintf(text, sizeof text, "git:%s %s", root, name);
+    expect_output(text, wanted, label);
+}
+
+static void an_item_below_version_is_behind_per_name(void) {
+    start_case();
+    char root[65];
+    make_standard(",\"standards\":[{\"name\":\"docs\",\"version\":2,\"oldest\":1},{\"name\":\"kit\",\"version\":3,"
+                  "\"oldest\":1}]",
+                  root);
+    make_app_implementing(root, "{\"name\":\"docs\",\"version\":2},{\"name\":\"kit\",\"version\":2}");
+    expect_exit(check_app_at(DEVELOPMENT_REF), 1, "one item behind fails on development");
+    expect_output("error standard-behind", 1, "the item behind is behind");
+    expect_standard_named(root, "kit", 1, "the finding names the standard behind");
+    expect_standard_named(root, "docs", 0, "the current item is not reported");
+}
+
+static void an_item_naming_a_name_the_repo_does_not_own_is_unsupported(void) {
+    start_case();
+    char root[65];
+    make_standard(",\"standards\":[{\"name\":\"kit\",\"version\":1,\"oldest\":1}]", root);
+    make_app_implementing(root, "{\"name\":\"kit\",\"version\":1},{\"name\":\"docs\",\"version\":1}");
+    expect_exit(check_app_at(FEATURE_REF), 1, "a name the standards repo does not own fails");
+    expect_output("error standard-unsupported", 1, "a name not owned is unsupported");
+    expect_standard_named(root, "docs", 1, "the finding names the unowned standard");
+    expect_standard_named(root, "kit", 0, "the owned item is not reported");
+}
+
+static void an_item_naming_a_retired_name_is_unsupported(void) {
+    start_case();
+    char root[65];
+    make_standard(",\"standards\":[{\"name\":\"kit\",\"version\":1,\"oldest\":1,\"retired\":\"S-9\"},{\"name\":"
+                  "\"docs\",\"version\":1,\"oldest\":1}]",
+                  root);
+    make_app_implementing(root, "{\"name\":\"kit\",\"version\":1}");
+    expect_exit(check_app_at(FEATURE_REF), 1, "a retired name fails");
+    expect_output("error standard-unsupported", 1, "a retired name is unsupported");
+    expect_standard_named(root, "kit", 1, "the finding names the retired standard");
+    expect_output("S-9", 1, "the finding names the task retiring it");
+}
+
+static void deleting_an_entry_not_retired_at_the_base_is_dropped(void) {
+    start_case();
+    char root[65];
+    make_standard(",\"standards\":[{\"name\":\"docs\",\"version\":1,\"oldest\":1},{\"name\":\"kit\",\"version\":2,"
+                  "\"oldest\":1,\"retired\":\"S-9\"}]",
+                  root);
+    char standard[1024];
+    char before[65];
+    path_in(standard, "std");
+    revision(standard, "HEAD", before);
+    char file[TEXT_SIZE];
+    app_file(file, "std", "alpha", ",\"standards\":[{\"name\":\"docs\",\"version\":1,\"oldest\":1}]");
+    commit_file("std", "repo.json", file);
+    expect_exit(check_standard_since(before), 0, "deleting a retired entry passes");
+    expect_output("standard-dropped", 0, "a retired entry may be deleted");
+    revision(standard, "HEAD", before);
+    app_file(file, "std", "alpha", ",\"standards\":[{\"name\":\"tools\",\"version\":1,\"oldest\":1}]");
+    commit_file("std", "repo.json", file);
+    expect_exit(check_standard_since(before), 1, "deleting an entry not retired fails");
+    expect_output("error standard-dropped", 1, "an entry not retired is dropped");
+    expect_standard_named(root, "docs", 1, "the finding names the dropped standard");
+}
+
+/**
+ * The standards repo `std` at forge:201 owning kit, required, and extra, which is not, in an account no org holds;
+ * alpha requires it of its repos.
+ */
+static void make_org_requiring_kit(char std_root[65]) {
+    make_standards_repo("std", 201, "registry",
+                        ",\"standards\":[{\"name\":\"kit\",\"version\":1,\"oldest\":1,\"required\":true},{\"name\":"
+                        "\"extra\",\"version\":1,\"oldest\":1}]",
+                        std_root);
+    char extra[256];
+    requiring(extra, sizeof extra, std_root, 201);
+    char alpha[65];
+    make_requiring_org("alpha-docs", 101, "alpha", extra, alpha);
+}
+
+static void a_required_standard_with_no_item_is_missing_on_the_working_branch(void) {
+    start_case();
+    char root[65];
+    make_org_requiring_kit(root);
+    make_app_implementing(root, NULL);
+    expect_exit(check_app_at(DEVELOPMENT_REF), 1, "a required standard with no item fails on development");
+    expect_output("error standard-missing", 1, "the required standard is missing");
+    expect_standard_named(root, "kit", 1, "the finding names the required standard");
+    expect_standard_named(root, "extra", 0, "a standard not required is not missing");
+    make_app_implementing(root, "{\"name\":\"kit\",\"version\":1}");
+    expect_exit(check_app_at(DEVELOPMENT_REF), 0, "an item for the required standard passes");
+    expect_output("standard-missing", 0, "nothing is missing");
+}
+
+static void a_required_standard_with_no_item_is_a_note_elsewhere(void) {
+    start_case();
+    char root[65];
+    make_org_requiring_kit(root);
+    make_app_implementing(root, NULL);
+    expect_exit(check_app_at(FEATURE_REF), 0, "a required standard with no item passes on a feature branch");
+    expect_output("note standard-missing", 1, "the missing standard is noted there");
+    expect_standard_named(root, "kit", 1, "the note names the required standard");
+}
+
+static void a_waived_item_is_noted_every_run(void) {
+    start_case();
+    char root[65];
+    make_org_requiring_kit(root);
+    make_app_implementing(root, "{\"name\":\"kit\",\"waived\":\"client work: follows the client's stack\"}");
+    expect_exit(check_app_at(DEVELOPMENT_REF), 0, "a waived required standard passes on development");
+    expect_output("note standard-waived", 1, "the waiver is noted on development");
+    expect_output("client work: follows the client's stack", 1, "the note gives the reason");
+    expect_standard_named(root, "kit", 1, "the note names the waived standard");
+    expect_output("standard-missing", 0, "a waived standard is not missing");
+    expect_exit(check_app_at(FEATURE_REF), 0, "a waived standard passes on a feature branch");
+    expect_output("note standard-waived", 1, "the waiver is noted on every run");
+}
+
+static void an_org_below_inherits_the_required_standards_repos(void) {
+    start_case();
+    char kit_root[65];
+    char base_root[65];
+    make_standards_repo("std", 201, "alpha",
+                        ",\"standards\":[{\"name\":\"kit\",\"version\":1,\"oldest\":1,\"required\":true}]", kit_root);
+    make_standards_repo("std-base", 202, "alpha",
+                        ",\"standards\":[{\"name\":\"base\",\"version\":1,\"oldest\":1,\"required\":true}]", base_root);
+    char extra[512];
+    requiring(extra, sizeof extra, kit_root, 201);
+    size_t length = strlen(extra);
+    snprintf(extra + length, sizeof extra - length,
+             ",\"suborgs\":{\"gamma\":{\"accounts\":[{\"provider\":\"forge\",\"account\":\"gamma\"}]}}");
+    char alpha[65];
+    make_requiring_org("alpha-docs", 101, "alpha", extra, alpha);
+    char gamma_extra[512];
+    snprintf(gamma_extra, sizeof gamma_extra, ",\"parent\":{\"id\":\"git:%s\",\"at\":[\"forge:101\"]}", alpha);
+    length = strlen(gamma_extra);
+    requiring(gamma_extra + length, sizeof gamma_extra - length, base_root, 202);
+    char gamma[65];
+    make_requiring_org("gamma-docs", 301, "gamma", gamma_extra, gamma);
+    char base_entry[512];
+    char kit_entry[512];
+    implements_entry(base_entry, sizeof base_entry, base_root, 202, "{\"name\":\"base\",\"version\":1}");
+    implements_entry(kit_entry, sizeof kit_entry, kit_root, 201, "{\"name\":\"kit\",\"version\":1}");
+    char implements[1200];
+    snprintf(implements, sizeof implements, ",\"implements\":[%s]", base_entry);
+    char file[TEXT_SIZE];
+    app_file(file, "app", "gamma", implements);
+    const char *files[] = {"repo.json", file, NULL};
+    make_repo("gamma-app", files);
+    serve(302, "gamma", "app", "gamma-app", NULL);
+    char repo[1024];
+    path_in(repo, "gamma-app");
+    expect_exit(naula("check", "--repo", repo, "--ref", DEVELOPMENT_REF, NULL), 1,
+                "a repo of the org below missing its parent's required standard");
+    expect_output("error standard-missing", 1, "the parent's requirement reaches the org below");
+    expect_standard_named(kit_root, "kit", 1, "the finding names the parent's standard");
+    expect_standard_named(base_root, "base", 0, "the org below's own standard is implemented");
+    snprintf(implements, sizeof implements, ",\"implements\":[%s,%s]", base_entry, kit_entry);
+    app_file(file, "app", "gamma", implements);
+    commit_file("gamma-app", "repo.json", file);
+    expect_exit(naula("check", "--repo", repo, "--ref", DEVELOPMENT_REF, NULL), 0,
+                "a repo of the org below implementing both orgs' standards");
+    expect_output("standard-missing", 0, "nothing is missing");
+    make_app_implementing(kit_root, "{\"name\":\"kit\",\"version\":1}");
+    expect_exit(check_app_at(DEVELOPMENT_REF), 0, "the org below's requirement never reaches its parent's repos");
+    expect_output("standard-missing", 0, "the parent's repo needs only the parent's standards");
+}
+
+static void a_registry_implementing_its_own_required_standards_is_accepted(void) {
+    start_case();
+    char root[65];
+    const char *owned = ",\"standards\":[{\"name\":\"kit\",\"version\":1,\"oldest\":1,\"required\":true}]";
+    make_standards_repo("std", 201, "alpha", owned, root);
+    char extra[256];
+    requiring(extra, sizeof extra, root, 201);
+    char alpha[65];
+    make_requiring_org("alpha-docs", 101, "alpha", extra, alpha);
+    char entry[512];
+    implements_entry(entry, sizeof entry, root, 201, "{\"name\":\"kit\",\"version\":1}");
+    char declaration[1024];
+    snprintf(declaration, sizeof declaration, "%s,\"implements\":[%s]", owned, entry);
+    char file[TEXT_SIZE];
+    app_file(file, "std", "alpha", declaration);
+    commit_file("std", "repo.json", file);
+    char repo[1024];
+    path_in(repo, "std");
+    expect_exit(naula("check", "--repo", repo, "--ref", DEVELOPMENT_REF, NULL), 0,
+                "a registry implementing its own required standards passes on development");
+    expect_output("standard-", 0, "nothing is reported of its own standards");
+}
+
+static void a_required_registry_unreadable_is_unverifiable(void) {
+    start_case();
+    char root[65];
+    make_org_requiring_kit(root);
+    make_app_implementing(root, NULL);
+    served(201)->timed_out = 1;
+    expect_exit(check_app_at(DEVELOPMENT_REF), 1, "an unread required registry fails on development");
+    expect_output("error standard-unverifiable", 1, "the gate cannot prove the required standards there");
+    expect_output("standard-missing", 0, "an unread registry reports nothing missing");
+    expect_exit(check_app_at(FEATURE_REF), 0, "an unread required registry passes elsewhere");
+    expect_output("warning standard-unverifiable", 1, "elsewhere it is warned");
+}
+
 typedef struct test_entry {
     const char *name;
     void (*run)(void);
@@ -8107,6 +8598,17 @@ static const test_entry tests[] = {
      a_dependency_pinned_below_oldest_is_unsupported_unless_pinned_by_a_task},
     {"lowering_or_dropping_a_standard_is_refused_and_raising_oldest_is_noted",
      lowering_or_dropping_a_standard_is_refused_and_raising_oldest_is_noted},
+    {"an_item_below_version_is_behind_per_name", an_item_below_version_is_behind_per_name},
+    {"an_item_naming_a_name_the_repo_does_not_own_is_unsupported", an_item_naming_a_name_the_repo_does_not_own_is_unsupported},
+    {"an_item_naming_a_retired_name_is_unsupported", an_item_naming_a_retired_name_is_unsupported},
+    {"deleting_an_entry_not_retired_at_the_base_is_dropped", deleting_an_entry_not_retired_at_the_base_is_dropped},
+    {"a_required_standard_with_no_item_is_missing_on_the_working_branch", a_required_standard_with_no_item_is_missing_on_the_working_branch},
+    {"a_required_standard_with_no_item_is_a_note_elsewhere", a_required_standard_with_no_item_is_a_note_elsewhere},
+    {"a_waived_item_is_noted_every_run", a_waived_item_is_noted_every_run},
+    {"an_org_below_inherits_the_required_standards_repos", an_org_below_inherits_the_required_standards_repos},
+    {"a_required_registry_unreadable_is_unverifiable", a_required_registry_unreadable_is_unverifiable},
+    {"a_registry_implementing_its_own_required_standards_is_accepted",
+     a_registry_implementing_its_own_required_standards_is_accepted},
     {"an_implementation_whose_standard_is_half_heard_is_unverifiable",
      an_implementation_whose_standard_is_half_heard_is_unverifiable},
     {"a_pin_whose_standard_is_half_heard_is_unverifiable",
@@ -8342,6 +8844,16 @@ static const test_entry tests[] = {
     {"sync_keeps_the_checkout_of_a_deleted_repo_and_passes", sync_keeps_the_checkout_of_a_deleted_repo_and_passes},
     {"sync_fails_for_a_missing_repo_its_account_does_not_confirm_gone",
      sync_fails_for_a_missing_repo_its_account_does_not_confirm_gone},
+    {"sync_finds_the_serving_home_of_a_pre_naula_checkout_whose_file_states_no_homes",
+     sync_finds_the_serving_home_of_a_pre_naula_checkout_whose_file_states_no_homes},
+    {"sync_refuses_a_pre_naula_checkout_two_held_accounts_serve", sync_refuses_a_pre_naula_checkout_two_held_accounts_serve},
+    {"sync_refuses_a_pre_naula_checkout_served_outside_its_placement", sync_refuses_a_pre_naula_checkout_served_outside_its_placement},
+    {"sync_finds_a_pre_naula_checkout_only_once_every_account_answers", sync_finds_a_pre_naula_checkout_only_once_every_account_answers},
+    {"sync_refuses_a_pre_naula_checkout_whose_copy_sits_in_the_parent_orgs_account", sync_refuses_a_pre_naula_checkout_whose_copy_sits_in_the_parent_orgs_account},
+    {"sync_refuses_a_pre_naula_checkout_whose_placement_is_unheard", sync_refuses_a_pre_naula_checkout_whose_placement_is_unheard},
+    {"sync_refuses_to_serve_a_pre_naula_checkout_from_an_unaccepted_account", sync_refuses_to_serve_a_pre_naula_checkout_from_an_unaccepted_account},
+    {"sync_serves_a_pre_naula_checkout_from_an_account_accepted_for_the_run", sync_serves_a_pre_naula_checkout_from_an_account_accepted_for_the_run},
+    {"sync_names_the_accounts_searched_for_a_pre_naula_checkout_found_nowhere", sync_names_the_accounts_searched_for_a_pre_naula_checkout_found_nowhere},
     {"new_makes_a_private_repo_in_a_public_org_and_nothing_widens", new_makes_a_private_repo_in_a_public_org_and_nothing_widens},
 };
 

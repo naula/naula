@@ -5,7 +5,7 @@
 #include "naula/memory.h"
 #include "repo_file_rules.h"
 
-static const char *const NAMING_FIX = "state naming as format 2 does: lowercaseWords and unique as true or false, roles "
+static const char *const NAMING_FIX = "state naming as format 3 does: lowercaseWords and unique as true or false, roles "
                                       "as { topic: word }, every other member a list";
 static const char *const WORDS_FIX = "list lowercase words of letters and digits, each once";
 static const char *const PREFIXES_FIX = "list lowercase name beginnings of letters, digits, dots, hyphens and "

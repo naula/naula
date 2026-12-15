@@ -315,7 +315,7 @@ static int print_json(const stamp_run *run) {
 static naula_status read_file(stamp_run *run, naula_refusal *refusal) {
     naula_status status = cli_read_repo_file(run->repository, &run->file, refusal);
     if (status == NAULA_NOT_FOUND || (status == NAULA_REFUSED && strcmp(refusal->code, "repo-file-format-one") == 0)) {
-        naula_refuse(refusal, "unadopted", "run naula adopt first", "the repo has no repo.json of format 2");
+        naula_refuse(refusal, "unadopted", "run naula adopt first", "the repo has no repo.json naula reads");
         return NAULA_REFUSED;
     }
     return status;

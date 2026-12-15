@@ -1,13 +1,13 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "title": "repo.json, format 2",
+  "title": "repo.json, format 3",
   "description": "What a repo states about itself to naula: its name, where it lives, what it needs and, in an org's rules repo, the org. naula's parser reads exactly this; its suite holds the two to each other.",
-  "$comment": "A validator sees only the parsed value, so six of the parser's rules are left unstated here: a member written twice is refused, the text is well-formed UTF-8, no member name and nothing inside access holds a NUL, every number in access is finite, a standard's oldest is at most its version, and implements names each standard once.",
+  "$comment": "A validator sees only the parsed value, so some of the parser's rules are left unstated here: a member written twice is refused, the text is well-formed UTF-8, no member name and nothing inside access holds a NUL, every number in access is finite, a standard's oldest is at most its version, standards names each standard once, implements and an org's standards name each repo once, and an implements entry names each standard once.",
   "type": "object",
   "additionalProperties": false,
   "required": ["format", "name"],
   "properties": {
-    "format": { "const": 2 },
+    "format": { "description": "3, which naula writes; 2 is still read, and holds no standards.", "enum": [2, 3] },
     "name": { "$ref": "#/definitions/repoName" },
     "importName": {
       "description": "The compiler-facing name; absent means equal to name, and a rename while it is absent is refused until the old name is written here.",
@@ -39,12 +39,14 @@
       }
     },
     "registries": { "$ref": "#/definitions/registries" },
-    "standard": {
-      "description": "In a repo that owns a standard: its current version, and the oldest an implementation may still declare.",
-      "$ref": "#/definitions/standard"
+    "standards": {
+      "description": "In a repo that owns standards: each by its name, with its current version and the oldest an implementation may still declare.",
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/definitions/ownedStandard" }
     },
     "implements": {
-      "description": "Every standard this repo implements, by its repo's id, with the standard version implemented.",
+      "description": "Every repo of standards this repo implements, by the repo's id, and under it each standard implemented.",
       "type": "array",
       "minItems": 1,
       "items": { "$ref": "#/definitions/implementation" }
@@ -77,6 +79,20 @@
   "anyOf": [
     { "required": ["importName"] },
     { "properties": { "name": { "$ref": "#/definitions/importName" } } }
+  ],
+  "allOf": [
+    {
+      "description": "Format 2 holds no standards: a file naming one moves to format 3.",
+      "if": { "type": "object", "required": ["format"], "properties": { "format": { "const": 2 } } },
+      "then": {
+        "type": "object",
+        "properties": {
+          "standards": { "not": {} },
+          "implements": { "not": {} },
+          "org": { "$ref": "#/definitions/formatTwoOrg" }
+        }
+      }
+    }
   ],
   "if": { "type": "object", "required": ["id"], "properties": { "id": { "type": "string", "pattern": "^local:" } } },
   "then": { "type": "object", "properties": { "homes": { "not": {} } } },
@@ -148,25 +164,56 @@
       "minimum": 1,
       "maximum": 2147483647
     },
-    "standard": {
+    "ownedStandard": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["version", "oldest"],
+      "required": ["name", "version", "oldest"],
       "properties": {
+        "name": { "$ref": "#/definitions/importName" },
         "version": { "$ref": "#/definitions/standardVersion" },
-        "oldest": { "$ref": "#/definitions/standardVersion" }
+        "oldest": { "$ref": "#/definitions/standardVersion" },
+        "required": { "description": "An org requiring this repo requires this standard of every repo it holds.", "const": true },
+        "retired": {
+          "description": "The task withdrawing the standard: every implementation naming it is refused, and only a retired entry may be deleted.",
+          "$ref": "#/definitions/taskId"
+        }
       }
     },
     "implementation": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "at", "version"],
+      "required": ["id", "at", "standards"],
       "properties": {
         "id": { "$ref": "#/definitions/orgReferenceId" },
         "at": { "$ref": "#/definitions/at" },
-        "version": { "$ref": "#/definitions/standardVersion" },
-        "pinned": { "$ref": "#/definitions/taskId" }
+        "standards": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/definitions/implementedStandard" }
+        }
       }
+    },
+    "implementedStandard": {
+      "description": "A standard the repo owns, by its name: the version implemented, or a waiver where the standard does not fit.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "name": { "$ref": "#/definitions/importName" },
+        "version": { "$ref": "#/definitions/standardVersion" },
+        "pinned": { "$ref": "#/definitions/taskId" },
+        "waived": { "$ref": "#/definitions/waiver" }
+      },
+      "oneOf": [
+        { "type": "object", "required": ["version"] },
+        { "type": "object", "required": ["waived"], "properties": { "pinned": { "not": {} } } }
+      ]
+    },
+    "waiver": {
+      "description": "Why a standard does not fit the repo, in one line.",
+      "type": "string",
+      "maxLength": 160,
+      "pattern": "^[^\\x00\\r\\n]+$"
     },
     "gitUrl": {
       "type": "string",
@@ -276,6 +323,7 @@
         "projects": { "$ref": "#/definitions/projects" },
         "suborgs": { "$ref": "#/definitions/suborgs" },
         "naming": { "$ref": "#/definitions/naming" },
+        "standards": { "$ref": "#/definitions/standardsRepos" },
         "adoption": { "description": "required: a missing repo.json is an error for every repo the org holds.", "enum": ["required"] },
         "visibility": { "description": "The visibility naula new gives a repo it creates in the org's accounts; a repo's own settings.visibility overrides it. Absent: private.", "enum": ["public", "private"] },
         "resources": { "$ref": "#/definitions/resources" },
@@ -288,6 +336,28 @@
       },
       "if": { "type": "object", "required": ["parent"], "properties": { "parent": {} } },
       "then": { "type": "object", "properties": { "hold": { "not": {} } } }
+    },
+    "standardsRepos": {
+      "description": "The repos whose required standards every repo the org holds implements; inherited by every org below, which may add to it.",
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/definitions/standardsRepo" }
+    },
+    "standardsRepo": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "at"],
+      "properties": {
+        "id": { "$ref": "#/definitions/orgReferenceId" },
+        "at": { "$ref": "#/definitions/at" }
+      }
+    },
+    "formatTwoOrg": {
+      "description": "An org of a format 2 file, which names no standards repo at any depth.",
+      "properties": {
+        "standards": { "not": {} },
+        "suborgs": { "additionalProperties": { "$ref": "#/definitions/formatTwoOrg" } }
+      }
     },
     "orgMembership": {
       "description": "Confirms that the accounts this repo's homes sit in belong to the org the referenced repo declares; such a repo declares no org of its own.",
@@ -361,6 +431,7 @@
         "projects": { "$ref": "#/definitions/projects" },
         "suborgs": { "$ref": "#/definitions/suborgs" },
         "naming": { "$ref": "#/definitions/naming" },
+        "standards": { "$ref": "#/definitions/standardsRepos" },
         "adoption": { "description": "required: a missing repo.json is an error for every repo the org holds.", "enum": ["required"] },
         "visibility": { "description": "The visibility naula new gives a repo it creates in the org's accounts; a repo's own settings.visibility overrides it. Absent: private.", "enum": ["public", "private"] },
         "resources": { "$ref": "#/definitions/resources" },

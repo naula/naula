@@ -263,7 +263,7 @@ static void check_dependencies(check_run *run, cli_context *context, const check
 }
 
 /**
- * For a host repo that has no format 2 repo.json yet, as the adoption change of an existing repo meets it: the id its
+ * For a host repo that has no repo.json naula reads yet, as the adoption change of an existing repo meets it: the id its
  * own history gives, with our stated id taken as the fork exception, compared with ours.
  */
 static repo_match compare_unadopted(check_run *run, cli_context *context, const naula_place *place) {
@@ -668,6 +668,7 @@ static void check_homes(check_run *run, cli_context *context) {
     check_standard_scope scope = standard_scope(run, context);
     check_dependencies(run, context, &scope);
     check_implementations(&scope, &run->file);
+    check_required_standards(&scope, &run->naming, &run->file);
     check_name_free(run, context);
     check_unique(run, context);
 }

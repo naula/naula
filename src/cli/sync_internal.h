@@ -152,18 +152,20 @@ naula_status sync_scan_checkouts(sync_model *model, const char *root);
 /**
  * The push half of `naula sync`: reconciles the hosts of every adopted checkout under the root to its true version's
  * repo.json. A checkout whose hosts it could not bring there sets `incomplete` and is named on standard error; one
- * without a repo.json of format 2 is left alone.
+ * without a repo.json naula reads is left alone.
  */
 naula_status sync_push_half(cli_context *context, const sync_request *request, int *incomplete);
 
 typedef struct sync_held sync_held;
 
 /**
- * The accounts the orgs of the root hold, read from their declaring repos; one that does not resolve holds nothing.
+ * The accounts the orgs of the root hold, read from their declaring repos, and every account those orgs and their
+ * sub-orgs name (sync_held_named); one that does not resolve holds nothing.
  * NULL only when memory ran out. Release with sync_held_release.
  */
 sync_held *sync_held_gather(cli_context *context, const sync_request *request);
 const naula_home *sync_held_homes(const sync_held *held, size_t *count);
+const naula_home *sync_held_named(const sync_held *held, size_t *count);
 void sync_held_release(sync_held *held);
 
 /** Whether the model holds a repo with this id. */

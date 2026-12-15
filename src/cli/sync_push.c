@@ -10,12 +10,18 @@
 #define HELD_ORG_LIMIT 64
 #define HELD_ACCOUNT_LIMIT 128
 
-/** The accounts the orgs of the root hold, pointing into the resolutions of their declaring repos. */
+/**
+ * The accounts the orgs of the root hold, and every account those orgs and their sub-orgs name, held or not, each
+ * pointing into the resolutions of their declaring repos.
+ */
 struct sync_held {
     naula_resolution resolutions[HELD_ORG_LIMIT];
     size_t resolution_count;
     naula_home homes[HELD_ACCOUNT_LIMIT];
     size_t count;
+    naula_home *named;
+    size_t named_count;
+    int out_of_memory;
 };
 
 static void print_line(void *context, const char *line) {
@@ -130,7 +136,8 @@ static naula_status derive_for_reconcile(void *opaque, const char *id, const nau
 }
 
 naula_status cli_reconcile(cli_context *context, const char *repository, const naula_home *held, size_t held_count,
-                           naula_reconcile_report *report, naula_refusal *refusal) {
+                           const naula_home *named, size_t named_count, naula_reconcile_report *report,
+                           naula_refusal *refusal) {
     naula_reconcile_options options;
     memset(&options, 0, sizeof options);
     options.size = sizeof options;
@@ -143,6 +150,8 @@ naula_status cli_reconcile(cli_context *context, const char *repository, const n
     options.accepted_home_count = context->arguments->accept_home_count;
     options.dry_run = context->arguments->dry_run;
     options.derive_homes = derive_for_reconcile;
+    options.named_accounts = named;
+    options.named_account_count = named_count;
     options.context = context;
     cli_history_forget_fetches(context->history);
     memset(report, 0, sizeof *report);
@@ -210,6 +219,50 @@ static void add_accepted_suborg_accounts(sync_held *held, const naula_resolution
     }
 }
 
+static void add_named(sync_held *held, const naula_home *account) {
+    for (size_t index = 0; index < held->named_count; index++) {
+        if (same_account(&held->named[index], account)) {
+            return;
+        }
+    }
+    if (account->kind != NAULA_HOME_PROVIDER) {
+        return;
+    }
+    naula_home *grown = naula_memory_reallocate(held->named, (held->named_count + 1) * sizeof *grown);
+    if (grown == NULL) {
+        held->out_of_memory = 1;
+        return;
+    }
+    held->named = grown;
+    held->named[held->named_count++] = *account;
+}
+
+/** Every account the org and its sub-orgs name, a sub-org's placement inside its parent aside. */
+static void add_named_accounts(sync_held *held, const naula_resolution *resolution, const naula_reference *reference,
+                               const sync_request *request) {
+    const naula_org_declaration *org = sync_gate_declaration(request->gate, reference->id, resolution->file.org);
+    for (size_t index = 0; org != NULL && index < org->account_count; index++) {
+        add_named(held, &org->accounts[index]);
+    }
+    for (size_t entry = 0; org != NULL && entry < org->suborg_count; entry++) {
+        const naula_org_declaration *suborg = &org->suborgs[entry];
+        size_t placement_count = 0;
+        const naula_placement *placements = naula_org_placements(suborg, &placement_count);
+        for (size_t index = 0; index < suborg->account_count; index++) {
+            if (index >= placement_count || !placements[index].in_parent) {
+                add_named(held, &suborg->accounts[index]);
+            }
+        }
+    }
+}
+
+static void add_accounts(sync_held *held, const naula_resolution *resolution, const naula_reference *reference,
+                         const sync_request *request) {
+    add_owned_accounts(held, resolution, reference, request);
+    add_accepted_suborg_accounts(held, resolution, reference, request);
+    add_named_accounts(held, resolution, reference, request);
+}
+
 /** Resolves one held org's declaring repo; one that does not resolve holds nothing here and refuses nothing. */
 static naula_resolution *hold(cli_context *context, sync_held *held, const naula_reference *reference) {
     if (held->resolution_count == HELD_ORG_LIMIT) {
@@ -228,23 +281,20 @@ static naula_resolution *hold(cli_context *context, sync_held *held, const naula
 static void gather_held(cli_context *context, const sync_request *request, sync_held *held) {
     naula_resolution *top = hold(context, held, &request->root_file.top);
     if (top != NULL) {
-        add_owned_accounts(held, top, &request->root_file.top, request);
-        add_accepted_suborg_accounts(held, top, &request->root_file.top, request);
+        add_accounts(held, top, &request->root_file.top, request);
     }
     const naula_org_declaration *declaration =
         top == NULL ? NULL : sync_gate_declaration(request->gate, request->root_file.top.id, top->file.org);
     for (size_t index = 0; declaration != NULL && index < declaration->hold_count; index++) {
         naula_resolution *org = hold(context, held, &declaration->hold[index]);
         if (org != NULL && !(org->file.org != NULL && is_dropped(request, org->file.org->name))) {
-            add_owned_accounts(held, org, &declaration->hold[index], request);
-            add_accepted_suborg_accounts(held, org, &declaration->hold[index], request);
+            add_accounts(held, org, &declaration->hold[index], request);
         }
     }
     for (size_t index = 0; index < request->root_file.added_count; index++) {
         naula_resolution *org = hold(context, held, &request->root_file.added[index]);
         if (org != NULL) {
-            add_owned_accounts(held, org, &request->root_file.added[index], request);
-            add_accepted_suborg_accounts(held, org, &request->root_file.added[index], request);
+            add_accounts(held, org, &request->root_file.added[index], request);
         }
     }
 }
@@ -255,6 +305,10 @@ sync_held *sync_held_gather(cli_context *context, const sync_request *request) {
         memset(held, 0, sizeof *held);
         gather_held(context, request, held);
     }
+    if (held != NULL && held->out_of_memory) {
+        sync_held_release(held);
+        held = NULL;
+    }
     return held;
 }
 
@@ -263,9 +317,17 @@ const naula_home *sync_held_homes(const sync_held *held, size_t *count) {
     return held->homes;
 }
 
+const naula_home *sync_held_named(const sync_held *held, size_t *count) {
+    *count = held->named_count;
+    return held->named;
+}
+
 void sync_held_release(sync_held *held) {
     for (size_t index = 0; held != NULL && index < held->resolution_count; index++) {
         naula_resolution_release(&held->resolutions[index]);
+    }
+    if (held != NULL) {
+        naula_memory_release(held->named);
     }
     naula_memory_release(held);
 }
@@ -420,7 +482,8 @@ naula_status sync_push_half(cli_context *context, const sync_request *request, i
         }
         naula_reconcile_report report;
         naula_refusal refusal = cli_fresh_refusal();
-        naula_status reconciled = cli_reconcile(context, path, held->homes, held->count, &report, &refusal);
+        naula_status reconciled = cli_reconcile(context, path, held->homes, held->count, held->named, held->named_count,
+                                                &report, &refusal);
         if (reconciled == NAULA_OUT_OF_MEMORY) {
             status = reconciled;
         } else if (reconciled != NAULA_OK && strcmp(refusal.code, "org-change-pending") == 0) {

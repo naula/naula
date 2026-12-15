@@ -41,8 +41,10 @@ void check_findings_release(check_findings *findings);
 /**
  * The rules a change's own repo.json breaks against the file at the tip it replaces, whatever reads them: `naula check`
  * on the change, and the helper before it pushes the working branch, so a push is refused with the code check gives.
+ * `own_id` is the repo's id, which names its own standards in the findings.
  */
-void check_file_change(const naula_repo_file *base, const naula_repo_file *change, check_findings *findings);
+void check_file_change(const naula_repo_file *base, const naula_repo_file *change, const char *own_id,
+                       check_findings *findings);
 
 /**
  * Why a change without repo.json would shed the repo's rules: its base carries one, the tip `replaced` (empty or NULL
@@ -71,15 +73,16 @@ void check_at_narrow(check_findings *findings, const char *label, const char *na
                      const naula_resolution *resolution);
 
 /**
- * The version standard's rules for every `implements` entry (intisy/docs VERSIONS.md), each judged against the
- * standard its repo's true tip declares: `standard-unsupported` below its `oldest`, above its `version`, or naming a
- * repo that declares none, whether pinned or not; `standard-behind` below its `version`.
+ * The version rules for every standard each `implements` entry names, judged against the standard of the same name its
+ * repo's true tip owns: `standard-unsupported` below its `oldest`, above its `version`, or a name the repo does not
+ * own or has retired, whether pinned or not; `standard-behind` below its `version`; `standard-waived`, a note, for a
+ * waived one. Every finding names the standard as `<repo id> <name>`.
  */
 void check_implementations(const check_standard_scope *scope, const naula_repo_file *file);
 
 /**
- * The version standard's rules for one dependency resolved as `resolution`, whose repo's true tip declares a
- * standard: the repo.json at the pinned commit stating a version below the standard's `oldest` is
+ * The version rules for one dependency resolved as `resolution`, for each standard its repo's true tip owns: the
+ * repo.json at the pinned commit stating a version of that name below the standard's `oldest` is
  * `standard-unsupported`, one below its `version` or none at all `standard-behind`, one above it `standard-lowered`;
  * with `pinned` the first two are notes. A standard not heard in full, or a pin that cannot be read, is
  * `standard-unverifiable` or `standard-unresolved`.
@@ -98,10 +101,12 @@ void check_url_dependency_standard(const check_standard_scope *scope, const naul
 void check_dependency_standards(const check_standard_scope *scope, const naula_repo_file *file);
 
 /**
- * `standard-dropped` for a change dropping its standard, `standard-lowered` for one lowering its version, and
- * `standard-window-closed` for raising `oldest`.
+ * For each standard the base owns, named as `own_id` and its name: `standard-dropped` for a change deleting it where
+ * the base had not retired it, `standard-lowered` for one lowering its version, and `standard-window-closed` for
+ * raising its `oldest`.
  */
-void check_standard_change(const naula_repo_file *base, const naula_repo_file *change, check_findings *findings);
+void check_standard_change(const naula_repo_file *base, const naula_repo_file *change, const char *own_id,
+                           check_findings *findings);
 
 /** The `repo-file-deleted` refusal, `why` from check_deletion_reason. */
 void check_file_deleted(check_findings *findings, const char *why);
@@ -197,6 +202,14 @@ naula_status check_naming_add_account(cli_context *context, check_naming_chain *
                                       check_findings *findings);
 void check_naming_chain_release(check_naming_chain *chain);
 
+/**
+ * Every standard marked `required` at the true tip of a standards repo some org of `naming` requires, the union over
+ * its levels, must be named by an item of `file`'s `implements` entry for that repo: `standard-missing` where none is,
+ * an error where behind is one and a note elsewhere. A repo that cannot be read is `standard-unverifiable`.
+ */
+void check_required_standards(const check_standard_scope *scope, const check_naming_chain *naming,
+                              const naula_repo_file *file);
+
 /** Whether a level of `orgs` lists `account` as one of its accounts or one of its `suborgs` entries' accounts. */
 int check_naming_lists_account(const check_naming_chain *chain, const check_account_orgs *orgs,
                                const check_account *account);
@@ -247,7 +260,7 @@ int check_git_has_commit(const char *repository, const char *commit);
 /** Whether `ancestor` is `descendant` or one of its ancestors, merges included. */
 int check_git_is_ancestor(const char *repository, const char *ancestor, const char *descendant);
 
-/** The repo.json at `commit`, format 2, into `file`; 0 when that commit holds none or one naula cannot read. */
+/** The repo.json at `commit`, format 2 or 3, into `file`; 0 when that commit holds none or one naula cannot read. */
 int check_git_file_at(const char *repository, const char *commit, naula_repo_file *file);
 
 /**
@@ -256,7 +269,7 @@ int check_git_file_at(const char *repository, const char *commit, naula_repo_fil
  */
 char *check_git_versions(const char *repository, const char *range, int first_parent);
 
-/** Whether a commit `tip` reaches, merges included, carries a format 2 repo.json, read to the root. */
+/** Whether a commit `tip` reaches, merges included, carries a repo.json naula reads, read to the root. */
 int check_git_ever_adopted(const char *repository, const char *tip);
 
 /** The best common ancestor of `left` and `right` into `base`; 0 when they share none. */

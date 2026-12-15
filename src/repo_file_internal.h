@@ -85,12 +85,26 @@ naula_status repo_file_parse_json(const uint8_t *bytes, size_t length, cJSON **j
 
 int repo_file_size_holds_first_shape(const naula_repo_file *file);
 
-/** Whether the caller's struct is large enough for `standard` and `implementations`. */
+/** Whether the caller's struct is large enough for `standards` and `implementations`. */
 int repo_file_carries_versions(const naula_repo_file *file);
 
 /** A task id as a queue writes it: a letter or digit, then letters, digits, dots, hyphens and underscores. */
 int repo_file_is_task_id(const char *text);
 
+/** Why a standard does not fit a repo: one line of at most REPO_FILE_WAIVER_LENGTH_LIMIT characters. */
+int repo_file_is_waiver(const char *text);
+
+/**
+ * The index of the first of `count` items, `stride` bytes apart, whose text at `offset` equals `text`; `count` for
+ * none.
+ */
+size_t repo_file_index_of_text(const void *items, size_t stride, size_t offset, size_t count, const char *text);
+
+/** A repo holding standards: a whole repo by its git id, with `at`; the caller checks the members first. */
+naula_status repo_file_read_standards_repo(const cJSON *json, const member_path *path, const char *fix,
+                                           naula_reference *reference, naula_refusal *refusal);
+
+void repo_file_release_owned_standards(naula_owned_standard *standards, size_t count);
 void repo_file_release_implementations(naula_implementation *entries, size_t count);
 
 #endif

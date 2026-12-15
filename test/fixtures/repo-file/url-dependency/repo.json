@@ -1,5 +1,5 @@
 {
-  "format": 2,
+  "format": 3,
   "name": "tarn",
   "importName": "tarn",
   "homes": [
@@ -11,7 +11,7 @@
   "dependencies": [
     {
       "url": "https://github.com/intisy/workflows",
-      "commit": "0d62d7fd7ac5127a0ad5613bd9fa3643acb3cb39",
+      "commit": "32866ac44fbf250f2509e42687d61db489e9da8e",
       "path": ".workflows"
     }
   ]

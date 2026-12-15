@@ -168,7 +168,7 @@ A C library and command line that lays out, identifies and renames git repos fro
   `siblings` folder included, is refused, asked again right before each clone. Two paths that differ only in case are
   one path. A dependency stating no `path` goes to `siblings/<importName>`, read from its own `repo.json` at the pinned
   commit (from the checkout itself where it already sits there at that commit, so no home is reached); one whose commit
-  carries no format 2 file, or that is named by url, needs `path` (`import-name-unknown`).
+  carries no `repo.json` naula reads, or that is named by url, needs `path` (`import-name-unknown`).
 - **Reconciliation** (`naula/reconcile.h`, in `naula_git`): `naula sync` first brings the hosts of every adopted
   checkout under the root (`naula sync <org>`: of that org's folder alone) to the `repo.json` at the tip of the working branch of the home that serves it, never to
   the local file. Every write is planned before any is sent, from what the hosts show: rename an admitted home whose
@@ -194,7 +194,12 @@ A C library and command line that lays out, identifies and renames git repos fro
   build with a release). Where each home was last found is kept as a hint in `<cache>/homes/<hex>-<anchor>.json`, the
   anchor hashing the homes the checkout's own `repo.json` history listed, so a fork's checkout never shares it; a hint
   is trusted only once the host confirms it again, and serves the file only for an account that history listed and
-  a run may write to (`serving-unproven` otherwise). A host's refusal is reported and the sync answers `reconcile-incomplete` after laying
+  a run may write to (`serving-unproven` otherwise). A checkout whose `repo.json` states no homes, found by neither
+  its `naula-at` nor a hint (one cloned before naula), is looked for by name under every account the root's orgs and
+  sub-orgs hold or name, and is served only by the one repo found holding its id (`id-contested` when two are), once
+  every account answered (`home-unheard` otherwise), under an account a run may write to (`serving-unaccepted`
+  otherwise: an account only named is a rival, never a server, until `--accept-home` names it), and only where its
+  org places it (`serving-misplaced` otherwise). A host's refusal is reported and the sync answers `reconcile-incomplete` after laying
   out. A checkout no home holds any more is kept, since it may hold the only copy of its work, and naula never
   deletes it. Only when every place its `naula-at` names is a number its account, listed with the credential in use
   (the accounts its `repo.json` states, else the root's held ones), no longer holds is it noted once a run as
@@ -222,12 +227,12 @@ A C library and command line that lays out, identifies and renames git repos fro
   private with `--private`, whatever the org says, else as the org's `visibility` says (the repo's own
   `settings.visibility` first, private when neither states one); no option widens it, so a private org's repo is never
   made public by `new`. Each home gets
-  `main` alone for a repo the org lists in `resources` and `main` and `development` otherwise. `adopt` writes format 2
+  `main` alone for a repo the org lists in `resources` and `main` and `development` otherwise. `adopt` writes format 3
   in place and commits nothing: `name` from the host that serves it, `homes` from format 1 `hosts` or else from the remotes
   by account, each forge-number dependency as `{ id, at }` with the id derived from that repo's own history and its
   commit checked there, `claims` and `place` dropped, paths kept; format 1 `projects` are refused (`org-undeclared`)
-  until the `org` member is written by hand, since adopt never invents an org; a file already in format 2 is only rewritten
-  canonically, so a second run changes no byte. What format 2 derives is left out: an `importName` equal to `name`,
+  until the `org` member is written by hand, since adopt never invents an org; a file already in format 2 or 3 is only rewritten
+  canonically, as format 3, so a second run changes no byte. What format 3 derives is left out: an `importName` equal to `name`,
   `homes` exactly as the org holding the first home's account places it, and a dependency `path` that is
   `siblings/<importName>` of the dependency's own file at its commit; a pin whose file there gives no import name keeps
   the path its format 1 `importName` gave. A first-parent root another repo of its host account shares is
@@ -259,7 +264,7 @@ A C library and command line that lays out, identifies and renames git repos fro
   sub-org first; empty where none does), `package_name` and `artifact_id` (both the import name), and
   `repository_url`, the https clone url of the first admitted home serving the true tip of the repo's own id, resolved
   from the clone's `naula-at`, else the homes its file states, else its remotes. Plain output is one `key=value` line
-  each in that order, ready for `$GITHUB_OUTPUT`; `--json` prints one object. A checkout with no `repo.json` of format 2
+  each in that order, ready for `$GITHUB_OUTPUT`; `--json` prints one object. A checkout with no `repo.json` naula reads
   is refused `unadopted`, an org of the serving account that cannot be read `org-unread`, and a url that cannot be
   resolved (offline with nothing cached, or no home answering) `repository-unresolved`: no url is ever guessed.
 - **`check [--repo <dir>] [--home <place>] [--ref <ref>] [--previous <commit>]`** catches honest mistakes in a change
@@ -305,27 +310,13 @@ A C library and command line that lays out, identifies and renames git repos fro
   not derive is `homes-not-derivable`, with the line to keep; stated homes that are exactly those are the note `homes-derivable` with the
   line to delete, unless a version in the checkout's history states a home the list drops. A rename that would change
   the import name, `name` where `importName` is left out, is `import-name-would-change`, with the line that keeps it.
-  The version standard (`intisy/docs` `VERSIONS.md`): a standard's repo states `"standard": { "version", "oldest" }`
-  and an implementation `"implements": [ { "id", "at", "version" } ]`, each entry judged against the `standard` its
-  repo's true tip states (and warned `at-narrow` as a dependency is). Below `oldest`, above `version`, or naming a repo
-  that declares none is `standard-unsupported`, an error even with `"pinned"`, since only a consumer may hold an old
-  version; below `version` is `standard-behind`. A dependency, by id or by `url`, pinned at a commit whose `repo.json`
-  states a version below the standard's `oldest` is `standard-unsupported`, one below its `version` or stating none is
-  `standard-behind`, and either is a note naming the task where the entry carries `"pinned": "<task id>"`; one stating a
-  version above the tip's is `standard-lowered`, an error, since it proves the standard was lowered. `standard-behind`
-  is an error on a push to the working branch, the one custody reads (`--ref` `development`, or the default branch where
-  the place, else the clone, has no `development`), and a note elsewhere. Where that cannot be decided (no `--ref`, a
-  place whose branches cannot be listed, a clone whose origin names no default branch) it is a note, with the warning
-  `standard-unverifiable`. So is a standard whose homes were not all heard serving its true tip, or one answered only
-  from the cache, except that for an `implements` entry on the working branch it is an error, since the gate cannot
-  prove the implementation current. A pinned commit's `repo.json` is read from the home serving the standard, else
-  fetched through git from a home with a url; a permanent refusal to read it is `standard-unresolved`, an error. On the
-  standard's own repo, a change lowering `version` against its base or the tip a force push replaced is
-  `standard-lowered` and one dropping `standard` is `standard-dropped`, both errors, and one raising `oldest` is the note
-  `standard-window-closed`. A lowered standard is otherwise seen only by a pin above its tip: an `implements` entry
-  equal to the lowered version looks current, so the standard's own check is the gate for it. Whether a repo implements
-  a standard it should is not checked: no repo declares its role yet, so a missing `implements` entry is not
-  enforceable.
+  [Standards](docs/standards.md): a repo names each standard it owns in `standards`, and each it implements under
+  one `implements` entry per repo owning them; an org's `standards` lists the repos whose `required` standards every
+  repo it holds implements. Each implemented name is judged against the same name at its repo's true tip, a dependency
+  pin against each standard that tip owns, and a change to the repo's own `standards` against its base and the replaced
+  tip: `standard-behind`, `standard-unsupported`, `standard-missing`, `standard-waived`, `standard-lowered`,
+  `standard-dropped`, `standard-window-closed`, `standard-unverifiable` and `standard-unresolved`, each with when it
+  fires and its level in that document.
 - **The remote helper** (`git-remote-naula`, `src/helper`): git runs it for a remote written `naula::git:<hex>`, the
   form `clone` and `sync` give every checkout, keeping beside it the `at` the repo was resolved with as the remote's
   `naula-at` (a repo placed from its host alone, unadopted or archived, keeps its host's url, since the helper
@@ -346,7 +337,7 @@ A C library and command line that lays out, identifies and renames git repos fro
   dependency pin check refuses against its standard (`standard-unsupported`, `standard-behind` without `pinned`) and,
   only where the root above the checkout holds the account serving the
   repo, the naming rules of the org holding that account on a rename (`name-abbreviation`, `name-retired` and the
-  rest), the org read from the hosts as check reads it; elsewhere, or when that org cannot be read, the naming is left
+  rest) and the standards its orgs require (`standard-missing`), the org read from the hosts as check reads it; elsewhere, or when that org cannot be read, the naming is left
   to `naula check` in CI. It refuses a proposed home check refuses, judged as check judges it from the serving home
   against the tip the push replaces (`home-unheld` in another org's account that org never consented to,
   `home-outside-orgs` in an account no org holds that the repo's org does not list in `incoming`), and refuses one

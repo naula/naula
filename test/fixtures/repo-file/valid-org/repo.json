@@ -1,5 +1,5 @@
 {
-  "format": 2,
+  "format": 3,
   "name": "docs",
   "importName": "docs",
   "homes": [
@@ -59,6 +59,14 @@
         "forebay"
       ]
     },
+    "standards": [
+      {
+        "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
+        "at": [
+          "github:1222336612"
+        ]
+      }
+    ],
     "adoption": "required",
     "incoming": [
       "git:149922759dd0000000000000000000000000000a",
@@ -82,7 +90,15 @@
         "naming": {
           "retired": [],
           "unique": false
-        }
+        },
+        "standards": [
+          {
+            "id": "git:4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f",
+            "at": [
+              "github:12"
+            ]
+          }
+        ]
       }
     }
   }

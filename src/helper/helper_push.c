@@ -220,53 +220,91 @@ static int root_holds_serving_account(helper *session, const naula_place *place,
     return holds;
 }
 
+/** The repo's id: the one its file states, else its root's. */
+static void own_id_of(const helper *session, const pushed_tip *tip, char id[80]) {
+    snprintf(id, 80, "%s%s", tip->file.id != NULL ? tip->file.id : "git:", tip->file.id != NULL ? "" : session->id_hex);
+}
+
+static int is_renamed(const pushed_tip *tip, const pushed_tip *before) {
+    return !before->has_file || before->file.name == NULL || tip->file.name == NULL ||
+           strcmp(before->file.name, tip->file.name) != 0;
+}
+
 /**
- * The org naming rules check applies to a renamed file, read from the hosts as check reads them, where the root above
- * the checkout holds the serving account; an org that cannot be read leaves them to check.
+ * The orgs holding the serving account, read from the hosts as check reads them, where the root above the checkout
+ * holds that account; NULL where it does not or an org could not be read or trusted, which leaves their rules to
+ * check. What reading them found is in `read`.
  */
-static void check_naming_rules(helper *session, const pushed_tip *tip, const pushed_tip *before,
-                               check_findings *findings) {
+static check_naming_chain *serving_orgs(helper *session, const pushed_tip *tip, const pushed_tip *before,
+                                        check_findings *read) {
     size_t serving = cli_serving_home(&session->resolution);
-    int renamed = !before->has_file || before->file.name == NULL || tip->file.name == NULL ||
-                  strcmp(before->file.name, tip->file.name) != 0;
-    if (!tip->has_file || !renamed || serving >= session->resolution.home_count) {
-        return;
+    if (!tip->has_file || serving >= session->resolution.home_count) {
+        return NULL;
     }
     const naula_place *place = &session->resolution.homes[serving];
     const char *account = session->resolution.repositories[serving].account;
     if (place->kind != NAULA_HOME_PROVIDER || account == NULL || !root_holds_serving_account(session, place, account)) {
-        return;
+        return NULL;
     }
     check_naming_chain *chain = naula_memory_allocate(sizeof *chain);
-    check_findings *read = naula_memory_allocate(sizeof *read);
-    if (chain == NULL || read == NULL) {
-        naula_memory_release(chain);
-        naula_memory_release(read);
-        findings->out_of_memory = 1;
-        return;
+    if (chain == NULL) {
+        read->out_of_memory = 1;
+        return NULL;
     }
-    memset(read, 0, sizeof *read);
     check_naming_chain_start(chain);
     check_account wanted = {place->provider, place->host, account};
     naula_status status = check_naming_add_account(&session->context, chain, &wanted, tip->file.member_of,
                                                    &tip->file.metadata, before->has_file ? &before->file.metadata : NULL,
                                                    NULL, read);
     if (status == NAULA_OK && chain->complete) {
+        return chain;
+    }
+    check_naming_chain_release(chain);
+    naula_memory_release(chain);
+    return NULL;
+}
+
+/** The helper gates only a push to the working branch, so it judges every rule as one. */
+static int always_working(void *decider) {
+    (void)decider;
+    return 1;
+}
+
+/**
+ * The rules the orgs holding the serving account state, as check applies them: their naming to a renamed file, and
+ * the standards they require to every file.
+ */
+static void check_org_rules(helper *session, const pushed_tip *tip, const pushed_tip *before,
+                            check_findings *findings) {
+    check_findings *read = naula_memory_allocate(sizeof *read);
+    if (read == NULL) {
+        findings->out_of_memory = 1;
+        return;
+    }
+    memset(read, 0, sizeof *read);
+    check_naming_chain *chain = serving_orgs(session, tip, before, read);
+    if (chain != NULL && is_renamed(tip, before)) {
         for (size_t index = 0; index < read->count; index++) {
             const check_finding *finding = &read->items[index];
             check_add(findings, finding->level, finding->code, finding->fix, "%s", finding->detail);
         }
         check_naming_name(chain, &tip->file, findings);
     }
+    if (chain != NULL) {
+        check_standard_scope scope = {&session->context, session->git_dir, always_working, NULL, findings};
+        check_required_standards(&scope, chain, &tip->file);
+        check_naming_chain_release(chain);
+        naula_memory_release(chain);
+    }
+    findings->out_of_memory = findings->out_of_memory || read->out_of_memory;
     check_findings_release(read);
     naula_memory_release(read);
-    check_naming_chain_release(chain);
-    naula_memory_release(chain);
 }
 
 /**
  * Refuses a working branch whose repo.json breaks a rule `naula check` applies to a change of the file, with check's
- * own code: a deletion, a file that does not parse, the import name, and the org's naming where the root holds it.
+ * own code: a deletion, a file that does not parse, the import name, its own standards, and, where the root holds the
+ * org, its naming and the standards it requires.
  */
 static naula_status check_file_rules(helper *session, const pushed_tip *tip, const char *previous,
                                      naula_refusal *refusal) {
@@ -290,21 +328,17 @@ static naula_status check_file_rules(helper *session, const pushed_tip *tip, con
             check_file_deleted(findings, why);
         }
         if (tip->has_file && before.has_file) {
-            check_file_change(&before.file, &tip->file, findings);
+            char own_id[80];
+            own_id_of(session, tip, own_id);
+            check_file_change(&before.file, &tip->file, own_id, findings);
         }
-        check_naming_rules(session, tip, &before, findings);
+        check_org_rules(session, tip, &before, findings);
         status = findings->out_of_memory ? NAULA_OUT_OF_MEMORY : refuse_first_error(findings, refusal);
         check_findings_release(findings);
     }
     naula_memory_release(findings);
     naula_repo_file_release(&before.file);
     return status;
-}
-
-/** The helper gates only a push to the working branch, so it judges every rule as one. */
-static int always_working(void *decider) {
-    (void)decider;
-    return 1;
 }
 
 /**
@@ -378,8 +412,7 @@ static naula_status check_homes_rules(helper *session, const pushed_tip *tip, co
     run->has_home = 1;
     run->home_repository = *repository;
     run->home_known = 1;
-    snprintf(run->own_id, sizeof run->own_id, "%s%s", tip->file.id != NULL ? tip->file.id : "git:",
-             tip->file.id != NULL ? "" : session->id_hex);
+    own_id_of(session, tip, run->own_id);
     run->base_file.size = sizeof run->base_file;
     run->replaced_file.size = sizeof run->replaced_file;
     take_homes_base(run, against, tip->commit);

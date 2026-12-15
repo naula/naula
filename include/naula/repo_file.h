@@ -2,9 +2,10 @@
 #define NAULA_REPO_FILE_H
 
 /**
- * repo.json, format 2. Every struct here is read only up to its `size`; the caller sets the outer `size` and the
- * parser sets every nested one. Adoption is gradual: a repo with no repo.json is unadopted, which only the caller can
- * see, so naula_repo_file_parse never answers NAULA_NOT_FOUND and that answer stays free to mean "no file".
+ * repo.json, format 3, which naula writes; format 2, the same file with no standards, is still read. Every struct here
+ * is read only up to its `size`; the caller sets the outer `size` and the parser sets every nested one. Adoption is
+ * gradual: a repo with no repo.json is unadopted, which only the caller can see, so naula_repo_file_parse never answers
+ * NAULA_NOT_FOUND and that answer stays free to mean "no file".
  */
 
 #include <stddef.h>
@@ -52,24 +53,42 @@ typedef struct naula_dependency {
 const char *naula_dependency_pinned(const naula_dependency *dependency);
 
 /**
- * What a repo that owns a standard states about it (intisy/docs VERSIONS.md): `version`, the current one, and
- * `oldest`, the oldest an implementation may still declare, with 1 <= oldest <= version. First shape ends at `oldest`.
+ * One standard a repo owns: `name`, unique among the repo's standards, `version`, the current one, and `oldest`, the
+ * oldest an implementation may still declare, with 1 <= oldest <= version. `required` (`"required": true`) makes an org
+ * requiring the repo require the standard of every repo it holds; `retired` names the task withdrawing the standard,
+ * NULL for none. First shape ends at `retired`.
  */
-typedef struct naula_standard {
+typedef struct naula_owned_standard {
     uint32_t size;
+    char *name;
     uint32_t version;
     uint32_t oldest;
-} naula_standard;
+    int required;
+    char *retired;
+} naula_owned_standard;
 
 /**
- * One `implements` entry: the standard's repo by a git id with `at`, the standard version this repo implements, and
- * `pinned`, the task holding it back on purpose, NULL for none. First shape ends at `pinned`.
+ * One standard an `implements` entry names, by its `name` among the owning repo's standards: either `version`, the one
+ * implemented, with `pinned` the task holding it back on purpose (NULL for none), or `waived`, the reason the standard
+ * does not fit this repo, with `version` 0. First shape ends at `waived`.
+ */
+typedef struct naula_implemented_standard {
+    uint32_t size;
+    char *name;
+    uint32_t version;
+    char *pinned;
+    char *waived;
+} naula_implemented_standard;
+
+/**
+ * One `implements` entry: the repo owning the standards, by a git id with `at`, written once, and the standards of it
+ * this repo implements, each name once. First shape ends at `standard_count`.
  */
 typedef struct naula_implementation {
     uint32_t size;
     naula_reference reference;
-    uint32_t version;
-    char *pinned;
+    naula_implemented_standard *standards;
+    size_t standard_count;
 } naula_implementation;
 
 /** Bits of naula_naming's `stated`, one per member the file writes, so a rewrite keeps a `false` or a `[]`. */
@@ -148,8 +167,9 @@ typedef struct naula_placement {
  * `accounts` entry, then the org's published coordinates and `rules_repo`, the repo `rules` names a file in when it
  * is not this one (NULL for this one); read them through naula_org_placements, naula_org_registry_npm,
  * naula_org_registry_maven and naula_org_rules_repo. `members` follows, a `suborgs` entry's ids of the parent's repos
- * that belong to it (spec 8.2.1 rule 2), read through naula_org_members. Every `accounts[i].account` is filled,
- * stated or defaulted.
+ * that belong to it (spec 8.2.1 rule 2), read through naula_org_members. `standards` follows it, the repos whose
+ * required standards every repo the org holds implements, each by a git id with `at`, read through
+ * naula_org_standards. Every `accounts[i].account` is filled, stated or defaulted.
  */
 typedef struct naula_org_declaration {
     uint32_t size;
@@ -181,6 +201,8 @@ typedef struct naula_org_declaration {
     naula_reference *rules_repo;
     char **members;
     size_t member_count;
+    naula_reference *standards;
+    size_t standard_count;
 } naula_org_declaration;
 
 /** An org's `visibility`: what `naula new` creates a repo as in the org's accounts. */
@@ -225,15 +247,19 @@ const naula_reference *naula_org_rules_repo(const naula_org_declaration *org);
 /** A `suborgs` entry's `members` and their count; NULL and 0 for none or a struct too small to carry them. */
 char *const *naula_org_members(const naula_org_declaration *org, size_t *count);
 
+/** The org's own `standards` and their count; NULL and 0 for none or a struct too small to carry them. */
+const naula_reference *naula_org_standards(const naula_org_declaration *org, size_t *count);
+
 /**
- * `format` is the format the bytes were in; the writer always writes 2. `import_name` is NULL where the file leaves
- * `importName` out, which means it equals `name`: read it through naula_repo_file_import_name. `id` is set only for a
- * fork taking its own identity or a repo that is `local:`. `access` is kept opaque so a rewrite never drops it. `org`
- * is written in one of two shapes: a declaration, read into `org`, or `{ "memberOf": <reference> }`, read into
+ * `format` is the format the bytes were in, 2 or 3; the writer always writes 3. `import_name` is NULL where the file
+ * leaves `importName` out, which means it equals `name`: read it through naula_repo_file_import_name. `id` is set only
+ * for a fork taking its own identity or a repo that is `local:`. `access` is kept opaque so a rewrite never drops it.
+ * `org` is written in one of two shapes: a declaration, read into `org`, or `{ "memberOf": <reference> }`, read into
  * `member_of`, by which a repo confirms that its account belongs to the org its reference's repo declares; at most one
  * of the two is set. First shape ends at `member_of`. `home_count` 0 is a file that states no `homes`: its homes are
- * its org's placements (spec 8.2.1), and custody keeps the homes an earlier version stated (spec 5.3). `standard` and
- * `implementations` follow `member_of`, read through naula_repo_file_standard and naula_repo_file_implementations.
+ * its org's placements (spec 8.2.1), and custody keeps the homes an earlier version stated (spec 5.3). `standards`, the
+ * standards the repo owns, and `implementations` follow `member_of`, read through naula_repo_file_standards and
+ * naula_repo_file_implementations.
  */
 typedef struct naula_repo_file {
     uint32_t size;
@@ -251,25 +277,27 @@ typedef struct naula_repo_file {
     naula_org_declaration *org;
     cJSON *access;
     naula_reference *member_of;
-    naula_standard *standard;
+    naula_owned_standard *standards;
+    size_t standard_count;
     naula_implementation *implementations;
     size_t implementation_count;
 } naula_repo_file;
 
-/** The standard the repo owns, NULL for none or a struct too small to carry it. */
-const naula_standard *naula_repo_file_standard(const naula_repo_file *file);
+/** The standards the repo owns and their count; NULL and 0 for none or a struct too small to carry them. */
+const naula_owned_standard *naula_repo_file_standards(const naula_repo_file *file, size_t *count);
 
 /** The repo's `implements` entries and their count; NULL and 0 for none or a struct too small to carry them. */
 const naula_implementation *naula_repo_file_implementations(const naula_repo_file *file, size_t *count);
 
 /**
- * Reads format 2. Bytes that are not JSON answer NAULA_MALFORMED (`repo-file-not-json`); a format 1 file is refused
- * as `repo-file-format-one`, a member out of shape as `repo-file-invalid` with the member's path in `detail`.
+ * Reads formats 2 and 3. Bytes that are not JSON answer NAULA_MALFORMED (`repo-file-not-json`); a format 1 file is
+ * refused as `repo-file-format-one`, a format 2 file naming a standard, owned or implemented, as `repo-file-format`,
+ * and a member out of shape as `repo-file-invalid` with the member's path in `detail`.
  */
 naula_status naula_repo_file_parse(const uint8_t *bytes, size_t length, naula_repo_file *file, naula_refusal *refusal);
 
 /**
- * Writes `file` as format 2: members in the order of the format's table, two-space indent, LF, a trailing newline.
+ * Writes `file` as format 3: members in the order of the format's table, two-space indent, LF, a trailing newline.
  * Writing what was read changes no byte only for a file already in that canonical form: a number in `access` is
  * written back in its shortest exact form, so `1.0` becomes `1` and a large integer may gain an exponent. Answers
  * NAULA_REFUSED for a struct smaller than its first shape or one setting both `org` and `member_of`, and

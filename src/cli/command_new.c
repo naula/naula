@@ -146,7 +146,6 @@ static naula_status make_file(creation *run, const char *name, naula_refusal *re
         return NAULA_REFUSED;
     }
     naula_repo_file *file = &run->file;
-    file->format = 2;
     file->name = naula_memory_duplicate_text(name);
     naula_status status = file->name == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
     if (status == NAULA_OK) {

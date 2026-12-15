@@ -77,11 +77,13 @@ static void reconcile(helper *session, const char *root) {
     }
     size_t held_count = 0;
     const naula_home *homes = held == NULL ? NULL : sync_held_homes(held, &held_count);
+    size_t named_count = 0;
+    const naula_home *named = held == NULL ? NULL : sync_held_named(held, &named_count);
     naula_reconcile_report report;
     const char *repository = session->work_tree != NULL ? session->work_tree : session->git_dir;
     session->context.org_change_pending = sync_gate_any_pending(gate);
     session->context.gate = gate;
-    if (cli_reconcile(&session->context, repository, homes, held_count, &report, &refusal) != NAULA_OK) {
+    if (cli_reconcile(&session->context, repository, homes, held_count, named, named_count, &report, &refusal) != NAULA_OK) {
         warn(&refusal);
     } else if (opened && moves_carried && sync_gate_record(gate, &request, 1, &refusal) != NAULA_OK) {
         warn(&refusal);

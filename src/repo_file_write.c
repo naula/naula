@@ -297,16 +297,46 @@ static void write_whole_number(container *into, const char *key, uint32_t value)
     append_text(into->builder, digits);
 }
 
-static void write_standard(container *into, const naula_repo_file *file) {
-    const naula_standard *standard = naula_repo_file_standard(file);
-    if (standard == NULL) {
+static void write_owned_standards(container *into, const naula_repo_file *file) {
+    size_t count = 0;
+    const naula_owned_standard *standards = naula_repo_file_standards(file, &count);
+    if (count == 0) {
         return;
     }
-    next_key(into, "standard");
-    container object = open_container(into->builder, into->level + 1, '{');
-    write_whole_number(&object, "version", standard->version);
-    write_whole_number(&object, "oldest", standard->oldest);
-    close_container(&object);
+    next_key(into, "standards");
+    container list = open_container(into->builder, into->level + 1, '[');
+    for (size_t index = 0; index < count; index++) {
+        next_entry(&list);
+        container object = open_container(into->builder, into->level + 2, '{');
+        write_text_member(&object, "name", standards[index].name);
+        write_whole_number(&object, "version", standards[index].version);
+        write_whole_number(&object, "oldest", standards[index].oldest);
+        if (standards[index].required) {
+            next_key(&object, "required");
+            append_text(into->builder, "true");
+        }
+        write_text_member(&object, "retired", standards[index].retired);
+        close_container(&object);
+    }
+    close_container(&list);
+}
+
+static void write_implemented_standards(container *into, const naula_implementation *entry) {
+    next_key(into, "standards");
+    container list = open_container(into->builder, into->level + 1, '[');
+    for (size_t index = 0; index < entry->standard_count; index++) {
+        const naula_implemented_standard *item = &entry->standards[index];
+        next_entry(&list);
+        container object = open_container(into->builder, into->level + 2, '{');
+        write_text_member(&object, "name", item->name);
+        if (item->waived == NULL) {
+            write_whole_number(&object, "version", item->version);
+        }
+        write_text_member(&object, "pinned", item->pinned);
+        write_text_member(&object, "waived", item->waived);
+        close_container(&object);
+    }
+    close_container(&list);
 }
 
 static void write_implementations(container *into, const naula_repo_file *file) {
@@ -321,8 +351,7 @@ static void write_implementations(container *into, const naula_repo_file *file) 
         next_entry(&list);
         container object = open_container(into->builder, into->level + 2, '{');
         write_reference_members(&object, &entries[index].reference);
-        write_whole_number(&object, "version", entries[index].version);
-        write_text_member(&object, "pinned", entries[index].pinned);
+        write_implemented_standards(&object, &entries[index]);
         close_container(&object);
     }
     close_container(&list);
@@ -364,6 +393,21 @@ static void write_hold(container *into, const naula_org_declaration *org) {
     for (size_t index = 0; index < org->hold_count; index++) {
         next_entry(&list);
         write_reference(into->builder, into->level + 2, &org->hold[index]);
+    }
+    close_container(&list);
+}
+
+static void write_standards_repos(container *into, const naula_org_declaration *org) {
+    size_t count = 0;
+    const naula_reference *repos = naula_org_standards(org, &count);
+    if (count == 0) {
+        return;
+    }
+    next_key(into, "standards");
+    container list = open_container(into->builder, into->level + 1, '[');
+    for (size_t index = 0; index < count; index++) {
+        next_entry(&list);
+        write_reference(into->builder, into->level + 2, &repos[index]);
     }
     close_container(&list);
 }
@@ -480,6 +524,7 @@ static void write_org(text_builder *builder, int level, const naula_org_declarat
     write_rules(&object, org);
     write_projects(&object, org);
     write_naming(&object, naula_org_naming(org));
+    write_standards_repos(&object, org);
     write_text_member(&object, "adoption", naula_org_adoption_required(org) ? "required" : NULL);
     int visibility = naula_org_visibility(org);
     write_text_member(&object, "visibility",
@@ -511,15 +556,14 @@ static void write_membership(text_builder *builder, int level, const naula_refer
 
 static void write_file(text_builder *builder, const naula_repo_file *file) {
     container object = open_container(builder, 0, '{');
-    next_key(&object, "format");
-    append_text(builder, "2");
+    write_whole_number(&object, "format", REPO_FILE_FORMAT);
     write_text_member(&object, "name", file->name);
     write_text_member(&object, "importName", file->import_name);
     write_homes(&object, "homes", file->homes, file->home_count);
     write_text_member(&object, "id", file->id);
     write_metadata(&object, &file->metadata);
     write_registries(&object, file->registry_npm, file->registry_maven);
-    write_standard(&object, file);
+    write_owned_standards(&object, file);
     write_implementations(&object, file);
     write_dependencies(&object, file);
     if (file->org != NULL) {
@@ -554,10 +598,37 @@ static naula_status check_written(const text_builder *builder) {
     return NAULA_MALFORMED;
 }
 
+static int implementation_is_writable(const naula_implementation *entry) {
+    if (entry->standards == NULL || entry->standard_count == 0) {
+        return 0;
+    }
+    for (size_t index = 0; index < entry->standard_count; index++) {
+        if (entry->standards[index].waived != NULL && entry->standards[index].pinned != NULL) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/** A struct the parser could never have answered: an org beside a `memberOf`, or an `implements` entry out of shape. */
+static int is_writable(const naula_repo_file *file) {
+    if (!repo_file_size_holds_first_shape(file) || (file->org != NULL && file->member_of != NULL)) {
+        return 0;
+    }
+    size_t count = 0;
+    const naula_implementation *entries = naula_repo_file_implementations(file, &count);
+    for (size_t index = 0; index < count; index++) {
+        if (!implementation_is_writable(&entries[index])) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
 naula_status naula_repo_file_write(const naula_repo_file *file, char **json, size_t *length) {
     *json = NULL;
     *length = 0;
-    if (!repo_file_size_holds_first_shape(file) || (file->org != NULL && file->member_of != NULL)) {
+    if (!is_writable(file)) {
         return NAULA_REFUSED;
     }
     text_builder builder = {NULL, 0, 0, 0};

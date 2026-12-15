@@ -944,7 +944,10 @@ static void implementing_app(char *out, const char *root, const char *version, c
     if (pinned != NULL) {
         snprintf(pin, sizeof pin, ",\"pinned\":\"%s\"", pinned);
     }
-    snprintf(members, sizeof members, ",\"implements\":[{\"id\":\"git:%s\",\"at\":[\"forge:301\"],\"version\":%s%s}]%s",
+    snprintf(members, sizeof members,
+             ",\"implements\":[{\"id\":\"git:%s\",\"at\":[\"forge:301\"],"
+             "\"standards\":[{\"name\":\"kit\",\"version\":%s%s}]}]"
+             "%s",
              root, version, pin, extra == NULL ? "" : extra);
     homes_file(out, "app", "alpha", NULL, members);
 }
@@ -953,7 +956,7 @@ static void implementing_app(char *out, const char *root, const char *version, c
 static void helper_refuses_a_push_its_standard_refuses(void) {
     start_case();
     char standard_file[TEXT_SIZE];
-    homes_file(standard_file, "std", "alpha", NULL, ",\"standard\":{\"version\":3,\"oldest\":2}");
+    homes_file(standard_file, "std", "alpha", NULL, ",\"standards\":[{\"name\":\"kit\",\"version\":3,\"oldest\":2}]");
     const char *files[] = {"repo.json", standard_file, NULL};
     make_repo("std", files);
     serve(301, "alpha", "std", "std", NULL);
@@ -972,11 +975,11 @@ static void helper_refuses_a_push_its_standard_refuses(void) {
     implementing_app(file, standard_root, "1", "S-4", NULL);
     commit_in(checkout, "repo.json", file);
     expect_push_refused(checkout, "standard-unsupported", "a push below the standard's oldest");
-    implementing_app(file, standard_root, "2", "S-4", ",\"standard\":{\"version\":2,\"oldest\":1}");
+    implementing_app(file, standard_root, "2", "S-4", ",\"standards\":[{\"name\":\"kit\",\"version\":2,\"oldest\":1}]");
     commit_in(checkout, "repo.json", file);
     expect_git(git_through_helper(checkout, "push", "--quiet", "origin", "main", NULL), 1,
                "a push behind its standard held by a task");
-    implementing_app(file, standard_root, "2", "S-4", ",\"standard\":{\"version\":1,\"oldest\":1}");
+    implementing_app(file, standard_root, "2", "S-4", ",\"standards\":[{\"name\":\"kit\",\"version\":1,\"oldest\":1}]");
     commit_in(checkout, "repo.json", file);
     expect_push_refused(checkout, "standard-lowered", "a push lowering its own standard");
     implementing_app(file, standard_root, "2", "S-4", NULL);
@@ -990,9 +993,9 @@ static void helper_refuses_a_force_push_lowering_the_standard(void) {
     char root[1024];
     char checkout[1200];
     char hex[65];
-    make_app_root(",\"standard\":{\"version\":2,\"oldest\":1}", 0, root, checkout, hex);
+    make_app_root(",\"standards\":[{\"name\":\"kit\",\"version\":2,\"oldest\":1}]", 0, root, checkout, hex);
     char file[TEXT_SIZE];
-    homes_file(file, "app", "alpha", NULL, ",\"standard\":{\"version\":3,\"oldest\":1}");
+    homes_file(file, "app", "alpha", NULL, ",\"standards\":[{\"name\":\"kit\",\"version\":3,\"oldest\":1}]");
     commit_in(checkout, "repo.json", file);
     expect_git(git_through_helper(checkout, "push", "--quiet", "origin", "main", NULL), 1, "raising the standard");
     git(checkout, "reset", "--quiet", "--hard", "HEAD~1", NULL);
@@ -1030,6 +1033,43 @@ static void helper_refuses_a_proposed_home_while_an_org_is_unheard(void) {
         fprintf(stderr, "a refused push wrote to the forge\n");
         check_failures++;
     }
+}
+
+/** A push to the working branch implementing no item of a standard its org requires is refused before it is sent. */
+static void a_push_missing_a_required_standard_is_refused_on_the_working_branch(void) {
+    start_case();
+    char standard_file[TEXT_SIZE];
+    homes_file(standard_file, "std", "alpha", NULL,
+               ",\"standards\":[{\"name\":\"kit\",\"version\":1,\"oldest\":1,\"required\":true}]");
+    const char *standard_files[] = {"repo.json", standard_file, NULL};
+    make_repo("std", standard_files);
+    serve(301, "alpha", "std", "std", NULL);
+    char standard[1024];
+    char standard_root[65];
+    path_in(standard, "std");
+    root_commit(standard, standard_root);
+    char org[1024];
+    snprintf(org, sizeof org,
+             ",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\",\"account\":\"alpha\"}],"
+             "\"rules\":\"RULES.md\",\"projects\":{\"tools\":\"Programs.\"},\"standards\":[{\"id\":\"git:%s\","
+             "\"at\":[\"forge:301\"]}]}",
+             standard_root);
+    char docs[TEXT_SIZE];
+    homes_file(docs, "docs", "alpha", NULL, org);
+    const char *files[] = {"repo.json", docs, "RULES.md", "alpha rules\n", NULL};
+    make_repo("alpha-docs", files);
+    serve(101, "alpha", "docs", "alpha-docs", NULL);
+    char root[1024];
+    char checkout[1200];
+    char hex[65];
+    make_app_root_beside_docs(NULL, 0, root, checkout, hex);
+    commit_in(checkout, "OTHER.md", "a change\n");
+    expect_push_refused(checkout, "standard-missing", "a push missing a required standard");
+    char file[TEXT_SIZE];
+    implementing_app(file, standard_root, "1", NULL, NULL);
+    commit_in(checkout, "repo.json", file);
+    expect_git(git_through_helper(checkout, "push", "--quiet", "origin", "main", NULL), 1,
+               "a push implementing the required standard");
 }
 
 typedef struct test_entry {
@@ -1070,6 +1110,8 @@ static const test_entry tests[] = {
     {"helper_refuses_a_proposed_home_while_an_org_is_unheard", helper_refuses_a_proposed_home_while_an_org_is_unheard},
     {"helper_refuses_a_push_its_standard_refuses", helper_refuses_a_push_its_standard_refuses},
     {"helper_refuses_a_force_push_lowering_the_standard", helper_refuses_a_force_push_lowering_the_standard},
+    {"a_push_missing_a_required_standard_is_refused_on_the_working_branch",
+     a_push_missing_a_required_standard_is_refused_on_the_working_branch},
 };
 
 int main(int count, char **values) {

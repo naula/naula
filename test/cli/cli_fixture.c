@@ -127,15 +127,8 @@ int is_link(const char *path) {
 void start_case(void) {
     memset(&here, 0, sizeof here);
     snprintf(here.folder, sizeof here.folder, "%s/c%zu", NAULA_TEST_SCRATCH, case_number);
-    const char *remove[] = {NAULA_CMAKE, "-E", "remove_directory", here.folder, NULL};
-    const char *make[] = {NAULA_CMAKE, "-E", "make_directory", here.folder, NULL};
-    naula_run_result result;
-    if (run_in(NULL, remove, NULL, &result)) {
-        naula_run_result_release(&result);
-    }
-    if (run_in(NULL, make, NULL, &result)) {
-        naula_run_result_release(&result);
-    }
+    remove_folder(here.folder);
+    make_folder(here.folder);
 }
 
 /** A repo at `<case>/<folder>` on branch main, committed once with every file `files` names, NULL-terminated pairs. */
@@ -349,7 +342,7 @@ void expect_output(const char *text, int wanted, const char *label) {
 
 void app_file(char *out, const char *name, const char *account, const char *extra) {
     snprintf(out, TEXT_SIZE,
-             "{\"format\":2,\"name\":\"%s\",\"importName\":\"%s\",\"homes\":[{\"provider\":\"forge\",\"account\":\"%s\"}]%s}\n",
+             "{\"format\":3,\"name\":\"%s\",\"importName\":\"%s\",\"homes\":[{\"provider\":\"forge\",\"account\":\"%s\"}]%s}\n",
              name, name, account, extra == NULL ? "" : extra);
 }
 
@@ -423,6 +416,14 @@ void checkout_of(const char *hex, char *relative, const char *org) {
     snprintf(relative, 128, "%s%srepos/%.12s", org == NULL ? "" : org, org == NULL ? "" : "/", hex);
 }
 
+void remove_folder(const char *path) {
+    const char *remove[] = {NAULA_CMAKE, "-E", "remove_directory", path, NULL};
+    naula_run_result result;
+    if (run_in(NULL, remove, NULL, &result)) {
+        naula_run_result_release(&result);
+    }
+}
+
 void make_folder(const char *path) {
     const char *make[] = {NAULA_CMAKE, "-E", "make_directory", path, NULL};
     naula_run_result result;
@@ -472,7 +473,7 @@ void homes_file(char *out, const char *name, const char *first, const char *seco
         size_t length = strlen(homes);
         snprintf(homes + length, sizeof homes - length, ",{\"provider\":\"forge\",\"account\":\"%s\"}", second);
     }
-    snprintf(out, TEXT_SIZE, "{\"format\":2,\"name\":\"%s\",\"importName\":\"%s\",\"homes\":[%s]%s}\n", name, name,
+    snprintf(out, TEXT_SIZE, "{\"format\":3,\"name\":\"%s\",\"importName\":\"%s\",\"homes\":[%s]%s}\n", name, name,
              homes, extra == NULL ? "" : extra);
 }
 

@@ -260,10 +260,12 @@ naula_status cli_refuse_without_org(const naula_resolution *resolution, const ch
 
 /**
  * naula_reconcile for the checkout at `repository`, printing every change on standard output; a home is created or
- * transferred into only in one of the `held` accounts or one `--accept-home` names.
+ * transferred into only in one of the `held` accounts or one `--accept-home` names. `named` are every account the
+ * root's orgs and sub-orgs name, held or not, searched for a repo whose file states no homes.
  */
 naula_status cli_reconcile(cli_context *context, const char *repository, const naula_home *held, size_t held_count,
-                           naula_reconcile_report *report, naula_refusal *refusal);
+                           const naula_home *named, size_t named_count, naula_reconcile_report *report,
+                           naula_refusal *refusal);
 
 /** Whether `home` is one of `held`, or one the run accepted with `--accept-home <provider>[@<host>]:<account>`. */
 int cli_home_is_allowed(const cli_context *context, const naula_home *home, const naula_home *held, size_t held_count);
@@ -281,7 +283,7 @@ naula_status cli_write_repo_file(const char *repository, const naula_repo_file *
 /** What names a dependency in a message: its id, else its url. */
 const char *cli_dependency_label(const naula_dependency *dependency);
 
-/** The repo.json in the working tree of `repository`, format 2; NAULA_NOT_FOUND when there is none. */
+/** The repo.json in the working tree of `repository`, format 2 or 3; NAULA_NOT_FOUND when there is none. */
 naula_status cli_read_repo_file(const char *repository, naula_repo_file *file, naula_refusal *refusal);
 
 /**
