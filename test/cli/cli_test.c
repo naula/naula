@@ -8513,6 +8513,108 @@ static void a_required_registry_unreadable_is_unverifiable(void) {
     expect_output("warning standard-unverifiable", 1, "elsewhere it is warned");
 }
 
+#define KIT_AT_ONE "{\"name\":\"kit\",\"version\":1,\"oldest\":1,\"required\":true}"
+
+/** `registry`'s repo.json owning `owned` and implementing `items` of its own standards. */
+static void self_implementing_file(char *out, const char *root, const char *owned, const char *items) {
+    char entry[512];
+    char declaration[1024];
+    implements_entry(entry, sizeof entry, root, 201, items);
+    snprintf(declaration, sizeof declaration, ",\"standards\":[%s],\"implements\":[%s]", owned, entry);
+    app_file(out, "std", "alpha", declaration);
+}
+
+/**
+ * A registry `std` of alpha, which requires it, owning kit at version 1 and implementing it, with the clone `local` a
+ * change is committed in, so its served tip stays the one before; that tip goes to `before`.
+ */
+static void make_self_implementing_registry(char root[65], char before[65]) {
+    start_case();
+    make_standards_repo("std", 201, "alpha", ",\"standards\":[" KIT_AT_ONE "]", root);
+    char extra[256];
+    requiring(extra, sizeof extra, root, 201);
+    char alpha[65];
+    make_requiring_org("alpha-docs", 101, "alpha", extra, alpha);
+    char file[TEXT_SIZE];
+    self_implementing_file(file, root, KIT_AT_ONE, "{\"name\":\"kit\",\"version\":1}");
+    commit_file("std", "repo.json", file);
+    char registry[1024];
+    path_in(registry, "std");
+    revision(registry, "HEAD", before);
+    char local[1024];
+    clone_of("std", "local", local);
+}
+
+static int check_registry_change(const char *root, const char *before, const char *ref, const char *owned,
+                                 const char *items) {
+    char file[TEXT_SIZE];
+    self_implementing_file(file, root, owned, items);
+    commit_file("local", "repo.json", file);
+    char local[1024];
+    path_in(local, "local");
+    return naula("check", "--repo", local, "--home", "forge:201", "--previous", before, "--ref", ref, NULL);
+}
+
+static void a_registry_raises_a_standard_and_its_own_item_in_one_push(void) {
+    char root[65];
+    char before[65];
+    make_self_implementing_registry(root, before);
+    expect_exit(check_registry_change(root, before, DEVELOPMENT_REF,
+                                      "{\"name\":\"kit\",\"version\":2,\"oldest\":1,\"required\":true}",
+                                      "{\"name\":\"kit\",\"version\":2}"),
+                0, "a standard and its own item raised in one push");
+    expect_output("standard-", 0, "nothing is reported of the raised standard");
+}
+
+static void a_registry_raising_a_standard_alone_is_behind_itself(void) {
+    char root[65];
+    char before[65];
+    make_self_implementing_registry(root, before);
+    const char *raised = "{\"name\":\"kit\",\"version\":2,\"oldest\":1,\"required\":true}";
+    expect_exit(check_registry_change(root, before, DEVELOPMENT_REF, raised, "{\"name\":\"kit\",\"version\":1}"), 1,
+                "a standard raised above its own item fails on development");
+    expect_output("error standard-behind", 1, "its own item is behind the change");
+    expect_standard_named(root, "kit", 1, "the finding names the raised standard");
+    char local[1024];
+    path_in(local, "local");
+    expect_exit(naula("check", "--repo", local, "--home", "forge:201", "--previous", before, "--ref", FEATURE_REF, NULL),
+                0, "a standard raised above its own item passes on a feature branch");
+    expect_output("note standard-behind", 1, "it is noted there");
+}
+
+static void a_registry_adds_and_retires_a_required_standard_with_its_own_item(void) {
+    char root[65];
+    char before[65];
+    make_self_implementing_registry(root, before);
+    const char *tools = KIT_AT_ONE ",{\"name\":\"tools\",\"version\":1,\"oldest\":1,\"required\":true}";
+    expect_exit(check_registry_change(root, before, DEVELOPMENT_REF, tools,
+                                      "{\"name\":\"kit\",\"version\":1},{\"name\":\"tools\",\"version\":1}"),
+                0, "a required standard added with its own item");
+    expect_output("standard-", 0, "nothing is reported of the added standard");
+    expect_exit(check_registry_change(root, before, DEVELOPMENT_REF, tools, "{\"name\":\"kit\",\"version\":1}"), 1,
+                "a required standard added without its own item");
+    expect_output("error standard-missing", 1, "the registry must implement what it requires");
+    expect_standard_named(root, "tools", 1, "the finding names the added standard");
+    expect_exit(check_registry_change(root, before, DEVELOPMENT_REF,
+                                      "{\"name\":\"kit\",\"version\":1,\"oldest\":1,\"required\":true,\"retired\":"
+                                      "\"S-9\"},{\"name\":\"tools\",\"version\":1,\"oldest\":1}",
+                                      "{\"name\":\"tools\",\"version\":1}"),
+                0, "a standard retired with its own item deleted");
+    expect_output("standard-", 0, "nothing is reported of the retired standard");
+}
+
+static void a_registry_dropping_an_unretired_standard_with_its_own_item_is_refused(void) {
+    char root[65];
+    char before[65];
+    make_self_implementing_registry(root, before);
+    expect_exit(check_registry_change(root, before, DEVELOPMENT_REF,
+                                      "{\"name\":\"tools\",\"version\":1,\"oldest\":1}",
+                                      "{\"name\":\"tools\",\"version\":1}"),
+                1, "an unretired standard dropped with its own item");
+    expect_output("error standard-dropped", 1, "its own change is judged against the previous version");
+    expect_standard_named(root, "kit", 1, "the finding names the dropped standard");
+}
+
 /** The registry at forge:201, hidden from this run, is an error on the working branch alone, naming both reasons. */
 static void expect_hidden_registry(void) {
     expect_exit(check_app_at(DEVELOPMENT_REF), 1, "a hidden registry fails on development");
@@ -8674,6 +8776,14 @@ static const test_entry tests[] = {
     {"a_waived_item_is_noted_every_run", a_waived_item_is_noted_every_run},
     {"an_org_below_inherits_the_required_standards_repos", an_org_below_inherits_the_required_standards_repos},
     {"a_required_registry_unreadable_is_unverifiable", a_required_registry_unreadable_is_unverifiable},
+    {"a_registry_raises_a_standard_and_its_own_item_in_one_push",
+     a_registry_raises_a_standard_and_its_own_item_in_one_push},
+    {"a_registry_raising_a_standard_alone_is_behind_itself",
+     a_registry_raising_a_standard_alone_is_behind_itself},
+    {"a_registry_adds_and_retires_a_required_standard_with_its_own_item",
+     a_registry_adds_and_retires_a_required_standard_with_its_own_item},
+    {"a_registry_dropping_an_unretired_standard_with_its_own_item_is_refused",
+     a_registry_dropping_an_unretired_standard_with_its_own_item_is_refused},
     {"a_required_registry_no_credential_can_read_is_unverifiable",
      a_required_registry_no_credential_can_read_is_unverifiable},
     {"an_implementation_of_a_registry_no_credential_can_read_is_unverifiable",

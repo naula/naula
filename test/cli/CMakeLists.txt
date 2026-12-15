@@ -94,6 +94,10 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         a_waived_item_is_noted_every_run
         an_org_below_inherits_the_required_standards_repos
         a_required_registry_unreadable_is_unverifiable
+        a_registry_raises_a_standard_and_its_own_item_in_one_push
+        a_registry_raising_a_standard_alone_is_behind_itself
+        a_registry_adds_and_retires_a_required_standard_with_its_own_item
+        a_registry_dropping_an_unretired_standard_with_its_own_item_is_refused
         a_required_registry_no_credential_can_read_is_unverifiable
         an_implementation_of_a_registry_no_credential_can_read_is_unverifiable
         an_implementation_whose_home_serves_another_repo_is_unresolved

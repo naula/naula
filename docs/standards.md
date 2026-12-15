@@ -60,7 +60,9 @@ These members are format 3. A format 2 file stating `standards`, `implements` or
   version to hold.
 - **A task id**, in `pinned` and `retired` alike, is 1 to 64 letters, digits, `.`, `_` and `-`, starting with a letter
   or a digit.
-- A repo may implement its own standards: an entry naming its own id is judged as any other.
+- A repo may implement its own standards. An entry naming its own id is judged against the `standards` of the same
+  file, the change under check, and never against the repo's tip, so one push raises a standard, adds one or retires one
+  together with the repo's own item of it.
 
 ### An org requiring standards
 
@@ -68,9 +70,9 @@ These members are format 3. A format 2 file stating `standards`, `implements` or
 "org": { "standards": [ { "id": "git:<root of the repo owning them>", "at": ["github:<account number>"] } ] }
 ```
 
-Every repo the org holds then implements every `required` standard, not retired, of every repo listed, the listed
-repos themselves included. An org below inherits its parents' list, as it does `naming`: it may add a repo and never
-remove one. Entries are unique by id.
+Every repo the org holds then implements every `required` standard, not retired, of every repo listed. A listed repo
+the org holds is included, and what it requires of itself is read from the change under check. An org below inherits its
+parents' list, as it does `naming`: it may add a repo and never remove one. Entries are unique by id.
 
 Required standards bind a repo through its `repo.json`. A repo with none is only noted `unadopted`, unless an org
 holding it declares `"adoption": "required"`, which refuses it (`repo-file-required`) until it has one.
@@ -96,8 +98,8 @@ Every finding names the standard as `<repo id> <name>`.
 
 | Code | When | Level |
 | --- | --- | --- |
-| `standard-behind` | an item's version is below the standard's `version`; a dependency pinned at a commit stating a version below the tip's, or none | error on the working branch, note elsewhere; a note everywhere with `pinned` |
-| `standard-unsupported` | an item above the standard's `version`, below its `oldest`, naming a name the repo does not own at its tip, or naming a retired one | error, `pinned` or not |
+| `standard-behind` | an item's version is below the standard's `version`, for a repo's own standards the one the same change states; a dependency pinned at a commit stating a version below the tip's, or none | error on the working branch, note elsewhere; a note everywhere with `pinned` |
+| `standard-unsupported` | an item above the standard's `version`, below its `oldest`, naming a name the repo does not own at its tip (for the repo's own id, in the same file), or naming a retired one | error, `pinned` or not |
 | `standard-unsupported` | a dependency pinned at a commit stating a version below the standard's `oldest` | error; a note with `pinned`, naming the task that migrates, archives or deletes the repo |
 | `standard-missing` | an org requires a repo, and an item for one of its required standards, not retired, is absent from the entry naming that repo, or no `implements` entry names that repo at all | error on the working branch, note elsewhere |
 | `standard-waived` | an item carries `waived` | note, every run, with the reason |
@@ -118,7 +120,7 @@ branch fails until a credential reads it. A dependency is stricter: one whose re
 `dependency-unresolved`, an error on every branch.
 
 An item entry is also warned `at-narrow` where its `at` names fewer homes than the resolution admits, as a dependency
-is.
+is. An entry naming the repo's own id is not resolved, so its `at` is not judged.
 
 A pinned commit's `repo.json` is read from the home serving the standard, else fetched through git from a home with a
 url. A lowered standard is otherwise seen only by a pin above its tip: an item equal to the lowered version looks

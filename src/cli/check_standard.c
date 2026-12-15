@@ -203,21 +203,34 @@ static void judge_resolved_implementation(const check_standard_scope *scope, siz
     judge_implementation(scope, index, entry, &resolution->file);
 }
 
+static void judge_followed_implementation(const check_standard_scope *scope, size_t index,
+                                          const naula_implementation *entry) {
+    naula_resolution resolution;
+    naula_refusal refusal = cli_fresh_refusal();
+    naula_status status = cli_resolve(scope->context, &entry->reference, &resolution, &refusal);
+    if (status == NAULA_OK && resolution.state == NAULA_CURRENT) {
+        judge_resolved_implementation(scope, index, entry, &resolution);
+    } else {
+        char subject[128];
+        snprintf(subject, sizeof subject, "implements[%zu] (%s)", index, entry->reference.id);
+        report_unread(scope, subject, status, &resolution, &refusal);
+    }
+    naula_resolution_release(&resolution);
+}
+
+static int is_own(const check_standard_scope *scope, const naula_reference *reference) {
+    return strcmp(reference->id, scope->own_id) == 0;
+}
+
 void check_implementations(const check_standard_scope *scope, const naula_repo_file *file) {
     size_t count = 0;
     const naula_implementation *entries = naula_repo_file_implementations(file, &count);
     for (size_t index = 0; index < count; index++) {
-        naula_resolution resolution;
-        naula_refusal refusal = cli_fresh_refusal();
-        naula_status status = cli_resolve(scope->context, &entries[index].reference, &resolution, &refusal);
-        if (status == NAULA_OK && resolution.state == NAULA_CURRENT) {
-            judge_resolved_implementation(scope, index, &entries[index], &resolution);
+        if (is_own(scope, &entries[index].reference)) {
+            judge_implementation(scope, index, &entries[index], file);
         } else {
-            char subject[128];
-            snprintf(subject, sizeof subject, "implements[%zu] (%s)", index, entries[index].reference.id);
-            report_unread(scope, subject, status, &resolution, &refusal);
+            judge_followed_implementation(scope, index, &entries[index]);
         }
-        naula_resolution_release(&resolution);
     }
 }
 
@@ -516,8 +529,8 @@ static void judge_required_names(const check_standard_scope *scope, const char *
     }
 }
 
-static void judge_required_repo(const check_standard_scope *scope, const naula_reference *reference,
-                                const naula_repo_file *file) {
+static void judge_followed_required_repo(const check_standard_scope *scope, const naula_reference *reference,
+                                         const naula_repo_file *file) {
     naula_resolution resolution;
     naula_refusal refusal = cli_fresh_refusal();
     naula_status status = cli_resolve(scope->context, reference, &resolution, &refusal);
@@ -535,6 +548,15 @@ static void judge_required_repo(const check_standard_scope *scope, const naula_r
         report_unread(scope, subject, status, &resolution, &refusal);
     }
     naula_resolution_release(&resolution);
+}
+
+static void judge_required_repo(const check_standard_scope *scope, const naula_reference *reference,
+                                const naula_repo_file *file) {
+    if (is_own(scope, reference)) {
+        judge_required_names(scope, reference->id, file, file);
+    } else {
+        judge_followed_required_repo(scope, reference, file);
+    }
 }
 
 /** Whether a level nearer than `level`, or an earlier entry of it, already requires the repo `id`. */

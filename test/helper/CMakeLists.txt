@@ -41,7 +41,8 @@ foreach(name IN ITEMS clone_by_id_reaches_the_true_tip fetch_relinks_after_a_ren
         helper_refuses_a_repo_file_that_does_not_parse helper_refuses_a_rename_the_orgs_naming_refuses
         helper_refuses_a_home_check_refuses helper_refuses_a_proposed_home_while_an_org_is_unheard
         helper_refuses_a_push_its_standard_refuses helper_refuses_a_force_push_lowering_the_standard
-        a_push_missing_a_required_standard_is_refused_on_the_working_branch)
+        a_push_missing_a_required_standard_is_refused_on_the_working_branch
+        a_push_raising_a_repos_own_standard_is_judged_against_itself)
     add_test(NAME helper/${name} COMMAND helper_test ${name})
     set_tests_properties(helper/${name} PROPERTIES TIMEOUT 300 ENVIRONMENT "${NAULA_CLI_ENVIRONMENT}")
 endforeach()

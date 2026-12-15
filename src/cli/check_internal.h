@@ -55,11 +55,13 @@ const char *check_deletion_reason(const char *repository, int base_has_file, con
 /**
  * Where the version standard's findings go: `repository` is the clone a pinned commit is fetched into when no provider
  * home serves it, and `on_working_branch(decider)` says, asked only once a finding needs it, whether the push is to
- * the working branch, where `standard-behind` fails.
+ * the working branch, where `standard-behind` fails. `own_id` is the judged repo's id: standards named under it are
+ * those of the file under check, never of its tip, so one change raises a standard and the repo's own item of it.
  */
 typedef struct check_standard_scope {
     cli_context *context;
     const char *repository;
+    const char *own_id;
     int (*on_working_branch)(void *decider);
     void *decider;
     check_findings *findings;
@@ -74,10 +76,11 @@ void check_at_narrow(check_findings *findings, const char *label, const char *na
 
 /**
  * The version rules for every standard each `implements` entry names, judged against the standard of the same name its
- * repo's true tip owns: `standard-unsupported` below its `oldest`, above its `version`, or a name the repo does not
- * own or has retired, whether pinned or not; `standard-behind` below its `version`; `standard-waived`, a note, for a
- * waived one. A repo not heard, or that its host hides from the credential, is `standard-unverifiable`, and one refused
- * for another reason `standard-unresolved`. Every finding names the standard as `<repo id> <name>`.
+ * repo's true tip owns, or `file` itself for an entry naming the scope's `own_id`: `standard-unsupported` below its
+ * `oldest`, above its `version`, or a name the repo does not own or has retired, whether pinned or not;
+ * `standard-behind` below its `version`; `standard-waived`, a note, for a waived one. A repo not heard, or that its
+ * host hides from the credential, is `standard-unverifiable`, and one refused for another reason `standard-unresolved`.
+ * Every finding names the standard as `<repo id> <name>`.
  */
 void check_implementations(const check_standard_scope *scope, const naula_repo_file *file);
 
@@ -204,10 +207,10 @@ naula_status check_naming_add_account(cli_context *context, check_naming_chain *
 void check_naming_chain_release(check_naming_chain *chain);
 
 /**
- * Every standard marked `required` at the true tip of a standards repo some org of `naming` requires, the union over
- * its levels, must be named by an item of `file`'s `implements` entry for that repo: `standard-missing` where none is,
- * an error where behind is one and a note elsewhere. A repo that cannot be read, or that its host hides from the
- * credential, is `standard-unverifiable`.
+ * Every standard marked `required` at the true tip of a standards repo some org of `naming` requires, or in `file` where
+ * that repo is the scope's `own_id`, the union over its levels, must be named by an item of `file`'s `implements` entry
+ * for that repo: `standard-missing` where none is, an error where behind is one and a note elsewhere. A repo that cannot
+ * be read, or that its host hides from the credential, is `standard-unverifiable`.
  */
 void check_required_standards(const check_standard_scope *scope, const check_naming_chain *naming,
                               const naula_repo_file *file);

@@ -224,7 +224,7 @@ static int decide_working_branch(void *run) {
 }
 
 static check_standard_scope standard_scope(check_run *run, cli_context *context) {
-    check_standard_scope scope = {context, run->repository, decide_working_branch, run, &run->findings};
+    check_standard_scope scope = {context, run->repository, run->own_id, decide_working_branch, run, &run->findings};
     return scope;
 }
 
