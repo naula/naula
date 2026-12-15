@@ -1,0 +1,120 @@
+# Standards
+
+How a repo declares, in its `repo.json`, the standards it owns and the standards it implements, how an org requires
+them of its repos, and what `naula check` and the remote helper report about them. A standard is anything other code
+implements or produces: a file format, a contract, a plugin api, a conformance kit, a reusable workflow's inputs.
+naula judges the declarations of any user's standards by repo id; it knows none of them and runs nothing a standard
+defines.
+
+## What it guarantees
+
+An implementation behind its standard never looks like a current one: it is told on every run, or it is refused.
+
+## The format
+
+These members are format 3. A format 2 file stating `standards`, `implements` or an org's `standards` is refused
+(`repo-file-format`) with the move to format 3; every file naula writes is format 3.
+
+### A repo owning standards
+
+```json
+"standards": [
+  { "name": "kit", "version": 7, "oldest": 6, "required": true },
+  { "name": "manifest", "version": 2, "oldest": 1 },
+  { "name": "events", "version": 1, "oldest": 1, "required": true },
+  { "name": "hooks", "version": 3, "oldest": 3, "retired": "T-12" }
+]
+```
+
+- **`name`** takes `importName`'s grammar and is unique in the list. A repo owning one standard writes a list of one:
+  one shape, never two. A rename is a new name and a retired old one.
+- **`version`** is a whole number from 1. Below it and at or above **`oldest`** (never above `version`) is the
+  migration window. Raising `oldest` closes the window below it.
+- **`required`** (`true` or left out) marks a standard every repo of an org requiring this repo implements.
+- **`retired`**, a task id, withdraws the standard: every implementation naming it is refused, and no pin is judged
+  against it. Only a retired entry may be deleted.
+
+### A repo implementing standards
+
+```json
+"implements": [
+  {
+    "id": "git:<root of the repo owning them>",
+    "at": ["github:<account number>"],
+    "standards": [
+      { "name": "kit", "version": 7 },
+      { "name": "manifest", "version": 1, "pinned": "T-31" },
+      { "name": "events", "waived": "a command line: it loads no plugin" }
+    ]
+  }
+]
+```
+
+- **An entry names a whole repo once**, by its git id and the homes it is reached at (`at`, as a dependency's), and each
+  standard of that repo it implements under `standards`. Entries are unique by id and names unique within an entry, so
+  `at` is written once and never per standard where two copies could disagree.
+- **An item states the `version` it follows, or `waived`**, never both and never neither. `waived` is why the standard
+  does not fit this repo, one line of at most 160 characters; it is noted on every run.
+- **`pinned`**, a task id, holds a version back on purpose: behind is then a note naming the task, never an error. It
+  never holds an item below `oldest`, and a waived item has no version to hold.
+- A repo may implement its own standards: an entry naming its own id is judged as any other.
+
+### An org requiring standards
+
+```json
+"org": { "standards": [ { "id": "git:<root of the repo owning them>", "at": ["github:<account number>"] } ] }
+```
+
+Every repo the org holds then implements every `required` standard, not retired, of every repo listed, the listed
+repos themselves included. An org below inherits its parents' list, as it does `naming`: it may add a repo and never
+remove one. Entries are unique by id.
+
+### A dependency on a repo owning standards
+
+A dependency, by id or by `url`, on a repo whose working tip owns standards is judged for each standard the tip owns
+and has not retired, against the version of the same name the `repo.json` at the pinned commit states. A pin at the
+tip is current. The dependency's own `pinned` holds it back as it does an item.
+
+## The working branch
+
+`standard-behind` and `standard-missing` are errors only on a push to the working branch, the one custody reads:
+`--ref` `development`, or the default branch where the place, else the clone, has no `development`. Elsewhere they are
+notes, so a feature branch moving to a new version is never blocked. Where the working branch cannot be decided (no
+`--ref`, a place whose branches cannot be listed, a clone whose origin names no default branch) they are notes, with
+the warning `standard-unverifiable`.
+
+## Findings
+
+Every finding names the standard as `<repo id> <name>`.
+
+| Code | When | Level |
+| --- | --- | --- |
+| `standard-behind` | an item's version is below the standard's `version`; a dependency pinned at a commit stating a version below the tip's, or none | error on the working branch, note elsewhere; a note everywhere with `pinned` |
+| `standard-unsupported` | an item above the standard's `version`, below its `oldest`, naming a name the repo does not own at its tip, or naming a retired one | error, `pinned` or not |
+| `standard-unsupported` | a dependency pinned at a commit stating a version below the standard's `oldest` | error; a note with `pinned`, naming the task that migrates, archives or deletes the repo |
+| `standard-missing` | an org requires a repo, and an item for one of its required standards, not retired, is absent from the entry naming that repo | error on the working branch, note elsewhere |
+| `standard-waived` | an item carries `waived` | note, every run, with the reason |
+| `standard-lowered` | on the owning repo, a change lowering a standard's `version` against its base or the tip a force push replaced | error |
+| `standard-lowered` | a dependency pinned at a commit stating a version above the tip's: the standard was lowered | error |
+| `standard-dropped` | on the owning repo, a change deleting an entry that was not retired at the base | error |
+| `standard-window-closed` | on the owning repo, a change raising a standard's `oldest` | note |
+| `standard-unverifiable` | for an item or an org's required repo: not every home of the standards repo was heard serving its true tip, or it answered only from the cache or not at all | error on the working branch, since the gate cannot prove the implementation current; warning elsewhere |
+| `standard-unverifiable` | for a dependency: the same, or the pinned commit's `repo.json` could not be fetched | warning |
+| `standard-unverifiable` | whether the push is to the working branch could not be decided | warning |
+| `standard-unresolved` | the standards repo, or the `repo.json` at a pinned commit, is refused for good | error |
+
+An item entry is also warned `at-narrow` where its `at` names fewer homes than the resolution admits, as a dependency
+is.
+
+A pinned commit's `repo.json` is read from the home serving the standard, else fetched through git from a home with a
+url. A lowered standard is otherwise seen only by a pin above its tip: an item equal to the lowered version looks
+current, so the owning repo's own check is the gate for lowering it.
+
+## Where it is enforced
+
+`naula check` reports every finding above. Before a push of the working branch, the remote helper judges the pushed
+`repo.json` as check judges a push to the working branch and refuses its first error, with check's code: a change
+lowering or dropping a standard the repo owns (`standard-lowered`, `standard-dropped`), an item or pin check refuses
+(`standard-unsupported`, `standard-behind` without `pinned`, `standard-unverifiable`, `standard-unresolved`), and,
+where the root above the checkout holds the account serving the repo, a required standard with no item
+(`standard-missing`).
