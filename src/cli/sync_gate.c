@@ -307,6 +307,7 @@ static const naula_org_declaration *entry_named(const naula_org_declaration *org
 
 /** Puts the members spec 7.6 leaves ungated, read at the tip, into `held`, whose gated members stay as they are. */
 static void take_ungated(naula_org_declaration *held, const naula_org_declaration *tip) {
+    held->description = tip == NULL ? NULL : tip->description;
     held->project_names = tip == NULL ? NULL : tip->project_names;
     held->project_descriptions = tip == NULL ? NULL : tip->project_descriptions;
     held->project_count = tip == NULL ? 0 : tip->project_count;

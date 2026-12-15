@@ -681,6 +681,7 @@ static int same_placements(const naula_org_declaration *left, const naula_org_de
     const naula_reference *left_rules = naula_org_rules_repo(left);
     const naula_reference *right_rules = naula_org_rules_repo(right);
     return left_count == right_count && left_standards == right_standards &&
+           same_text(naula_org_description(left), naula_org_description(right)) &&
            same_text(naula_org_registry_npm(left), naula_org_registry_npm(right)) &&
            same_text(naula_org_registry_maven(left), naula_org_registry_maven(right)) &&
            ((left_rules == NULL && right_rules == NULL) ||
@@ -1478,6 +1479,24 @@ static void an_org_reads_its_required_standards_repos(void) {
     expect_text_refused(text, "org.standards[1].id", "one standards repo required twice");
 }
 
+static void an_org_reads_its_description(void) {
+    naula_repo_file file;
+    naula_refusal refusal;
+    if (parse_fixture("valid-org", &file, &refusal) != NAULA_OK) {
+        check_failures++;
+        return;
+    }
+    check_text(naula_org_description(file.org), "Applications for making and sharing media.", "org description");
+    CHECK(file.org->suborg_count == 1);
+    check_text(naula_org_description(&file.org->suborgs[0]), "Client applications.", "sub-org description");
+    naula_org_declaration earlier = *file.org;
+    earlier.size = offsetof(naula_org_declaration, description);
+    CHECK(naula_org_description(&earlier) == NULL && naula_org_description(NULL) == NULL);
+    naula_repo_file_release(&file);
+    expect_text_refused("{ \"format\": 3, \"name\": \"docs\", \"org\": { \"name\": \"x\", \"description\": 1 } }",
+                        "org.description", "an org description that is a number");
+}
+
 static void a_format_three_file_writes_back_byte_equal(void) {
     file_bytes fixture = read_fixture("versions");
     naula_repo_file file;
@@ -1648,6 +1667,7 @@ int main(void) {
     a_format_two_file_with_standard_is_refused_with_the_move();
     a_format_two_file_without_standards_still_reads();
     an_org_reads_its_required_standards_repos();
+    an_org_reads_its_description();
     a_format_three_file_writes_back_byte_equal();
     a_rich_format_two_file_writes_back_changing_only_its_format();
     write_refuses_standards_the_parser_refuses();

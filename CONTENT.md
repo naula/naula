@@ -101,7 +101,7 @@ A C library and command line that lays out, identifies and renames git repos fro
   than being trusted, and the helper then writes to no home but the one git pushes to. The gate keeps its own copy of
   each declaring repo's file at the commit it judged, and the whole run works from it, never from a tip that moved
   since. A pending org is laid out and written from its applied state's `accounts`, placements, `hold`, `rules` and
-  `visibility`, beside the tip's `members`, `naming`, `projects`, `registries` and `incoming`; an org with no applied
+  `visibility`, beside the tip's `description`, `members`, `naming`, `projects`, `registries` and `incoming`; an org with no applied
   state yet holds nothing until accepted; `new` and `adopt <sub-org>` refuse while their org waits
   (`org-change-pending`). No home is derived while a change waits, and the tip is recorded once a run applies it.
   `--accept-org` names the org by its declaring repo's id or its applied name, never the tip's. No caller answers the hosts-match question yet (it needs
