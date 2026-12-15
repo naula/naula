@@ -508,7 +508,7 @@ static const naula_verdict *copy_verdict(const sync_repo *repo) {
 }
 
 static naula_status add_copy(sync_model *model, sync_repo *repo, const char *name, const naula_verdict *verdict,
-                             int in_another_account) {
+                             int yields_its_link) {
     sync_copy *grown = naula_memory_reallocate(model->copies, (model->copy_count + 1) * sizeof *grown);
     if (grown == NULL) {
         return NAULA_OUT_OF_MEMORY;
@@ -528,7 +528,7 @@ static naula_status add_copy(sync_model *model, sync_repo *repo, const char *nam
     repo->layout.id.size = sizeof repo->layout.id;
     snprintf(copy->code, sizeof copy->code, "%s", verdict->code);
     snprintf(copy->detail, sizeof copy->detail, "%s", verdict->detail);
-    copy->in_another_account = in_another_account;
+    copy->yields_its_link = yields_its_link;
     model->copy_count++;
     return NAULA_OK;
 }
@@ -822,6 +822,20 @@ static size_t find_sharer(const sync_model *model, size_t index, int want_judged
     return model->repo_count;
 }
 
+/**
+ * Whether `index` is an archived listing of an id a judged repo of this root holds, in whichever account. Its owner can
+ * neither adopt it nor state another id, so it never contests the repo that can.
+ */
+static int is_archived_copy(const sync_model *model, size_t index) {
+    const sync_repo *repo = &model->repos[index];
+    for (size_t other = 0; repo->layout.archived && other < model->repo_count; other++) {
+        if (!model->repos[other].unjudged && naula_id_compare(&model->repos[other].layout.id, &repo->layout.id) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 static naula_status skip_as_copy_of_judged(sync_model *model, size_t index) {
     sync_repo *repo = &model->repos[index];
     naula_verdict verdict;
@@ -858,8 +872,9 @@ static naula_status refuse_contested(sync_model *model, size_t first, size_t sec
 
 /**
  * Settles every listing custody did not judge, once every account was gathered, so the order accounts are listed in
- * never matters: one whose id a judged repo of its org holds is a copy of it, two of one id in different accounts of
- * one org with no judged one are contested, and neither kind is ever cloned or merged as a home.
+ * never matters: one whose id a judged repo of its org holds is a copy of it, as an archived one is of a judged repo
+ * anywhere, two of one id in different accounts of one org with no judged one are contested, and neither kind is ever
+ * cloned or merged as a home.
  */
 static naula_status settle_unjudged(sync_model *model) {
     naula_status status = NAULA_OK;
@@ -867,7 +882,7 @@ static naula_status settle_unjudged(sync_model *model) {
     while (status == NAULA_OK && index < model->repo_count) {
         size_t judged = model->repos[index].unjudged ? find_sharer(model, index, 1) : model->repo_count;
         size_t rival = model->repos[index].unjudged ? find_sharer(model, index, 0) : model->repo_count;
-        if (judged < model->repo_count) {
+        if (judged < model->repo_count || (model->repos[index].unjudged && is_archived_copy(model, index))) {
             status = skip_as_copy_of_judged(model, index);
         } else if (rival < model->repo_count) {
             status = refuse_contested(model, index, rival);
@@ -1156,19 +1171,19 @@ static int is_claimed_checkout(const sync_model *model, const char *path) {
     return 0;
 }
 
-/** Whether `copy` is a copy of a repo this run lays out from another account of its org, never a rival of it. */
-static int copies_a_repo_of_its_org(const sync_model *model, const sync_copy *copy) {
-    return copy->in_another_account && sync_model_holds(model, &copy->id);
+/** Whether `copy` is a copy of a repo this run lays out that yields its link to it, never a rival of it. */
+static int copies_a_repo_of_this_run(const sync_model *model, const sync_copy *copy) {
+    return copy->yields_its_link && sync_model_holds(model, &copy->id);
 }
 
 /**
- * A copy naula recorded a link for refuses: it may be our own repo with a mistake in its homes. A copy of a repo this
- * run lays out from another account of its org is not: the link is that repo's, as init judged it.
+ * A copy naula recorded a link for refuses: it may be our own repo with a mistake in its homes. A copy that yields its
+ * link to a repo this run lays out does not: the link is that repo's, as init judged it.
  */
 static void judge_copies(sync_model *model) {
     for (size_t index = 0; index < model->copy_count; index++) {
         const sync_copy *copy = &model->copies[index];
-        if (!copies_a_repo_of_its_org(model, copy) && has_recorded_link(model, &copy->id, copy->name)) {
+        if (!copies_a_repo_of_this_run(model, copy) && has_recorded_link(model, &copy->id, copy->name)) {
             naula_refusal refusal = cli_fresh_refusal();
             naula_refuse(&refusal, copy->code, "fix the homes in its repo.json, or remove the link by hand",
                          "%s, and naula linked a checkout of its id for it", copy->detail);
@@ -1231,7 +1246,7 @@ static naula_status list_carriers(const sync_model *model, id_carrier **carriers
     }
     for (size_t index = 0; index < model->copy_count; index++) {
         const sync_copy *copy = &model->copies[index];
-        if (copies_a_repo_of_its_org(model, copy)) {
+        if (copies_a_repo_of_this_run(model, copy)) {
             continue;
         }
         id_carrier carrier = {&copy->id, copy->name, copy_text(copy->place)};

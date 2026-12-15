@@ -12,6 +12,7 @@
 #define FETCHED_LIMIT 1024
 #define SPACE_SIZE 17
 #define FETCH_TIME_LIMIT_MILLISECONDS (10u * 60u * 1000u)
+#define COMMITS_TIME_LIMIT_MILLISECONDS (60u * 1000u)
 #define FETCH_BYTE_LIMIT (1024ull * 1024ull * 1024ull)
 
 typedef enum object_format { FORMAT_SHA1 = 0, FORMAT_SHA256 = 1 } object_format;
@@ -54,15 +55,6 @@ static const char *scratch_of(const cli_history *history, const fetched_home *ho
     return home->commits != NULL ? home->commits : history->scratch[home->format];
 }
 
-static int within_budget(void *context) {
-    fetch_budget *budget = context;
-    uint64_t now = 0;
-    if (cli_folder_bytes(budget->packs, &now) == NAULA_OK && now > budget->before && now - budget->before > budget->limit) {
-        budget->over = 1;
-    }
-    return !budget->over;
-}
-
 /** A limit from the environment, as a whole number above 0, or `fallback`. */
 static uint64_t limit_from(const char *name, uint64_t fallback) {
     char *text = cli_environment(name);
@@ -71,6 +63,32 @@ static uint64_t limit_from(const char *name, uint64_t fallback) {
     int read = text != NULL && end != NULL && *end == '\0' && value > 0;
     naula_memory_release(text);
     return read ? (uint64_t)value : fallback;
+}
+
+#ifdef NAULA_TEST_HOOKS
+/** NAULA_TEST_COMMITS_TIME_LIMIT_MS shortens the attempt at the commits alone and leaves the whole fetch its time. */
+static uint64_t commits_time_limit(void) {
+    return limit_from("NAULA_TEST_COMMITS_TIME_LIMIT_MS", COMMITS_TIME_LIMIT_MILLISECONDS);
+}
+#else
+static uint64_t commits_time_limit(void) {
+    return COMMITS_TIME_LIMIT_MILLISECONDS;
+}
+#endif
+
+/** The commits alone arrive in seconds or not at all, and the whole history is still to be tried after them. */
+static uint64_t time_limit_of(const cli_history *history, const fetched_home *home) {
+    uint64_t shorter = commits_time_limit();
+    return home->commits != NULL && shorter < history->time_limit ? shorter : history->time_limit;
+}
+
+static int within_budget(void *context) {
+    fetch_budget *budget = context;
+    uint64_t now = 0;
+    if (cli_folder_bytes(budget->packs, &now) == NAULA_OK && now > budget->before && now - budget->before > budget->limit) {
+        budget->over = 1;
+    }
+    return !budget->over;
 }
 
 static const char *const scratch_names[2] = {"sha1.git", "sha256.git"};
@@ -361,9 +379,11 @@ static naula_status fetch_held(cli_history *history, fetched_home *home, naula_r
     }
     plant_for_test(budget.packs);
     linger_for_test();
-    naula_run_limits limits = {sizeof limits, history->time_limit, within_budget, &budget};
+    naula_run_limits limits = {sizeof limits, time_limit_of(history, home), within_budget, &budget};
     naula_run_result result;
-    status = naula_git_run_limited(scratch_of(history, home), arguments, NULL, 0, &limits, &result, refusal);
+    status = home->commits != NULL
+                 ? naula_git_run_without_lazy_fetch(home->commits, arguments, NULL, 0, &limits, &result, refusal)
+                 : naula_git_run_limited(scratch_of(history, home), arguments, NULL, 0, &limits, &result, refusal);
     if (status == NAULA_OK) {
         int failed = result.exit_code != 0;
         if (failed) {
@@ -376,7 +396,7 @@ static naula_status fetch_held(cli_history *history, fetched_home *home, naula_r
     } else if (status == NAULA_TIMED_OUT) {
         naula_refuse(refusal, "fetch-too-slow", "run again once the home answers faster",
                      "fetching the history of %s took longer than %llu ms", home->url,
-                     (unsigned long long)history->time_limit);
+                     (unsigned long long)limits.time_limit_milliseconds);
     }
     if (status != NAULA_OK && status != NAULA_OUT_OF_MEMORY) {
         naula_status removed = remove_stopped_packs(budget.packs, before, before_count, refusal);
@@ -406,16 +426,17 @@ static int holds_every_commit(const fetched_home *home) {
     snprintf(branches, sizeof branches, "--glob=refs/naula/%s/*", home->space);
     const char *arguments[] = {"rev-list", "--quiet", branches, NULL};
     naula_run_result result;
-    if (cli_git(home->commits, arguments, &result, NULL) != NAULA_OK) {
+    if (naula_git_run_without_lazy_fetch(home->commits, arguments, NULL, 0, NULL, &result, NULL) != NAULA_OK) {
         return 0;
     }
+    int whole = result.exit_code == 0;
     naula_run_result_release(&result);
-    return 1;
+    return whole;
 }
 
 /**
- * Drops the `remote.<url>` section a filtered fetch writes: while it stands, git asks the host for any object the
- * scratch repo lacks, outside the fetch's limits.
+ * Drops the `remote.<url>` section a filtered fetch writes, a failed one too: while it stands, a git that does not know
+ * GIT_NO_LAZY_FETCH asks the host for any object the scratch repo lacks, outside the fetch's limits.
  */
 static int forgets_its_host(const fetched_home *home) {
     char *section = cli_format("remote.%s", home->url);
@@ -468,7 +489,8 @@ static naula_status fetch_commits(cli_history *history, fetched_home *home) {
     if (status == NAULA_OK) {
         status = fetch_held(history, home, &home->refusal);
     }
-    if (status == NAULA_OK && (!forgets_its_host(home) || !holds_every_commit(home))) {
+    int forgotten = cli_exists(home->commits) && forgets_its_host(home);
+    if (status == NAULA_OK && (!forgotten || !holds_every_commit(home))) {
         status = NAULA_REFUSED;
     }
     disk_lock_release(lock);
@@ -479,9 +501,9 @@ static naula_status fetch_commits(cli_history *history, fetched_home *home) {
     return status;
 }
 
-/** Whether a fetch was stopped at a limit, which a fetch of more would only reach again. */
-static int was_stopped(const naula_refusal *refusal) {
-    return strcmp(refusal->code, "fetch-too-slow") == 0 || strcmp(refusal->code, "fetch-too-large") == 0;
+/** Whether the whole history would be refused as its commits were: it is larger, and waits for the same lock. */
+static int refuses_the_whole_too(const naula_refusal *refusal) {
+    return strcmp(refusal->code, "fetch-too-large") == 0 || strcmp(refusal->code, "cache-busy") == 0;
 }
 
 /** Whether `fetched` answers for `url`: a whole history answers what its commits alone would. */
@@ -519,7 +541,7 @@ static naula_status fetch_home(cli_history *history, const char *url, int commit
     space_of(url, home->space);
     home->refusal = cli_fresh_refusal();
     home->status = commits_only ? fetch_commits(history, home) : NAULA_REFUSED;
-    if (home->status != NAULA_OK && home->status != NAULA_OUT_OF_MEMORY && !was_stopped(&home->refusal)) {
+    if (home->status != NAULA_OK && home->status != NAULA_OUT_OF_MEMORY && !refuses_the_whole_too(&home->refusal)) {
         home->refusal = cli_fresh_refusal();
         home->status = fetch_into(history, home, &home->refusal);
     }

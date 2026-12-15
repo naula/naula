@@ -40,6 +40,15 @@ naula_status naula_git_run_limited(const char *repository, const char *const *ar
                                    naula_refusal *refusal);
 
 /**
+ * naula_git_run_limited where git never asks a partial clone's host for an object the repository lacks, which each such
+ * answer could make it do again: for a repository naula fills through a filter itself, never for a user's own partial
+ * clone, whose files arrive that way. A git before 2.45 does not know the variable and still asks, so `limits` bound it.
+ */
+naula_status naula_git_run_without_lazy_fetch(const char *repository, const char *const *arguments, const char *input,
+                                              size_t input_length, const naula_run_limits *limits,
+                                              naula_run_result *result, naula_refusal *refusal);
+
+/**
  * Refuses with `git-missing` when no `git` runs, and with `git-too-old` below 2.24, the first release that takes
  * `--end-of-options` (2.20 already had `fetch --filter=tree:0` leaving out every tree). The other calls here need
  * that git and do not check again.

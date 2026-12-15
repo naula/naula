@@ -11,7 +11,6 @@
 #include "cli_fixture.h"
 #include "disk.h"
 #include "download/sha256.h"
-#include "download/sha256.h"
 #include "naula/json.h"
 #include "naula/layout_apply.h"
 #include "naula/memory.h"
@@ -5927,6 +5926,130 @@ static void sync_reads_the_whole_history_where_the_commits_alone_are_broken(void
     CHECK(scratch_holds("sha1.git", tip));
 }
 
+/** How many git processes ran under GIT_TRACE into `file`, each of which traces its own start. */
+static size_t traced_gits(const char *file) {
+    char line[4096];
+    size_t count = 0;
+    FILE *trace = fopen(file, "r");
+    while (trace != NULL && fgets(line, sizeof line, trace) != NULL) {
+        count += strstr(line, "trace: built-in:") != NULL;
+    }
+    if (trace != NULL) {
+        fclose(trace);
+    }
+    return count;
+}
+
+/** A shallow home lacks the commits past its cut, which git would ask it for one by one, each answer another such fetch. */
+static void init_never_asks_a_shallow_repo_for_the_commits_it_lacks(void) {
+    start_case();
+    char tip[65];
+    char noise[65];
+    char source[1100];
+    char shallow[1024];
+    char trace[1100];
+    char variable[1200];
+    serve_an_unadopted_vast_repo(tip, noise);
+    commit_file("alpha-vast", "more.txt", "a commit past the cut\n");
+    forge_url("alpha-vast", source);
+    path_in(shallow, "alpha-shallow");
+    git(NULL, "clone", "--quiet", "--bare", "--depth", "2", source, shallow, NULL);
+    git(shallow, "config", "uploadpack.allowFilter", "true", NULL);
+    git(shallow, "config", "uploadpack.allowAnySHA1InWant", "true", NULL);
+    path_in(served(191)->path, "alpha-shallow");
+    path_in(trace, "trace.txt");
+    snprintf(variable, sizeof variable, "GIT_TRACE=%s", trace);
+    here.environment[0] = variable;
+    char root[1024];
+    init_root(root);
+    CHECK(traced_gits(trace) > 0);
+    CHECK(traced_gits(trace) < 500);
+}
+
+static int names_a_remote(const char *store) {
+    char path[1200];
+    snprintf(path, sizeof path, "%s/cache/history/%s", here.folder, store);
+    const char *arguments[] = {"git", "config", "--local", "--get-regexp", "^remote[.]", NULL};
+    naula_run_result result;
+    if (!run_in(path, arguments, NULL, &result)) {
+        return 1;
+    }
+    int named = result.exit_code == 0;
+    naula_run_result_release(&result);
+    return named;
+}
+
+static void init_reads_the_whole_history_where_the_commits_alone_are_too_slow(void) {
+    start_case();
+    char tip[65];
+    char noise[65];
+    char store[64];
+    serve_an_unadopted_vast_repo(tip, noise);
+    commits_store_of("alpha-vast", store);
+    here.environment[0] = "NAULA_TEST_COMMITS_TIME_LIMIT_MS=1";
+    char root[1024];
+    init_root(root);
+    expect_output("repos-unread", 0, "the repo is still read");
+    CHECK(scratch_holds("sha1.git", tip));
+    CHECK(!names_a_remote(store));
+}
+
+/** Serves at `account` an archived fork of alpha's tool, one commit past it, whose repo.json is of format 1. */
+static void serve_an_archived_fork_of_the_tool(const char *account) {
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    char url[1100];
+    char fork[1024];
+    make_orgs(alpha, beta_app, gamma);
+    forge_url("alpha-tool", url);
+    path_in(fork, "old-tool");
+    git(NULL, "clone", "--quiet", url, fork, NULL);
+    git(fork, "config", "uploadpack.allowFilter", "true", NULL);
+    commit_file("old-tool", "repo.json", "{\"format\":1,\"id\":\"forge:192\",\"importName\":\"old-tool\"}\n");
+    serve(192, account, "old-tool", "old-tool", NULL);
+    served(192)->archived = 1;
+}
+
+/** Lays alpha out, and `held` beside it unless that is NULL, with the fork at `account`. */
+static void expect_archived_fork_skipped(const char *account, const char *held) {
+    start_case();
+    serve_an_archived_fork_of_the_tool(account);
+    char tool[65];
+    char path[1024];
+    char root[1024];
+    char relative[128];
+    path_in(path, "alpha-tool");
+    root_commit(path, tool);
+    init_root(root);
+    if (held != NULL) {
+        expect_exit(naula("hold", held, "--root", root, NULL), 0, "hold the org of the archived fork");
+    }
+    expect_output("copy-skipped: forge:192: copy-of", 1, "the fork is a copy");
+    checkout_of(tool, relative, NULL);
+    expect_path(root, relative, 0, "the tool is laid out");
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync after init");
+    expect_output("id-contested", 0, "the tool is not contested by its archived fork");
+    expect_output("copy-linked", 0, "the link is the tool's");
+    expect_path(root, relative, 0, "the tool keeps its checkout");
+}
+
+static void init_skips_an_archived_fork_in_the_account_of_the_repo_it_forks(void) {
+    expect_archived_fork_skipped("alpha", NULL);
+}
+
+static void sync_skips_an_archived_fork_in_the_account_of_another_org(void) {
+    expect_archived_fork_skipped("beta", "forge:201");
+}
+
+static void repos_lists_an_archived_fork_in_the_account_of_the_repo_it_forks_as_a_copy(void) {
+    start_case();
+    serve_an_archived_fork_of_the_tool("alpha");
+    expect_exit(naula("repos", "forge:101", NULL), 0, "repos of alpha beside the archived fork");
+    expect_output("copy forge:192 of git:", 1, "the fork is a copy, as init and sync judge it");
+    expect_output("homes forge:102 forge:192", 0, "and never a home of the tool");
+}
+
 static void init_places_an_archived_repo_whose_file_it_cannot_read(void) {
     start_case();
     serve_a_format_one_relic(1);
@@ -9172,6 +9295,16 @@ static const test_entry tests[] = {
      init_reads_an_unadopted_repos_id_from_its_commits_alone},
     {"sync_reads_the_whole_history_where_the_commits_alone_are_broken",
      sync_reads_the_whole_history_where_the_commits_alone_are_broken},
+    {"init_never_asks_a_shallow_repo_for_the_commits_it_lacks",
+     init_never_asks_a_shallow_repo_for_the_commits_it_lacks},
+    {"init_reads_the_whole_history_where_the_commits_alone_are_too_slow",
+     init_reads_the_whole_history_where_the_commits_alone_are_too_slow},
+    {"init_skips_an_archived_fork_in_the_account_of_the_repo_it_forks",
+     init_skips_an_archived_fork_in_the_account_of_the_repo_it_forks},
+    {"sync_skips_an_archived_fork_in_the_account_of_another_org",
+     sync_skips_an_archived_fork_in_the_account_of_another_org},
+    {"repos_lists_an_archived_fork_in_the_account_of_the_repo_it_forks_as_a_copy",
+     repos_lists_an_archived_fork_in_the_account_of_the_repo_it_forks_as_a_copy},
     {"init_places_an_archived_repo_whose_file_it_cannot_read",
      init_places_an_archived_repo_whose_file_it_cannot_read},
     {"init_refuses_a_live_repo_whose_file_it_cannot_read", init_refuses_a_live_repo_whose_file_it_cannot_read},

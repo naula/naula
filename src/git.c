@@ -45,9 +45,9 @@ naula_status naula_git_run(const char *repository, const char *const *arguments,
     return naula_git_run_limited(repository, arguments, input, input_length, NULL, result, refusal);
 }
 
-naula_status naula_git_run_limited(const char *repository, const char *const *arguments, const char *input,
-                                   size_t input_length, const naula_run_limits *limits, naula_run_result *result,
-                                   naula_refusal *refusal) {
+static naula_status run_git_with(const naula_git_environment_entries *environment, const char *repository,
+                                 const char *const *arguments, const char *input, size_t input_length,
+                                 const naula_run_limits *limits, naula_run_result *result, naula_refusal *refusal) {
     const char *command[GIT_ARGUMENT_LIMIT + 2];
     size_t count = 0;
     command[count++] = git_program;
@@ -60,15 +60,39 @@ naula_status naula_git_run_limited(const char *repository, const char *const *ar
         command[count++] = arguments[index];
     }
     command[count] = NULL;
-    naula_git_environment_entries environment;
-    naula_git_environment(&environment);
     naula_status status =
-        naula_run_limited(command, repository, environment.list, input, input_length, limits, result, refusal);
+        naula_run_limited(command, repository, environment->list, input, input_length, limits, result, refusal);
     if (status == NAULA_NOT_FOUND) {
         naula_refuse(refusal, "git-missing", "install git 2.24 or newer and put it on PATH", "no git program was found");
         return NAULA_REFUSED;
     }
     return status;
+}
+
+naula_status naula_git_run_limited(const char *repository, const char *const *arguments, const char *input,
+                                   size_t input_length, const naula_run_limits *limits, naula_run_result *result,
+                                   naula_refusal *refusal) {
+    naula_git_environment_entries environment;
+    naula_git_environment(&environment);
+    return run_git_with(&environment, repository, arguments, input, input_length, limits, result, refusal);
+}
+
+naula_status naula_git_run_without_lazy_fetch(const char *repository, const char *const *arguments, const char *input,
+                                              size_t input_length, const naula_run_limits *limits,
+                                              naula_run_result *result, naula_refusal *refusal) {
+    naula_git_environment_entries environment;
+    naula_git_environment(&environment);
+    size_t count = 0;
+    while (environment.list[count] != NULL) {
+        count++;
+    }
+    if (count + 1 >= sizeof environment.list / sizeof environment.list[0]) {
+        naula_refuse(refusal, "git-environment-full", "report this naula build", "no room for GIT_NO_LAZY_FETCH");
+        return NAULA_REFUSED;
+    }
+    environment.list[count++] = "GIT_NO_LAZY_FETCH=1";
+    environment.list[count] = NULL;
+    return run_git_with(&environment, repository, arguments, input, input_length, limits, result, refusal);
 }
 
 static naula_status run_git(const char *repository, const char *const *arguments, naula_run_result *result,
