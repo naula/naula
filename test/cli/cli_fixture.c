@@ -177,10 +177,11 @@ void write_forge(void) {
         const forge_repo *repo = &here.repos[index];
         length += (size_t)snprintf(text + length, sizeof text - length,
                                    "%s{\"number\":%u,\"account\":\"%s\",\"name\":\"%s\",\"path\":\"%s\",\"archived\":%s,"
-                                   "\"timed_out\":%s,\"contents_forbidden\":%s,\"refuse_rename\":%s,\"topics_shown_for_reads\":%u,"
+                                   "\"timed_out\":%s,\"gone\":%s,\"forbidden\":%s,\"contents_forbidden\":%s,\"refuse_rename\":%s,\"topics_shown_for_reads\":%u,"
                                    "\"fork_parent\":%u,\"private\":%s,\"refuse_transfer\":%s,\"topics\":[%s]}",
                                    index == 0 ? "" : ",", repo->number, repo->account, repo->name, repo->path,
                                    repo->archived ? "true" : "false", repo->timed_out ? "true" : "false",
+                                   repo->gone ? "true" : "false", repo->forbidden ? "true" : "false",
                                    repo->contents_forbidden ? "true" : "false", repo->refuse_rename ? "true" : "false",
                                    repo->topics_shown_for_reads, repo->fork_parent,
                                    repo->is_private ? "true" : "false", repo->refuse_transfer ? "true" : "false",

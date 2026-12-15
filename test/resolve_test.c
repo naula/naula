@@ -257,6 +257,28 @@ static void refuses_a_home_whose_number_changed_since_the_cache(void) {
     }
 }
 
+static int first_home_is_hidden(const char *at, naula_status expected) {
+    naula_resolution resolution;
+    naula_refusal refusal;
+    CHECK(resolve_once(NULL, ID, at, NULL, &resolution, &refusal) == expected);
+    CHECK(resolution.verdict_count == 1);
+    int hidden = resolution.verdict_count == 1 && resolution.verdicts[0].hidden;
+    naula_resolution_release(&resolution);
+    return hidden;
+}
+
+static void a_home_its_host_answers_not_found_for_is_hidden(void) {
+    fake_forge_reset();
+    fake_repo *home = serve(NULL, 10, "alpha", "lib", fake_repo_file("lib", HOME("alpha"), NULL));
+    CHECK(!first_home_is_hidden("forge:10", NAULA_OK));
+    home->gone = 1;
+    CHECK(first_home_is_hidden("forge:10", NAULA_NOT_FOUND));
+    home->gone = 0;
+    home->times_out = 1;
+    CHECK(!first_home_is_hidden("forge:10", NAULA_TIMED_OUT));
+    CHECK(!first_home_is_hidden("nonesuch:5", NAULA_NOT_FOUND));
+}
+
 static void resolve_treats_a_timeout_as_unknown_not_dead(void) {
     char cache[512];
     fake_cache_folder("timeout", cache, sizeof cache);
@@ -1816,6 +1838,7 @@ int main(void) {
     first_contact_weighs_the_root_a_history_answers();
     planned_move_follows_old_to_new_and_caches_it();
     refuses_a_home_whose_number_changed_since_the_cache();
+    a_home_its_host_answers_not_found_for_is_hidden();
     resolve_treats_a_timeout_as_unknown_not_dead();
     skips_a_dead_stated_home_and_reports_it();
     an_unknown_provider_names_its_fix_apart_from_its_detail();

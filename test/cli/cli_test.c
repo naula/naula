@@ -8513,6 +8513,73 @@ static void a_required_registry_unreadable_is_unverifiable(void) {
     expect_output("warning standard-unverifiable", 1, "elsewhere it is warned");
 }
 
+/** The registry at forge:201, hidden from this run, is an error on the working branch alone, naming both reasons. */
+static void expect_hidden_registry(void) {
+    expect_exit(check_app_at(DEVELOPMENT_REF), 1, "a hidden registry fails on development");
+    expect_output("error standard-unverifiable", 1, "the gate cannot prove the standards there");
+    expect_output("is gone, or this credential cannot read it", 1, "the finding names both reasons");
+    expect_exit(check_app_at(FEATURE_REF), 0, "a hidden registry passes elsewhere");
+    expect_output("warning standard-unverifiable", 1, "elsewhere it is warned");
+    expect_output("is gone, or this credential cannot read it", 1, "the warning names both reasons");
+    expect_output("standard-unresolved", 0, "a hidden registry is never unresolved");
+}
+
+static void a_required_registry_no_credential_can_read_is_unverifiable(void) {
+    start_case();
+    char root[65];
+    make_org_requiring_kit(root);
+    make_app_implementing(root, NULL);
+    served(201)->gone = 1;
+    expect_hidden_registry();
+    expect_output("standard-missing", 0, "a hidden registry reports nothing missing");
+    served(201)->gone = 0;
+    served(201)->forbidden = 1;
+    expect_hidden_registry();
+}
+
+static void an_implementation_of_a_registry_no_credential_can_read_is_unverifiable(void) {
+    start_case();
+    char root[65];
+    make_standards_repo("std", 201, "registry", ",\"standards\":[{\"name\":\"kit\",\"version\":1,\"oldest\":1}]", root);
+    make_app_implementing(root, "{\"name\":\"kit\",\"version\":1}");
+    served(201)->gone = 1;
+    expect_hidden_registry();
+    served(201)->gone = 0;
+    served(201)->forbidden = 1;
+    expect_hidden_registry();
+    served(201)->forbidden = 0;
+    expect_exit(check_app_at(DEVELOPMENT_REF), 0, "the same entry passes once the registry is read");
+    served(201)->gone = 1;
+    expect_hidden_registry();
+}
+
+static void an_implementation_whose_home_serves_another_repo_is_unresolved(void) {
+    start_case();
+    char root[65];
+    make_standards_repo("std", 201, "registry", ",\"standards\":[{\"name\":\"kit\",\"version\":1,\"oldest\":1}]", root);
+    make_app_implementing("0123456789abcdef0123456789abcdef01234567", "{\"name\":\"kit\",\"version\":1}");
+    expect_exit(check_app_at(FEATURE_REF), 1, "an entry whose home serves another repo fails everywhere");
+    expect_output("error standard-unresolved", 1, "the home answered, so the entry is wrong");
+}
+
+static void a_dependency_no_credential_can_read_stays_unresolved(void) {
+    start_case();
+    char root[65];
+    char tip[65];
+    make_standards_repo("std", 201, "registry", ",\"standards\":[{\"name\":\"kit\",\"version\":1,\"oldest\":1}]", root);
+    char standard[1024];
+    path_in(standard, "std");
+    revision(standard, "HEAD", tip);
+    pin_app_at(root, tip, NULL, 1);
+    served(201)->gone = 1;
+    expect_exit(check_app_at(FEATURE_REF), 1, "a dependency answering 404 fails everywhere");
+    expect_output("error dependency-unresolved", 1, "a pin that cannot be read is an error");
+    served(201)->gone = 0;
+    served(201)->forbidden = 1;
+    expect_exit(check_app_at(FEATURE_REF), 1, "a dependency answering 403 fails everywhere");
+    expect_output("error dependency-unresolved", 1, "a pin the credential cannot read is an error");
+}
+
 typedef struct test_entry {
     const char *name;
     void (*run)(void);
@@ -8607,6 +8674,14 @@ static const test_entry tests[] = {
     {"a_waived_item_is_noted_every_run", a_waived_item_is_noted_every_run},
     {"an_org_below_inherits_the_required_standards_repos", an_org_below_inherits_the_required_standards_repos},
     {"a_required_registry_unreadable_is_unverifiable", a_required_registry_unreadable_is_unverifiable},
+    {"a_required_registry_no_credential_can_read_is_unverifiable",
+     a_required_registry_no_credential_can_read_is_unverifiable},
+    {"an_implementation_of_a_registry_no_credential_can_read_is_unverifiable",
+     an_implementation_of_a_registry_no_credential_can_read_is_unverifiable},
+    {"an_implementation_whose_home_serves_another_repo_is_unresolved",
+     an_implementation_whose_home_serves_another_repo_is_unresolved},
+    {"a_dependency_no_credential_can_read_stays_unresolved",
+     a_dependency_no_credential_can_read_stays_unresolved},
     {"a_registry_implementing_its_own_required_standards_is_accepted",
      a_registry_implementing_its_own_required_standards_is_accepted},
     {"an_implementation_whose_standard_is_half_heard_is_unverifiable",

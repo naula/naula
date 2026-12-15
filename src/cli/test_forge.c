@@ -16,7 +16,7 @@
 /**
  * A provider named `forge` whose repositories a test describes in the JSON file `NAULA_TEST_FORGE`: `{ "repos": [
  * { "number", "account", "name", "path", "default_branch"?, "archived"?, "fork_parent"?, "gone"?, "topics"?,
- * "timed_out"?, "contents_forbidden"?, "refuse_rename"?, "refuse_transfer"?, "topics_shown_for_reads"?,
+ * "timed_out"?, "forbidden"?, "contents_forbidden"?, "refuse_rename"?, "refuse_transfer"?, "topics_shown_for_reads"?,
  * "private"? } ], "log"?: [] }`, each served from the local git repository at `path`. Every write it takes is applied
  * to the file and appended to `log`, and a repo it creates is a bare repository beside the file. A run's listing
  * numbered `NAULA_TEST_LIST_FAILS_AT` (from 1) times out, and so does every find of the `<account>/<name>`
@@ -57,6 +57,7 @@ static const cJSON *by_number(uint64_t number, naula_refusal *refusal, naula_sta
     cJSON_ArrayForEach(repo, repos_of()) {
         if (number_of(repo, "number") == number) {
             *status = flag_of(repo, "gone")        ? refuse(refusal, NAULA_NOT_FOUND, "not_found", "gone")
+                      : flag_of(repo, "forbidden") ? refuse(refusal, NAULA_REFUSED, "forbidden", "forbidden")
                       : flag_of(repo, "timed_out") ? refuse(refusal, NAULA_TIMED_OUT, "timed_out", "too slowly")
                                                    : NAULA_OK;
             return *status == NAULA_OK ? repo : NULL;

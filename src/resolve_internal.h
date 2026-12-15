@@ -40,7 +40,8 @@ typedef enum home_reach { REACH_UNREAD = 0, REACH_HEARD, REACH_GONE, REACH_UNHEA
  * `account`. `known` marks one reached from `at`, the cache, or a version a known home served; nothing else is ever
  * read. `tip` is the commit its working branch `branch` points at once it is heard; a web home serves no tip and
  * reads its identity document into `document_homes` instead. `code`, `detail` and `fix` carry its verdict.
- * `pending_account` is the account a version moves it to while its provider still answers the old one.
+ * `pending_account` is the account a version moves it to while its provider still answers the old one. `hidden` marks
+ * a home whose host answered not found or refused the credential.
  */
 typedef struct candidate {
     naula_place place;
@@ -48,6 +49,7 @@ typedef struct candidate {
     int known;
     int from_at;
     home_reach reach;
+    int hidden;
     naula_status failure;
     naula_repository repository;
     char *branch;

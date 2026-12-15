@@ -76,7 +76,8 @@ void check_at_narrow(check_findings *findings, const char *label, const char *na
  * The version rules for every standard each `implements` entry names, judged against the standard of the same name its
  * repo's true tip owns: `standard-unsupported` below its `oldest`, above its `version`, or a name the repo does not
  * own or has retired, whether pinned or not; `standard-behind` below its `version`; `standard-waived`, a note, for a
- * waived one. Every finding names the standard as `<repo id> <name>`.
+ * waived one. A repo not heard, or that its host hides from the credential, is `standard-unverifiable`, and one refused
+ * for another reason `standard-unresolved`. Every finding names the standard as `<repo id> <name>`.
  */
 void check_implementations(const check_standard_scope *scope, const naula_repo_file *file);
 
@@ -205,7 +206,8 @@ void check_naming_chain_release(check_naming_chain *chain);
 /**
  * Every standard marked `required` at the true tip of a standards repo some org of `naming` requires, the union over
  * its levels, must be named by an item of `file`'s `implements` entry for that repo: `standard-missing` where none is,
- * an error where behind is one and a note elsewhere. A repo that cannot be read is `standard-unverifiable`.
+ * an error where behind is one and a note elsewhere. A repo that cannot be read, or that its host hides from the
+ * credential, is `standard-unverifiable`.
  */
 void check_required_standards(const check_standard_scope *scope, const check_naming_chain *naming,
                               const naula_repo_file *file);
