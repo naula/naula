@@ -668,6 +668,7 @@ static void check_homes(check_run *run, cli_context *context) {
     check_standard_scope scope = standard_scope(run, context);
     check_dependencies(run, context, &scope);
     check_implementations(&scope, &run->file);
+    check_required_standards(&scope, &run->naming, &run->file);
     check_name_free(run, context);
     check_unique(run, context);
 }

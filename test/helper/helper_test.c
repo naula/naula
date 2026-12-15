@@ -1035,6 +1035,43 @@ static void helper_refuses_a_proposed_home_while_an_org_is_unheard(void) {
     }
 }
 
+/** A push to the working branch implementing no item of a standard its org requires is refused before it is sent. */
+static void a_push_missing_a_required_standard_is_refused_on_the_working_branch(void) {
+    start_case();
+    char standard_file[TEXT_SIZE];
+    homes_file(standard_file, "std", "alpha", NULL,
+               ",\"standards\":[{\"name\":\"kit\",\"version\":1,\"oldest\":1,\"required\":true}]");
+    const char *standard_files[] = {"repo.json", standard_file, NULL};
+    make_repo("std", standard_files);
+    serve(301, "alpha", "std", "std", NULL);
+    char standard[1024];
+    char standard_root[65];
+    path_in(standard, "std");
+    root_commit(standard, standard_root);
+    char org[1024];
+    snprintf(org, sizeof org,
+             ",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\",\"account\":\"alpha\"}],"
+             "\"rules\":\"RULES.md\",\"projects\":{\"tools\":\"Programs.\"},\"standards\":[{\"id\":\"git:%s\","
+             "\"at\":[\"forge:301\"]}]}",
+             standard_root);
+    char docs[TEXT_SIZE];
+    homes_file(docs, "docs", "alpha", NULL, org);
+    const char *files[] = {"repo.json", docs, "RULES.md", "alpha rules\n", NULL};
+    make_repo("alpha-docs", files);
+    serve(101, "alpha", "docs", "alpha-docs", NULL);
+    char root[1024];
+    char checkout[1200];
+    char hex[65];
+    make_app_root_beside_docs(NULL, 0, root, checkout, hex);
+    commit_in(checkout, "OTHER.md", "a change\n");
+    expect_push_refused(checkout, "standard-missing", "a push missing a required standard");
+    char file[TEXT_SIZE];
+    implementing_app(file, standard_root, "1", NULL, NULL);
+    commit_in(checkout, "repo.json", file);
+    expect_git(git_through_helper(checkout, "push", "--quiet", "origin", "main", NULL), 1,
+               "a push implementing the required standard");
+}
+
 typedef struct test_entry {
     const char *name;
     void (*run)(void);
@@ -1073,6 +1110,8 @@ static const test_entry tests[] = {
     {"helper_refuses_a_proposed_home_while_an_org_is_unheard", helper_refuses_a_proposed_home_while_an_org_is_unheard},
     {"helper_refuses_a_push_its_standard_refuses", helper_refuses_a_push_its_standard_refuses},
     {"helper_refuses_a_force_push_lowering_the_standard", helper_refuses_a_force_push_lowering_the_standard},
+    {"a_push_missing_a_required_standard_is_refused_on_the_working_branch",
+     a_push_missing_a_required_standard_is_refused_on_the_working_branch},
 };
 
 int main(int count, char **values) {

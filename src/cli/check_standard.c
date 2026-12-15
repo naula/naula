@@ -26,6 +26,11 @@ static const char *const DROPPED_FIX =
     "keep the standard in \"standards\": every implementation names it, and would lose the version it follows";
 static const char *const LOWERED_FIX =
     "keep the version: a standard's version only rises, and a change implementations must follow raises it";
+static const char *const RETIRED_FIX =
+    "move to the standard that replaces it and delete this item: a retired standard is implemented by no repo";
+static const char *const MISSING_FIX =
+    "name it under the implements entry of that repo, with the version followed, or with \"waived\": \"<reason>\" "
+    "where it does not fit this repo";
 
 /** A commit's repo.json, holding no standards where it has none or none could be read, or why it could not be read. */
 typedef struct pin_read {
@@ -93,54 +98,68 @@ static int heard_in_full(const naula_resolution *resolution) {
     return 1;
 }
 
-static void judge_implemented(const check_standard_scope *scope, size_t index, const char *id,
-                              const naula_implemented_standard *item, const naula_owned_standard *standard) {
+static void judge_version(const check_standard_scope *scope, size_t index, const char *id,
+                          const naula_implemented_standard *item, const naula_owned_standard *standard) {
     const char *name = item->name;
-    if (standard == NULL) {
-        check_add(scope->findings, CHECK_ERROR, "standard-unsupported", NO_STANDARD_FIX,
-                  "implements[%zu] (%s) names %s, which declares no standard \"%s\" at its tip", index, id, id, name);
-    } else if (item->version > standard->version) {
+    if (item->version > standard->version) {
         check_add(scope->findings, CHECK_ERROR, "standard-unsupported", AHEAD_FIX,
-                  "implements[%zu] (%s) implements version %" PRIu32
-                  " of %s, above the standard: its current version is %" PRIu32,
-                  index, id, item->version, name, standard->version);
+                  "implements[%zu] implements version %" PRIu32 " of %s %s, above the standard: its current version "
+                  "is %" PRIu32,
+                  index, item->version, id, name, standard->version);
     } else if (item->version < standard->oldest) {
         check_add(scope->findings, CHECK_ERROR, "standard-unsupported", BELOW_OLDEST_FIX,
-                  "implements[%zu] (%s) implements version %" PRIu32 " of %s, and the oldest accepted is %" PRIu32
+                  "implements[%zu] implements version %" PRIu32 " of %s %s, and the oldest accepted is %" PRIu32
                   " (the current version is %" PRIu32 ")",
-                  index, id, item->version, name, standard->oldest, standard->version);
+                  index, item->version, id, name, standard->oldest, standard->version);
     } else if (item->version < standard->version) {
         char held[128];
         held_by(held, sizeof held, item->pinned);
         check_add(scope->findings, held_level(scope, item->pinned), "standard-behind", BEHIND_FIX,
-                  "implements[%zu] (%s) implements version %" PRIu32 " of %s, and the standard's current version is "
+                  "implements[%zu] implements version %" PRIu32 " of %s %s, and the standard's current version is "
                   "%" PRIu32 "%s",
-                  index, id, item->version, name, standard->version, held);
+                  index, item->version, id, name, standard->version, held);
     }
 }
 
-/** A waived item states no version to judge. */
+/** A waived item states no version to judge, so only its name is, and the waiver is noted on every run. */
+static void judge_implemented(const check_standard_scope *scope, size_t index, const char *id,
+                              const naula_implemented_standard *item, const naula_owned_standard *standard) {
+    if (standard == NULL) {
+        check_add(scope->findings, CHECK_ERROR, "standard-unsupported", NO_STANDARD_FIX,
+                  "implements[%zu] names %s %s, and that repo declares no standard \"%s\" at its tip", index, id,
+                  item->name, item->name);
+    } else if (standard->retired != NULL) {
+        check_add(scope->findings, CHECK_ERROR, "standard-unsupported", RETIRED_FIX,
+                  "implements[%zu] names %s %s, which that repo retires by task %s", index, id, item->name,
+                  standard->retired);
+    } else if (item->waived != NULL) {
+        check_add(scope->findings, CHECK_NOTE, "standard-waived", NULL, "implements[%zu] waives %s %s: %s", index, id,
+                  item->name, item->waived);
+    } else {
+        judge_version(scope, index, id, item, standard);
+    }
+}
+
 static void judge_implementation(const check_standard_scope *scope, size_t index, const naula_implementation *entry,
                                  const naula_repo_file *tip) {
     for (size_t item = 0; item < entry->standard_count; item++) {
         const naula_implemented_standard *implemented = &entry->standards[item];
-        if (implemented->waived == NULL) {
-            judge_implemented(scope, index, entry->reference.id, implemented, owned_named(tip, implemented->name));
-        }
+        judge_implemented(scope, index, entry->reference.id, implemented, owned_named(tip, implemented->name));
     }
 }
 
-static void report_unread(const check_standard_scope *scope, size_t index, const char *id, naula_status status,
+/** `subject` names what the standards were read for, `implements[0] (git:...)` or the org's requirement. */
+static void report_unread(const check_standard_scope *scope, const char *subject, naula_status status,
                           const naula_refusal *refusal) {
     if (status == NAULA_OUT_OF_MEMORY) {
         scope->findings->out_of_memory = 1;
     } else if (status == NAULA_OK || check_is_unheard(status)) {
         check_add(scope->findings, unproven_level(scope), "standard-unverifiable", UNHEARD_FIX,
-                  "implements[%zu] (%s): the standard its repo declares could not be read: %s", index, id,
+                  "%s: the standards its repo declares could not be read: %s", subject,
                   status == NAULA_OK ? "answered only from the cache" : refusal->detail);
     } else {
-        check_add(scope->findings, CHECK_ERROR, "standard-unresolved", refusal->fix, "implements[%zu] (%s): %s: %s",
-                  index, id, refusal->code, refusal->detail);
+        check_add(scope->findings, CHECK_ERROR, "standard-unresolved", refusal->fix, "%s: %s: %s", subject,
+                  refusal->code, refusal->detail);
     }
 }
 
@@ -168,7 +187,9 @@ void check_implementations(const check_standard_scope *scope, const naula_repo_f
         if (status == NAULA_OK && resolution.state == NAULA_CURRENT) {
             judge_resolved_implementation(scope, index, &entries[index], &resolution);
         } else {
-            report_unread(scope, index, entries[index].reference.id, status, &refusal);
+            char subject[128];
+            snprintf(subject, sizeof subject, "implements[%zu] (%s)", index, entries[index].reference.id);
+            report_unread(scope, subject, status, &refusal);
         }
         naula_resolution_release(&resolution);
     }
@@ -259,9 +280,9 @@ static void judge_pin_below(const check_standard_scope *scope, size_t index, con
     if (version > 0 && version < current->oldest) {
         check_add(scope->findings, pinned == NULL ? CHECK_ERROR : CHECK_NOTE, "standard-unsupported",
                   PIN_BELOW_OLDEST_FIX,
-                  "dependencies[%zu] (%s) is pinned at %s, whose repo.json states version %" PRIu32
-                  " of its standard %s, and the oldest accepted is %" PRIu32 " (the current version is %" PRIu32 ")%s",
-                  index, label, dependency->commit, version, current->name, current->oldest, current->version, held);
+                  "dependencies[%zu] is pinned at %s, whose repo.json states version %" PRIu32
+                  " of %s %s, and the oldest accepted is %" PRIu32 " (the current version is %" PRIu32 ")%s",
+                  index, dependency->commit, version, label, current->name, current->oldest, current->version, held);
         return;
     }
     char stated[48] = "no version";
@@ -269,9 +290,9 @@ static void judge_pin_below(const check_standard_scope *scope, size_t index, con
         snprintf(stated, sizeof stated, "version %" PRIu32, version);
     }
     check_add(scope->findings, held_level(scope, pinned), "standard-behind", BEHIND_FIX,
-              "dependencies[%zu] (%s) is pinned at %s, whose repo.json states %s of its standard %s, and the current "
-              "version is %" PRIu32 "%s",
-              index, label, dependency->commit, stated, current->name, current->version, held);
+              "dependencies[%zu] is pinned at %s, whose repo.json states %s of %s %s, and the current version is "
+              "%" PRIu32 "%s",
+              index, dependency->commit, stated, label, current->name, current->version, held);
 }
 
 /**
@@ -283,22 +304,28 @@ static void judge_pin(const check_standard_scope *scope, size_t index, const nau
                       uint32_t version, const naula_owned_standard *current) {
     if (version > current->version) {
         check_add(scope->findings, CHECK_ERROR, "standard-lowered", PIN_LOWERED_FIX,
-                  "dependencies[%zu] (%s) is pinned at %s, whose repo.json states version %" PRIu32
-                  " of the standard %s, above version %" PRIu32 " its tip states: the standard was lowered",
-                  index, cli_dependency_label(dependency), dependency->commit, version, current->name,
+                  "dependencies[%zu] is pinned at %s, whose repo.json states version %" PRIu32
+                  " of %s %s, above version %" PRIu32 " its tip states: the standard was lowered",
+                  index, dependency->commit, version, cli_dependency_label(dependency), current->name,
                   current->version);
     } else if (version < current->version) {
         judge_pin_below(scope, index, dependency, version, current);
     }
 }
 
-/** Each standard the tip owns, judged against the version of the same name the pinned commit states. */
+/**
+ * Each standard the tip owns and has not retired, judged against the version of the same name the pinned commit
+ * states: a retired standard is followed by no repo, so no pin is behind it.
+ */
 static void judge_pins(const check_standard_scope *scope, size_t index, const naula_dependency *dependency,
                        const naula_repo_file *pinned, const naula_repo_file *tip) {
     size_t count = 0;
     const naula_owned_standard *standards = naula_repo_file_standards(tip, &count);
     for (size_t standard = 0; standard < count; standard++) {
-        judge_pin(scope, index, dependency, version_named(pinned, standards[standard].name), &standards[standard]);
+        if (standards[standard].retired == NULL) {
+            judge_pin(scope, index, dependency, version_named(pinned, standards[standard].name),
+                      &standards[standard]);
+        }
     }
 }
 
@@ -394,31 +421,127 @@ void check_dependency_standards(const check_standard_scope *scope, const naula_r
     }
 }
 
-static void judge_standard_change(const naula_owned_standard *before, const naula_owned_standard *after,
-                                  check_findings *findings) {
+/** Only a retired entry may be deleted, so a standard is withdrawn first and its implementations move off it. */
+static void judge_standard_change(const char *own_id, const naula_owned_standard *before,
+                                  const naula_owned_standard *after, check_findings *findings) {
     if (after == NULL) {
-        check_add(findings, CHECK_ERROR, "standard-dropped", DROPPED_FIX,
-                  "the change drops the standard %s this repo declared at version %" PRIu32, before->name,
-                  before->version);
+        if (before->retired == NULL) {
+            check_add(findings, CHECK_ERROR, "standard-dropped", DROPPED_FIX,
+                      "the change drops %s %s, which this repo declared at version %" PRIu32 " and never retired",
+                      own_id, before->name, before->version);
+        }
         return;
     }
     if (after->version < before->version) {
         check_add(findings, CHECK_ERROR, "standard-lowered", LOWERED_FIX,
-                  "the change lowers the standard %s's version from %" PRIu32 " to %" PRIu32, before->name,
-                  before->version, after->version);
+                  "the change lowers %s %s from %" PRIu32 " to %" PRIu32, own_id, before->name, before->version,
+                  after->version);
     }
     if (after->oldest > before->oldest) {
         check_add(findings, CHECK_NOTE, "standard-window-closed", NULL,
-                  "the change raises the standard %s's oldest accepted version from %" PRIu32 " to %" PRIu32
+                  "the change raises the oldest version of %s %s accepted from %" PRIu32 " to %" PRIu32
                   ", which closes the migration window: an implementation below version %" PRIu32 " is now refused",
-                  before->name, before->oldest, after->oldest, after->oldest);
+                  own_id, before->name, before->oldest, after->oldest, after->oldest);
     }
 }
 
-void check_standard_change(const naula_repo_file *base, const naula_repo_file *change, check_findings *findings) {
+void check_standard_change(const naula_repo_file *base, const naula_repo_file *change, const char *own_id,
+                           check_findings *findings) {
     size_t count = 0;
     const naula_owned_standard *before = naula_repo_file_standards(base, &count);
     for (size_t index = 0; index < count; index++) {
-        judge_standard_change(&before[index], owned_named(change, before[index].name), findings);
+        judge_standard_change(own_id, &before[index], owned_named(change, before[index].name), findings);
+    }
+}
+
+static const naula_implementation *implementation_of(const naula_repo_file *file, const char *id) {
+    size_t count = 0;
+    const naula_implementation *entries = naula_repo_file_implementations(file, &count);
+    for (size_t index = 0; index < count; index++) {
+        if (strcmp(entries[index].reference.id, id) == 0) {
+            return &entries[index];
+        }
+    }
+    return NULL;
+}
+
+static int implements_name(const naula_implementation *entry, const char *name) {
+    for (size_t index = 0; entry != NULL && index < entry->standard_count; index++) {
+        if (strcmp(entry->standards[index].name, name) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/** Every standard `tip` marks required and has not retired, which `file` must name, by version or by a waiver. */
+static void judge_required_names(const check_standard_scope *scope, const char *id, const naula_repo_file *tip,
+                                 const naula_repo_file *file) {
+    const naula_implementation *entry = implementation_of(file, id);
+    size_t count = 0;
+    const naula_owned_standard *standards = naula_repo_file_standards(tip, &count);
+    for (size_t index = 0; index < count; index++) {
+        const naula_owned_standard *standard = &standards[index];
+        if (standard->required && standard->retired == NULL && !implements_name(entry, standard->name)) {
+            check_add(scope->findings, held_level(scope, NULL), "standard-missing", MISSING_FIX,
+                      "the org requires %s %s, at version %" PRIu32 ", and no implements entry names it", id,
+                      standard->name, standard->version);
+        }
+    }
+}
+
+static void judge_required_repo(const check_standard_scope *scope, const naula_reference *reference,
+                                const naula_repo_file *file) {
+    naula_resolution resolution;
+    naula_refusal refusal = cli_fresh_refusal();
+    naula_status status = cli_resolve(scope->context, reference, &resolution, &refusal);
+    char subject[128];
+    snprintf(subject, sizeof subject, "the org's required standards repo %s", reference->id);
+    if (status == NAULA_OK && resolution.state == NAULA_CURRENT) {
+        if (!heard_in_full(&resolution)) {
+            check_add(scope->findings, unproven_level(scope), "standard-unverifiable", UNHEARD_FIX,
+                      "%s: not every home was heard serving its true tip, so the standards it requires may not be "
+                      "its current ones",
+                      subject);
+        }
+        judge_required_names(scope, reference->id, &resolution.file, file);
+    } else {
+        report_unread(scope, subject, status, &refusal);
+    }
+    naula_resolution_release(&resolution);
+}
+
+/** Whether a level nearer than `level`, or an earlier entry of it, already requires the repo `id`. */
+static int required_nearer(const naula_org_chain *chain, size_t level, size_t entry, const char *id) {
+    for (size_t nearer = 0; nearer <= level; nearer++) {
+        size_t count = 0;
+        const naula_reference *repos = naula_org_standards(chain->levels[nearer], &count);
+        size_t before = nearer == level ? entry : count;
+        for (size_t index = 0; index < before; index++) {
+            if (strcmp(repos[index].id, id) == 0) {
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
+void check_required_standards(const check_standard_scope *scope, const check_naming_chain *naming,
+                              const naula_repo_file *file) {
+    const naula_org_declaration *levels[CHECK_NAMING_LEVEL_LIMIT];
+    naula_org_chain chain = {sizeof chain, levels, 0};
+    for (size_t index = 0; index < naming->count; index++) {
+        if (naming->levels[index].org != NULL) {
+            levels[chain.level_count++] = naming->levels[index].org;
+        }
+    }
+    for (size_t level = 0; level < chain.level_count; level++) {
+        size_t count = 0;
+        const naula_reference *repos = naula_org_standards(levels[level], &count);
+        for (size_t entry = 0; entry < count; entry++) {
+            if (!required_nearer(&chain, level, entry, repos[entry].id)) {
+                judge_required_repo(scope, &repos[entry], file);
+            }
+        }
     }
 }

@@ -171,9 +171,10 @@ static void check_import_name_change(const naula_repo_file *base, const naula_re
     check_attach_line(findings, cli_format("\"importName\": \"%s\"", kept));
 }
 
-void check_file_change(const naula_repo_file *base, const naula_repo_file *change, check_findings *findings) {
+void check_file_change(const naula_repo_file *base, const naula_repo_file *change, const char *own_id,
+                       check_findings *findings) {
     check_import_name_change(base, change, findings);
-    check_standard_change(base, change, findings);
+    check_standard_change(base, change, own_id, findings);
 }
 
 static int holds_finding(const check_findings *findings, const check_finding *wanted) {
@@ -194,7 +195,7 @@ static void check_file_against_replaced(check_run *run) {
         return;
     }
     memset(replaced, 0, sizeof *replaced);
-    check_file_change(&run->replaced_file, &run->file, replaced);
+    check_file_change(&run->replaced_file, &run->file, run->own_id, replaced);
     run->findings.out_of_memory = run->findings.out_of_memory || replaced->out_of_memory;
     for (size_t index = 0; index < replaced->count; index++) {
         const check_finding *finding = &replaced->items[index];
@@ -211,7 +212,7 @@ static void check_file_against_replaced(check_run *run) {
 
 void check_file_kept(check_run *run) {
     if (run->has_base_file) {
-        check_file_change(&run->base_file, &run->file, &run->findings);
+        check_file_change(&run->base_file, &run->file, run->own_id, &run->findings);
     }
     if (run->has_replaced_file) {
         check_file_against_replaced(run);

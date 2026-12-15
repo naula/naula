@@ -8255,6 +8255,241 @@ static void sync_notes_a_misplaced_member(void) {
     expect_output("note member-misplaced: tool is kit's", 1, "sync notes it as check does");
 }
 
+/** A repo at `folder`, served at `number` in `account` and named as its folder, owning `declaration`'s standards. */
+static void make_standards_repo(const char *folder, unsigned number, const char *account, const char *declaration,
+                                char root[65]) {
+    char file[TEXT_SIZE];
+    app_file(file, folder, account, declaration);
+    const char *files[] = {"repo.json", file, NULL};
+    make_repo(folder, files);
+    serve(number, account, folder, folder, NULL);
+    char path[1024];
+    path_in(path, folder);
+    root_commit(path, root);
+}
+
+/** An org named as `account` declared in format 3 at `folder`, served at `number`, its declaration ending `extra`. */
+static void make_requiring_org(const char *folder, unsigned number, const char *account, const char *extra,
+                               char root[65]) {
+    char org[TEXT_SIZE];
+    snprintf(org, sizeof org,
+             ",\"org\":{\"name\":\"%s\",\"accounts\":[{\"provider\":\"forge\",\"account\":\"%s\"}]%s}", account,
+             account, extra == NULL ? "" : extra);
+    char file[TEXT_SIZE];
+    app_file(file, "docs", account, org);
+    const char *files[] = {"repo.json", file, NULL};
+    make_repo(folder, files);
+    serve(number, account, "docs", folder, NULL);
+    char path[1024];
+    path_in(path, folder);
+    root_commit(path, root);
+}
+
+static void requiring(char *out, size_t capacity, const char *root, unsigned number) {
+    snprintf(out, capacity, ",\"standards\":[{\"id\":\"git:%s\",\"at\":[\"forge:%u\"]}]", root, number);
+}
+
+static void implements_entry(char *out, size_t capacity, const char *root, unsigned number, const char *items) {
+    snprintf(out, capacity, "{\"id\":\"git:%s\",\"at\":[\"forge:%u\"],\"standards\":[%s]}", root, number, items);
+}
+
+/** `app` of alpha at forge:701 implementing `items` of the standards repo `root` at forge:201; NULL for none. */
+static void make_app_implementing(const char *root, const char *items) {
+    char entry[1024];
+    char extra[1200] = "";
+    if (items != NULL) {
+        implements_entry(entry, sizeof entry, root, 201, items);
+        snprintf(extra, sizeof extra, ",\"implements\":[%s]", entry);
+    }
+    char file[TEXT_SIZE];
+    app_file(file, "app", "alpha", extra);
+    const char *files[] = {"repo.json", file, NULL};
+    make_repo("app", files);
+    serve(701, "alpha", "app", "app", NULL);
+}
+
+static void expect_standard_named(const char *root, const char *name, int wanted, const char *label) {
+    char text[128];
+    snprintf(text, sizeof text, "git:%s %s", root, name);
+    expect_output(text, wanted, label);
+}
+
+static void an_item_below_version_is_behind_per_name(void) {
+    start_case();
+    char root[65];
+    make_standard(",\"standards\":[{\"name\":\"docs\",\"version\":2,\"oldest\":1},{\"name\":\"kit\",\"version\":3,"
+                  "\"oldest\":1}]",
+                  root);
+    make_app_implementing(root, "{\"name\":\"docs\",\"version\":2},{\"name\":\"kit\",\"version\":2}");
+    expect_exit(check_app_at(DEVELOPMENT_REF), 1, "one item behind fails on development");
+    expect_output("error standard-behind", 1, "the item behind is behind");
+    expect_standard_named(root, "kit", 1, "the finding names the standard behind");
+    expect_standard_named(root, "docs", 0, "the current item is not reported");
+}
+
+static void an_item_naming_a_name_the_repo_does_not_own_is_unsupported(void) {
+    start_case();
+    char root[65];
+    make_standard(",\"standards\":[{\"name\":\"kit\",\"version\":1,\"oldest\":1}]", root);
+    make_app_implementing(root, "{\"name\":\"kit\",\"version\":1},{\"name\":\"docs\",\"version\":1}");
+    expect_exit(check_app_at(FEATURE_REF), 1, "a name the standards repo does not own fails");
+    expect_output("error standard-unsupported", 1, "a name not owned is unsupported");
+    expect_standard_named(root, "docs", 1, "the finding names the unowned standard");
+    expect_standard_named(root, "kit", 0, "the owned item is not reported");
+}
+
+static void an_item_naming_a_retired_name_is_unsupported(void) {
+    start_case();
+    char root[65];
+    make_standard(",\"standards\":[{\"name\":\"kit\",\"version\":1,\"oldest\":1,\"retired\":\"S-9\"},{\"name\":"
+                  "\"docs\",\"version\":1,\"oldest\":1}]",
+                  root);
+    make_app_implementing(root, "{\"name\":\"kit\",\"version\":1}");
+    expect_exit(check_app_at(FEATURE_REF), 1, "a retired name fails");
+    expect_output("error standard-unsupported", 1, "a retired name is unsupported");
+    expect_standard_named(root, "kit", 1, "the finding names the retired standard");
+    expect_output("S-9", 1, "the finding names the task retiring it");
+}
+
+static void deleting_an_entry_not_retired_at_the_base_is_dropped(void) {
+    start_case();
+    char root[65];
+    make_standard(",\"standards\":[{\"name\":\"docs\",\"version\":1,\"oldest\":1},{\"name\":\"kit\",\"version\":2,"
+                  "\"oldest\":1,\"retired\":\"S-9\"}]",
+                  root);
+    char standard[1024];
+    char before[65];
+    path_in(standard, "std");
+    revision(standard, "HEAD", before);
+    char file[TEXT_SIZE];
+    app_file(file, "std", "alpha", ",\"standards\":[{\"name\":\"docs\",\"version\":1,\"oldest\":1}]");
+    commit_file("std", "repo.json", file);
+    expect_exit(check_standard_since(before), 0, "deleting a retired entry passes");
+    expect_output("standard-dropped", 0, "a retired entry may be deleted");
+    revision(standard, "HEAD", before);
+    app_file(file, "std", "alpha", ",\"standards\":[{\"name\":\"tools\",\"version\":1,\"oldest\":1}]");
+    commit_file("std", "repo.json", file);
+    expect_exit(check_standard_since(before), 1, "deleting an entry not retired fails");
+    expect_output("error standard-dropped", 1, "an entry not retired is dropped");
+    expect_standard_named(root, "docs", 1, "the finding names the dropped standard");
+}
+
+/**
+ * The standards repo `std` at forge:201 owning kit, required, and extra, which is not, in an account no org holds;
+ * alpha requires it of its repos.
+ */
+static void make_org_requiring_kit(char std_root[65]) {
+    make_standards_repo("std", 201, "registry",
+                        ",\"standards\":[{\"name\":\"kit\",\"version\":1,\"oldest\":1,\"required\":true},{\"name\":"
+                        "\"extra\",\"version\":1,\"oldest\":1}]",
+                        std_root);
+    char extra[256];
+    requiring(extra, sizeof extra, std_root, 201);
+    char alpha[65];
+    make_requiring_org("alpha-docs", 101, "alpha", extra, alpha);
+}
+
+static void a_required_standard_with_no_item_is_missing_on_the_working_branch(void) {
+    start_case();
+    char root[65];
+    make_org_requiring_kit(root);
+    make_app_implementing(root, NULL);
+    expect_exit(check_app_at(DEVELOPMENT_REF), 1, "a required standard with no item fails on development");
+    expect_output("error standard-missing", 1, "the required standard is missing");
+    expect_standard_named(root, "kit", 1, "the finding names the required standard");
+    expect_standard_named(root, "extra", 0, "a standard not required is not missing");
+    make_app_implementing(root, "{\"name\":\"kit\",\"version\":1}");
+    expect_exit(check_app_at(DEVELOPMENT_REF), 0, "an item for the required standard passes");
+    expect_output("standard-missing", 0, "nothing is missing");
+}
+
+static void a_required_standard_with_no_item_is_a_note_elsewhere(void) {
+    start_case();
+    char root[65];
+    make_org_requiring_kit(root);
+    make_app_implementing(root, NULL);
+    expect_exit(check_app_at(FEATURE_REF), 0, "a required standard with no item passes on a feature branch");
+    expect_output("note standard-missing", 1, "the missing standard is noted there");
+    expect_standard_named(root, "kit", 1, "the note names the required standard");
+}
+
+static void a_waived_item_is_noted_every_run(void) {
+    start_case();
+    char root[65];
+    make_org_requiring_kit(root);
+    make_app_implementing(root, "{\"name\":\"kit\",\"waived\":\"client work: follows the client's stack\"}");
+    expect_exit(check_app_at(DEVELOPMENT_REF), 0, "a waived required standard passes on development");
+    expect_output("note standard-waived", 1, "the waiver is noted on development");
+    expect_output("client work: follows the client's stack", 1, "the note gives the reason");
+    expect_standard_named(root, "kit", 1, "the note names the waived standard");
+    expect_output("standard-missing", 0, "a waived standard is not missing");
+    expect_exit(check_app_at(FEATURE_REF), 0, "a waived standard passes on a feature branch");
+    expect_output("note standard-waived", 1, "the waiver is noted on every run");
+}
+
+static void an_org_below_inherits_the_required_standards_repos(void) {
+    start_case();
+    char kit_root[65];
+    char base_root[65];
+    make_standards_repo("std", 201, "alpha",
+                        ",\"standards\":[{\"name\":\"kit\",\"version\":1,\"oldest\":1,\"required\":true}]", kit_root);
+    make_standards_repo("std-base", 202, "alpha",
+                        ",\"standards\":[{\"name\":\"base\",\"version\":1,\"oldest\":1,\"required\":true}]", base_root);
+    char extra[512];
+    requiring(extra, sizeof extra, kit_root, 201);
+    size_t length = strlen(extra);
+    snprintf(extra + length, sizeof extra - length,
+             ",\"suborgs\":{\"gamma\":{\"accounts\":[{\"provider\":\"forge\",\"account\":\"gamma\"}]}}");
+    char alpha[65];
+    make_requiring_org("alpha-docs", 101, "alpha", extra, alpha);
+    char gamma_extra[512];
+    snprintf(gamma_extra, sizeof gamma_extra, ",\"parent\":{\"id\":\"git:%s\",\"at\":[\"forge:101\"]}", alpha);
+    length = strlen(gamma_extra);
+    requiring(gamma_extra + length, sizeof gamma_extra - length, base_root, 202);
+    char gamma[65];
+    make_requiring_org("gamma-docs", 301, "gamma", gamma_extra, gamma);
+    char base_entry[512];
+    char kit_entry[512];
+    implements_entry(base_entry, sizeof base_entry, base_root, 202, "{\"name\":\"base\",\"version\":1}");
+    implements_entry(kit_entry, sizeof kit_entry, kit_root, 201, "{\"name\":\"kit\",\"version\":1}");
+    char implements[1200];
+    snprintf(implements, sizeof implements, ",\"implements\":[%s]", base_entry);
+    char file[TEXT_SIZE];
+    app_file(file, "app", "gamma", implements);
+    const char *files[] = {"repo.json", file, NULL};
+    make_repo("gamma-app", files);
+    serve(302, "gamma", "app", "gamma-app", NULL);
+    char repo[1024];
+    path_in(repo, "gamma-app");
+    expect_exit(naula("check", "--repo", repo, "--ref", DEVELOPMENT_REF, NULL), 1,
+                "a repo of the org below missing its parent's required standard");
+    expect_output("error standard-missing", 1, "the parent's requirement reaches the org below");
+    expect_standard_named(kit_root, "kit", 1, "the finding names the parent's standard");
+    expect_standard_named(base_root, "base", 0, "the org below's own standard is implemented");
+    snprintf(implements, sizeof implements, ",\"implements\":[%s,%s]", base_entry, kit_entry);
+    app_file(file, "app", "gamma", implements);
+    commit_file("gamma-app", "repo.json", file);
+    expect_exit(naula("check", "--repo", repo, "--ref", DEVELOPMENT_REF, NULL), 0,
+                "a repo of the org below implementing both orgs' standards");
+    expect_output("standard-missing", 0, "nothing is missing");
+    make_app_implementing(kit_root, "{\"name\":\"kit\",\"version\":1}");
+    expect_exit(check_app_at(DEVELOPMENT_REF), 0, "the org below's requirement never reaches its parent's repos");
+    expect_output("standard-missing", 0, "the parent's repo needs only the parent's standards");
+}
+
+static void a_required_registry_unreadable_is_unverifiable(void) {
+    start_case();
+    char root[65];
+    make_org_requiring_kit(root);
+    make_app_implementing(root, NULL);
+    served(201)->timed_out = 1;
+    expect_exit(check_app_at(DEVELOPMENT_REF), 1, "an unread required registry fails on development");
+    expect_output("error standard-unverifiable", 1, "the gate cannot prove the required standards there");
+    expect_output("standard-missing", 0, "an unread registry reports nothing missing");
+    expect_exit(check_app_at(FEATURE_REF), 0, "an unread required registry passes elsewhere");
+    expect_output("warning standard-unverifiable", 1, "elsewhere it is warned");
+}
+
 typedef struct test_entry {
     const char *name;
     void (*run)(void);
@@ -8340,6 +8575,15 @@ static const test_entry tests[] = {
      a_dependency_pinned_below_oldest_is_unsupported_unless_pinned_by_a_task},
     {"lowering_or_dropping_a_standard_is_refused_and_raising_oldest_is_noted",
      lowering_or_dropping_a_standard_is_refused_and_raising_oldest_is_noted},
+    {"an_item_below_version_is_behind_per_name", an_item_below_version_is_behind_per_name},
+    {"an_item_naming_a_name_the_repo_does_not_own_is_unsupported", an_item_naming_a_name_the_repo_does_not_own_is_unsupported},
+    {"an_item_naming_a_retired_name_is_unsupported", an_item_naming_a_retired_name_is_unsupported},
+    {"deleting_an_entry_not_retired_at_the_base_is_dropped", deleting_an_entry_not_retired_at_the_base_is_dropped},
+    {"a_required_standard_with_no_item_is_missing_on_the_working_branch", a_required_standard_with_no_item_is_missing_on_the_working_branch},
+    {"a_required_standard_with_no_item_is_a_note_elsewhere", a_required_standard_with_no_item_is_a_note_elsewhere},
+    {"a_waived_item_is_noted_every_run", a_waived_item_is_noted_every_run},
+    {"an_org_below_inherits_the_required_standards_repos", an_org_below_inherits_the_required_standards_repos},
+    {"a_required_registry_unreadable_is_unverifiable", a_required_registry_unreadable_is_unverifiable},
     {"an_implementation_whose_standard_is_half_heard_is_unverifiable",
      an_implementation_whose_standard_is_half_heard_is_unverifiable},
     {"a_pin_whose_standard_is_half_heard_is_unverifiable",
