@@ -1107,11 +1107,7 @@ static void siblings_stops_a_fetch_past_its_byte_limit(void) {
     snprintf(cache, sizeof cache, "%s/cache", here.folder);
     snprintf(packs, sizeof packs, "%s/history/sha1.git/objects/pack", cache);
     CHECK(!holds_a_temporary_pack(packs));
-    const char *forget[] = {NAULA_CMAKE, "-E", "remove_directory", cache, NULL};
-    naula_run_result result;
-    if (run_in(NULL, forget, NULL, &result)) {
-        naula_run_result_release(&result);
-    }
+    remove_folder(cache);
     here.environment[0] = "NAULA_FETCH_TIME_LIMIT_MS=1";
     expect_exit(naula("siblings", "--repo", app, NULL), 1, "a fetch past its time limit");
     expect_output("fetch-too-slow", 1, "the time limit");
@@ -1119,11 +1115,7 @@ static void siblings_stops_a_fetch_past_its_byte_limit(void) {
 
 /** A fresh history cache, holding the temporary pack `name` another run's fetch is writing unless that is NULL. */
 static void prepare_cache(const char *cache, const char *packs, const char *name) {
-    const char *forget[] = {NAULA_CMAKE, "-E", "remove_directory", cache, NULL};
-    naula_run_result result;
-    if (run_in(NULL, forget, NULL, &result)) {
-        naula_run_result_release(&result);
-    }
+    remove_folder(cache);
     char scratch[1200];
     snprintf(scratch, sizeof scratch, "%s/history/sha1.git", cache);
     git(NULL, "init", "--quiet", "--bare", scratch, NULL);
@@ -1230,11 +1222,7 @@ static void siblings_waits_for_another_runs_lock_on_the_history_cache(void) {
 static void prepare_fetch(const char *app, const char *cache, const char *packs) {
     char siblings[1100];
     snprintf(siblings, sizeof siblings, "%s/siblings", app);
-    const char *forget[] = {NAULA_CMAKE, "-E", "remove_directory", siblings, NULL};
-    naula_run_result result;
-    if (run_in(NULL, forget, NULL, &result)) {
-        naula_run_result_release(&result);
-    }
+    remove_folder(siblings);
     prepare_cache(cache, packs, NULL);
 }
 
@@ -1789,21 +1777,15 @@ static int stop_between_move_and_bank(const char *root, const char *from, const 
         char bank[1500];
         char text[16];
         snprintf(text, sizeof text, "%lu", stop);
-        const char *remove[] = {NAULA_CMAKE, "-E", "remove_directory", root, NULL};
-        const char *clear[] = {NAULA_CMAKE, "-E", "remove_directory", banks, NULL};
-        naula_run_result result;
-        if (run_in(NULL, remove, NULL, &result)) {
-            naula_run_result_release(&result);
-        }
-        if (run_in(NULL, clear, NULL, &result)) {
-            naula_run_result_release(&result);
-        }
+        remove_folder(root);
+        remove_folder(banks);
         make_folder(from);
         git(from, "init", "--quiet", "-b", "main", NULL);
         naula_memory_bank_key(from, key, sizeof key);
         snprintf(bank, sizeof bank, "%s/%s", banks, key);
         make_folder(bank);
         const char *arguments[] = {NAULA_STOPPED_MOVE, root, from, to, banks, text, NULL};
+        naula_run_result result;
         if (!run_in(NULL, arguments, NULL, &result)) {
             return 0;
         }
@@ -2080,11 +2062,7 @@ static void sync_takes_the_lock_before_cloning(void) {
     root_commit(tool, tool_root);
     checkout_of(tool_root, checkout, NULL);
     snprintf(path, sizeof path, "%s/%s", root, checkout);
-    const char *remove[] = {NAULA_CMAKE, "-E", "remove_directory", path, NULL};
-    naula_run_result result;
-    if (run_in(NULL, remove, NULL, &result)) {
-        naula_run_result_release(&result);
-    }
+    remove_folder(path);
     char lock[1100];
     char holder[32];
     snprintf(lock, sizeof lock, "%s/.naula-journal/lock", root);
@@ -2413,14 +2391,6 @@ static void sync_fails_for_a_missing_repo_its_account_does_not_confirm_gone(void
 }
 
 static void make_alpha_placed_by_transfer(char *root);
-
-static void remove_folder(const char *path) {
-    const char *remove[] = {NAULA_CMAKE, "-E", "remove_directory", path, NULL};
-    naula_run_result result;
-    if (run_in(NULL, remove, NULL, &result)) {
-        naula_run_result_release(&result);
-    }
-}
 
 /** The tool's checkout replaced by a plain clone made before naula: no naula remote, no naula-at, no home hints. */
 static void place_a_pre_naula_checkout_of_the_tool(const char *root) {

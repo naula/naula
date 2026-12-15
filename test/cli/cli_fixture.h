@@ -77,6 +77,7 @@ void init_root(char *root);
 void expect_path(const char *root, const char *relative, int wanted_link, const char *label);
 void expect_absent(const char *root, const char *relative, const char *label);
 void checkout_of(const char *hex, char *relative, const char *org);
+void remove_folder(const char *path);
 void make_folder(const char *path);
 void bare_clone(const char *from, const char *to);
 void forge_url(const char *folder, char *url);

@@ -127,15 +127,8 @@ int is_link(const char *path) {
 void start_case(void) {
     memset(&here, 0, sizeof here);
     snprintf(here.folder, sizeof here.folder, "%s/c%zu", NAULA_TEST_SCRATCH, case_number);
-    const char *remove[] = {NAULA_CMAKE, "-E", "remove_directory", here.folder, NULL};
-    const char *make[] = {NAULA_CMAKE, "-E", "make_directory", here.folder, NULL};
-    naula_run_result result;
-    if (run_in(NULL, remove, NULL, &result)) {
-        naula_run_result_release(&result);
-    }
-    if (run_in(NULL, make, NULL, &result)) {
-        naula_run_result_release(&result);
-    }
+    remove_folder(here.folder);
+    make_folder(here.folder);
 }
 
 /** A repo at `<case>/<folder>` on branch main, committed once with every file `files` names, NULL-terminated pairs. */
@@ -421,6 +414,14 @@ void expect_absent(const char *root, const char *relative, const char *label) {
 
 void checkout_of(const char *hex, char *relative, const char *org) {
     snprintf(relative, 128, "%s%srepos/%.12s", org == NULL ? "" : org, org == NULL ? "" : "/", hex);
+}
+
+void remove_folder(const char *path) {
+    const char *remove[] = {NAULA_CMAKE, "-E", "remove_directory", path, NULL};
+    naula_run_result result;
+    if (run_in(NULL, remove, NULL, &result)) {
+        naula_run_result_release(&result);
+    }
 }
 
 void make_folder(const char *path) {
