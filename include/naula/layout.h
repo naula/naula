@@ -39,7 +39,8 @@ extern "C" {
  * give it no place and are reported `homes-in-two-orgs` (spec 8.3). `current_path` is where its checkout is now,
  * NULL when it is not cloned; a held repo whose checkout is outside the root is left alone and reported
  * `path-outside-root`. `clean_and_pushed` says
- * every commit of the checkout is on a home and nothing is uncommitted; only then may an archived clone be removed.
+ * every commit of the checkout, stashed, detached and tagged ones too, is on a home and nothing in it is uncommitted or
+ * ignored; only then may an archived clone be removed.
  * `member_of` is the `org.memberOf` of its repo.json, NULL when it states none: it confirms the accounts of `homes`,
  * and no other, for the org the referenced repo declares. First shape ends at `current_path`; a struct without
  * `adopted` is read as adopted, and one without `member_of` confirms nothing.

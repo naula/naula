@@ -6147,6 +6147,72 @@ static void sync_never_gives_a_hand_made_clone_of_an_archived_repo_to_a_live_for
     expect_archived_checkout_kept("alpha", "git@forge.example:alpha/tool.git");
 }
 
+typedef enum unpushed_work { WORK_NONE, WORK_STASHED, WORK_DETACHED, WORK_TAGGED, WORK_IGNORED } unpushed_work;
+
+/** Leaves in the checkout at `path` work that no branch holds and `git status` alone does not show. */
+static void leave_work(const char *path, unpushed_work work) {
+    char file[1300];
+    if (work == WORK_STASHED) {
+        snprintf(file, sizeof file, "%s/repo.json", path);
+        write_text(file, "{}\n");
+        git(path, "stash", "--quiet", NULL);
+    } else if (work == WORK_DETACHED) {
+        git(path, "checkout", "--quiet", "--detach", NULL);
+        git(path, "commit", "--quiet", "--allow-empty", "-m", "detached work", NULL);
+    } else if (work == WORK_TAGGED) {
+        git(path, "checkout", "--quiet", "--detach", NULL);
+        git(path, "commit", "--quiet", "--allow-empty", "-m", "tagged work", NULL);
+        git(path, "tag", "kept", NULL);
+        git(path, "checkout", "--quiet", "main", NULL);
+    } else if (work == WORK_IGNORED) {
+        snprintf(file, sizeof file, "%s/.git/info/exclude", path);
+        write_text(file, "secrets.env\n");
+        snprintf(file, sizeof file, "%s/secrets.env", path);
+        write_text(file, "a key only this folder holds\n");
+    }
+}
+
+static void expect_archived_checkout(unpushed_work work, int kept) {
+    start_case();
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    char root[1024];
+    char tool[65];
+    char relative[128];
+    char path[1200];
+    make_orgs(alpha, beta_app, gamma);
+    init_root(root);
+    path_in(path, "alpha-tool");
+    root_commit(path, tool);
+    checkout_of(tool, relative, NULL);
+    snprintf(path, sizeof path, "%s/%s", root, relative);
+    leave_work(path, work);
+    served(102)->archived = 1;
+    naula("sync", "--root", root, NULL);
+    CHECK(exists(path) == kept);
+}
+
+static void sync_removes_an_archived_checkout_a_clone_would_bring_back(void) {
+    expect_archived_checkout(WORK_NONE, 0);
+}
+
+static void sync_keeps_an_archived_checkout_holding_a_stash(void) {
+    expect_archived_checkout(WORK_STASHED, 1);
+}
+
+static void sync_keeps_an_archived_checkout_holding_a_detached_commit(void) {
+    expect_archived_checkout(WORK_DETACHED, 1);
+}
+
+static void sync_keeps_an_archived_checkout_holding_a_commit_only_a_tag_names(void) {
+    expect_archived_checkout(WORK_TAGGED, 1);
+}
+
+static void sync_keeps_an_archived_checkout_holding_an_ignored_file(void) {
+    expect_archived_checkout(WORK_IGNORED, 1);
+}
+
 /** alpha's tool moves to another repo number of alpha: the old one is archived, and the clean checkout moves with it. */
 static void sync_gives_a_clean_checkout_of_an_archived_repo_to_the_repo_it_moved_to(void) {
     start_case();
@@ -9434,6 +9500,16 @@ static const test_entry tests[] = {
      init_never_asks_a_shallow_repo_for_the_commits_it_lacks},
     {"sync_reads_the_whole_history_where_the_commits_alone_are_too_slow",
      sync_reads_the_whole_history_where_the_commits_alone_are_too_slow},
+    {"sync_removes_an_archived_checkout_a_clone_would_bring_back",
+     sync_removes_an_archived_checkout_a_clone_would_bring_back},
+    {"sync_keeps_an_archived_checkout_holding_a_stash",
+     sync_keeps_an_archived_checkout_holding_a_stash},
+    {"sync_keeps_an_archived_checkout_holding_a_detached_commit",
+     sync_keeps_an_archived_checkout_holding_a_detached_commit},
+    {"sync_keeps_an_archived_checkout_holding_a_commit_only_a_tag_names",
+     sync_keeps_an_archived_checkout_holding_a_commit_only_a_tag_names},
+    {"sync_keeps_an_archived_checkout_holding_an_ignored_file",
+     sync_keeps_an_archived_checkout_holding_an_ignored_file},
     {"sync_never_gives_a_hand_made_clone_of_an_archived_repo_to_a_live_fork",
      sync_never_gives_a_hand_made_clone_of_an_archived_repo_to_a_live_fork},
     {"sync_gives_a_clean_checkout_of_an_archived_repo_to_the_repo_it_moved_to",

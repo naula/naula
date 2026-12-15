@@ -980,6 +980,10 @@ naula_status sync_gather_extra(cli_context *context, sync_model *model, const na
     return status;
 }
 
+/**
+ * Adds the checkout at `path`. It is clean and pushed, which lets sync remove an archived repo's, only when the folder
+ * holds nothing a clone would not bring back: no ignored file, stash, detached commit or tag of its own either.
+ */
 static naula_status add_checkout(sync_model *model, const char *path) {
     naula_refusal refusal = cli_fresh_refusal();
     sync_checkout found;
@@ -1005,8 +1009,8 @@ static naula_status add_checkout(sync_model *model, const char *path) {
     if (status != NAULA_OK) {
         return status == NAULA_OUT_OF_MEMORY ? status : NAULA_OK;
     }
-    const char *changes[] = {"status", "--porcelain", NULL};
-    const char *unpushed[] = {"rev-list", "--count", "--branches", "--not", "--remotes", NULL};
+    const char *changes[] = {"status", "--porcelain", "--ignored", NULL};
+    const char *unpushed[] = {"rev-list", "--count", "--all", "--not", "--remotes", NULL};
     naula_run_result result;
     int clean = 0;
     if (cli_git(path, changes, &result, &refusal) == NAULA_OK) {
