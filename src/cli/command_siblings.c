@@ -5,6 +5,7 @@
 
 #include "cli.h"
 #include "naula/memory.h"
+#include "nested.h"
 
 /**
  * One dependency to check out: where, from which url, at which commit, and whether it is already there. `label` names
@@ -21,17 +22,13 @@ typedef struct sibling {
     int kept;
 } sibling;
 
-/**
- * `nested` holds the file of every dependency that names nested ones, as read at its commit: an item made for a nested one
- * points at its entry there.
- */
+/** An item made for a nested dependency points at its entry in a file `nested` holds. */
 typedef struct siblings_run {
     char *repository;
     naula_repo_file file;
     sibling *items;
     size_t count;
-    naula_repo_file **nested;
-    size_t nested_count;
+    nested_files nested;
 } siblings_run;
 
 static size_t depth_of(const char *path) {
@@ -319,17 +316,18 @@ static naula_status locate_item(siblings_run *run, cli_context *context, sibling
     return status;
 }
 
-/** Adds an item for each name in `wanted`, the nested ones of the dependency checked out at `relative`. */
+/** Adds an item for each nested dependency of the one that goes to `relative`. */
 static naula_status add_nested(siblings_run *run, cli_context *context, const naula_dependency *dependency,
                                const char *relative, naula_refusal *refusal) {
     size_t count = 0;
     char *const *names = naula_dependency_nested(dependency, &count);
-    for (size_t index = 0; index < count; index++) {
+    char *checkout = cli_join(run->repository, relative);
+    naula_status status = checkout == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+    for (size_t index = 0; status == NAULA_OK && index < count; index++) {
         const naula_dependency *found = NULL;
         char *place = NULL;
         sibling *item = NULL;
-        naula_status status = cli_nested_find(context, dependency, names[index], &run->nested, &run->nested_count, &found,
-                                              &place, refusal);
+        status = nested_find(context, &run->nested, dependency, checkout, names[index], &found, &place, refusal);
         if (status == NAULA_OK) {
             status = start_item(run, found, &item);
         }
@@ -337,11 +335,9 @@ static naula_status add_nested(siblings_run *run, cli_context *context, const na
             status = place_item(item, cli_join(relative, place));
         }
         naula_memory_release(place);
-        if (status != NAULA_OK) {
-            return status;
-        }
     }
-    return NAULA_OK;
+    naula_memory_release(checkout);
+    return status;
 }
 
 /** A dependency with no `path` is located first, since only its file at the pinned commit says where it goes. */
@@ -389,7 +385,7 @@ static void release_run(siblings_run *run) {
         naula_memory_release(run->items[index].url);
     }
     naula_memory_release(run->items);
-    cli_nested_release(run->nested, run->nested_count);
+    nested_files_release(&run->nested);
     naula_repo_file_release(&run->file);
     naula_memory_release(run->repository);
 }

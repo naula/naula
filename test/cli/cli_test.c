@@ -870,6 +870,145 @@ static void a_nested_name_the_dependency_does_not_list_is_refused(void) {
     expect_output("nested-unknown", 1, "the check names it");
 }
 
+/** The file `lib` serves, and the app pins, with `entries` as its dependencies beside `core` and `kit`, both of alpha. */
+static void make_app_over(const char *format, const char *nested, char *app) {
+    char path[1024];
+    char ids[3][65];
+    char heads[3][65];
+    char first[65];
+    static char entries[TEXT_SIZE];
+    static char file[TEXT_SIZE * 2];
+    static const char *const names[] = {"core", "kit"};
+    for (size_t index = 0; index < 2; index++) {
+        app_file(file, names[index], "alpha", NULL);
+        const char *files[] = {"repo.json", file, NULL};
+        make_repo(names[index], files);
+        path_in(path, names[index]);
+        revision(path, "HEAD", first);
+        commit_file(names[index], "second.txt", "second\n");
+        serve(410 + (unsigned)index, "alpha", names[index], names[index], NULL);
+        root_commit(path, ids[index]);
+        revision(path, "HEAD", heads[index]);
+    }
+    path_in(path, "core");
+    revision(path, "HEAD~1", first);
+    snprintf(entries, sizeof entries, format, ids[1], heads[1], ids[0], first, ids[0], heads[0]);
+    snprintf(file, sizeof file,
+             "{\"format\":3,\"name\":\"lib\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"}],\"dependencies\":[%s]}\n",
+             entries);
+    const char *lib_files[] = {"repo.json", file, NULL};
+    make_repo("lib", lib_files);
+    path_in(path, "lib");
+    serve(413, "alpha", "lib", "lib", NULL);
+    root_commit(path, ids[2]);
+    revision(path, "HEAD", heads[2]);
+    snprintf(entries, sizeof entries,
+             ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[\"forge:413\"],\"commit\":\"%s\",\"nested\":%s}]", ids[2], heads[2],
+             nested);
+    app_file(file, "app", "gamma", entries);
+    const char *files[] = {"repo.json", file, NULL};
+    make_repo("app", files);
+    path_in(app, "app");
+}
+
+#define CORE_FIRST_AT(path) "{\"id\":\"git:%s\",\"at\":[\"forge:410\"],\"commit\":\"%s\",\"path\":\"" path "\"}"
+#define CORE_AT(path) CORE_FIRST_AT(path)
+#define KIT_WITHOUT_PATH "{\"id\":\"git:%s\",\"at\":[\"forge:411\"],\"commit\":\"%s\"}"
+
+static void a_nested_name_never_means_a_copied_entry_or_one_of_two(void) {
+    start_case();
+    char app[1024];
+    char head[65];
+    char core[1024];
+    make_app_over(KIT_WITHOUT_PATH "," CORE_FIRST_AT("siblings/tool/siblings/core") "," CORE_AT("siblings/core"),
+                  "[\"core\"]", app);
+    path_in(core, "core");
+    revision(core, "HEAD", head);
+    expect_exit(naula("siblings", "--repo", app, NULL), 0, "a copied entry of the same name");
+    expect_sibling_at(app, "siblings/lib/siblings/core", head);
+    start_case();
+    make_app_over(KIT_WITHOUT_PATH "," CORE_FIRST_AT("vendor/core") "," CORE_AT("siblings/core"),
+                  "[\"core\"]", app);
+    expect_exit(naula("siblings", "--repo", app, NULL), 1, "two entries of one name");
+    expect_output("nested-ambiguous", 1, "two entries of one name");
+    expect_exit(naula("check", "--repo", app, NULL), 1, "a check of two entries of one name");
+}
+
+static void nested_dependencies_on_disk_need_no_home(void) {
+    start_case();
+    char app[1024];
+    make_app_over(KIT_WITHOUT_PATH "," CORE_FIRST_AT("siblings/old") "," CORE_AT("siblings/core"),
+                  "[\"core\",\"kit\"]", app);
+    expect_exit(naula("siblings", "--repo", app, NULL), 0, "the first run");
+    expect_exit(naula("siblings", "--repo", app, "--offline", NULL), 0, "a run offline over what is there");
+    served(413)->timed_out = 1;
+    served(411)->timed_out = 1;
+    expect_exit(naula("siblings", "--repo", app, NULL), 0, "a run while the homes are down");
+}
+
+static void a_home_that_is_down_is_no_error_of_a_nested_name(void) {
+    start_case();
+    char app[1024];
+    make_app_over(KIT_WITHOUT_PATH "," CORE_FIRST_AT("siblings/old") "," CORE_AT("siblings/core"),
+                  "[\"core\"]", app);
+    expect_exit(naula("check", "--repo", app, NULL), 0, "a check while the home answers");
+    served(413)->timed_out = 1;
+    expect_exit(naula("check", "--repo", app, NULL), 0, "a check while the home is down");
+    expect_output("dependency-unverifiable", 1, "the outage is named");
+}
+
+static void an_entry_that_cannot_be_read_blocks_no_other_name(void) {
+    start_case();
+    char app[1024];
+    make_app_over(KIT_WITHOUT_PATH "," CORE_FIRST_AT("siblings/old") "," CORE_AT("siblings/core"),
+                  "[\"core\"]", app);
+    served(411)->gone = 1;
+    expect_exit(naula("siblings", "--repo", app, NULL), 0, "an unreadable entry beside the one named");
+    expect_exit(naula("check", "--repo", app, NULL), 0, "a check of the same");
+}
+
+/** A host whose file API answers another file than the commit it serves holds. */
+static void nested_is_read_from_the_commit_and_never_from_the_hosts_word(void) {
+    start_case();
+    char app[1024];
+    char head[65];
+    char core[1024];
+    char variable[1200];
+    char forged[1024];
+    make_app_over(KIT_WITHOUT_PATH "," CORE_FIRST_AT("siblings/old") "," CORE_AT("siblings/core"),
+                  "[\"core\"]", app);
+    path_in(core, "core");
+    revision(core, "HEAD", head);
+    path_in(forged, "forged.json");
+    write_text(forged, "{\"format\":3,\"name\":\"lib\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"}]}\n");
+    snprintf(variable, sizeof variable, "NAULA_TEST_FORGED_FILE=413=%s", forged);
+    here.environment[0] = variable;
+    expect_exit(naula("siblings", "--repo", app, NULL), 0, "a host that lies about the file");
+    expect_sibling_at(app, "siblings/lib/siblings/core", head);
+}
+
+static void nested_beside_a_url_is_refused_by_check_too(void) {
+    start_case();
+    char app[1024];
+    char file[TEXT_SIZE];
+    app_file(file, "app", "gamma",
+             ",\"dependencies\":[{\"url\":\"https://host.invalid/a.git\",\"commit\":\"1111111111111111111111111111111111111111\","
+             "\"path\":\"siblings/a\",\"nested\":[\"b\"]}]");
+    const char *files[] = {"repo.json", file, NULL};
+    make_repo("app", files);
+    path_in(app, "app");
+    expect_exit(naula("check", "--repo", app, NULL), 1, "nested beside a url");
+    expect_output("nested-unread", 1, "nested beside a url");
+}
+
+static void a_copied_entry_deeper_down_is_named_whole(void) {
+    start_case();
+    char app[1024];
+    make_app_with_lib(401, ",\"path\":\"siblings/a/siblings/library/siblings/lib\"", app);
+    naula("check", "--repo", app, NULL);
+    expect_output("library/lib", 1, "every folder below the outer one");
+}
+
 static void a_copied_entry_is_warned_of(void) {
     start_case();
     char app[1024];
@@ -9643,6 +9782,14 @@ static const test_entry tests[] = {
      siblings_places_what_nested_names_at_the_dependencys_own_commits},
     {"a_nested_name_the_dependency_does_not_list_is_refused", a_nested_name_the_dependency_does_not_list_is_refused},
     {"a_copied_entry_is_warned_of", a_copied_entry_is_warned_of},
+    {"a_nested_name_never_means_a_copied_entry_or_one_of_two", a_nested_name_never_means_a_copied_entry_or_one_of_two},
+    {"nested_dependencies_on_disk_need_no_home", nested_dependencies_on_disk_need_no_home},
+    {"a_home_that_is_down_is_no_error_of_a_nested_name", a_home_that_is_down_is_no_error_of_a_nested_name},
+    {"an_entry_that_cannot_be_read_blocks_no_other_name", an_entry_that_cannot_be_read_blocks_no_other_name},
+    {"nested_is_read_from_the_commit_and_never_from_the_hosts_word",
+     nested_is_read_from_the_commit_and_never_from_the_hosts_word},
+    {"nested_beside_a_url_is_refused_by_check_too", nested_beside_a_url_is_refused_by_check_too},
+    {"a_copied_entry_deeper_down_is_named_whole", a_copied_entry_deeper_down_is_named_whole},
     {"a_copy_never_rewrites_the_true_repos_file", a_copy_never_rewrites_the_true_repos_file},
     {"sync_is_a_no_op_on_a_laid_out_root", sync_is_a_no_op_on_a_laid_out_root},
     {"hold_adds_an_org_and_lays_it_out", hold_adds_an_org_and_lays_it_out},

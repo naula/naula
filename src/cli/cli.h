@@ -219,18 +219,6 @@ void cli_context_close(cli_context *context);
 
 const char *cli_identity_cache(const cli_context *context);
 
-/**
- * The entry `name`, as a `nested` list writes it, stands for: the dependency of that folder which `dependency`'s own
- * repo.json lists at its pinned commit, and for each further segment one that one lists. `*place` is where it is checked
- * out below `dependency`, released with naula_memory_release. The files read are added to `*files`, which `*found` points
- * into, and released with cli_nested_release. Refused `nested-unknown` for a name not listed and `nested-unread` where a
- * file cannot be read.
- */
-naula_status cli_nested_find(cli_context *context, const naula_dependency *dependency, const char *name,
-                             naula_repo_file ***files, size_t *count, const naula_dependency **found, char **place,
-                             naula_refusal *refusal);
-void cli_nested_release(naula_repo_file **files, size_t count);
-
 /** Prints every acceptance the run asked for and did not get, each with the option that grants it. */
 void cli_print_questions(const cli_context *context);
 

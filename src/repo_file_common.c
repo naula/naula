@@ -597,6 +597,14 @@ static int carries_nested(const naula_dependency *dependency) {
     return dependency->size >= offsetof(naula_dependency, nested_count) + sizeof dependency->nested_count;
 }
 
+/** The list itself goes even when its first name was refused and none is held. */
+static void release_nested(naula_dependency *dependency) {
+    for (size_t index = 0; index < dependency->nested_count; index++) {
+        naula_memory_release(dependency->nested[index]);
+    }
+    naula_memory_release(dependency->nested);
+}
+
 char *const *naula_dependency_nested(const naula_dependency *dependency, size_t *count) {
     *count = carries_nested(dependency) ? dependency->nested_count : 0;
     return *count == 0 ? NULL : dependency->nested;
@@ -620,12 +628,9 @@ void naula_repo_file_release(naula_repo_file *file) {
         if (carries_pinned(&file->dependencies[index])) {
             naula_memory_release(file->dependencies[index].pinned);
         }
-        size_t nested_count = 0;
-        char *const *nested = naula_dependency_nested(&file->dependencies[index], &nested_count);
-        for (size_t each = 0; each < nested_count; each++) {
-            naula_memory_release(nested[each]);
+        if (carries_nested(&file->dependencies[index])) {
+            release_nested(&file->dependencies[index]);
         }
-        naula_memory_release(nested_count == 0 ? NULL : file->dependencies[index].nested);
     }
     naula_memory_release(file->dependencies);
     repo_file_release_org(file->org);

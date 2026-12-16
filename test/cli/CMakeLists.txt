@@ -42,7 +42,11 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         check_warns_on_a_url_dependency check_refuses_an_owner_repo_literal_outside_exempt_places
         siblings_clones_nested_paths a_first_check_never_starts_git_for_each_commit siblings_refuses_a_copy a_copy_never_rewrites_the_true_repos_file
         siblings_places_what_nested_names_at_the_dependencys_own_commits
-        a_nested_name_the_dependency_does_not_list_is_refused a_copied_entry_is_warned_of sync_is_a_no_op_on_a_laid_out_root
+        a_nested_name_the_dependency_does_not_list_is_refused a_copied_entry_is_warned_of
+        a_nested_name_never_means_a_copied_entry_or_one_of_two nested_dependencies_on_disk_need_no_home
+        a_home_that_is_down_is_no_error_of_a_nested_name an_entry_that_cannot_be_read_blocks_no_other_name
+        nested_is_read_from_the_commit_and_never_from_the_hosts_word nested_beside_a_url_is_refused_by_check_too
+        a_copied_entry_deeper_down_is_named_whole sync_is_a_no_op_on_a_laid_out_root
         hold_adds_an_org_and_lays_it_out init_keeps_the_quiet_list_of_a_root_not_yet_made release_removes_an_orgs_links_but_never_a_dirty_clone
         clone_names_the_folder_by_twelve_hex siblings_refuses_a_link_in_its_own_siblings_folder
         siblings_refuses_a_link_a_dependency_tracks siblings_compares_paths_ignoring_case
