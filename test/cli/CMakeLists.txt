@@ -47,7 +47,10 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         nested_dependencies_without_a_path_need_no_home_once_there a_dead_home_of_one_dependency_blocks_no_other
         a_home_that_is_down_is_no_error_of_a_nested_name an_entry_that_cannot_be_read_blocks_no_other_name an_unreadable_entry_before_the_one_named_is_passed_over
         nested_is_read_from_the_commit_and_never_from_the_hosts_word nested_beside_a_url_is_refused_by_check_too
-        a_copied_entry_deeper_down_is_named_whole sync_is_a_no_op_on_a_laid_out_root
+        a_copied_entry_deeper_down_is_named_whole
+        update_moves_every_dependency_to_the_tip_of_its_branch update_never_moves_a_pin_back_or_aside
+        update_leaves_a_pin_its_task_holds update_moves_a_repo_not_on_naula_only_when_named
+        update_turns_copied_entries_into_nested update_names_every_home_in_at sync_is_a_no_op_on_a_laid_out_root
         hold_adds_an_org_and_lays_it_out init_keeps_the_quiet_list_of_a_root_not_yet_made release_removes_an_orgs_links_but_never_a_dirty_clone
         clone_names_the_folder_by_twelve_hex siblings_refuses_a_link_in_its_own_siblings_folder
         siblings_refuses_a_link_a_dependency_tracks siblings_compares_paths_ignoring_case

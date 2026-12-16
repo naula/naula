@@ -170,6 +170,13 @@ void cli_credentials_close(cli_credentials *credentials);
 typedef struct cli_history cli_history;
 
 /**
+ * How many commits `to` holds at `place` that `from` does not, both whole commits; `*holds_from` is 0, and nothing counted,
+ * where `to` does not hold `from`.
+ */
+naula_status cli_history_count(cli_history *history, const naula_place *place, const char *from, const char *to,
+                               int *holds_from, size_t *count, naula_refusal *refusal);
+
+/**
  * The command line's history reader: each home's branches are fetched once in a run, commits only, into a bare repo
  * under `<cache>/history`, and every question is answered there by git.
  */
@@ -335,5 +342,6 @@ int cli_command_repos(int count, char **values);
 int cli_command_org(int count, char **values);
 int cli_command_stamp(int count, char **values);
 int cli_command_status(int count, char **values);
+int cli_command_update(int count, char **values);
 
 #endif

@@ -231,16 +231,6 @@ static check_standard_scope standard_scope(check_run *run, cli_context *context)
     return scope;
 }
 
-/** The line `nested` would hold for the copied entry at `path`: every folder below the dependency it lies in. */
-static char *nested_name_of(const char *path) {
-    static const char siblings[] = "/siblings/";
-    char *name = naula_memory_duplicate_text(strstr(path, siblings) + sizeof siblings - 1);
-    for (char *each = name == NULL ? NULL : strstr(name, siblings); each != NULL; each = strstr(each, siblings)) {
-        memmove(each + 1, each + sizeof siblings - 1, strlen(each + sizeof siblings - 1) + 1);
-    }
-    return name;
-}
-
 /** A copied entry says what the file of the dependency it lies in says already. It is a warning while repos carry them. */
 static void check_copied(check_run *run, size_t index) {
     const naula_dependency *dependency = &run->file.dependencies[index];

@@ -1070,6 +1070,169 @@ static void nested_beside_a_url_is_refused_by_check_too(void) {
     expect_output("nested-unread", 1, "nested beside a url");
 }
 
+static void read_app_file(const char *app, char *text, size_t capacity) {
+    char path[1200];
+    snprintf(path, sizeof path, "%s/repo.json", app);
+    read_text(path, text, capacity);
+}
+
+static void update_moves_every_dependency_to_the_tip_of_its_branch(void) {
+    start_case();
+    char app[1024];
+    char before[TEXT_SIZE];
+    char after[TEXT_SIZE];
+    char lib[1024];
+    char tip[65];
+    char line[160];
+    make_app_with_lib(401, "", app);
+    path_in(lib, "lib");
+    commit_file("lib", "a.txt", "a");
+    commit_file("lib", "b.txt", "b");
+    revision(lib, "HEAD", tip);
+    read_app_file(app, before, sizeof before);
+    expect_exit(naula("update", "--repo", app, "--dry-run", NULL), 0, "a dry run");
+    snprintf(line, sizeof line, "to %.12s, 2 commits", tip);
+    expect_output("update lib ", 1, "the dependency is named");
+    expect_output(line, 1, "how far it moves");
+    read_app_file(app, after, sizeof after);
+    check_text(after, before, "a dry run writes nothing");
+    expect_exit(naula("update", "--repo", app, NULL), 0, "an update");
+    read_app_file(app, after, sizeof after);
+    expect_text(after, tip, 1, "the new commit is written");
+    expect_exit(naula("update", "--repo", app, NULL), 0, "a second update");
+    expect_output("current lib", 1, "nothing is left to move");
+    expect_output("repo.json is as it was", 1, "nothing is written twice");
+}
+
+static void update_never_moves_a_pin_back_or_aside(void) {
+    start_case();
+    char app[1024];
+    char lib[1024];
+    char text[TEXT_SIZE];
+    char pinned[65];
+    make_app_with_lib(401, "", app);
+    path_in(lib, "lib");
+    git(lib, "checkout", "--quiet", "-b", "ahead", NULL);
+    commit_file("lib", "ahead.txt", "ahead");
+    revision(lib, "HEAD", pinned);
+    git(lib, "checkout", "--quiet", "main", NULL);
+    commit_file("lib", "aside.txt", "aside");
+    char old[65];
+    revision(lib, "main~1", old);
+    read_app_file(app, text, sizeof text);
+    char *at = strstr(text, "\"commit\":\"");
+    CHECK(at != NULL);
+    if (at != NULL) {
+        memcpy(at + strlen("\"commit\":\""), pinned, 40);
+    }
+    commit_file("app", "repo.json", text);
+    expect_exit(naula("update", "--repo", app, NULL), 0, "a pin the branch does not hold");
+    expect_output("left lib: its development branch does not hold", 1, "why it is left");
+    read_app_file(app, text, sizeof text);
+    expect_text(text, pinned, 1, "the pin stays");
+}
+
+static void update_leaves_a_pin_its_task_holds(void) {
+    start_case();
+    char app[1024];
+    make_app_with_lib(401, ",\"pinned\":\"S-155\"", app);
+    commit_file("lib", "a.txt", "a");
+    expect_exit(naula("update", "--repo", app, NULL), 0, "a pinned dependency");
+    expect_output("left lib: pinned by S-155", 1, "the task is named");
+    expect_output("repo.json is as it was", 1, "nothing is written");
+}
+
+static void update_moves_a_repo_not_on_naula_only_when_named(void) {
+    start_case();
+    char app[1024];
+    char outside[1024];
+    char root[65];
+    char dependency[512];
+    char file[TEXT_SIZE];
+    const char *outside_files[] = {"code.c", "int a;\n", NULL};
+    make_repo("outside", outside_files);
+    serve(430, "strangers", "outside", "outside", NULL);
+    path_in(outside, "outside");
+    root_commit(outside, root);
+    commit_file("outside", "more.c", "int b;\n");
+    snprintf(dependency, sizeof dependency,
+             ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[\"forge:430\"],\"commit\":\"%s\",\"path\":\"siblings/outside\"}]", root,
+             root);
+    app_file(file, "app", "gamma", dependency);
+    const char *files[] = {"repo.json", file, NULL};
+    make_repo("app", files);
+    path_in(app, "app");
+    expect_exit(naula("update", "--repo", app, NULL), 0, "a repo not on naula");
+    expect_output("left outside: 1 commit behind, and not on naula", 1, "it is listed and left");
+    expect_exit(naula("update", "outside", "--repo", app, NULL), 0, "the same one named");
+    expect_output("update outside ", 1, "it moves when it is named");
+    expect_exit(naula("update", "nothing", "--repo", app, NULL), 1, "a name the repo does not list");
+    expect_output("dependency-unknown", 1, "a name the repo does not list");
+}
+
+static void update_turns_copied_entries_into_nested(void) {
+    start_case();
+    char app[1024];
+    char text[TEXT_SIZE];
+    char core_first[65];
+    char core[1024];
+    char root[65];
+    static char larger[TEXT_SIZE * 2];
+    make_app_with_nested("[\"kit\"]", app, core_first);
+    path_in(core, "core");
+    root_commit(core, root);
+    read_app_file(app, text, sizeof text);
+    char *end = strstr(text, "]}]");
+    CHECK(end != NULL);
+    if (end == NULL) {
+        return;
+    }
+    *end = '\0';
+    snprintf(larger, sizeof larger,
+             "%s]},{\"id\":\"git:%s\",\"at\":[\"forge:410\"],\"commit\":\"%s\",\"path\":\"siblings/lib/siblings/core\"},"
+             "{\"id\":\"git:%s\",\"at\":[\"forge:410\"],\"commit\":\"%s\",\"path\":\"siblings/lib/siblings/stranger\"}]}\n",
+             text, root, core_first, root, core_first);
+    commit_file("app", "repo.json", larger);
+    expect_exit(naula("update", "--repo", app, NULL), 0, "a copied entry");
+    expect_output("nest core in lib", 1, "the copied entry is named");
+    expect_output("left siblings/lib/siblings/stranger: lib does not place it there itself", 1, "another one stays");
+    read_app_file(app, text, sizeof text);
+    expect_text(text, "siblings/lib/siblings/core", 0, "the copied entry is gone");
+    expect_text(text, "siblings/lib/siblings/stranger", 1, "the entry lib does not state is kept");
+    expect_exit(naula("siblings", "--repo", app, NULL), 0, "the checkout of what update wrote");
+    expect_sibling_at(app, "siblings/lib/siblings/core", core_first);
+}
+
+static void update_names_every_home_in_at(void) {
+    start_case();
+    char file[TEXT_SIZE];
+    char app[1024];
+    char root[65];
+    char head[65];
+    char lib[1024];
+    char dependency[512];
+    char text[TEXT_SIZE];
+    homes_file(file, "lib", "alpha", "mirror", NULL);
+    const char *lib_files[] = {"repo.json", file, NULL};
+    make_repo("lib", lib_files);
+    path_in(lib, "lib");
+    root_commit(lib, root);
+    revision(lib, "HEAD", head);
+    serve(501, "alpha", "lib", "lib", NULL);
+    bare_clone("lib", "lib-mirror.git");
+    serve(502, "mirror", "lib", "lib-mirror.git", NULL);
+    snprintf(dependency, sizeof dependency, ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[\"forge:501\"],\"commit\":\"%s\"}]", root,
+             head);
+    app_file(file, "app", "gamma", dependency);
+    const char *files[] = {"repo.json", file, NULL};
+    make_repo("app", files);
+    path_in(app, "app");
+    expect_exit(naula("update", "--repo", app, NULL), 0, "an at that names one of two homes");
+    expect_output("widen lib", 1, "the at grows");
+    read_app_file(app, text, sizeof text);
+    expect_text(text, "forge:502", 1, "the second home is named");
+}
+
 static void a_copied_entry_deeper_down_is_named_whole(void) {
     start_case();
     char app[1024];
@@ -9864,6 +10027,12 @@ static const test_entry tests[] = {
      nested_is_read_from_the_commit_and_never_from_the_hosts_word},
     {"nested_beside_a_url_is_refused_by_check_too", nested_beside_a_url_is_refused_by_check_too},
     {"a_copied_entry_deeper_down_is_named_whole", a_copied_entry_deeper_down_is_named_whole},
+    {"update_moves_every_dependency_to_the_tip_of_its_branch", update_moves_every_dependency_to_the_tip_of_its_branch},
+    {"update_never_moves_a_pin_back_or_aside", update_never_moves_a_pin_back_or_aside},
+    {"update_leaves_a_pin_its_task_holds", update_leaves_a_pin_its_task_holds},
+    {"update_moves_a_repo_not_on_naula_only_when_named", update_moves_a_repo_not_on_naula_only_when_named},
+    {"update_turns_copied_entries_into_nested", update_turns_copied_entries_into_nested},
+    {"update_names_every_home_in_at", update_names_every_home_in_at},
     {"a_copy_never_rewrites_the_true_repos_file", a_copy_never_rewrites_the_true_repos_file},
     {"sync_is_a_no_op_on_a_laid_out_root", sync_is_a_no_op_on_a_laid_out_root},
     {"hold_adds_an_org_and_lays_it_out", hold_adds_an_org_and_lays_it_out},
