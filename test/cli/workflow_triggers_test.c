@@ -142,6 +142,115 @@ static const trigger_case cases[] = {
     {"nothing after a list", "on:\n  push:\n    branches: [development] x\n", DEVELOPMENT, WORKFLOW_UNREADABLE},
 };
 
+#define PUSH_WITH(filter) "on:\n  push:\n    " filter "\n"
+
+static const trigger_case review_cases[] = {
+    {"slash-star-star at the root", PUSH_WITH("branches: ['**/development']"), DEVELOPMENT, WORKFLOW_UNREADABLE},
+    {"slash-star-star below the root", PUSH_WITH("branches: ['**/development']"), "a/development", WORKFLOW_STARTS},
+    {"slash-star-star elsewhere", PUSH_WITH("branches: ['**/development']"), "main", WORKFLOW_STARTS_NOT},
+    {"slash-star-star then star", PUSH_WITH("branches: ['**/*']"), DEVELOPMENT, WORKFLOW_UNREADABLE},
+    {"slash-star-star before a prefix", PUSH_WITH("branches: ['**/naula-update/**']"), UPDATE_BRANCH,
+     WORKFLOW_UNREADABLE},
+    {"slash-star-star inside", PUSH_WITH("branches: ['naula-update/**/*']"), UPDATE_BRANCH, WORKFLOW_UNREADABLE},
+    {"slash-star-star inside deeper", PUSH_WITH("branches: ['naula-update/**/*']"), "naula-update/a/b", WORKFLOW_STARTS},
+    {"slash-star-star ignored", PUSH_WITH("branches-ignore: ['**/development']"), DEVELOPMENT, WORKFLOW_UNREADABLE},
+    {"tab after a comma", "on: [pull_request,\tpush]\n", DEVELOPMENT, WORKFLOW_UNREADABLE},
+    {"tab after the key", "on: \tpush\n", DEVELOPMENT, WORKFLOW_UNREADABLE},
+    {"tab after a dash", "on:\n- \tpush\n", DEVELOPMENT, WORKFLOW_UNREADABLE},
+    {"tab before a colon", "on:\n  push\t:\n", DEVELOPMENT, WORKFLOW_UNREADABLE},
+    {"tab in a branch list", PUSH_WITH("branches: [main,\tdevelopment]"), DEVELOPMENT, WORKFLOW_UNREADABLE},
+    {"tab in an ignore list", PUSH_WITH("branches-ignore: [main,\tdevelopment]"), DEVELOPMENT, WORKFLOW_UNREADABLE},
+    {"lone carriage return", "on: push\r# c\r", DEVELOPMENT, WORKFLOW_UNREADABLE},
+    {"on tilde", "on: ~\n", DEVELOPMENT, WORKFLOW_UNREADABLE},
+    {"on null word", "on: null\n", DEVELOPMENT, WORKFLOW_UNREADABLE},
+    {"branches tilde", PUSH_WITH("branches: ~"), DEVELOPMENT, WORKFLOW_UNREADABLE},
+    {"branches null", PUSH_WITH("branches: null"), DEVELOPMENT, WORKFLOW_UNREADABLE},
+    {"ignore tilde", PUSH_WITH("branches-ignore: ~"), DEVELOPMENT, WORKFLOW_UNREADABLE},
+    {"merge key", "on:\n  <<: *common\n  pull_request:\n", DEVELOPMENT, WORKFLOW_UNREADABLE},
+    {"merge key of a push", "x: &common\n  push:\non:\n  <<: *common\n  pull_request:\n", DEVELOPMENT,
+     WORKFLOW_UNREADABLE},
+    {"list at the key's column of another event", "on:\n  push:\n  schedule:\n  - cron: '0 1 * * *'\n", DEVELOPMENT,
+     WORKFLOW_STARTS},
+    {"list of another event before push", "on:\n  schedule:\n  - cron: '0 1 * * *'\n  push:\n", DEVELOPMENT,
+     WORKFLOW_STARTS},
+    {"list directly under push at its column", "on:\n  push:\n  - x\n", DEVELOPMENT, WORKFLOW_UNREADABLE},
+    {"malformed pattern after a match", PUSH_WITH("branches: [main, 'release/[']"), "main", WORKFLOW_UNREADABLE},
+    {"malformed pattern before", PUSH_WITH("branches: ['release/[', main]"), DEVELOPMENT, WORKFLOW_UNREADABLE},
+    {"quantifier after a star", PUSH_WITH("branches: ['a*?']"), DEVELOPMENT, WORKFLOW_UNREADABLE},
+    {"malformed tag pattern", "on:\n  push:\n    branches: [development]\n    tags: ['[']\n", DEVELOPMENT,
+     WORKFLOW_UNREADABLE},
+    {"malformed path pattern", PUSH_WITH("paths: ['[']"), DEVELOPMENT, WORKFLOW_UNREADABLE},
+    {"value on the next line", "on:\n  pull_request\n", DEVELOPMENT, WORKFLOW_STARTS_NOT},
+    {"push on the next line", "on:\n  push\n", DEVELOPMENT, WORKFLOW_STARTS},
+    {"flow list on the next line", "on:\n  [push, pull_request]\n", DEVELOPMENT, WORKFLOW_STARTS},
+    {"branches list on the next line", "on:\n  push:\n    branches:\n      [main]\n", "main", WORKFLOW_STARTS},
+    {"push tilde", "on:\n  push: ~\n", DEVELOPMENT, WORKFLOW_STARTS},
+    {"push null", "on:\n  push: null\n", DEVELOPMENT, WORKFLOW_STARTS},
+    {"push empty flow mapping", "on:\n  push: {}\n", DEVELOPMENT, WORKFLOW_STARTS},
+    {"push null with children", "on:\n  push: ~\n    branches: [x]\n", DEVELOPMENT, WORKFLOW_UNREADABLE},
+    {"on quoted with a blank before the colon", "'on' : push\n", DEVELOPMENT, WORKFLOW_STARTS},
+    {"number", PUSH_WITH("branches: [1.10]"), "1.1", WORKFLOW_UNREADABLE},
+    {"boolean", PUSH_WITH("branches: [true]"), DEVELOPMENT, WORKFLOW_UNREADABLE},
+    {"quoted number", PUSH_WITH("branches: ['1.10']"), "1.10", WORKFLOW_STARTS},
+    {"truncated in a word", "on:\n  push:\n    bra", DEVELOPMENT, WORKFLOW_UNREADABLE},
+    {"truncated in a list", "on:\n  push:\n    branches: [develo", DEVELOPMENT, WORKFLOW_UNREADABLE},
+    {"truncated in a quote", "on:\n  push:\n    branches:\n      - 'dev", DEVELOPMENT, WORKFLOW_UNREADABLE},
+    {"truncated after the key", "on:", DEVELOPMENT, WORKFLOW_UNREADABLE},
+    {"truncated in the key", "o", DEVELOPMENT, WORKFLOW_UNREADABLE},
+};
+
+static char generated[1 << 16];
+
+static workflow_start run_generated(const char *branch) {
+    return workflow_starts_on_push((const uint8_t *)generated, strlen(generated), branch);
+}
+
+static void repeat_into(size_t *length, const char *piece, size_t times) {
+    for (size_t count = 0; count < times; count++) {
+        *length += (size_t)snprintf(generated + *length, sizeof generated - *length, "%s", piece);
+    }
+}
+
+static void run_pathological_cases(void) {
+    size_t length = (size_t)snprintf(generated, sizeof generated, "on:\n  push:\n    branches: ['");
+    repeat_into(&length, "[a-z]?", 30);
+    snprintf(generated + length, sizeof generated - length, "#']\n");
+    CHECK(run_generated(DEVELOPMENT) == WORKFLOW_STARTS_NOT);
+
+    length = (size_t)snprintf(generated, sizeof generated, "on:\n  push:\n    branches: ['");
+    repeat_into(&length, "*a", 8);
+    snprintf(generated + length, sizeof generated - length, "b']\n");
+    CHECK(run_generated("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa") == WORKFLOW_STARTS_NOT);
+
+    length = (size_t)snprintf(generated, sizeof generated, "on:\n  push:\n    branches: ['");
+    repeat_into(&length, "z?", 10000);
+    snprintf(generated + length, sizeof generated - length, "']\n");
+    CHECK(run_generated(DEVELOPMENT) == WORKFLOW_UNREADABLE);
+}
+
+static void run_limit_cases(void) {
+    size_t length = (size_t)snprintf(generated, sizeof generated, "on:\n  push:\n    branches: ['");
+    repeat_into(&length, "a", 256);
+    snprintf(generated + length, sizeof generated - length, "']\n");
+    CHECK(run_generated(DEVELOPMENT) == WORKFLOW_STARTS_NOT);
+    length = (size_t)snprintf(generated, sizeof generated, "on:\n  push:\n    branches: ['");
+    repeat_into(&length, "a", 257);
+    snprintf(generated + length, sizeof generated - length, "']\n");
+    CHECK(run_generated(DEVELOPMENT) == WORKFLOW_UNREADABLE);
+
+    length = (size_t)snprintf(generated, sizeof generated, "on:\n  push:\n    branches:\n");
+    repeat_into(&length, "      - x\n", 128);
+    CHECK(run_generated(DEVELOPMENT) == WORKFLOW_STARTS_NOT);
+    repeat_into(&length, "      - x\n", 1);
+    CHECK(run_generated(DEVELOPMENT) == WORKFLOW_UNREADABLE);
+
+    length = (size_t)snprintf(generated, sizeof generated, "on:\n  push:\n  other:\n");
+    repeat_into(&length, "    a: b\n", 509);
+    CHECK(run_generated(DEVELOPMENT) == WORKFLOW_STARTS);
+    repeat_into(&length, "    a: b\n", 2);
+    CHECK(run_generated(DEVELOPMENT) == WORKFLOW_UNREADABLE);
+}
+
 static void run_nul_case(void) {
     static const uint8_t bytes[] = {'o', 'n', ':', ' ', 'p', 'u', 's', 'h', '\n', 0, 'x'};
     CHECK(workflow_starts_on_push(bytes, sizeof bytes, DEVELOPMENT) == WORKFLOW_UNREADABLE);
@@ -151,6 +260,11 @@ int main(void) {
     for (size_t index = 0; index < sizeof cases / sizeof cases[0]; index++) {
         run_case(&cases[index]);
     }
+    for (size_t index = 0; index < sizeof review_cases / sizeof review_cases[0]; index++) {
+        run_case(&review_cases[index]);
+    }
+    run_pathological_cases();
+    run_limit_cases();
     run_nul_case();
     CHECK(workflow_starts_on_push(NULL, 0, DEVELOPMENT) == WORKFLOW_UNREADABLE);
     CHECK(workflow_starts_on_push((const uint8_t *)"on: push\n", 9, NULL) == WORKFLOW_UNREADABLE);

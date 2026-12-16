@@ -428,3 +428,10 @@ target_link_libraries(workflow_triggers_test PRIVATE naula_cli_testing naula_all
 naula_strict_warnings(workflow_triggers_test)
 add_test(NAME workflow_triggers_test COMMAND workflow_triggers_test)
 set_tests_properties(workflow_triggers_test PROPERTIES TIMEOUT 60)
+
+add_executable(workflow_pattern_test workflow_pattern_test.c)
+target_include_directories(workflow_pattern_test PRIVATE ${PROJECT_SOURCE_DIR}/test)
+target_link_libraries(workflow_pattern_test PRIVATE naula_cli_testing naula_allocator)
+naula_strict_warnings(workflow_pattern_test)
+add_test(NAME workflow_pattern_test COMMAND workflow_pattern_test)
+set_tests_properties(workflow_pattern_test PROPERTIES TIMEOUT 60)
