@@ -17,6 +17,9 @@
 
 static char repository[1024];
 
+/** The files the index left for git itself to say. */
+static size_t unsure;
+
 static void write_in(const char *name, const char *text) {
     char path[1100];
     snprintf(path, sizeof path, "%s/%s", repository, name);
@@ -122,8 +125,10 @@ static void expect_file(commit_index *index, const char *id) {
     CHECK(naula_git_run(repository, arguments, NULL, 0, &known, &refusal) == NAULA_OK);
     uint8_t *bytes = NULL;
     size_t length = 0;
-    CHECK(commit_index_file(index, id, &bytes, &length, &refusal) == NAULA_OK);
-    int same = known.exit_code != 0 ? bytes == NULL
+    int is_known = 0;
+    CHECK(commit_index_file(index, id, &is_known, &bytes, &length, &refusal) == NAULA_OK);
+    unsure += !is_known;
+    int same = !is_known ? 1 : known.exit_code != 0 ? bytes == NULL
                                     : bytes != NULL && length == known.output_length &&
                                           memcmp(bytes, known.output, length) == 0;
     if (!same) {
@@ -151,6 +156,122 @@ static void every_commit_answers_as_git_does(void) {
     CHECK(count == 17);
     naula_run_result_release(&all);
     commit_index_release(index);
+}
+
+static void hash_object(const char *type, const char *bytes, size_t length, char id[65]) {
+    char path[1100];
+    snprintf(path, sizeof path, "%s.object", repository);
+    FILE *file = fopen(path, "wb");
+    CHECK(file != NULL && fwrite(bytes, 1, length, file) == length);
+    if (file != NULL) {
+        fclose(file);
+    }
+    const char *arguments[] = {"git", "hash-object", "-t", type, "-w", "--literally", path, NULL};
+    naula_run_result result;
+    id[0] = '\0';
+    if (run_in(repository, arguments, NULL, &result)) {
+        CHECK(result.exit_code == 0);
+        snprintf(id, 65, "%.40s", result.output);
+        naula_run_result_release(&result);
+    }
+}
+
+static size_t add_entry(char *tree, size_t length, const char *mode_and_name, const char *id) {
+    length += (size_t)sprintf(tree + length, "%s", mode_and_name) + 1;
+    for (size_t byte = 0; byte < 20; byte++) {
+        unsigned value = 0;
+        sscanf(id + byte * 2, "%2x", &value);
+        tree[length++] = (char)value;
+    }
+    return length;
+}
+
+/** Commits a tree git itself would not make on a branch the index reads, as a stranger's repo may hold one. */
+static void commit_tree(const char *tree, size_t length, const char *branch) {
+    char id[65];
+    char commit[512];
+    char reference[128];
+    char parent[65];
+    hash_object("tree", tree, length, id);
+    revision(repository, "main", parent);
+    int size = snprintf(commit, sizeof commit, "tree %s\nparent %s\nauthor A <a@b> 2000000000 +0000\n"
+                                               "committer A <a@b> 2000000000 +0000\n\nmade by hand\n", id, parent);
+    hash_object("commit", commit, (size_t)size, id);
+    snprintf(reference, sizeof reference, "refs/naula/x/%s", branch);
+    git(repository, "update-ref", reference, id, NULL);
+}
+
+static void expect_every_commit(size_t wanted_unsure) {
+    commit_index *index = load("refs/naula/x/");
+    const char *arguments[] = {"rev-list", "--glob=refs/naula/x/*", NULL};
+    naula_run_result all;
+    naula_refusal refusal = cli_fresh_refusal();
+    CHECK(naula_git_run(repository, arguments, NULL, 0, &all, &refusal) == NAULA_OK && all.exit_code == 0);
+    unsure = 0;
+    for (char *id = strtok(all.output, "\r\n"); id != NULL && index != NULL; id = strtok(NULL, "\r\n")) {
+        expect_file(index, id);
+    }
+    if (unsure != wanted_unsure) {
+        fprintf(stderr, "the index left %zu files to git, expected %zu\n", unsure, wanted_unsure);
+        check_failures++;
+    }
+    naula_run_result_release(&all);
+    commit_index_release(index);
+}
+
+/** The message of a tag named as the file reads like git's answer for the true file, holding another. */
+static void a_crafted_tag_never_answers_for_another_commit(void) {
+    start_case();
+    path_in(repository, "poisoned");
+    make_folder(repository);
+    git(repository, "init", "--quiet", NULL);
+    commit_version("{\"true\":1}\n");
+    git(repository, "update-ref", "refs/naula/x/main", "main", NULL);
+    char blob[65];
+    char tag[1024];
+    char id[65];
+    char tree[256];
+    static const char forged[] = "{\"forged\":1}\n";
+    revision(repository, "main:repo.json", blob);
+    int length = snprintf(tag, sizeof tag, "object %s\ntype blob\ntag z\ntagger A <a@b> 1700000000 +0000\n\n%s blob %zu\n%s\n",
+                          blob, blob, sizeof forged - 1, forged);
+    hash_object("tag", tag, (size_t)length, id);
+    commit_tree(tree, add_entry(tree, 0, "100644 repo.json", id), "poison");
+    expect_every_commit(1);
+}
+
+static void a_tree_naming_the_file_twice_answers_as_git_does(void) {
+    start_case();
+    path_in(repository, "twice");
+    make_folder(repository);
+    git(repository, "init", "--quiet", NULL);
+    commit_version("{\"first\":1}\n");
+    char first[65];
+    char second[65];
+    char folder[65];
+    char tree[256];
+    revision(repository, "main:repo.json", first);
+    commit_version("{\"second\":1}\n");
+    revision(repository, "main:repo.json", second);
+    revision(repository, "main^{tree}", folder);
+    git(repository, "update-ref", "refs/naula/x/main", "main", NULL);
+    size_t length = add_entry(tree, 0, "100644 repo.json", first);
+    commit_tree(tree, add_entry(tree, length, "100644 repo.json", second), "twice");
+    length = add_entry(tree, 0, "40000 repo.json", folder);
+    commit_tree(tree, add_entry(tree, length, "100644 repo.json", second), "folder-first");
+    expect_every_commit(1);
+}
+
+/** Settings of the user's that change what `git log` shows, none of which may change an answer. */
+static void no_configuration_changes_an_answer(void) {
+    make_history();
+    const char *settings[][2] = {{"log.follow", "true"},       {"log.diffMerges", "off"},
+                                 {"log.showRoot", "false"},    {"i18n.logOutputEncoding", "UTF-16"},
+                                 {"core.abbrev", "7"},         {"diff.orderFile", "no-such-file"}};
+    for (size_t index = 0; index < sizeof settings / sizeof settings[0]; index++) {
+        git(repository, "config", settings[index][0], settings[index][1], NULL);
+    }
+    expect_every_commit(1);
 }
 
 static void a_commit_of_another_home_is_not_found(void) {
@@ -215,6 +336,9 @@ static void exact_bytes_come_back(void) {
 int main(void) {
     naula_json_use_allocator();
     every_commit_answers_as_git_does();
+    a_crafted_tag_never_answers_for_another_commit();
+    a_tree_naming_the_file_twice_answers_as_git_does();
+    no_configuration_changes_an_answer();
     a_commit_of_another_home_is_not_found();
     no_branch_is_an_empty_index();
     exact_bytes_come_back();

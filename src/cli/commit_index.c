@@ -12,18 +12,21 @@
 #define ID_SIZE 65
 #define NONE SIZE_MAX
 
-/** One content of `repo.json`; `bytes` is NULL until read, and stays so for an object that is no file. */
+/** One content of `repo.json`, by its blob; `bytes` is NULL until read. */
 typedef struct file_version {
     char blob[ID_SIZE];
     uint8_t *bytes;
     size_t length;
 } file_version;
 
+/** What is known of a commit's file: FILE_UNSURE leaves the question to git itself. */
+typedef enum file_state { FILE_UNASKED = 0, FILE_NONE = 1, FILE_KNOWN = 2, FILE_UNSURE = 3 } file_state;
+
 typedef struct indexed_commit {
     char id[ID_SIZE];
     char first_parent[ID_SIZE];
     size_t parent_count;
-    int states_version;
+    file_state state;
     size_t version;
 } indexed_commit;
 
@@ -36,7 +39,6 @@ struct commit_index {
     size_t slot_count;
     file_version *versions;
     size_t version_count;
-    int has_versions;
 };
 
 /** The ids are hashes already, so their first digits spread them. */
@@ -102,7 +104,6 @@ static size_t count_lines(const char *text) {
 /** A line `<commit> <parent>...` of `git rev-list --parents`. */
 static void read_parents(indexed_commit *commit, const char *line) {
     memset(commit, 0, sizeof *commit);
-    commit->version = NONE;
     const char *cursor = line + copy_id(commit->id, line);
     while (*cursor == ' ') {
         char parent[ID_SIZE];
@@ -116,9 +117,15 @@ static void read_parents(indexed_commit *commit, const char *line) {
 static naula_status read_commits(commit_index *index, naula_refusal *refusal) {
     const char *arguments[] = {"rev-list", "--parents", index->references, NULL};
     naula_run_result result;
-    naula_status status = cli_git(index->repository, arguments, &result, refusal);
+    naula_status status =
+        naula_git_run_without_lazy_fetch(index->repository, arguments, NULL, 0, NULL, &result, refusal);
     if (status != NAULA_OK) {
         return status;
+    }
+    if (result.exit_code != 0) {
+        cli_git_refusal(arguments, &result, refusal);
+        naula_run_result_release(&result);
+        return NAULA_REFUSED;
     }
     index->commits = naula_memory_allocate((count_lines(result.output) + 1) * sizeof *index->commits);
     for (const char *line = result.output; index->commits != NULL && *line != '\0'; line = line_after(line)) {
@@ -161,7 +168,7 @@ int commit_index_find(const commit_index *index, const char *id, naula_commit *c
 }
 
 /** The version of the blob `blob`, added when it is new; NONE when memory ran out. */
-static size_t version_of(commit_index *index, const char *blob) {
+static size_t version_of(commit_index *index, const char *blob, size_t length) {
     for (size_t version = index->version_count; version > 0; version--) {
         if (strcmp(index->versions[version - 1].blob, blob) == 0) {
             return version - 1;
@@ -172,181 +179,184 @@ static size_t version_of(commit_index *index, const char *blob) {
         return NONE;
     }
     index->versions = grown;
-    memset(&grown[index->version_count], 0, sizeof *grown);
-    snprintf(grown[index->version_count].blob, ID_SIZE, "%s", blob);
+    file_version *added = &grown[index->version_count];
+    memset(added, 0, sizeof *added);
+    snprintf(added->blob, ID_SIZE, "%s", blob);
+    added->length = length;
     return index->version_count++;
 }
 
-static int is_no_object(const char *blob) {
-    return blob[strspn(blob, "0")] == '\0';
+/** The commits one question asks of, in its order. */
+typedef struct file_question {
+    char text[NAULA_RUN_INPUT_LIMIT];
+    size_t length;
+    size_t asked[NAULA_RUN_INPUT_LIMIT / 40];
+    size_t count;
+} file_question;
+
+/** Asks of `position` and the commits listed after it, which a walk back through the history comes to next. */
+static void fill_question(const commit_index *index, size_t position, file_question *question) {
+    question->length = 0;
+    question->count = 0;
+    for (; position < index->count; position++) {
+        char line[ID_SIZE + 16];
+        int length = snprintf(line, sizeof line, "%s:repo.json\n", index->commits[position].id);
+        if (index->commits[position].state != FILE_UNASKED) {
+            continue;
+        }
+        if (question->length + (size_t)length > sizeof question->text) {
+            return;
+        }
+        memcpy(question->text + question->length, line, (size_t)length);
+        question->length += (size_t)length;
+        question->asked[question->count++] = position;
+    }
 }
 
 /**
- * A line `:<old mode> <new mode> <old blob> <new blob> <status>\trepo.json`. A merge has one for each parent it differs
- * from, and the new blob is its own in every one.
+ * Takes the answer to one line of the question: `<id> blob <size>`, or the line itself and `missing`. Whatever else a
+ * repo holds under that name, a tag or a folder, stays unsure.
  */
-static naula_status read_change(commit_index *index, indexed_commit *commit, const char *line) {
-    const char *path = strchr(line, '\t');
+static naula_status take_answer(commit_index *index, indexed_commit *commit, const char *line) {
     char blob[ID_SIZE];
-    const char *cursor = line;
-    for (size_t field = 0; field < 3 && cursor != NULL; field++) {
-        cursor = strchr(cursor, ' ');
-        cursor = cursor == NULL ? NULL : cursor + 1;
-    }
-    if (cursor == NULL || path == NULL || strcspn(path + 1, "\r\n") != strlen("repo.json") ||
-        strncmp(path + 1, "repo.json", strlen("repo.json")) != 0) {
+    char expected[ID_SIZE + 32];
+    size_t line_length = strcspn(line, "\r\n");
+    commit->state = FILE_UNSURE;
+    snprintf(expected, sizeof expected, "%s:repo.json missing", commit->id);
+    if (strlen(expected) == line_length && strncmp(line, expected, line_length) == 0) {
+        commit->state = FILE_NONE;
         return NAULA_OK;
     }
-    copy_id(blob, cursor);
-    commit->states_version = 1;
-    commit->version = is_no_object(blob) ? NONE : version_of(index, blob);
-    return commit->version == NONE && !is_no_object(blob) ? NAULA_OUT_OF_MEMORY : NAULA_OK;
-}
-
-/**
- * Finds which version each commit that changed the file holds.
- *
- * @implNote Without `-m` git shows no change for a merge, and without `--full-history` it leaves out whole lines of it; a
- * merge that took the file of its second parent would then be taken to hold its first parent's.
- */
-static naula_status find_changes(commit_index *index, naula_refusal *refusal) {
-    const char *arguments[] = {"-c", "log.showRoot=true", "log", "--full-history", "-m", "--raw", "--no-abbrev",
-                               "--no-renames", "--no-ext-diff", "--no-show-signature", "--no-color", "--format=%H",
-                               index->references, "--", "repo.json", NULL};
-    naula_run_result result;
-    naula_status status = cli_git(index->repository, arguments, &result, refusal);
-    if (status != NAULA_OK) {
-        return status;
+    size_t id_length = copy_id(blob, line);
+    if (strncmp(line + id_length, " blob ", 6) != 0 || !repo_file_is_commit(blob)) {
+        return NAULA_OK;
     }
-    indexed_commit *commit = NULL;
-    for (const char *line = result.output; status == NAULA_OK && *line != '\0'; line = line_after(line)) {
-        if (line[0] == ':' && commit != NULL) {
-            status = read_change(index, commit, line);
-        } else if (line[0] != ':' && line[0] != '\r' && line[0] != '\n') {
-            char id[ID_SIZE];
-            copy_id(id, line);
-            size_t position = position_of(index, id);
-            commit = position == NONE ? NULL : &index->commits[position];
-        }
+    commit->version = version_of(index, blob, (size_t)strtoull(line + id_length + 6, NULL, 10));
+    if (commit->version == NONE) {
+        return NAULA_OUT_OF_MEMORY;
     }
-    naula_run_result_release(&result);
-    return status;
-}
-
-static file_version *version_named(commit_index *index, const char *blob) {
-    for (size_t version = 0; version < index->version_count; version++) {
-        if (strcmp(index->versions[version].blob, blob) == 0) {
-            return &index->versions[version];
-        }
-    }
-    return NULL;
-}
-
-/** Takes the answers of `git cat-file --batch`: `<id> blob <size>`, the bytes and a newline, or one line for no file. */
-static naula_status take_contents(commit_index *index, const naula_run_result *result) {
-    const char *end = result->output + result->output_length;
-    for (const char *cursor = result->output; cursor < end;) {
-        char blob[ID_SIZE];
-        const char *kind = cursor + copy_id(blob, cursor);
-        const char *content = line_after(cursor);
-        int is_file = strncmp(kind, " blob ", 6) == 0;
-        int is_object = is_file || strncmp(kind, " tree ", 6) == 0 || strncmp(kind, " commit ", 8) == 0;
-        size_t length = is_object ? (size_t)strtoull(strchr(kind + 1, ' '), NULL, 10) : 0;
-        if (is_object && (size_t)(end - content) < length + 1) {
-            return NAULA_REFUSED;
-        }
-        file_version *version = is_file ? version_named(index, blob) : NULL;
-        if (version != NULL && version->bytes == NULL) {
-            version->bytes = naula_memory_allocate(length + 1);
-            if (version->bytes == NULL) {
-                return NAULA_OUT_OF_MEMORY;
-            }
-            memcpy(version->bytes, content, length);
-            version->bytes[length] = '\0';
-            version->length = length;
-        }
-        cursor = is_object ? content + length + 1 : content;
-    }
+    commit->state = FILE_KNOWN;
     return NAULA_OK;
 }
 
-/** Reads as many versions from `*next` on as one question holds. */
-static naula_status read_contents(commit_index *index, size_t *next, naula_refusal *refusal) {
-    char question[NAULA_RUN_INPUT_LIMIT];
-    size_t length = 0;
-    for (; *next < index->version_count; ++*next) {
-        size_t size = strlen(index->versions[*next].blob);
-        if (length + size + 1 > sizeof question) {
-            break;
-        }
-        memcpy(question + length, index->versions[*next].blob, size);
-        question[length + size] = '\n';
-        length += size + 1;
-    }
-    const char *arguments[] = {"cat-file", "--batch", NULL};
+static naula_status ask_files(commit_index *index, size_t position, naula_refusal *refusal) {
+    const char *arguments[] = {"cat-file", "--batch-check", NULL};
+    file_question question;
+    fill_question(index, position, &question);
     naula_run_result result;
-    naula_status status = naula_git_run(index->repository, arguments, question, length, &result, refusal);
+    naula_status status = naula_git_run_without_lazy_fetch(index->repository, arguments, question.text, question.length,
+                                                           NULL, &result, refusal);
     if (status != NAULA_OK) {
         return status;
     }
-    status = result.exit_code == 0 ? take_contents(index, &result) : NAULA_REFUSED;
-    if (status == NAULA_REFUSED) {
-        naula_refuse(refusal, "git-failed", "run naula again", "git cat-file could not read the versions of repo.json: %.300s",
-                     result.error);
+    int is_whole = result.exit_code == 0 && count_lines(result.output) == question.count;
+    const char *line = result.output;
+    for (size_t each = 0; status == NAULA_OK && each < question.count; each++) {
+        indexed_commit *commit = &index->commits[question.asked[each]];
+        if (is_whole) {
+            status = take_answer(index, commit, line);
+            line = line_after(line);
+        } else {
+            commit->state = FILE_UNSURE;
+        }
     }
     naula_run_result_release(&result);
     return status;
 }
 
-static naula_status read_versions(commit_index *index, naula_refusal *refusal) {
-    if (index->has_versions) {
+/**
+ * Takes the content of `version` from `*cursor` on, where git must say exactly the blob and size it said before.
+ *
+ * @implNote What follows a header is bytes a stranger wrote, which may look like a header themselves: an answer is never
+ * searched for, only taken where the one before it ends.
+ */
+static naula_status take_content(file_version *version, const char **cursor, const char *end, int *taken) {
+    char header[ID_SIZE + 32];
+    int length = snprintf(header, sizeof header, "%s blob %zu\n", version->blob, version->length);
+    size_t left = (size_t)(end - *cursor);
+    *taken = left > (size_t)length && left - (size_t)length > version->length &&
+             memcmp(*cursor, header, (size_t)length) == 0 && (*cursor)[(size_t)length + version->length] == '\n';
+    if (!*taken) {
         return NAULA_OK;
     }
-    naula_status status = find_changes(index, refusal);
-    for (size_t next = 0; status == NAULA_OK && next < index->version_count;) {
-        status = read_contents(index, &next, refusal);
+    version->bytes = naula_memory_allocate(version->length + 1);
+    if (version->bytes == NULL) {
+        return NAULA_OUT_OF_MEMORY;
     }
-    index->has_versions = status == NAULA_OK;
+    memcpy(version->bytes, *cursor + length, version->length);
+    version->bytes[version->length] = '\0';
+    *cursor += (size_t)length + version->length + 1;
+    return NAULA_OK;
+}
+
+#define CONTENT_BYTES_ASKED (1024u * 1024u)
+
+/** Reads `first` and as many of the versions after it as one question and CONTENT_BYTES_ASKED hold. */
+static naula_status read_contents(commit_index *index, size_t first, naula_refusal *refusal) {
+    char text[NAULA_RUN_INPUT_LIMIT];
+    size_t length = 0;
+    size_t bytes = 0;
+    size_t asked = 0;
+    for (; first + asked < index->version_count; asked++) {
+        const file_version *version = &index->versions[first + asked];
+        size_t size = strlen(version->blob) + 1;
+        int is_too_much = asked > 0 && (version->bytes != NULL || version->length > CONTENT_BYTES_ASKED - bytes);
+        if (is_too_much || length + size > sizeof text) {
+            break;
+        }
+        memcpy(text + length, version->blob, size - 1);
+        text[length + size - 1] = '\n';
+        length += size;
+        bytes = version->length > CONTENT_BYTES_ASKED - bytes ? CONTENT_BYTES_ASKED : bytes + version->length;
+    }
+    const char *arguments[] = {"cat-file", "--batch", NULL};
+    naula_run_result result;
+    naula_status status =
+        naula_git_run_without_lazy_fetch(index->repository, arguments, text, length, NULL, &result, refusal);
+    if (status != NAULA_OK) {
+        return status;
+    }
+    const char *cursor = result.output;
+    int taken = result.exit_code == 0;
+    for (size_t each = 0; status == NAULA_OK && taken && each < asked; each++) {
+        status = take_content(&index->versions[first + each], &cursor, result.output + result.output_length, &taken);
+    }
+    naula_run_result_release(&result);
     return status;
 }
 
-/** Follows first parents to the commit that last changed the file, and leaves its answer on every commit passed. */
-static size_t settle_version(commit_index *index, size_t position) {
-    size_t from = position;
-    while (!index->commits[from].states_version && index->commits[from].parent_count > 0) {
-        size_t parent = position_of(index, index->commits[from].first_parent);
-        if (parent == NONE) {
-            break;
-        }
-        from = parent;
-    }
-    size_t version = index->commits[from].version;
-    while (position != from) {
-        size_t parent = position_of(index, index->commits[position].first_parent);
-        index->commits[position].version = version;
-        index->commits[position].states_version = 1;
-        position = parent;
-    }
-    return version;
-}
-
-naula_status commit_index_file(commit_index *index, const char *id, uint8_t **bytes, size_t *length,
+naula_status commit_index_file(commit_index *index, const char *id, int *known, uint8_t **bytes, size_t *length,
                                naula_refusal *refusal) {
+    *known = 0;
     *bytes = NULL;
     *length = 0;
-    naula_status status = read_versions(index, refusal);
-    size_t position = status == NAULA_OK ? position_of(index, id) : NONE;
-    size_t found = position == NONE ? NONE : settle_version(index, position);
-    if (found == NONE || index->versions[found].bytes == NULL) {
+    size_t position = position_of(index, id);
+    if (position == NONE) {
+        return NAULA_OK;
+    }
+    indexed_commit *commit = &index->commits[position];
+    naula_status status = commit->state == FILE_UNASKED ? ask_files(index, position, refusal) : NAULA_OK;
+    if (status == NAULA_OK && commit->state == FILE_KNOWN && index->versions[commit->version].bytes == NULL) {
+        status = read_contents(index, commit->version, refusal);
+    }
+    if (status != NAULA_OK) {
         return status;
     }
-    const file_version *version = &index->versions[found];
+    if (commit->state != FILE_KNOWN) {
+        *known = commit->state == FILE_NONE;
+        return NAULA_OK;
+    }
+    const file_version *version = &index->versions[commit->version];
+    if (version->bytes == NULL) {
+        return NAULA_OK;
+    }
     *bytes = naula_memory_allocate(version->length + 1);
     if (*bytes == NULL) {
         return NAULA_OUT_OF_MEMORY;
     }
     memcpy(*bytes, version->bytes, version->length + 1);
     *length = version->length;
+    *known = 1;
     return NAULA_OK;
 }
 
