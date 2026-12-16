@@ -421,3 +421,10 @@ target_compile_definitions(check_working_branch_test PRIVATE NAULA_TEST_SCRATCH=
 naula_strict_warnings(check_working_branch_test)
 add_test(NAME check_working_branch_test COMMAND check_working_branch_test)
 set_tests_properties(check_working_branch_test PROPERTIES TIMEOUT 120 ENVIRONMENT "${NAULA_CLI_ENVIRONMENT}")
+
+add_executable(workflow_triggers_test workflow_triggers_test.c)
+target_include_directories(workflow_triggers_test PRIVATE ${PROJECT_SOURCE_DIR}/test)
+target_link_libraries(workflow_triggers_test PRIVATE naula_cli_testing naula_allocator)
+naula_strict_warnings(workflow_triggers_test)
+add_test(NAME workflow_triggers_test COMMAND workflow_triggers_test)
+set_tests_properties(workflow_triggers_test PROPERTIES TIMEOUT 60)
