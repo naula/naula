@@ -9,6 +9,7 @@
 #include "naula/git.h"
 #include "naula/home.h"
 #include "naula/memory.h"
+#include "nested.h"
 
 #define ACCOUNT_LIMIT 64
 
@@ -230,10 +231,59 @@ static check_standard_scope standard_scope(check_run *run, cli_context *context)
     return scope;
 }
 
+/** The line `nested` would hold for the copied entry at `path`: every folder below the dependency it lies in. */
+static char *nested_name_of(const char *path) {
+    static const char siblings[] = "/siblings/";
+    char *name = naula_memory_duplicate_text(strstr(path, siblings) + sizeof siblings - 1);
+    for (char *each = name == NULL ? NULL : strstr(name, siblings); each != NULL; each = strstr(each, siblings)) {
+        memmove(each + 1, each + sizeof siblings - 1, strlen(each + sizeof siblings - 1) + 1);
+    }
+    return name;
+}
+
+/** A copied entry says what the file of the dependency it lies in says already. It is a warning while repos carry them. */
+static void check_copied(check_run *run, size_t index) {
+    const naula_dependency *dependency = &run->file.dependencies[index];
+    if (!nested_is_copied(dependency)) {
+        return;
+    }
+    char *name = nested_name_of(dependency->path);
+    run->findings.out_of_memory |= name == NULL;
+    check_add(&run->findings, CHECK_WARNING, "dependency-copied",
+              "take this entry out and name it in \"nested\" of the dependency it lies in",
+              "dependencies[%zu] (%s) at %s copies an entry of the dependency it lies in, whose nested would be [ \"%s\" ]",
+              index, cli_dependency_label(dependency), dependency->path, name == NULL ? "" : name);
+    naula_memory_release(name);
+}
+
+static void check_nested(check_run *run, cli_context *context, nested_files *files, size_t index) {
+    const naula_dependency *dependency = &run->file.dependencies[index];
+    size_t count = 0;
+    char *const *names = naula_dependency_nested(dependency, &count);
+    for (size_t each = 0; each < count; each++) {
+        const naula_dependency *found = NULL;
+        char *place = NULL;
+        naula_refusal refusal = cli_fresh_refusal();
+        naula_status status = nested_find(context, files, dependency, NULL, names[each], &found, &place, &refusal);
+        int is_unheard = status == NAULA_TIMED_OUT || status == NAULA_UNREACHABLE;
+        if (status == NAULA_OUT_OF_MEMORY) {
+            run->findings.out_of_memory = 1;
+        } else if (status != NAULA_OK) {
+            check_add(&run->findings, is_unheard ? CHECK_WARNING : CHECK_ERROR,
+                      is_unheard ? "dependency-unverifiable" : refusal.code, refusal.fix, "dependencies[%zu].nested[%zu]: %s",
+                      index, each, refusal.detail);
+        }
+        naula_memory_release(place);
+    }
+}
+
 static void check_dependencies(check_run *run, cli_context *context, const check_standard_scope *scope) {
     int placing = check_naming_needs_dependencies(&run->naming);
+    nested_files files = {NULL, 0};
     for (size_t index = 0; index < run->file.dependency_count; index++) {
         const naula_dependency *dependency = &run->file.dependencies[index];
+        check_copied(run, index);
+        check_nested(run, context, &files, index);
         if (dependency->reference.id == NULL) {
             check_url_dependency_standard(scope, dependency, index);
             if (placing) {
@@ -262,6 +312,7 @@ static void check_dependencies(check_run *run, cli_context *context, const check
         }
         naula_resolution_release(&resolution);
     }
+    nested_files_release(&files);
 }
 
 /**

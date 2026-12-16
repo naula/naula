@@ -161,6 +161,11 @@ const repo_file_rule REPO_FILE_RULES[] = {
     MEMBER_OF(DEPENDENCY "/properties/commit", "commit"),
     MEMBER_OF(DEPENDENCY "/properties/path", "relativePath"),
     MEMBER_OF(DEPENDENCY "/properties/pinned", "taskId"),
+    MEMBER(DEPENDENCY "/properties/nested"),
+    VALUE(DEPENDENCY "/properties/nested/type", "array"),
+    VALUE(DEPENDENCY "/properties/nested/minItems", "1"),
+    VALUE(DEPENDENCY "/properties/nested/uniqueItems", "true"),
+    REFERENCE(DEPENDENCY "/properties/nested/items", "relativePath"),
     REFERENCE(DEPENDENCY "/allOf/0", "idOrUrl"),
 
     MEMBER("/properties/org"),

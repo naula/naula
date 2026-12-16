@@ -185,6 +185,16 @@ static naula_status forge_find(void *context, const char *host, const char *acco
     return NAULA_OK;
 }
 
+/** The file NAULA_TEST_FORGED_FILE gives as `<number>=<path>`, which that repo's host answers in place of its own. */
+static char *forged_file(uint64_t number) {
+    char *given = cli_environment("NAULA_TEST_FORGED_FILE");
+    char *end = NULL;
+    int is_this = given != NULL && strtoull(given, &end, 10) == number && *end == '=';
+    char *path = is_this ? naula_memory_duplicate_text(end + 1) : NULL;
+    naula_memory_release(given);
+    return path;
+}
+
 static naula_status forge_read_file(void *context, const char *host, uint64_t number, const char *ref,
                                     const char *path, const char *token, uint8_t **bytes, size_t *length,
                                     naula_refusal *refusal) {
@@ -204,6 +214,12 @@ static naula_status forge_read_file(void *context, const char *host, uint64_t nu
     }
     if (flag_of(repo, "contents_forbidden")) {
         return refuse(refusal, NAULA_REFUSED, "forbidden_or_rate_limited", "forbidden");
+    }
+    char *forged = forged_file(number);
+    if (forged != NULL) {
+        status = cli_read_file(forged, bytes, length, refusal);
+        naula_memory_release(forged);
+        return status;
     }
     char *object = cli_format("%s:%s", ref == NULL ? "HEAD" : ref, path);
     if (object == NULL) {

@@ -271,6 +271,14 @@ static void write_registries(container *into, const char *npm, const char *maven
     close_container(&object);
 }
 
+static void write_nested(container *into, const naula_dependency *dependency) {
+    size_t count = 0;
+    char *const *nested = naula_dependency_nested(dependency, &count);
+    if (count > 0) {
+        write_text_list(into, "nested", nested, count);
+    }
+}
+
 static void write_dependencies(container *into, const naula_repo_file *file) {
     if (file->dependency_count == 0) {
         return;
@@ -284,6 +292,7 @@ static void write_dependencies(container *into, const naula_repo_file *file) {
         write_reference_members(&object, &dependency->reference);
         write_text_member(&object, "commit", dependency->commit);
         write_text_member(&object, "path", dependency->path);
+        write_nested(&object, dependency);
         write_text_member(&object, "pinned", naula_dependency_pinned(dependency));
         close_container(&object);
     }
