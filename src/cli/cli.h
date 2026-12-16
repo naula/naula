@@ -133,6 +133,15 @@ void cli_git_refusal(const char *const *arguments, const naula_run_result *resul
  */
 naula_status cli_folder_names(const char *folder, char ***names, size_t *count);
 
+/**
+ * cli_folder_names that says why a folder could not be listed: `*reason` is NULL when it was, else the system's own
+ * text, released with naula_memory_release.
+ */
+naula_status cli_subfolders(const char *folder, char ***names, size_t *count, char **reason);
+
+/** When the file at `path` was last written, in seconds since 1970; NAULA_NOT_FOUND when there is none. */
+naula_status cli_modified_time(const char *path, int64_t *seconds);
+
 /** Waits `milliseconds` before returning. */
 void cli_pause_milliseconds(unsigned milliseconds);
 

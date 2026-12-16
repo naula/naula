@@ -19,6 +19,14 @@
 #include "cli.h"
 #include "disk.h"
 #include "naula/memory.h"
+#include "wide_path.h"
+
+static naula_status system_reason(unsigned long error, char **reason) {
+    char text[300];
+    disk_error_text(error, text, sizeof text);
+    *reason = naula_memory_duplicate_text(text);
+    return *reason == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+}
 
 #if defined(_WIN32)
 static char *narrow(const wchar_t *wide) {
@@ -95,20 +103,38 @@ naula_status cli_folder_bytes(const char *folder, uint64_t *bytes) {
 }
 static char *narrow(const wchar_t *wide);
 
-naula_status cli_folder_names(const char *folder, char ***names, size_t *count) {
+naula_status cli_modified_time(const char *path, int64_t *seconds) {
+    *seconds = 0;
+    wchar_t *wide = NULL;
+    naula_status status = wide_path(path, &wide);
+    WIN32_FILE_ATTRIBUTE_DATA facts = {0};
+    int found = status == NAULA_OK && GetFileAttributesExW(wide, GetFileExInfoStandard, &facts);
+    naula_memory_release(wide);
+    if (!found) {
+        return status == NAULA_OK ? NAULA_NOT_FOUND : status;
+    }
+    uint64_t ticks = ((uint64_t)facts.ftLastWriteTime.dwHighDateTime << 32) | facts.ftLastWriteTime.dwLowDateTime;
+    *seconds = (int64_t)(ticks / 10000000u) - 11644473600;
+    return NAULA_OK;
+}
+
+/** @implNote The `\\?\` form of wide_path reaches folders past MAX_PATH, which a plain path silently finds empty. */
+naula_status cli_subfolders(const char *folder, char ***names, size_t *count, char **reason) {
     *names = NULL;
     *count = 0;
+    *reason = NULL;
     char *pattern = cli_join(folder, "*");
-    wchar_t *wide = pattern == NULL ? NULL : widen(pattern);
+    wchar_t *wide = NULL;
+    naula_status prepared = pattern == NULL ? NAULA_OUT_OF_MEMORY : wide_path(pattern, &wide);
     naula_memory_release(pattern);
-    if (wide == NULL) {
-        return NAULA_OUT_OF_MEMORY;
+    if (prepared != NAULA_OK) {
+        return prepared == NAULA_OUT_OF_MEMORY ? prepared : system_reason(GetLastError(), reason);
     }
     WIN32_FIND_DATAW found;
-    HANDLE search = FindFirstFileW(wide, &found);
+    HANDLE search = FindFirstFileExW(wide, FindExInfoBasic, &found, FindExSearchNameMatch, NULL, 0);
     naula_memory_release(wide);
     if (search == INVALID_HANDLE_VALUE) {
-        return NAULA_OK;
+        return GetLastError() == ERROR_FILE_NOT_FOUND ? NAULA_OK : system_reason(GetLastError(), reason);
     }
     naula_status status = NAULA_OK;
     do {
@@ -132,12 +158,20 @@ naula_status cli_folder_names(const char *folder, char ***names, size_t *count) 
     return status;
 }
 #else
-naula_status cli_folder_names(const char *folder, char ***names, size_t *count) {
+naula_status cli_modified_time(const char *path, int64_t *seconds) {
+    struct stat facts;
+    int found = stat(path, &facts) == 0;
+    *seconds = found ? (int64_t)facts.st_mtime : 0;
+    return found ? NAULA_OK : NAULA_NOT_FOUND;
+}
+
+naula_status cli_subfolders(const char *folder, char ***names, size_t *count, char **reason) {
     *names = NULL;
     *count = 0;
+    *reason = NULL;
     DIR *listing = opendir(folder);
     if (listing == NULL) {
-        return NAULA_OK;
+        return system_reason((unsigned long)errno, reason);
     }
     int descriptor = dirfd(listing);
     naula_status status = NAULA_OK;
@@ -197,6 +231,13 @@ static int is_absolute(const char *path) {
     return path[0] == '/';
 }
 #endif
+
+naula_status cli_folder_names(const char *folder, char ***names, size_t *count) {
+    char *reason = NULL;
+    naula_status status = cli_subfolders(folder, names, count, &reason);
+    naula_memory_release(reason);
+    return status;
+}
 
 /** Drops empty and `.` segments and resolves `..` against the segments before it, never above the first. */
 static void normalise(char *path, size_t keep) {

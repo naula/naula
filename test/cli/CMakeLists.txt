@@ -317,6 +317,29 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
     set_tests_properties(cli/${name} PROPERTIES TIMEOUT 300 ENVIRONMENT "${NAULA_CLI_ENVIRONMENT}")
 endforeach()
 
+# naula status, by its functions and as the program, in case folders of its own.
+set(NAULA_STATUS_SCRATCH "${CMAKE_CURRENT_BINARY_DIR}/status")
+file(MAKE_DIRECTORY "${NAULA_STATUS_SCRATCH}")
+add_executable(status_command_test status_command_test.c cli_fixture.c)
+add_dependencies(status_command_test naula_cli_test)
+target_include_directories(status_command_test PRIVATE ${PROJECT_SOURCE_DIR}/test)
+target_link_libraries(status_command_test PRIVATE naula_cli_testing naula_allocator)
+target_compile_definitions(status_command_test PRIVATE NAULA_PROGRAM="$<TARGET_FILE:naula_cli_test>"
+    NAULA_TEST_SCRATCH="${NAULA_STATUS_SCRATCH}" NAULA_CMAKE="${CMAKE_COMMAND}")
+naula_strict_warnings(status_command_test)
+if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
+    target_compile_options(status_command_test PRIVATE -Wno-format-truncation -Wno-restrict)
+endif()
+
+# Every case of the driver, read from its own table so none is left out.
+file(STRINGS status_command_test.c status_cases REGEX "^    CASE\\(")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS status_command_test.c)
+foreach(line IN LISTS status_cases)
+    string(REGEX REPLACE "^    CASE\\((.*)\\).*$" "\\1" name "${line}")
+    add_test(NAME status/${name} COMMAND status_command_test ${name})
+    set_tests_properties(status/${name} PROPERTIES TIMEOUT 300 ENVIRONMENT "${NAULA_CLI_ENVIRONMENT}")
+endforeach()
+
 add_executable(fake_old_git fake_old_git.c)
 set_target_properties(fake_old_git PROPERTIES OUTPUT_NAME git RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/old-git)
 naula_strict_warnings(fake_old_git)
