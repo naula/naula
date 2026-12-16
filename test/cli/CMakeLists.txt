@@ -331,6 +331,22 @@ if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
     target_compile_options(status_command_test PRIVATE -Wno-format-truncation -Wno-restrict)
 endif()
 
+# The commit index against plain git, in a case folder of its own.
+set(NAULA_INDEX_SCRATCH "${CMAKE_CURRENT_BINARY_DIR}/index")
+file(MAKE_DIRECTORY "${NAULA_INDEX_SCRATCH}")
+add_executable(commit_index_test commit_index_test.c cli_fixture.c)
+add_dependencies(commit_index_test naula_cli_test)
+target_include_directories(commit_index_test PRIVATE ${PROJECT_SOURCE_DIR}/test)
+target_link_libraries(commit_index_test PRIVATE naula_cli_testing naula_allocator)
+target_compile_definitions(commit_index_test PRIVATE NAULA_PROGRAM="$<TARGET_FILE:naula_cli_test>"
+    NAULA_TEST_SCRATCH="${NAULA_INDEX_SCRATCH}" NAULA_CMAKE="${CMAKE_COMMAND}")
+naula_strict_warnings(commit_index_test)
+if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
+    target_compile_options(commit_index_test PRIVATE -Wno-format-truncation -Wno-restrict)
+endif()
+add_test(NAME commit_index_test COMMAND commit_index_test)
+set_tests_properties(commit_index_test PROPERTIES TIMEOUT 300 ENVIRONMENT "${NAULA_CLI_ENVIRONMENT}")
+
 add_executable(status_judge_test status_judge_test.c)
 target_include_directories(status_judge_test PRIVATE ${PROJECT_SOURCE_DIR}/test)
 target_link_libraries(status_judge_test PRIVATE naula_cli_testing naula_allocator)
