@@ -51,6 +51,10 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         update_moves_every_dependency_to_the_tip_of_its_branch update_never_moves_a_pin_back_or_aside
         update_leaves_a_pin_its_task_holds update_moves_a_repo_not_on_naula_only_when_named
         update_turns_copied_entries_into_nested update_names_every_home_in_at
+        update_keeps_a_copy_inside_a_copy_that_stays
+        update_names_homes_that_diverged
+        update_ends_red_on_a_rewritten_history_of_a_nested_repo
+        update_says_a_folder_is_unknown_where_a_home_is_down
         update_folds_no_copy_that_says_more_than_its_place
         update_keeps_a_home_that_is_only_down
         update_leaves_a_pin_whose_new_commit_drops_a_nested_name

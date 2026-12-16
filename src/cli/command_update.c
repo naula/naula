@@ -12,6 +12,7 @@ typedef struct update_item {
     int is_chosen;
     int is_dropped;
     int is_unread;
+    int is_kept;
 } update_item;
 
 typedef struct update_run {
@@ -71,7 +72,6 @@ static int is_named(const update_run *run, size_t index, const char *name) {
            (place != NULL && (same_ignoring_case(place, name) || same_ignoring_case(folder_of(place), name)));
 }
 
-/** Marks what the arguments name, each exactly one dependency the file states itself; every one where they name none. */
 static naula_status refuse_name(const update_run *run, const char *name, size_t found, naula_refusal *refusal) {
     size_t unread = 0;
     for (size_t index = 0; index < run->file.dependency_count; index++) {
@@ -85,6 +85,7 @@ static naula_status refuse_name(const update_run *run, const char *name, size_t 
     return NAULA_REFUSED;
 }
 
+/** Marks what the arguments name, each exactly one dependency the file states itself; every one where they name none. */
 static naula_status choose(update_run *run, naula_refusal *refusal) {
     const cli_arguments *arguments = run->arguments;
     for (size_t index = 0; arguments->positional_count == 0 && index < run->file.dependency_count; index++) {
@@ -146,9 +147,23 @@ static void leave(const update_run *run, size_t index, const char *why) {
     printf("left %s: %s\n", title(run, index), why);
 }
 
-/** Whether a home only failed to answer, which says nothing against the dependency and stops no other. */
+/** Whether a home only failed to answer or is gone, which says nothing against the dependency and stops no other. */
 static int is_silence(naula_status status) {
     return status == NAULA_TIMED_OUT || status == NAULA_UNREACHABLE || status == NAULA_NOT_FOUND;
+}
+
+/**
+ * Whether a person has to look at why something was left: a home that was silent, or a repo custody does not vouch for,
+ * rather than a name that is merely not there.
+ */
+static int needs_a_look(naula_status status, const naula_refusal *why) {
+    static const char *const plain[] = {"nested-unknown", "nested-ambiguous", "nested-unread", "missing_file_or_ref"};
+    for (size_t index = 0; index < sizeof plain / sizeof plain[0]; index++) {
+        if (strcmp(why->code, plain[index]) == 0) {
+            return is_silence(status);
+        }
+    }
+    return status != NAULA_OK;
 }
 
 /** Why the dependency, pinned as it is now, cannot be taken with every name its `nested` holds; "" when it can. */
@@ -162,7 +177,7 @@ static naula_status weigh_nested(update_run *run, const naula_dependency *depend
         naula_status status = nested_find(&run->context, &run->nested, dependency, NULL, names[index], &found, &place, why);
         naula_memory_release(place);
         if (status != NAULA_OK) {
-            run->is_incomplete |= is_silence(status);
+            run->is_incomplete |= needs_a_look(status, why);
             return status == NAULA_OUT_OF_MEMORY ? status : NAULA_OK;
         }
     }
@@ -227,13 +242,12 @@ static naula_status move(update_run *run, size_t index, const naula_resolution *
     }
     status = widen(dependency, resolution, &is_wider);
     run->is_changed |= is_wider;
-    if (status == NAULA_OK && count > 0) {
-        return repin(run, index, resolution, count);
+    if (status == NAULA_OK && is_wider) {
+        printf("widen %s: its at names every home now\n", title(run, index));
+    } else if (status == NAULA_OK && count == 0) {
+        printf("current %s\n", title(run, index));
     }
-    if (status == NAULA_OK) {
-        printf("%s %s\n", is_wider ? "widen" : "current", title(run, index));
-    }
-    return status;
+    return status == NAULA_OK && count > 0 ? repin(run, index, resolution, count) : status;
 }
 
 static naula_status update_one(update_run *run, size_t index, naula_refusal *refusal) {
@@ -251,8 +265,12 @@ static naula_status update_one(update_run *run, size_t index, naula_refusal *ref
     naula_status status =
         cli_resolve_trusting(&run->context, &dependency->reference, dependency->commit, &resolution, refusal);
     if (status == NAULA_OK && (resolution.state != NAULA_CURRENT || cli_serving_repository(&resolution) == NULL)) {
-        naula_refuse(refusal, "true-tip-unreadable", "run again once a home serving the true tip answers",
-                     "no home serving its true tip answered");
+        int is_stale = resolution.state == NAULA_STALE;
+        naula_refuse(refusal, "true-tip-unreadable", NULL, "%s",
+                     is_stale ? "no home serving its true tip answered" : "its homes do not agree on one newest commit, as shown");
+        if (!is_stale) {
+            cli_print_verdicts(&resolution);
+        }
         status = NAULA_UNREACHABLE;
     }
     if (status == NAULA_OK) {
@@ -313,8 +331,31 @@ static naula_status add_name(naula_dependency *dependency, char *name) {
     return NAULA_OK;
 }
 
-static void leave_copy(const naula_dependency *entry, const char *why) {
-    printf("left %s: %s\n", entry->path, why);
+static void leave_copy(update_run *run, size_t copy, const char *why) {
+    run->items[copy].is_kept = 1;
+    printf("left %s: %s\n", run->file.dependencies[copy].path, why);
+}
+
+/** Whether the copy lies in another that stays, whose own dependencies it must go on matching. */
+static int lies_in_a_kept_copy(const update_run *run, size_t copy) {
+    const char *path = run->file.dependencies[copy].path;
+    for (size_t index = 0; index < run->file.dependency_count; index++) {
+        const char *outer = run->items[index].is_kept ? run->file.dependencies[index].path : NULL;
+        size_t length = outer == NULL ? 0 : strlen(outer);
+        if (length > 0 && strncmp(path, outer, length) == 0 && path[length] == '/') {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int has_unknown_place(const update_run *run) {
+    for (size_t index = 0; index < run->file.dependency_count; index++) {
+        if (run->items[index].place == NULL) {
+            return 1;
+        }
+    }
+    return 0;
 }
 
 /** Whether the commit `found` is pinned at holds the one `entry` is, so that taking it for the copy never goes back. */
@@ -358,18 +399,21 @@ static naula_status fold(update_run *run, size_t copy) {
     const naula_dependency *entry = &run->file.dependencies[copy];
     size_t holder = holder_of(run, copy);
     if (holder == run->file.dependency_count) {
-        leave_copy(entry, "no dependency listed here lies around it");
+        leave_copy(run, copy, has_unknown_place(run) ? "the folder of at least one dependency could not be read, so none is known "
+                                                       "to lie around it"
+                                                     : "no dependency listed here lies around it");
         return NAULA_OK;
     }
     if (!run->items[holder].is_chosen || run->items[holder].is_unread) {
         return NAULA_OK;
     }
     if (naula_dependency_pinned(entry) != NULL) {
+        run->items[copy].is_kept = 1;
         printf("left %s: pinned by %s\n", entry->path, naula_dependency_pinned(entry));
         return NAULA_OK;
     }
-    if (entry->nested_count > 0) {
-        leave_copy(entry, "it names nested of its own");
+    if (entry->nested_count > 0 || lies_in_a_kept_copy(run, copy)) {
+        leave_copy(run, copy, entry->nested_count > 0 ? "it names nested of its own" : "the copy it lies in stays");
         return NAULA_OK;
     }
     const char *below = entry->path + strlen(run->items[holder].place) + 1;
@@ -387,11 +431,11 @@ static naula_status fold(update_run *run, size_t copy) {
         reason = status == NAULA_OK && !holds ? "what its dependency pins does not hold the commit pinned here" : NULL;
     }
     naula_memory_release(place);
-    if (status == NAULA_OUT_OF_MEMORY || status != NAULA_OK || reason != NULL) {
+    if (status != NAULA_OK || reason != NULL) {
         naula_memory_release(name);
-        run->is_incomplete |= is_silence(status);
+        run->is_incomplete |= status != NAULA_OK && needs_a_look(status, &why);
         if (status != NAULA_OUT_OF_MEMORY) {
-            leave_copy(entry, status != NAULA_OK ? why.detail : reason);
+            leave_copy(run, copy, status != NAULA_OK ? why.detail : reason);
         }
         return status == NAULA_OUT_OF_MEMORY ? status : NAULA_OK;
     }
@@ -403,6 +447,34 @@ static naula_status fold(update_run *run, size_t copy) {
     run->items[copy].is_dropped = 1;
     run->is_changed = 1;
     return add_name(&run->file.dependencies[holder], name);
+}
+
+static size_t depth_of(const char *path) {
+    size_t depth = 0;
+    for (; *path != '\0'; path++) {
+        depth += *path == '/';
+    }
+    return depth;
+}
+
+/** Folds the copies, outer ones first whatever their order in the file, since one that stays keeps those inside it. */
+static naula_status fold_all(update_run *run) {
+    size_t deepest = 0;
+    for (size_t index = 0; index < run->file.dependency_count; index++) {
+        const naula_dependency *entry = &run->file.dependencies[index];
+        size_t depth = nested_is_copied(entry) ? depth_of(entry->path) : 0;
+        deepest = depth > deepest ? depth : deepest;
+    }
+    for (size_t depth = 1; depth <= deepest; depth++) {
+        for (size_t index = 0; index < run->file.dependency_count; index++) {
+            const naula_dependency *entry = &run->file.dependencies[index];
+            naula_status status = nested_is_copied(entry) && depth_of(entry->path) == depth ? fold(run, index) : NAULA_OK;
+            if (status != NAULA_OK) {
+                return status;
+            }
+        }
+    }
+    return NAULA_OK;
 }
 
 /** Takes the folded entries out, releasing what each held. */
@@ -443,8 +515,8 @@ static naula_status update_all(update_run *run, naula_refusal *refusal) {
     for (size_t index = 0; status == NAULA_OK && index < count; index++) {
         status = run->items[index].is_chosen ? update_one(run, index, refusal) : NAULA_OK;
     }
-    for (size_t index = 0; status == NAULA_OK && index < count; index++) {
-        status = nested_is_copied(&run->file.dependencies[index]) ? fold(run, index) : NAULA_OK;
+    if (status == NAULA_OK) {
+        status = fold_all(run);
     }
     for (size_t index = 0; index < count; index++) {
         naula_memory_release(run->items[index].place);
@@ -529,7 +601,9 @@ int cli_command_update(int count, char **values) {
         return cli_refused(status, &refusal);
     }
     if (run.is_incomplete) {
-        fputs("naula: update-incomplete: a home did not answer; what is left above for it may have something newer\n", stderr);
+        fputs("naula: update-incomplete: something above was left because a home is silent or gone, or because naula does not "
+              "vouch for what it serves; the rest is done\n",
+              stderr);
     }
     return run.is_incomplete ? CLI_REFUSED : CLI_DONE;
 }

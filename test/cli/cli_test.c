@@ -1372,6 +1372,108 @@ static void update_keeps_the_folder_of_a_dependency_that_changed_its_name(void) 
     expect_text(text, "siblings/lib", 1, "the folder is written down");
 }
 
+/** The copies are listed deepest first, so the order in the file decides nothing. */
+static void update_keeps_a_copy_inside_a_copy_that_stays(void) {
+    start_case();
+    char app[1024];
+    char first[65];
+    char head[65];
+    char text[TEXT_SIZE];
+    char copy[1024];
+    char tool[1024];
+    char tool_root[65];
+    char tool_head[65];
+    make_app_with_nested("[\"kit\"]", app, first);
+    path_in(tool, "tool");
+    root_commit(tool, tool_root);
+    revision(tool, "HEAD", tool_head);
+    start_case();
+    snprintf(copy, sizeof copy,
+             "{\"id\":\"git:%%s\",\"at\":[\"forge:410\"],\"commit\":\"%s\",\"path\":\"siblings/lib/siblings/tool/siblings/core\"},"
+             "{\"id\":\"git:%s\",\"at\":[\"forge:412\"],\"commit\":\"%s\",\"path\":\"siblings/lib/siblings/tool\",\"pinned\":\"S-9\"}",
+             first, tool_root, tool_head);
+    make_app_with_copy("[\"kit\"]", copy, app, first, head);
+    expect_exit(naula("update", "--repo", app, NULL), 0, "a copy inside a copy that stays");
+    expect_output("left siblings/lib/siblings/tool: pinned by S-9", 1, "the outer copy stays");
+    expect_output("left siblings/lib/siblings/tool/siblings/core: the copy it lies in stays", 1, "so the inner one stays");
+    read_app_file(app, text, sizeof text);
+    expect_text(text, "siblings/lib/siblings/tool/siblings/core", 1, "the inner copy is kept");
+}
+
+static void update_names_homes_that_diverged(void) {
+    start_case();
+    char file[TEXT_SIZE];
+    char app[1024];
+    char lib[1024];
+    char root[65];
+    char dependency[512];
+    homes_file(file, "lib", "alpha", "mirror", NULL);
+    const char *lib_files[] = {"repo.json", file, NULL};
+    make_repo("lib", lib_files);
+    path_in(lib, "lib");
+    root_commit(lib, root);
+    bare_clone("lib", "lib-mirror.git");
+    serve(501, "alpha", "lib", "lib", NULL);
+    serve(502, "mirror", "lib", "lib-mirror.git", NULL);
+    char mirror[1024];
+    char aside[65];
+    path_in(mirror, "lib-mirror.git");
+    git(lib, "checkout", "--quiet", "-b", "aside", NULL);
+    commit_file("lib", "theirs.txt", "theirs");
+    revision(lib, "HEAD", aside);
+    git(lib, "push", "--quiet", mirror, "aside:main", NULL);
+    git(lib, "checkout", "--quiet", "main", NULL);
+    git(lib, "branch", "--quiet", "-D", "aside", NULL);
+    commit_file("lib", "ours.txt", "ours");
+    snprintf(dependency, sizeof dependency,
+             ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[\"forge:501\",\"forge:502\"],\"commit\":\"%s\"}]", root, root);
+    app_file(file, "app", "gamma", dependency);
+    const char *files[] = {"repo.json", file, NULL};
+    make_repo("app", files);
+    path_in(app, "app");
+    expect_exit(naula("update", "--repo", app, NULL), 1, "homes that diverged");
+    expect_output("homes-diverged", 1, "the verdict is shown");
+    expect_output("did not answer", 0, "nobody is told to wait");
+}
+
+static void update_ends_red_on_a_rewritten_history_of_a_nested_repo(void) {
+    start_case();
+    char app[1024];
+    char first[65];
+    char head[65];
+    char core[1024];
+    char copy[512];
+    make_app_with_nested("[\"kit\"]", app, first);
+    path_in(core, "core");
+    revision(core, "HEAD", head);
+    start_case();
+    snprintf(copy, sizeof copy,
+             "{\"id\":\"git:%%s\",\"at\":[\"forge:410\"],\"commit\":\"%s\",\"path\":\"siblings/lib/siblings/core\"}", head);
+    make_app_with_copy("[\"kit\"]", copy, app, first, head);
+    expect_exit(naula("update", "--repo", app, NULL), 0, "a run that remembers core's tip");
+    git(core, "checkout", "--quiet", "--orphan", "other", NULL);
+    commit_file("core", "repo.json",
+                "{\"format\":3,\"name\":\"core\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"}]}\n");
+    git(core, "branch", "--quiet", "-M", "main", NULL);
+    expect_exit(naula("update", "--repo", app, NULL), 1, "a history that was rewritten");
+    expect_output("left siblings/lib/siblings/core", 1, "the copy stays");
+}
+
+static void update_says_a_folder_is_unknown_where_a_home_is_down(void) {
+    start_case();
+    char app[1024];
+    char first[65];
+    char head[65];
+    make_app_with_copy("[\"kit\"]",
+                       "{\"id\":\"git:%s\",\"at\":[\"forge:410\"],\"commit\":\"1111111111111111111111111111111111111111\","
+                       "\"path\":\"siblings/lib/siblings/core\"}",
+                       app, first, head);
+    served(413)->timed_out = 1;
+    expect_exit(naula("update", "--repo", app, NULL), 1, "the dependency around a copy is down");
+    expect_output("no dependency listed here lies around it", 0, "nothing false is said");
+    expect_output("the folder of at least one dependency could not be read", 1, "why the copy stays");
+}
+
 static void update_names_every_home_in_at(void) {
     start_case();
     char file[TEXT_SIZE];
@@ -1397,7 +1499,7 @@ static void update_names_every_home_in_at(void) {
     make_repo("app", files);
     path_in(app, "app");
     expect_exit(naula("update", "--repo", app, NULL), 0, "an at that names one of two homes");
-    expect_output("widen lib", 1, "the at grows");
+    expect_output("widen lib: its at names every home now", 1, "the at grows");
     read_app_file(app, text, sizeof text);
     expect_text(text, "forge:502", 1, "the second home is named");
 }
@@ -10202,6 +10304,14 @@ static const test_entry tests[] = {
     {"update_moves_a_repo_not_on_naula_only_when_named", update_moves_a_repo_not_on_naula_only_when_named},
     {"update_turns_copied_entries_into_nested", update_turns_copied_entries_into_nested},
     {"update_names_every_home_in_at", update_names_every_home_in_at},
+    {"update_keeps_a_copy_inside_a_copy_that_stays",
+     update_keeps_a_copy_inside_a_copy_that_stays},
+    {"update_names_homes_that_diverged",
+     update_names_homes_that_diverged},
+    {"update_ends_red_on_a_rewritten_history_of_a_nested_repo",
+     update_ends_red_on_a_rewritten_history_of_a_nested_repo},
+    {"update_says_a_folder_is_unknown_where_a_home_is_down",
+     update_says_a_folder_is_unknown_where_a_home_is_down},
     {"update_folds_no_copy_that_says_more_than_its_place",
      update_folds_no_copy_that_says_more_than_its_place},
     {"update_keeps_a_home_that_is_only_down",
