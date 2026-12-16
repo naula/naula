@@ -444,3 +444,20 @@ target_link_libraries(workflow_pattern_test PRIVATE naula_cli_testing naula_allo
 naula_strict_warnings(workflow_pattern_test)
 add_test(NAME workflow_pattern_test COMMAND workflow_pattern_test)
 set_tests_properties(workflow_pattern_test PROPERTIES TIMEOUT 60)
+
+# The verdicts are read in the test's own process, so the forge and the cache sit where ctest can name them.
+set(NAULA_VERDICT_SCRATCH "${CMAKE_CURRENT_BINARY_DIR}/verdict")
+file(MAKE_DIRECTORY "${NAULA_VERDICT_SCRATCH}")
+add_executable(commit_checks_test commit_checks_test.c cli_fixture.c)
+add_dependencies(commit_checks_test naula_cli_test)
+target_include_directories(commit_checks_test PRIVATE ${PROJECT_SOURCE_DIR}/test)
+target_link_libraries(commit_checks_test PRIVATE naula_cli_testing naula_allocator_counting)
+target_compile_definitions(commit_checks_test PRIVATE NAULA_PROGRAM="$<TARGET_FILE:naula_cli_test>"
+    NAULA_TEST_SCRATCH="${NAULA_VERDICT_SCRATCH}" NAULA_CMAKE="${CMAKE_COMMAND}")
+naula_strict_warnings(commit_checks_test)
+if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
+    target_compile_options(commit_checks_test PRIVATE -Wno-format-truncation -Wno-restrict)
+endif()
+add_test(NAME commit_checks_test COMMAND commit_checks_test)
+set_tests_properties(commit_checks_test PROPERTIES TIMEOUT 300
+    ENVIRONMENT "${NAULA_CLI_ENVIRONMENT};NAULA_TEST_FORGE=${NAULA_VERDICT_SCRATCH}/c0/forge.json;NAULA_CACHE=${NAULA_VERDICT_SCRATCH}/c0/cache")

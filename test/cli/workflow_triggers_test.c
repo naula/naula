@@ -2,6 +2,7 @@
 #include <string.h>
 
 #include "check.h"
+#include "workflow_reader.h"
 #include "workflow_triggers.h"
 
 #define DEVELOPMENT "development"
@@ -277,7 +278,51 @@ static void run_nul_case(void) {
     CHECK(workflow_starts_on_push(bytes, sizeof bytes, DEVELOPMENT) == WORKFLOW_UNREADABLE);
 }
 
+typedef struct name_case {
+    const char *label;
+    const char *text;
+    workflow_name_answer expected;
+    const char *name;
+} name_case;
+
+static const name_case name_cases[] = {
+    {"a plain name", "name: Test the library\non: push\n", WORKFLOW_NAME_STATED, "Test the library"},
+    {"a quoted name", "on: push\nname: \"CI: all\"  # why\n", WORKFLOW_NAME_STATED, "CI: all"},
+    {"a name with a slash", "name: a / b\n", WORKFLOW_NAME_STATED, "a / b"},
+    {"a name after a list at its key's column", "on:\n- push\nname: x\n", WORKFLOW_NAME_STATED, "x"},
+    {"no name", "on: push\njobs:\n  a:\n    name: inner\n", WORKFLOW_NAME_ABSENT, NULL},
+    {"a list item is no name", "on:\n- name: x\n", WORKFLOW_NAME_ABSENT, NULL},
+    {"an empty name", "name:\non: push\n", WORKFLOW_NAME_UNREADABLE, NULL},
+    {"an empty quoted name", "name: ''\n", WORKFLOW_NAME_UNREADABLE, NULL},
+    {"a number", "name: 12\n", WORKFLOW_NAME_UNREADABLE, NULL},
+    {"an escape", "name: \"a\\tb\"\n", WORKFLOW_NAME_UNREADABLE, NULL},
+    {"an alias", "name: *other\n", WORKFLOW_NAME_UNREADABLE, NULL},
+    {"a block scalar", "name: |\n  x\n", WORKFLOW_NAME_UNREADABLE, NULL},
+    {"a name over two lines", "name: a\n  b\non: push\n", WORKFLOW_NAME_UNREADABLE, NULL},
+    {"a quote left open", "name: \"a\n", WORKFLOW_NAME_UNREADABLE, NULL},
+    {"two names", "name: a\non: push\nname: b\n", WORKFLOW_NAME_UNREADABLE, NULL},
+    {"a second document", "name: a\n---\nname: b\n", WORKFLOW_NAME_UNREADABLE, NULL},
+    {"a key that may be name", "\"n\\x61me\": a\non: push\n", WORKFLOW_NAME_UNREADABLE, NULL},
+    {"a merge that may hold name", "<<: *base\non: push\n", WORKFLOW_NAME_UNREADABLE, NULL},
+    {"a flow mapping", "{name: a, on: push}\n", WORKFLOW_NAME_UNREADABLE, NULL},
+};
+
+static void run_name_case(const name_case *item) {
+    workflow_word name = {NULL, 0};
+    workflow_name_answer actual = workflow_read_name((const uint8_t *)item->text, strlen(item->text), &name);
+    int same = item->name == NULL || actual != WORKFLOW_NAME_STATED ||
+               (name.length == strlen(item->name) && memcmp(name.text, item->name, name.length) == 0);
+    if (actual != item->expected || !same) {
+        fprintf(stderr, "%s: expected %d, got %d \"%.*s\"\n", item->label, (int)item->expected, (int)actual,
+                (int)name.length, name.text == NULL ? "" : name.text);
+        check_failures++;
+    }
+}
+
 int main(void) {
+    for (size_t index = 0; index < sizeof name_cases / sizeof name_cases[0]; index++) {
+        run_name_case(&name_cases[index]);
+    }
     for (size_t index = 0; index < sizeof cases / sizeof cases[0]; index++) {
         run_case(&cases[index]);
     }

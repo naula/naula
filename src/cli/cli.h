@@ -185,6 +185,14 @@ naula_status cli_history_open(const char *cache_directory, naula_providers *prov
 const naula_history *cli_history_reader(cli_history *history);
 void cli_history_close(cli_history *history);
 
+/**
+ * The bare repo that holds the whole commit id `commit` with its trees and files, fetched once in a run, or refused
+ * `missing_commit_or_ref` where no branch of the home at `place` holds it. The history's own, good until it is closed or
+ * its fetches are forgotten.
+ */
+naula_status cli_history_holding(cli_history *history, const naula_place *place, const char *commit,
+                                 const char **repository, naula_refusal *refusal);
+
 /** Forgets every fetch of this run, so a home that took a push since is read again. */
 void cli_history_forget_fetches(cli_history *history);
 

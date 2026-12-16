@@ -41,4 +41,13 @@ typedef struct workflow_events {
  */
 bool workflow_read_events(const uint8_t *bytes, size_t length, workflow_events *events);
 
+typedef enum workflow_name_answer {
+    WORKFLOW_NAME_ABSENT = 0,
+    WORKFLOW_NAME_STATED = 1,
+    WORKFLOW_NAME_UNREADABLE = 2
+} workflow_name_answer;
+
+/** The top-level `name` of a workflow file; `name` is set only for WORKFLOW_NAME_STATED. A name is never guessed. */
+workflow_name_answer workflow_read_name(const uint8_t *bytes, size_t length, workflow_word *name);
+
 #endif

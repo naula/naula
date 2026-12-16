@@ -1,0 +1,446 @@
+#include "commit_checks.h"
+
+#include <string.h>
+
+#include "naula/git.h"
+#include "naula/memory.h"
+#include "workflow_reader.h"
+#include "workflow_triggers.h"
+
+#define JOB_SEPARATOR " / "
+#define FOLDER_LIMIT 3
+
+/** The heavier of two verdicts stands, the first among equals; each table lists them in commit_verdict's order. */
+typedef struct verdict_weights {
+    int of[COMMIT_WITHOUT_CI];
+} verdict_weights;
+
+/** Of one workflow's runs a green one counts, then one that may still turn green, then one a machine never took. */
+static const verdict_weights best_of_runs = {{4, 3, 1, 2, 0}};
+/** Of one run's jobs the worst counts, and a skipped one is fine beside a green one. */
+static const verdict_weights worst_of_jobs = {{1, 2, 4, 3, 0}};
+static const verdict_weights worst_of_workflows = {{0, 2, 4, 3, 1}};
+
+typedef struct judgement {
+    commit_verdict verdict;
+    const naula_check *decisive;
+    int is_made;
+} judgement;
+
+static void weigh(judgement *standing, const verdict_weights *weights, commit_verdict verdict, const naula_check *check) {
+    if (!standing->is_made || weights->of[verdict] > weights->of[standing->verdict]) {
+        standing->verdict = verdict;
+        standing->decisive = check;
+        standing->is_made = 1;
+    }
+}
+
+static commit_verdict verdict_of(const naula_check *check) {
+    switch (check->state) {
+        case NAULA_CHECK_PASSED:
+            return COMMIT_PASSED;
+        case NAULA_CHECK_RUNNING:
+            return COMMIT_RUNNING;
+        case NAULA_CHECK_UNCLAIMED:
+            return COMMIT_UNCLAIMED;
+        case NAULA_CHECK_SKIPPED:
+            return COMMIT_UNTESTED;
+        default:
+            return COMMIT_FAILED;
+    }
+}
+
+static int is_run_of(const naula_check *check, const char *path) {
+    return check->number != 0 && strcmp(check->workflow, path) == 0;
+}
+
+static int is_job_of(const naula_check *check, const char *name) {
+    size_t length = strlen(name);
+    return check->number == 0 && check->is_push && strncmp(check->workflow, name, length) == 0 &&
+           strncmp(check->workflow + length, JOB_SEPARATOR, strlen(JOB_SEPARATOR)) == 0;
+}
+
+typedef int (*belongs_to)(const naula_check *check, const char *workflow);
+
+static judgement judge_workflow(const char *workflow, belongs_to belongs, const verdict_weights *weights,
+                                const naula_check *checks, size_t count) {
+    judgement standing = {COMMIT_UNTESTED, NULL, 0};
+    for (size_t index = 0; index < count; index++) {
+        if (belongs(&checks[index], workflow)) {
+            weigh(&standing, weights, verdict_of(&checks[index]), &checks[index]);
+        }
+    }
+    return standing;
+}
+
+static void judge_listed(char *const *names, size_t name_count, int are_named, const naula_check *checks, size_t count,
+                         judgement *commit) {
+    for (size_t index = 0; index < name_count; index++) {
+        judgement found = judge_workflow(names[index], are_named ? is_job_of : is_run_of,
+                                         are_named ? &worst_of_jobs : &best_of_runs, checks, count);
+        weigh(commit, &worst_of_workflows, found.verdict, found.decisive);
+    }
+}
+
+static int is_in(char *const *names, size_t name_count, belongs_to belongs, const naula_check *check) {
+    for (size_t index = 0; index < name_count; index++) {
+        if (belongs(check, names[index])) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int is_judged_already(const commit_workflows *workflows, const naula_check *check) {
+    belongs_to belongs = workflows->are_named ? is_job_of : is_run_of;
+    return is_in(workflows->starting, workflows->starting_count, belongs, check) ||
+           is_in(workflows->unreadable, workflows->unreadable_count, belongs, check);
+}
+
+static int ends_in(const char *text, const char *ending) {
+    size_t length = strlen(text);
+    size_t ending_length = strlen(ending);
+    return length >= ending_length && strcmp(text + length - ending_length, ending) == 0;
+}
+
+/**
+ * Whether a check with no number is a workflow's job that no push started. Gitea and Forgejo end a context in the event;
+ * a reporter of its own names none there, and may say something of the commit.
+ */
+static int is_job_of_another_event(const naula_check *check) {
+    static const char *const events[] = {" (pull_request)", " (pull_request_target)", " (release)", " (schedule)",
+                                         " (workflow_dispatch)"};
+    if (check->is_push || strstr(check->workflow, JOB_SEPARATOR) == NULL) {
+        return 0;
+    }
+    for (size_t index = 0; index < sizeof events / sizeof events[0]; index++) {
+        if (ends_in(check->workflow, events[index])) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static void judge_unlisted(const naula_check *check, const naula_check *checks, size_t count, judgement *commit) {
+    if (check->number != 0 && check->is_push) {
+        judgement found = judge_workflow(check->workflow, is_run_of, &best_of_runs, checks, count);
+        weigh(commit, &worst_of_workflows, found.verdict, found.decisive);
+    } else if (check->number == 0 && !is_job_of_another_event(check)) {
+        weigh(commit, &worst_of_workflows, verdict_of(check), check);
+    }
+}
+
+static int has_no_workflow(const commit_workflows *workflows) {
+    return workflows->starting_count + workflows->unreadable_count + workflows->may_start_count +
+               workflows->untold_count ==
+           0;
+}
+
+commit_verdict commit_judge(const commit_workflows *workflows, const naula_check *checks, size_t count,
+                            const naula_check **decisive) {
+    judgement commit = {COMMIT_UNTESTED, NULL, 0};
+    judge_listed(workflows->starting, workflows->starting_count, workflows->are_named, checks, count, &commit);
+    judge_listed(workflows->unreadable, workflows->unreadable_count, workflows->are_named, checks, count, &commit);
+    if (workflows->untold_count > 0) {
+        weigh(&commit, &worst_of_workflows, COMMIT_UNTESTED, NULL);
+    }
+    for (size_t index = 0; index < count; index++) {
+        if (!is_judged_already(workflows, &checks[index])) {
+            judge_unlisted(&checks[index], checks, count, &commit);
+        }
+    }
+    *decisive = commit.decisive;
+    return count == 0 && has_no_workflow(workflows) ? COMMIT_WITHOUT_CI : commit.verdict;
+}
+
+/** One file of the workflow folder. `name` is what its checks are called by, NULL where that could not be read. */
+typedef struct workflow_file {
+    char *path;
+    char *name;
+    workflow_start start;
+} workflow_file;
+
+/** `is_no_folder`: something other than a folder sits where the folder would. */
+typedef struct workflow_folder {
+    workflow_file *files;
+    size_t count;
+    int exists;
+    int is_no_folder;
+} workflow_folder;
+
+/**
+ * Where a host looks for workflow files: the first of `folders` that exists. `is_gitea`: the folders below it count too,
+ * and the host's checks name the workflow and not its file.
+ */
+typedef struct workflow_places {
+    const char *provider;
+    const char *folders[FOLDER_LIMIT];
+    int is_gitea;
+} workflow_places;
+
+/** @implNote Read in go-gitea/gitea at v1.22.0 and on forgejo's main branch, `ListWorkflows`, on 2026-12-17. */
+static const workflow_places named_places[] = {
+    {"gitea", {".gitea/workflows", ".github/workflows", NULL}, 1},
+    {"forgejo", {".forgejo/workflows", ".gitea/workflows", ".github/workflows"}, 1}};
+static const workflow_places other_places = {NULL, {".github/workflows", NULL, NULL}, 0};
+
+static const workflow_places *places_of(const char *provider) {
+    for (size_t index = 0; index < sizeof named_places / sizeof named_places[0]; index++) {
+        if (strcmp(named_places[index].provider, provider) == 0) {
+            return &named_places[index];
+        }
+    }
+    return &other_places;
+}
+
+static void release_folder(workflow_folder *folder) {
+    for (size_t index = 0; index < folder->count; index++) {
+        naula_memory_release(folder->files[index].path);
+        naula_memory_release(folder->files[index].name);
+    }
+    naula_memory_release(folder->files);
+    memset(folder, 0, sizeof *folder);
+}
+
+static naula_status ask_git(const char *repository, const char *const *arguments, naula_run_result *result,
+                            naula_refusal *refusal) {
+    naula_status status = naula_git_run(repository, arguments, NULL, 0, result, refusal);
+    if (status == NAULA_OK && result->exit_code != 0) {
+        cli_git_refusal(arguments, result, refusal);
+        naula_run_result_release(result);
+        return NAULA_REFUSED;
+    }
+    return status;
+}
+
+static const char *base_of(const char *path) {
+    const char *slash = strrchr(path, '/');
+    return slash == NULL ? path : slash + 1;
+}
+
+/** The name a host that names no file gives the workflow: the one it states, else its file's. */
+static naula_status name_by_content(const uint8_t *bytes, size_t length, workflow_file *file) {
+    workflow_word stated = {NULL, 0};
+    workflow_name_answer answer = workflow_read_name(bytes, length, &stated);
+    if (answer == WORKFLOW_NAME_UNREADABLE) {
+        return NAULA_OK;
+    }
+    file->name = answer == WORKFLOW_NAME_STATED ? cli_format("%.*s", (int)stated.length, stated.text)
+                                                : naula_memory_duplicate_text(base_of(file->path));
+    return file->name == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+}
+
+static naula_status read_workflow(const char *repository, const char *blob, const char *branch, int is_gitea,
+                                  workflow_file *file, naula_refusal *refusal) {
+    const char *arguments[] = {"cat-file", "blob", blob, NULL};
+    naula_run_result result;
+    naula_status status = ask_git(repository, arguments, &result, refusal);
+    if (status != NAULA_OK) {
+        return status;
+    }
+    const uint8_t *bytes = (const uint8_t *)result.output;
+    file->start = workflow_starts_on_push(bytes, result.output_length, branch);
+    if (is_gitea) {
+        status = name_by_content(bytes, result.output_length, file);
+    } else {
+        file->name = naula_memory_duplicate_text(file->path);
+        status = file->name == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+    }
+    naula_run_result_release(&result);
+    return status;
+}
+
+static naula_status add_file(workflow_folder *folder, const char *path, workflow_file **added) {
+    workflow_file *grown = naula_memory_reallocate(folder->files, (folder->count + 1) * sizeof *grown);
+    if (grown == NULL) {
+        return NAULA_OUT_OF_MEMORY;
+    }
+    folder->files = grown;
+    *added = &grown[folder->count];
+    memset(*added, 0, sizeof **added);
+    (*added)->path = naula_memory_duplicate_text(path);
+    if ((*added)->path == NULL) {
+        return NAULA_OUT_OF_MEMORY;
+    }
+    folder->count++;
+    return NAULA_OK;
+}
+
+static int is_workflow_path(const char *path, const char *folder, int is_gitea) {
+    const char *below = path + strlen(folder) + 1;
+    return (is_gitea || strchr(below, '/') == NULL) && (ends_in(path, ".yml") || ends_in(path, ".yaml"));
+}
+
+/** Takes one entry `<mode> <type> <id>\t<path>` of `git ls-tree`. */
+static naula_status take_entry(const char *repository, char *entry, const char *folder_path, int is_gitea,
+                               const char *branch, workflow_folder *folder, naula_refusal *refusal) {
+    char *path = strchr(entry, '\t');
+    char *type = strchr(entry, ' ');
+    char *blob = type == NULL ? NULL : strchr(type + 1, ' ');
+    if (path == NULL || blob == NULL || blob > path) {
+        naula_refuse(refusal, "git-failed", "run `git ls-tree` there by hand",
+                     "git listed the tree of %s in a form naula cannot read", repository);
+        return NAULA_REFUSED;
+    }
+    *path++ = '\0';
+    *blob++ = '\0';
+    if (strcmp(path, folder_path) == 0) {
+        folder->is_no_folder = 1;
+        return NAULA_OK;
+    }
+    if (strcmp(type + 1, "blob") != 0 || !is_workflow_path(path, folder_path, is_gitea)) {
+        return NAULA_OK;
+    }
+    workflow_file *file = NULL;
+    naula_status status = add_file(folder, path, &file);
+    return status == NAULA_OK ? read_workflow(repository, blob, branch, is_gitea, file, refusal) : status;
+}
+
+/** @implNote Git lists nothing for a path no tree holds and fails on a tree it cannot read, so the two stay apart. */
+static naula_status read_folder(const char *repository, const char *commit, const char *path, int is_gitea,
+                                const char *branch, workflow_folder *folder, naula_refusal *refusal) {
+    const char *arguments[] = {"ls-tree", "-r", "-z", "--full-tree", commit, "--", path, NULL};
+    naula_run_result result;
+    naula_status status = ask_git(repository, arguments, &result, refusal);
+    if (status != NAULA_OK) {
+        return status;
+    }
+    folder->exists = result.output_length > 0;
+    char *end = result.output + result.output_length;
+    for (char *entry = result.output; status == NAULA_OK && entry < end;) {
+        char *next = entry + strlen(entry) + 1;
+        status = take_entry(repository, entry, path, is_gitea, branch, folder, refusal);
+        entry = next;
+    }
+    naula_run_result_release(&result);
+    return status;
+}
+
+static int continues(const char *longer, const char *name) {
+    size_t length = strlen(name);
+    return strncmp(longer, name, length) == 0 &&
+           (longer[length] == '\0' || strncmp(longer + length, JOB_SEPARATOR, strlen(JOB_SEPARATOR)) == 0);
+}
+
+/** Whether a check of the file could as well be another file's: `a / b / job` is of `a` and of `a / b`. */
+static int shares_its_checks(const workflow_folder *folder, size_t which) {
+    const char *name = folder->files[which].name;
+    for (size_t index = 0; index < folder->count; index++) {
+        const char *other = folder->files[index].name;
+        if (index != which && other != NULL && (continues(name, other) || continues(other, name))) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static naula_status add_name(char ***names, size_t *count, const char *name) {
+    char **grown = naula_memory_reallocate(*names, (*count + 1) * sizeof *grown);
+    if (grown == NULL) {
+        return NAULA_OUT_OF_MEMORY;
+    }
+    *names = grown;
+    grown[*count] = naula_memory_duplicate_text(name);
+    if (grown[*count] == NULL) {
+        return NAULA_OUT_OF_MEMORY;
+    }
+    (*count)++;
+    return NAULA_OK;
+}
+
+static naula_status sort_file(const workflow_folder *folder, size_t which, commit_workflows *workflows) {
+    const workflow_file *file = &folder->files[which];
+    if (file->start == WORKFLOW_STARTS_NOT) {
+        return NAULA_OK;
+    }
+    if (file->start == WORKFLOW_MAY_START) {
+        workflows->may_start_count++;
+        return NAULA_OK;
+    }
+    if (file->name == NULL || (workflows->are_named && shares_its_checks(folder, which))) {
+        workflows->untold_count++;
+        return NAULA_OK;
+    }
+    return file->start == WORKFLOW_STARTS
+               ? add_name(&workflows->starting, &workflows->starting_count, file->name)
+               : add_name(&workflows->unreadable, &workflows->unreadable_count, file->name);
+}
+
+naula_status commit_workflows_in(const char *repository, const char *provider, const char *commit, const char *branch,
+                                 commit_workflows *workflows, naula_refusal *refusal) {
+    const workflow_places *places = places_of(provider);
+    workflow_folder folder = {0};
+    naula_status status = NAULA_OK;
+    memset(workflows, 0, sizeof *workflows);
+    workflows->are_named = places->is_gitea;
+    for (size_t index = 0;
+         status == NAULA_OK && !folder.exists && index < FOLDER_LIMIT && places->folders[index] != NULL; index++) {
+        status = read_folder(repository, commit, places->folders[index], places->is_gitea, branch, &folder, refusal);
+    }
+    workflows->untold_count = folder.is_no_folder ? 1 : 0;
+    for (size_t index = 0; status == NAULA_OK && index < folder.count; index++) {
+        status = sort_file(&folder, index, workflows);
+    }
+    release_folder(&folder);
+    if (status != NAULA_OK) {
+        commit_workflows_release(workflows);
+    }
+    return status;
+}
+
+static void release_names(char **names, size_t count) {
+    for (size_t index = 0; index < count; index++) {
+        naula_memory_release(names[index]);
+    }
+    naula_memory_release(names);
+}
+
+void commit_workflows_release(commit_workflows *workflows) {
+    release_names(workflows->starting, workflows->starting_count);
+    release_names(workflows->unreadable, workflows->unreadable_count);
+    memset(workflows, 0, sizeof *workflows);
+}
+
+naula_status commit_workflows_read(cli_context *context, const naula_place *home, const char *commit, const char *branch,
+                                   commit_workflows *workflows, naula_refusal *refusal) {
+    const char *repository = NULL;
+    memset(workflows, 0, sizeof *workflows);
+    naula_status status = cli_history_holding(context->history, home, commit, &repository, refusal);
+    return status == NAULA_OK ? commit_workflows_in(repository, home->provider, commit, branch, workflows, refusal)
+                              : status;
+}
+
+static naula_status read_checks(cli_context *context, const naula_place *home, const char *commit, naula_check **checks,
+                                size_t *count, naula_refusal *refusal) {
+    const naula_provider *provider = naula_providers_find(context->providers, home->provider, refusal);
+    if (provider == NULL) {
+        return NAULA_REFUSED;
+    }
+    const char *token = cli_credentials_token(context->credentials, home->provider, home->host);
+    return provider->read_checks(provider->context, home->host, home->number, commit, token, checks, count, refusal);
+}
+
+naula_status commit_verdict_read(cli_context *context, const naula_place *home, const char *commit, const char *branch,
+                                 commit_verdict *verdict, char **url, naula_refusal *refusal) {
+    commit_workflows workflows;
+    naula_check *checks = NULL;
+    size_t count = 0;
+    *verdict = COMMIT_UNTESTED;
+    *url = NULL;
+    naula_status status = commit_workflows_read(context, home, commit, branch, &workflows, refusal);
+    if (status == NAULA_OK) {
+        status = read_checks(context, home, commit, &checks, &count, refusal);
+    }
+    if (status == NAULA_OK) {
+        const naula_check *decisive = NULL;
+        commit_verdict judged = commit_judge(&workflows, checks, count, &decisive);
+        if (decisive != NULL && decisive->url != NULL) {
+            *url = naula_memory_duplicate_text(decisive->url);
+            status = *url == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+        }
+        *verdict = status == NAULA_OK ? judged : COMMIT_UNTESTED;
+    }
+    naula_check_list_release(checks, count);
+    commit_workflows_release(&workflows);
+    return status;
+}

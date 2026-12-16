@@ -658,50 +658,91 @@ static bool collect_region(const uint8_t *bytes, size_t length, size_t *position
     }
 }
 
-static bool is_on_key(const source_line *line, size_t *value_offset) {
+static bool is_key_named(const source_line *line, const char *wanted, size_t *value_offset) {
     workflow_word key;
     size_t after_colon;
-    if (!read_key(line, &key, &after_colon) || !word_is(key, "on")) {
+    if (!read_key(line, &key, &after_colon) || !word_is(key, wanted)) {
         return false;
     }
     *value_offset = skip_blanks(line, after_colon);
     return true;
 }
 
-/** Finds the one top-level `on` key; a second document, a second `on` or none is refused. */
-static bool find_on(const uint8_t *bytes, size_t length, region *source) {
+/** Whether a line at column 0 may state a key this reader cannot name: an escaped one, a merge, a flow mapping. */
+static bool may_hide_a_key(const source_line *line) {
+    workflow_word key;
+    size_t after_colon;
+    return line->irregular || (!is_item(line) && (!read_key(line, &key, &after_colon) || word_is(key, "<<")));
+}
+
+typedef enum key_answer { KEY_ABSENT, KEY_FOUND, KEY_UNREADABLE } key_answer;
+
+/**
+ * Finds the one top-level key `wanted`; a second document or a second such key is refused. `hidden` says that a line
+ * passed over may state a key that could not be read.
+ */
+static key_answer find_key(const uint8_t *bytes, size_t length, const char *wanted, region *source, bool *hidden) {
     size_t position = length >= 3 && memcmp(bytes, "\xEF\xBB\xBF", 3) == 0 ? 3 : 0;
     bool content_seen = false;
-    bool found = false;
+    key_answer answer = KEY_ABSENT;
     source_line line;
+    *hidden = false;
     while (next_line(bytes, length, &position, &line)) {
         size_t value_offset;
         if (line.length == 0 || line.indent != 0) {
             continue;
         }
         if (is_document_marker(&line, "...") || (is_document_marker(&line, "---") && content_seen)) {
-            return false;
+            return KEY_UNREADABLE;
         }
         if (is_document_marker(&line, "---")) {
+            *hidden = *hidden || line.length > 3;
             continue;
         }
         content_seen = true;
-        if (!is_on_key(&line, &value_offset)) {
+        if (!is_key_named(&line, wanted, &value_offset)) {
+            *hidden = *hidden || may_hide_a_key(&line);
             continue;
         }
-        if (found || !collect_region(bytes, length, &position, &line, value_offset, source)) {
-            return false;
+        if (answer == KEY_FOUND || !collect_region(bytes, length, &position, &line, value_offset, source)) {
+            return KEY_UNREADABLE;
         }
-        found = true;
+        answer = KEY_FOUND;
     }
-    return found;
+    return answer;
 }
 
 bool workflow_read_events(const uint8_t *bytes, size_t length, workflow_events *events) {
     region source;
+    bool hidden;
     memset(events, 0, sizeof *events);
-    if (bytes == NULL || memchr(bytes, '\0', length) != NULL || !find_on(bytes, length, &source)) {
+    if (bytes == NULL || memchr(bytes, '\0', length) != NULL ||
+        find_key(bytes, length, "on", &source, &hidden) != KEY_FOUND) {
         return false;
     }
     return read_on(&source, events);
+}
+
+workflow_name_answer workflow_read_name(const uint8_t *bytes, size_t length, workflow_word *name) {
+    region source;
+    bool hidden;
+    workflow_words words;
+    size_t next = 0;
+    if (bytes == NULL || memchr(bytes, '\0', length) != NULL) {
+        return WORKFLOW_NAME_UNREADABLE;
+    }
+    key_answer answer = find_key(bytes, length, "name", &source, &hidden);
+    if (answer == KEY_UNREADABLE || hidden) {
+        return WORKFLOW_NAME_UNREADABLE;
+    }
+    if (answer == KEY_ABSENT) {
+        return WORKFLOW_NAME_ABSENT;
+    }
+    memset(&words, 0, sizeof words);
+    if (source.count != 1 || source.lines[0].irregular || source.lines[0].length == 0 ||
+        !read_inline_scalar(&source, 0, 0, &words, &next) || words.items[0].length == 0) {
+        return WORKFLOW_NAME_UNREADABLE;
+    }
+    *name = words.items[0];
+    return WORKFLOW_NAME_STATED;
 }

@@ -915,6 +915,22 @@ static naula_status history_read_file(void *context, const naula_place *place, c
     return status;
 }
 
+naula_status cli_history_holding(cli_history *history, const naula_place *place, const char *commit,
+                                 const char **repository, naula_refusal *refusal) {
+    fetched_home *home = NULL;
+    char *revision = NULL;
+    *repository = NULL;
+    if (!repo_file_is_commit(commit)) {
+        return refuse_missing(commit, refusal);
+    }
+    naula_status status = home_revision(history, place, commit, &home, &revision, refusal);
+    naula_memory_release(revision);
+    if (status == NAULA_OK) {
+        *repository = scratch_of(history, home);
+    }
+    return status;
+}
+
 naula_status cli_history_id(cli_history *history, const char *url, const char *default_branch, const char *stated_id,
                             naula_id *id, char **working_branch, naula_refusal *refusal) {
     fetched_home *home = NULL;
