@@ -206,11 +206,11 @@ static naula_status read_change(commit_index *index, indexed_commit *commit, con
 /**
  * Finds which version each commit that changed the file holds.
  *
- * @implNote `--sparse` with `--full-history` shows every commit, where git otherwise leaves out a merge that matches one of
- * its parents; its file would then be taken for its first parent's when it is another's.
+ * @implNote Without `-m` git shows no change for a merge, and without `--full-history` it leaves out whole lines of it; a
+ * merge that took the file of its second parent would then be taken to hold its first parent's.
  */
 static naula_status find_changes(commit_index *index, naula_refusal *refusal) {
-    const char *arguments[] = {"-c", "log.showRoot=true", "log", "--full-history", "--sparse", "-m", "--raw", "--no-abbrev",
+    const char *arguments[] = {"-c", "log.showRoot=true", "log", "--full-history", "-m", "--raw", "--no-abbrev",
                                "--no-renames", "--no-ext-diff", "--no-show-signature", "--no-color", "--format=%H",
                                index->references, "--", "repo.json", NULL};
     naula_run_result result;

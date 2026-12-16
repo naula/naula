@@ -603,6 +603,24 @@ typedef struct proxy_entry {
     const char *path;
 } proxy_entry;
 
+static size_t count_git_starts(const char *trace) {
+    size_t count = 0;
+    char line[4096];
+    FILE *file = fopen(trace, "rb");
+    CHECK(file != NULL);
+    while (file != NULL && fgets(line, sizeof line, file) != NULL) {
+        count += strstr(line, "\"event\":\"start\"") != NULL;
+    }
+    if (file != NULL) {
+        fclose(file);
+    }
+    return count;
+}
+
+/**
+ * A git started for each commit made a first check take half an hour over a few thousand of them. Custody walks them all
+ * where the dependency's file states no home.
+ */
 static void siblings_clones_nested_paths(void) {
     start_case();
     static const char *const names[] = {"typescript", "core", "standard", "conformance", "forebay-library", "library",
@@ -944,6 +962,29 @@ static void make_app_with_lib_holding(unsigned number, const char *dependency_ex
 
 static void make_app_with_lib(unsigned number, const char *dependency_extra, char *app) {
     make_app_with_lib_holding(number, dependency_extra, 0, app);
+}
+
+static void a_first_check_never_starts_git_for_each_commit(void) {
+    start_case();
+    char app[1024];
+    char lib[1024];
+    char trace[1024];
+    char variable[1100];
+    make_app_with_lib(1, "", app);
+    path_in(lib, "lib");
+    commit_file("lib", "repo.json", "{\"format\":3,\"name\":\"lib\",\"importName\":\"lib\"}\n");
+    for (unsigned index = 0; index < 150; index++) {
+        git(lib, "commit", "--quiet", "--allow-empty", "-m", "another commit", NULL);
+    }
+    path_in(trace, "trace.json");
+    snprintf(variable, sizeof variable, "GIT_TRACE2_EVENT=%s", trace);
+    here.environment[0] = variable;
+    naula("check", "--repo", app, NULL);
+    size_t started = count_git_starts(trace);
+    if (started == 0 || started > 60) {
+        fprintf(stderr, "a first check over 152 commits started git %zu times\n", started);
+        check_failures++;
+    }
 }
 
 static void siblings_refuses_a_link_in_its_own_siblings_folder(void) {
@@ -9415,6 +9456,7 @@ static const test_entry tests[] = {
     {"the_clone_decides_the_working_branch_without_a_place",
      the_clone_decides_the_working_branch_without_a_place},
     {"siblings_clones_nested_paths", siblings_clones_nested_paths},
+    {"a_first_check_never_starts_git_for_each_commit", a_first_check_never_starts_git_for_each_commit},
     {"siblings_refuses_a_copy", siblings_refuses_a_copy},
     {"sync_is_a_no_op_on_a_laid_out_root", sync_is_a_no_op_on_a_laid_out_root},
     {"hold_adds_an_org_and_lays_it_out", hold_adds_an_org_and_lays_it_out},
