@@ -75,7 +75,7 @@ set(NAULA_CLI_SOURCES src/cli/cli_common.c src/cli/cli_platform.c src/cli/cli_co
     src/cli/sync_org_folder.c
     src/cli/cli_repo.c src/cli/command_new.c src/cli/command_adopt.c src/cli/command_add.c src/cli/command_retire.c
     src/cli/command_repos.c src/cli/command_org.c src/cli/sync_gate.c src/cli/command_stamp.c
-    src/cli/parallel.c src/cli/commit_index.c src/cli/status_git.c src/cli/status_find.c
+    src/cli/nested.c src/cli/parallel.c src/cli/commit_index.c src/cli/status_git.c src/cli/status_find.c
     src/cli/status_read.c src/cli/status_scan.c src/cli/status_judge.c src/cli/status_print.c
     src/cli/command_status.c)
 list(TRANSFORM NAULA_CLI_SOURCES PREPEND ${CMAKE_CURRENT_SOURCE_DIR}/)

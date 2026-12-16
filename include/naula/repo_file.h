@@ -39,7 +39,7 @@ typedef struct naula_reference {
 /**
  * `path` is NULL when the dependency sits at the default `siblings/<importName>`, the import name the dependency's
  * own repo.json gives at `commit`, so a consumer never writes its dependency's name. First shape ends at `path`;
- * `pinned` follows it, read through naula_dependency_pinned.
+ * `pinned` follows it, read through naula_dependency_pinned, then `nested`, read through naula_dependency_nested.
  */
 typedef struct naula_dependency {
     uint32_t size;
@@ -47,10 +47,18 @@ typedef struct naula_dependency {
     char *commit;
     char *path;
     char *pinned;
+    char **nested;
+    size_t nested_count;
 } naula_dependency;
 
 /** The task a pin held back on purpose names (`"pinned"`), NULL for none or a struct too small to carry it. */
 const char *naula_dependency_pinned(const naula_dependency *dependency);
+
+/**
+ * The dependency's own dependencies this repo's build needs beside it (`"nested"`), each by the folder its entry there is
+ * checked out in, its last segment alone, with `/` before one of that one's own. None for a struct too small to carry it.
+ */
+char *const *naula_dependency_nested(const naula_dependency *dependency, size_t *count);
 
 /**
  * One standard a repo owns: `name`, unique among the repo's standards, `version`, the current one, and `oldest`, the
