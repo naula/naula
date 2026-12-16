@@ -124,19 +124,82 @@ static bool is_digit(char letter) {
     return letter >= '0' && letter <= '9';
 }
 
-/** A number, with a sign, a point, an exponent, a base prefix, underscores or colons, or `.inf` and `.nan`. */
+static bool is_digit_or_underscore(char letter) {
+    return is_digit(letter) || letter == '_';
+}
+
+static size_t span_of(const char *text, size_t from, size_t length, bool (*accepts)(char)) {
+    size_t end = from;
+    while (end < length && accepts(text[end])) {
+        end++;
+    }
+    return end - from;
+}
+
+static bool is_hex_digit(char letter) {
+    return is_digit(letter) || (letter >= 'a' && letter <= 'f') || (letter >= 'A' && letter <= 'F');
+}
+
+static bool is_base_digit(char letter) {
+    return is_hex_digit(letter) || letter == '_';
+}
+
+static bool is_sexagesimal_char(char letter) {
+    return is_digit_or_underscore(letter) || letter == ':' || letter == '.';
+}
+
+static bool is_date_char(char letter) {
+    return is_digit(letter) || strchr(":.TtZz+- ", letter) != NULL;
+}
+
+/** `0x1F`, `0b1`, `0o7`. */
+static bool is_based_integer(const char *text, size_t length) {
+    return length > 2 && text[0] == '0' && strchr("xXbBoO", text[1]) != NULL &&
+           span_of(text, 2, length, is_base_digit) == length - 2;
+}
+
+/** A decimal integer or a float, with underscores, one point and an exponent; `1.x` and `1.2.3` are not. */
+static bool is_decimal_number(const char *text, size_t length) {
+    size_t at = span_of(text, 0, length, is_digit_or_underscore);
+    size_t digits = at;
+    if (at < length && text[at] == '.') {
+        size_t fraction = span_of(text, at + 1, length, is_digit_or_underscore);
+        digits += fraction;
+        at += 1 + fraction;
+    }
+    if (digits == 0) {
+        return false;
+    }
+    if (at < length && (text[at] == 'e' || text[at] == 'E')) {
+        size_t exponent = at + 1 < length && (text[at + 1] == '+' || text[at + 1] == '-') ? at + 2 : at + 1;
+        size_t exponent_digits = span_of(text, exponent, length, is_digit);
+        at = exponent_digits > 0 ? exponent + exponent_digits : at;
+    }
+    return at == length;
+}
+
+static bool is_sexagesimal(const char *text, size_t length) {
+    return is_digit(text[0]) && memchr(text, ':', length) != NULL &&
+           span_of(text, 0, length, is_sexagesimal_char) == length;
+}
+
+/** `2001-12-14` and the timestamps that follow it. */
+static bool is_date(const char *text, size_t length) {
+    return length >= 8 && span_of(text, 0, length, is_digit) == 4 && text[4] == '-' &&
+           span_of(text, 5, length, is_date_char) == length - 5 && is_digit(text[5]);
+}
+
+/** What YAML reads as a number: an integer, a float, a base 2, 8 or 16 integer, base 60, a date, `.inf` or `.nan`. */
 static bool is_number_word(const char *text, size_t length) {
-    size_t index = text[0] == '+' || text[0] == '-' ? 1 : 0;
-    if (index < length && text[index] == '.' && length - index == 4 &&
-        (equals_ignoring_case(text + index, 4, ".inf") || equals_ignoring_case(text + index, 4, ".nan"))) {
-        return true;
+    size_t sign = text[0] == '+' || text[0] == '-' ? 1 : 0;
+    const char *body = text + sign;
+    size_t body_length = length - sign;
+    if (body_length == 0) {
+        return false;
     }
-    bool starts_like_number = index < length && (is_digit(text[index]) || (text[index] == '.' && index + 1 < length &&
-                                                                          is_digit(text[index + 1])));
-    for (; starts_like_number && index < length; index++) {
-        starts_like_number = strchr("0123456789._:xXoObBaAcCdDeEfF+-", text[index]) != NULL;
-    }
-    return starts_like_number;
+    return equals_ignoring_case(body, body_length, ".inf") || equals_ignoring_case(body, body_length, ".nan") ||
+           is_based_integer(body, body_length) || is_decimal_number(body, body_length) ||
+           is_sexagesimal(body, body_length) || (sign == 0 && is_date(body, body_length));
 }
 
 static bool is_boolean_word(const char *text, size_t length) {
@@ -179,6 +242,16 @@ static bool read_quoted(const char *text, size_t length, size_t *offset, workflo
     return !escaped;
 }
 
+/** A quote mark or tab inside a plain word may have opened a quote the comment scan followed, which cannot be placed. */
+static bool has_quote_or_tab(const char *text, size_t length) {
+    for (size_t index = 0; index < length; index++) {
+        if (text[index] == '\'' || text[index] == '"' || text[index] == '\t') {
+            return true;
+        }
+    }
+    return false;
+}
+
 static bool read_plain(const char *text, size_t length, size_t *offset, scalar_mode mode, workflow_word *scalar) {
     size_t start = *offset;
     if (!plain_may_start(text + start, length - start, mode)) {
@@ -204,7 +277,8 @@ static bool read_plain(const char *text, size_t length, size_t *offset, scalar_m
     }
     scalar->text = text + start;
     scalar->length = end - start;
-    return end > start && (mode == SCALAR_KEY || !is_reserved_word(scalar->text, scalar->length));
+    return end > start && !has_quote_or_tab(scalar->text, scalar->length) &&
+           (mode == SCALAR_KEY || !is_reserved_word(scalar->text, scalar->length));
 }
 
 /** A quoted or plain word at `*offset`, left at the first character after it. Escapes, tags and anchors are refused. */
@@ -553,6 +627,10 @@ static bool read_on(const region *source, workflow_events *events) {
     return read_event_mapping(source, events);
 }
 
+static bool is_document_marker(const source_line *line, const char *marker) {
+    return line->length >= 3 && memcmp(line->text, marker, 3) == 0 && (line->length == 3 || line->text[3] == ' ');
+}
+
 static bool collect_region(const uint8_t *bytes, size_t length, size_t *position, const source_line *key_line,
                            size_t value_offset, region *source) {
     source->lines[0] = *key_line;
@@ -571,7 +649,7 @@ static bool collect_region(const uint8_t *bytes, size_t length, size_t *position
         }
         if (line.indent == 0 && !(source->lines[0].length == 0 && is_item(&line))) {
             *position = before;
-            return true;
+            return is_key_line(&line) || is_document_marker(&line, "---") || is_document_marker(&line, "...");
         }
         if (source->count == LINE_LIMIT) {
             return false;
@@ -588,10 +666,6 @@ static bool is_on_key(const source_line *line, size_t *value_offset) {
     }
     *value_offset = skip_blanks(line, after_colon);
     return true;
-}
-
-static bool is_document_marker(const source_line *line, const char *marker) {
-    return line->length >= 3 && memcmp(line->text, marker, 3) == 0 && (line->length == 3 || line->text[3] == ' ');
 }
 
 /** Finds the one top-level `on` key; a second document, a second `on` or none is refused. */

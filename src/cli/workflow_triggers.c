@@ -41,7 +41,7 @@ static bool filters_are_valid(const workflow_push_filters *filters) {
            has_positive(&filters->paths) && patterns_are_known(&filters->branches, true) &&
            patterns_are_known(&filters->branches_ignore, false) && patterns_are_known(&filters->tags, true) &&
            patterns_are_known(&filters->tags_ignore, false) && patterns_are_known(&filters->paths, true) &&
-           patterns_are_known(&filters->paths_ignore, false);
+           patterns_are_known(&filters->paths_ignore, true);
 }
 
 /** The documented rule: in order, and a later pattern overrides. */
