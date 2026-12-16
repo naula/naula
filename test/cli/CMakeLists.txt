@@ -216,6 +216,7 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         sync_keeps_an_archived_checkout_holding_a_detached_commit
         sync_keeps_an_archived_checkout_holding_a_commit_only_a_tag_names
         sync_keeps_an_archived_checkout_holding_an_ignored_file
+        sync_never_walks_through_a_checkouts_links_to_itself
         sync_never_gives_a_hand_made_clone_of_an_archived_repo_to_a_live_fork
         sync_gives_a_clean_checkout_of_an_archived_repo_to_the_repo_it_moved_to
         repos_never_answers_from_an_earlier_fetch_where_the_home_is_now_shallow
