@@ -24,6 +24,7 @@
  * to the file `NAULA_TEST_FORGE_READS` when that is set, so a test counts what a run asks a host, and while
  * `NAULA_TEST_FORGE_RATE_LIMITED` is set every read past the number it names is refused `rate_limited`, as a host whose
  * budget ran out answers; while `NAULA_TEST_FORGE_SPENT_AT` names a number, the first read of that number is refused so.
+ * While `NAULA_TEST_FORGE_TOKEN_HIDES` is set the credential says it may not see every repo.
  * It lets a test drive the naula program end to end with no host, and exists only in a test build.
  */
 static cJSON *forge;
@@ -296,7 +297,7 @@ static naula_status forge_list_repos(void *context, const char *host, const char
     const cJSON *repo = NULL;
     cJSON_ArrayForEach(repo, repos_of()) {
         const char *each_account = text_of(repo, "account");
-        if (flag_of(repo, "gone") || each_account == NULL || strcmp(each_account, account) != 0 ||
+        if (flag_of(repo, "gone") || each_account == NULL || !naula_resolver_equals_ignoring_case(each_account, account) ||
             (token == NULL && flag_of(repo, "private"))) {
             continue;
         }
@@ -637,6 +638,18 @@ static naula_status forge_account_role(void *context, const char *host, const ch
     return NAULA_OK;
 }
 
+static naula_status forge_listing_may_hide(void *context, const char *host, const char *token, int *may_hide,
+                                           naula_refusal *refusal) {
+    (void)context;
+    (void)host;
+    (void)token;
+    (void)refusal;
+    char *hides = cli_environment("NAULA_TEST_FORGE_TOKEN_HIDES");
+    *may_hide = hides != NULL;
+    naula_memory_release(hides);
+    return NAULA_OK;
+}
+
 static naula_status set_account_role(const char *account, const char *role) {
     cJSON *entry = account_entry(account);
     if (entry == NULL) {
@@ -699,6 +712,7 @@ static const naula_provider forge_provider = {
     forge_find,             forge_read_file,  forge_contains, forge_commit,  forge_list_repos,
     forge_release_index,    forge_create,     forge_rename,   forge_transfer,      forge_archive,
     forge_read_metadata,    forge_write_metadata, forge_account_role, forge_create_account, forge_rename_account,
+    forge_listing_may_hide,
 };
 
 naula_status cli_test_forge_register(naula_providers *providers, naula_refusal *refusal) {

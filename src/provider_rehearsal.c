@@ -400,6 +400,12 @@ static naula_status rehearse_account_role(void *context, const char *host, const
                                       refusal);
 }
 
+static naula_status rehearse_listing_may_hide(void *context, const char *host, const char *token, int *may_hide,
+                                              naula_refusal *refusal) {
+    rehearsal *subject = context;
+    return subject->real.listing_may_hide(subject->real.context, host, token, may_hide, refusal);
+}
+
 static naula_status keep_account(rehearsal *subject, const char *host, const char *from, const char *account) {
     rehearsed_account *grown =
         naula_memory_reallocate(subject->accounts, (subject->account_count + 1) * sizeof *subject->accounts);
@@ -487,6 +493,9 @@ naula_status naula_rehearsal_wrap(naula_provider *entry, void **owned) {
         entry->account_role = rehearse_account_role;
         entry->create_account = rehearse_create_account;
         entry->rename_account = rehearse_rename_account;
+    }
+    if (naula_provider_tells_hiding(entry)) {
+        entry->listing_may_hide = rehearse_listing_may_hide;
     }
     *owned = subject;
     return NAULA_OK;

@@ -29,14 +29,25 @@ naula_status naula_github_write_metadata(void *context, const char *host, uint64
                                          naula_refusal *refusal);
 
 /**
- * Whether `account` is the token's own user, and whether the token says it may not see that user's private
- * repositories. A token that belongs to no person, as a CI job's does, is refused, see naula_github_is_no_person.
+ * Whose a token is and what it says it may do: `own`, whether the account asked about is its own user; and, where it
+ * `states_scopes`, as a classic and an OAuth token do and a fine-grained one does not, whether they let it see private
+ * repositories and the person's organisation memberships.
  */
-naula_status naula_github_own_login_is(const char *host, const char *account, const char *token, int *own,
-                                       int *private_hidden, naula_refusal *refusal);
+typedef struct github_person {
+    int own;
+    int states_scopes;
+    int sees_private;
+    int sees_memberships;
+} github_person;
 
-/** Whether naula_github_own_login_is was refused because the token belongs to no person. */
-int naula_github_is_no_person(naula_status status, const naula_refusal *refusal);
+/** Whether the token is an app's installation token, a CI job's included, which belongs to no person. */
+int naula_github_is_app_token(const char *token);
+
+/** Asks `/user`; `account` may be NULL. Any answer but a user fails it, since a 403 there may be a rate limit's. */
+naula_status naula_github_read_person(const char *host, const char *account, const char *token,
+                                      github_person *person, naula_refusal *refusal);
+naula_status naula_github_listing_may_hide(void *context, const char *host, const char *token, int *may_hide,
+                                           naula_refusal *refusal);
 
 naula_status naula_github_account_role(void *context, const char *host, const char *account, const char *token,
                                       uint32_t *role, naula_refusal *refusal);

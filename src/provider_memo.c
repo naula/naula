@@ -4,11 +4,11 @@
 #include "provider_memo_internal.h"
 #include "resolve_internal.h"
 
-typedef enum memo_kind { MEMO_LOOKUP, MEMO_FIND, MEMO_FILE, MEMO_ROLE } memo_kind;
+typedef enum memo_kind { MEMO_LOOKUP, MEMO_FIND, MEMO_FILE, MEMO_ROLE, MEMO_HIDING } memo_kind;
 
 /**
  * One answer a host gave in this run, keyed by what was asked and the token it was asked with. `repositories` holds
- * a lookup's one repository; `found` a find's answer, `bytes` a file, `role` a role.
+ * a lookup's one repository; `found` a find's answer, `bytes` a file, `role` a role, `may_hide` what a token may miss.
  */
 typedef struct memo_entry {
     memo_kind kind;
@@ -23,6 +23,7 @@ typedef struct memo_entry {
     size_t length;
     uint64_t found;
     uint32_t role;
+    int may_hide;
 } memo_entry;
 
 /** The host whose request budget ran out in this run, and the refusal it gave, which every later read is given. */
@@ -384,6 +385,27 @@ static naula_status memo_account_role(void *context, const char *host, const cha
     return status;
 }
 
+static naula_status memo_listing_may_hide(void *context, const char *host, const char *token, int *may_hide,
+                                          naula_refusal *refusal) {
+    memo *subject = context;
+    naula_status status = NAULA_OK;
+    if (refuse_spent(subject, host, &status, refusal)) {
+        return status;
+    }
+    const memo_entry *kept = find_entry(subject, MEMO_HIDING, host, token, 0, NULL, NULL);
+    if (kept != NULL) {
+        *may_hide = kept->may_hide;
+        return NAULA_OK;
+    }
+    status = heard(subject, host, subject->real.listing_may_hide(subject->real.context, host, token, may_hide, refusal),
+                   refusal);
+    memo_entry *entry = status == NAULA_OK ? add_entry(subject, MEMO_HIDING, host, token, 0, NULL, NULL) : NULL;
+    if (entry != NULL) {
+        entry->may_hide = *may_hide;
+    }
+    return status;
+}
+
 static naula_status memo_create_account(void *context, const char *host, const char *account, const char *token,
                                         naula_refusal *refusal) {
     memo *subject = context;
@@ -442,6 +464,9 @@ naula_status naula_memo_wrap(naula_provider *entry, void **owned) {
         entry->account_role = memo_account_role;
         entry->create_account = memo_create_account;
         entry->rename_account = memo_rename_account;
+    }
+    if (naula_provider_tells_hiding(entry)) {
+        entry->listing_may_hide = memo_listing_may_hide;
     }
     *owned = subject;
     return NAULA_OK;

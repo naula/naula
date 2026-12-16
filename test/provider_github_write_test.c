@@ -545,10 +545,28 @@ static void account_role_reads_the_token_users_membership(void) {
     naula_memory_release(log);
 }
 
+/** A 403 is a no only where the token shows it may not read memberships; else it may be a rate limit's silence. */
+static void a_403_on_the_membership_is_a_no_only_for_a_token_that_may_not_read_it(void) {
+    static const char *const scopes[] = {"X-OAuth-Scopes: gist, repo\r\n", "X-OAuth-Scopes: gist\r\n", NULL};
+    static const char *const codes[] = {"forbidden", "not_permitted", "not_permitted"};
+    for (size_t index = 0; index < 3; index++) {
+        http_route routes[2] = {route("/user", 200, OWN_USER), route("/user/memberships/orgs/spisor", 403, "{}")};
+        routes[0].extra_headers = scopes[index];
+        routes[1].extra_headers = "X-RateLimit-Remaining: 4000\r\n";
+        http_fixture *server = serve(routes, 2);
+        naula_refusal refusal = fresh_refusal();
+        uint32_t role = 99;
+        CHECK(github()->account_role(github()->context, NULL, "spisor", TOKEN_TEXT, &role, &refusal) == NAULA_REFUSED);
+        check_text(refusal.code, codes[index], "a refused membership");
+        naula_memory_release(finish(server));
+    }
+}
+
 int main(void) {
     naula_json_use_allocator();
     download_allow_plain_http(1);
     account_role_reads_the_token_users_membership();
+    a_403_on_the_membership_is_a_no_only_for_a_token_that_may_not_read_it();
     rename_patches_the_name_keeping_the_number();
     a_409_on_rename_is_the_name_taken_and_a_422_is_refused_by_validation();
     a_308_on_a_write_is_redirected_and_never_followed();

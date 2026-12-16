@@ -134,19 +134,33 @@ limits) and measured for reads only; whether GitHub takes a write on it is first
 | `archive` | `PATCH repositories/{id}` with `archived: true`; the answer must say archived |
 | `read_metadata` | `GET repositories/{id}`: `description`, `homepage`, `topics`, `private`, `default_branch`, `has_issues`, `has_wiki`, every one present in the anonymous answer for 1296269 on 2026-11-26 |
 | `write_metadata` | `PATCH repositories/{id}` with the members above, then `PUT repositories/{id}/topics` with `names` |
-| `list_repos` | `GET orgs/{account}/repos`, else for a user `GET user/repos?affiliation=owner` when `GET user` answers that login for the token, else `GET users/{account}/repos`; see below |
+| `list_repos` | `GET orgs/{account}/repos`, else for a user `GET user/repos?affiliation=owner&sort=created&direction=asc` when `GET user` answers that login for the token, else `GET users/{account}/repos`; see below |
 | `release_index` | `GET repositories/{id}/releases/latest` or `releases/tags/{tag}`, then the asset by `GET repositories/{id}/releases/assets/{asset id}` with `Accept: application/octet-stream`; measured anonymously on 2026-11-26 for `cli/cli` (212613049): both by number, and the asset route answers 302 to `release-assets.githubusercontent.com`, which is followed without the token |
 
 `release_index` needs no lookup afterwards: every route it reads is by number, the asset's included.
 
 **A user's private repositories** are in no answer of `GET users/{account}/repos`, which "lists public repositories for
 the specified user" whoever asks (docs.github.com/en/rest/repos/repos; on 2026-12-16 it answered 26 of 39 to the
-account's own token, and `user/repos?affiliation=owner` all 39). So a listing with a token asks `GET user` once an
-account is no org. A token of another person, and one of no person, which GitHub refuses there with a 403 (a CI job's),
-get the public ones as before. Any other failure of that question fails the listing, and so does a token of the
-account itself whose `X-OAuth-Scopes` lacks `repo`, refused `listing_incomplete`: either would answer a part that looks
-whole. **Known limit**: a fine-grained token states no scopes, so one limited to selected repositories lists those and
-the public ones, and nothing in the answer says that others exist.
+account's own token, and `user/repos?affiliation=owner` all 39). So a listing with a person's token asks `GET user` once
+an account is no org, and only another person's account is then listed from `users/{account}/repos`. A token that starts
+with `ghs_` is an app's installation token, a CI job's included: it belongs to no person, so it is not asked and gets the
+public ones as before. Any answer of `GET user` but a user fails the listing: a 403 there may be a secondary rate limit,
+which GitHub may send with budget left and no `Retry-After`. A token of the account itself whose `X-OAuth-Scopes` lacks
+`repo` is refused `listing_incomplete`.
+
+**What a token may hide**: `listing_may_hide` answers 1 for a token that states no scopes (a fine-grained or an
+installation token) or states them without `repo`, since GitHub lists only the repositories it may see and never says
+that others exist. `naula repos` then calls its list incomplete, and a layout removes nothing for being absent from it.
+Gitea and Forgejo tell nothing of a token's limits, so neither offers it: a token limited to public repositories, or on
+Forgejo to some, lists those as if they were all (**known limit**).
+
+**Pages are counted by place**, so a repository deleted or made while a listing is read can move another onto a page
+already read. `user/repos` is read oldest first, and once a listing of more than one page is read every page before its
+last is read again: one whose numbers differ refuses the listing, `listing_changed`.
+
+**A 403 on `user/memberships/orgs/{org}`** is `not_permitted`, a definite answer, only for a token that states no scopes or
+none the route takes (`read:org`, `write:org`, `admin:org`, `repo`, `user`, from its `X-Accepted-OAuth-Scopes` on
+2026-12-17). For any other it stays `forbidden`, which may be a rate limit's silence, so an owner is never read out of it.
 
 ## Gitea and Forgejo
 

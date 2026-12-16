@@ -632,7 +632,7 @@ static naula_status gitea_describe(void *context, uint32_t *supported, int *anon
      gitea_commit,     gitea_list_repos,     gitea_release_index,  naula_gitea_create,                        \
      naula_gitea_rename,     naula_gitea_transfer, naula_gitea_archive,  naula_gitea_read_metadata,                 \
      naula_gitea_write_metadata, naula_gitea_account_role, naula_gitea_create_account,                          \
-     naula_gitea_rename_account}
+     naula_gitea_rename_account, NULL}
 
 static const naula_provider gitea_provider = GITEA_PROVIDER("gitea", gitea_edition_gitea);
 static const naula_provider forgejo_provider = GITEA_PROVIDER("forgejo", gitea_edition_forgejo);

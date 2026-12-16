@@ -41,11 +41,11 @@ static naula_status read_json(const char *host, const char *route, const char *t
     return status;
 }
 
-/** Whether `scopes`, names parted by commas and spaces, holds `repo`; `public_repo` and `repo:status` are others. */
-static int holds_repo_scope(const char *scopes) {
+/** Whether `scopes`, names parted by commas and spaces, holds `name` itself; `public_repo` is not `repo`. */
+static int holds_scope(const char *scopes, const char *name) {
     while (*scopes != '\0') {
         size_t length = strcspn(scopes, ", ");
-        if (length == 4 && strncmp(scopes, "repo", 4) == 0) {
+        if (length == strlen(name) && strncmp(scopes, name, length) == 0) {
             return 1;
         }
         scopes += length;
@@ -54,31 +54,58 @@ static int holds_repo_scope(const char *scopes) {
     return 0;
 }
 
-/** @implNote Only a classic or OAuth token states its scopes; a fine-grained one sends no such header. */
-naula_status naula_github_own_login_is(const char *host, const char *account, const char *token, int *own,
-                                       int *private_hidden, naula_refusal *refusal) {
+/** @implNote The scopes `user/memberships/orgs/{org}` named in its `X-Accepted-OAuth-Scopes` on 2026-12-17. */
+static int holds_membership_scope(const char *scopes) {
+    static const char *const accepted[] = {"read:org", "write:org", "admin:org", "repo", "user"};
+    for (size_t index = 0; index < sizeof accepted / sizeof accepted[0]; index++) {
+        if (holds_scope(scopes, accepted[index])) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+int naula_github_is_app_token(const char *token) {
+    return strncmp(token, "ghs_", 4) == 0;
+}
+
+naula_status naula_github_read_person(const char *host, const char *account, const char *token,
+                                      github_person *person, naula_refusal *refusal) {
     cJSON *json = NULL;
     forge_reply reply;
+    memset(person, 0, sizeof *person);
     naula_status status = read_reply(host, "user", token, &reply, &json, refusal);
     const char *login = json == NULL ? NULL : naula_forge_text_member(json, "login");
     if (status == NAULA_OK && login == NULL) {
         status = naula_forge_refuse_malformed(naula_github_flavor(), refusal, "a user with no login");
     }
-    *own = status == NAULA_OK && naula_forge_equals_ignoring_case(login, account);
-    *private_hidden = reply.scopes != NULL && !holds_repo_scope(reply.scopes);
+    if (status == NAULA_OK) {
+        person->own = account != NULL && naula_forge_equals_ignoring_case(login, account);
+        person->states_scopes = reply.scopes != NULL;
+        person->sees_private = reply.scopes != NULL && holds_scope(reply.scopes, "repo");
+        person->sees_memberships = reply.scopes != NULL && holds_membership_scope(reply.scopes);
+    }
     cJSON_Delete(json);
     naula_forge_reply_release(&reply);
     return status == NAULA_NOT_FOUND ? naula_forge_refuse_not_permitted(naula_github_flavor(), refusal) : status;
 }
 
-int naula_github_is_no_person(naula_status status, const naula_refusal *refusal) {
-    static const char *const codes[] = {"forbidden", "forbidden_or_rate_limited", "not_permitted"};
-    for (size_t index = 0; status == NAULA_REFUSED && index < sizeof codes / sizeof codes[0]; index++) {
-        if (strcmp(refusal->code, codes[index]) == 0) {
-            return 1;
-        }
+naula_status naula_github_listing_may_hide(void *context, const char *host, const char *token, int *may_hide,
+                                           naula_refusal *refusal) {
+    github_person person;
+    (void)context;
+    *may_hide = token != NULL;
+    if (token == NULL || naula_github_is_app_token(token)) {
+        return NAULA_OK;
     }
-    return 0;
+    naula_status status = naula_github_read_person(host, NULL, token, &person, refusal);
+    *may_hide = status != NAULA_OK || !person.sees_private;
+    return status;
+}
+
+static int is_forbidden(naula_status status, const naula_refusal *refusal) {
+    return status == NAULA_REFUSED &&
+           (strcmp(refusal->code, "forbidden") == 0 || strcmp(refusal->code, "forbidden_or_rate_limited") == 0);
 }
 
 static uint32_t role_of_membership(const cJSON *json) {
@@ -92,35 +119,48 @@ static uint32_t role_of_membership(const cJSON *json) {
 
 /**
  * @implNote The membership route answers 404 for an organisation the person is not in and for an account that is no
- * organisation or does not exist, so a 404 there is told apart by looking the account up.
+ * organisation or does not exist, so a 404 there is told apart by looking the account up. A 403 is `not_permitted`,
+ * a definite answer, only for a token whose scopes do not show it may read memberships; any other may be a rate limit.
  */
 naula_status naula_github_account_role(void *context, const char *host, const char *account, const char *token,
                                         uint32_t *role, naula_refusal *refusal) {
     char route[FORGE_ROUTE_SIZE];
     cJSON *json = NULL;
-    int own = 0;
-    int private_hidden = 0;
+    github_person person = {0, 0, 0, 0};
+    naula_refusal answer = fresh_refusal();
     (void)context;
     *role = NAULA_ACCOUNT_ABSENT;
     if (!naula_forge_is_writable_name(account)) {
         return naula_forge_refuse_input(naula_github_flavor(), refusal, "the account");
     }
     naula_status status = naula_forge_require_token(naula_github_flavor(), token, refusal);
-    if (status == NAULA_OK) {
-        status = naula_github_own_login_is(host, account, token, &own, &private_hidden, refusal);
+    if (status == NAULA_OK && naula_github_is_app_token(token)) {
+        status = naula_forge_refuse_not_permitted(naula_github_flavor(), refusal);
     }
-    if (status != NAULA_OK || own) {
-        *role = own ? NAULA_ACCOUNT_OWNER : NAULA_ACCOUNT_ABSENT;
+    if (status == NAULA_OK) {
+        status = naula_github_read_person(host, account, token, &person, refusal);
+    }
+    if (status != NAULA_OK) {
         return status;
     }
+    if (person.own) {
+        *role = NAULA_ACCOUNT_OWNER;
+        return NAULA_OK;
+    }
     snprintf(route, sizeof route, "user/memberships/orgs/%s", account);
-    status = read_json(host, route, token, &json, refusal);
+    status = read_json(host, route, token, &json, &answer);
     if (status == NAULA_OK) {
         *role = role_of_membership(json);
         cJSON_Delete(json);
         return status;
     }
+    if (is_forbidden(status, &answer) && !person.sees_memberships) {
+        return naula_forge_refuse_not_permitted(naula_github_flavor(), refusal);
+    }
     if (status != NAULA_NOT_FOUND) {
+        if (refusal != NULL) {
+            *refusal = answer;
+        }
         return status;
     }
     snprintf(route, sizeof route, "users/%s", account);

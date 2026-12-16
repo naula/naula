@@ -120,6 +120,11 @@ typedef struct naula_commit {
  * person's own user account counting as owned. `create_account` makes an organisation the token's person owns, and
  * `rename_account` renames one, keeping every repository's number; a name another account holds is refused
  * `name_taken`.
+ *
+ * `listing_may_hide`, appended after them, answers whether a listing with `token` may lack repositories without a word:
+ * 1 for a token that does not say it sees every one its person does, such as a fine-grained token or a CI job's, 0 for
+ * one that does and for none, whose listing is anonymous and said to be. A provider that cannot say leaves it NULL, or
+ * has a `size` that does not cover it (naula_provider_tells_hiding).
  */
 typedef struct naula_provider {
     uint32_t size;
@@ -160,6 +165,8 @@ typedef struct naula_provider {
                                    naula_refusal *refusal);
     naula_status (*rename_account)(void *context, const char *host, const char *account, const char *name,
                                    const char *token, naula_refusal *refusal);
+    naula_status (*listing_may_hide)(void *context, const char *host, const char *token, int *may_hide,
+                                     naula_refusal *refusal);
 } naula_provider;
 
 /** Whether provider's size covers the writes, so its write members may be read. */
@@ -167,6 +174,9 @@ int naula_provider_offers_writes(const naula_provider *provider);
 
 /** Whether provider's size covers the account calls, so they may be read. */
 int naula_provider_offers_accounts(const naula_provider *provider);
+
+/** Whether provider says if a listing may hide repositories, so `listing_may_hide` may be called. */
+int naula_provider_tells_hiding(const naula_provider *provider);
 
 typedef struct naula_providers naula_providers;
 

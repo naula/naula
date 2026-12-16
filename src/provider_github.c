@@ -370,21 +370,64 @@ static naula_status github_commit(void *context, const char *host, uint64_t numb
     return status;
 }
 
-/** Reads every page of `listing`, a route that ends where its next query member goes. */
+/** Appends one page of `listing`, a route that ends where its next query member goes. */
+static naula_status read_page(const char *host, const char *listing, unsigned page, const char *token,
+                              forge_repository_list *list, size_t *page_count, naula_refusal *refusal) {
+    char route[ROUTE_SIZE];
+    forge_reply reply;
+    *page_count = 0;
+    snprintf(route, sizeof route, "%sper_page=%u&page=%u", listing, PAGE_SIZE, page);
+    naula_status status = github_get(host, route, token, HISTORY_BODY_CAPACITY, &reply, refusal);
+    if (status == NAULA_OK) {
+        status = naula_forge_append_page(&flavor, list, &reply, page_count, refusal);
+        naula_forge_reply_release(&reply);
+    }
+    return status;
+}
+
+static int holds_page(const forge_repository_list *list, unsigned page, const forge_repository_list *again) {
+    const naula_repository *first = &list->items[(size_t)(page - 1) * PAGE_SIZE];
+    for (size_t index = 0; index < again->count; index++) {
+        if (again->count != PAGE_SIZE || first[index].number != again->items[index].number) {
+            return 0;
+        }
+    }
+    return again->count == PAGE_SIZE;
+}
+
+/**
+ * Reads every full page before `last` again. Pages are counted by place, so a repository deleted, made or renamed
+ * while they are read can move another onto a page already read, and the listing would lack it without a word.
+ */
+static naula_status check_unchanged(const char *host, const char *listing, const char *account, unsigned last,
+                                    const char *token, const forge_repository_list *list, naula_refusal *refusal) {
+    for (unsigned page = 1; page < last; page++) {
+        forge_repository_list again = {NULL, 0, 0};
+        size_t page_count = 0;
+        naula_status status = read_page(host, listing, page, token, &again, &page_count, refusal);
+        int same = status == NAULA_OK && holds_page(list, page, &again);
+        naula_repository_list_release(again.items, again.count);
+        if (status != NAULA_OK) {
+            return status;
+        }
+        if (!same) {
+            return refuse_with(refusal, NAULA_REFUSED, "listing_changed", "run again",
+                               "the repositories of %s changed while they were listed", account);
+        }
+    }
+    return NAULA_OK;
+}
+
 static naula_status read_pages(const char *host, const char *listing, const char *account, const char *token,
                                forge_repository_list *list, naula_refusal *refusal) {
     for (unsigned page = 1; page <= PAGE_LIMIT; page++) {
-        char route[ROUTE_SIZE];
-        forge_reply reply;
         size_t page_count = 0;
-        snprintf(route, sizeof route, "%sper_page=%u&page=%u", listing, PAGE_SIZE, page);
-        naula_status status = github_get(host, route, token, HISTORY_BODY_CAPACITY, &reply, refusal);
-        if (status == NAULA_OK) {
-            status = naula_forge_append_page(&flavor, list, &reply, &page_count, refusal);
-            naula_forge_reply_release(&reply);
-        }
-        if (status != NAULA_OK || page_count < PAGE_SIZE) {
+        naula_status status = read_page(host, listing, page, token, list, &page_count, refusal);
+        if (status != NAULA_OK) {
             return status;
+        }
+        if (page_count < PAGE_SIZE) {
+            return check_unchanged(host, listing, account, page, token, list, refusal);
         }
     }
     return refuse_with(refusal, NAULA_REFUSED, "too_many_repositories", "list a smaller account",
@@ -398,26 +441,22 @@ static naula_status read_pages(const char *host, const char *listing, const char
 static naula_status read_user_pages(const char *host, const char *account, const char *token,
                                     forge_repository_list *list, naula_refusal *refusal) {
     char listing[ROUTE_SIZE / 2];
-    naula_refusal asked;
-    int own = 0;
-    int private_hidden = 0;
-    memset(&asked, 0, sizeof asked);
-    asked.size = sizeof asked;
-    naula_status status =
-        token == NULL ? NAULA_OK : naula_github_own_login_is(host, account, token, &own, &private_hidden, &asked);
-    if (status != NAULA_OK && !naula_github_is_no_person(status, &asked)) {
-        if (refusal != NULL) {
-            *refusal = asked;
+    github_person person;
+    memset(&person, 0, sizeof person);
+    if (token != NULL && !naula_github_is_app_token(token)) {
+        naula_status status = naula_github_read_person(host, account, token, &person, refusal);
+        if (status != NAULA_OK) {
+            return status;
         }
-        return status;
     }
-    if (own && private_hidden) {
+    if (person.own && person.states_scopes && !person.sees_private) {
         return refuse_with(refusal, NAULA_REFUSED, "listing_incomplete", "give a token with the repo scope",
                            "the token of %s may not see its private repositories, so a listing would lack them",
                            account);
     }
-    if (own) {
-        return read_pages(host, "user/repos?affiliation=owner&", account, token, list, refusal);
+    if (person.own) {
+        return read_pages(host, "user/repos?affiliation=owner&sort=created&direction=asc&", account, token, list,
+                          refusal);
     }
     snprintf(listing, sizeof listing, "users/%s/repos?", account);
     return read_pages(host, listing, account, token, list, refusal);
@@ -538,7 +577,8 @@ static const naula_provider github_provider = {sizeof(naula_provider), "github",
                                                naula_github_write_metadata,
                                                naula_github_account_role,
                                                naula_github_create_account,
-                                               naula_github_rename_account};
+                                               naula_github_rename_account,
+                                               naula_github_listing_may_hide};
 
 const naula_provider *naula_provider_github(void) {
     return &github_provider;
