@@ -204,6 +204,13 @@ static int refused_as(const naula_refusal *refusal, const char *code) {
     return strcmp(refusal->code, code) == 0;
 }
 
+/** @implNote A host answers not found for a private repo the credential cannot read, as it does for one that is gone. */
+static int hides_the_home(naula_status status, const naula_refusal *refusal) {
+    return status == NAULA_NOT_FOUND ||
+           (status == NAULA_REFUSED && (refused_as(refusal, "token_needed") || refused_as(refusal, "forbidden") ||
+                                        refused_as(refusal, "forbidden_or_rate_limited")));
+}
+
 /**
  * Settles a failed read: gone is dead, a timeout or an unreachable host is unheard and never dead, and a refused read
  * keeps the reader's own fix.
@@ -213,6 +220,8 @@ static naula_status settle_failure(candidate *subject, naula_status status, cons
         return status;
     }
     subject->failure = status;
+    subject->hidden = hides_the_home(status, refusal);
+    subject->spent = refused_as(refusal, "rate_limited");
     if (status == NAULA_NOT_FOUND) {
         subject->reach = REACH_GONE;
         naula_candidate_settle(subject, "dead-skipped", "%s: %s", refusal->code, refusal->detail);

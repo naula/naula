@@ -1072,6 +1072,84 @@ static void a_push_missing_a_required_standard_is_refused_on_the_working_branch(
                "a push implementing the required standard");
 }
 
+#define KIT_AT_ONE "{\"name\":\"kit\",\"version\":1,\"oldest\":1,\"required\":true}"
+#define KIT_AT_TWO "{\"name\":\"kit\",\"version\":2,\"oldest\":1,\"required\":true}"
+
+/** Commits `app`, whose id is `root`, owning `owned` and implementing `items` of its own standards. */
+static void commit_self_implementing(const char *checkout, const char *root, const char *owned, const char *items) {
+    char members[1024];
+    char file[TEXT_SIZE];
+    snprintf(members, sizeof members,
+             ",\"standards\":[%s],\"implements\":[{\"id\":\"git:%s\",\"at\":[\"forge:501\"],\"standards\":[%s]}]", owned,
+             root, items);
+    homes_file(file, "app", "alpha", NULL, members);
+    commit_in(checkout, "repo.json", file);
+}
+
+/** alpha's docs repo requiring the standards of the repo `root` at forge:501. */
+static void require_standards_of_app(const char *root) {
+    char org[1024];
+    char docs[TEXT_SIZE];
+    snprintf(org, sizeof org,
+             ",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\",\"account\":\"alpha\"}],"
+             "\"rules\":\"RULES.md\",\"projects\":{\"tools\":\"Programs.\"},\"standards\":[{\"id\":\"git:%s\","
+             "\"at\":[\"forge:501\"]}]}",
+             root);
+    homes_file(docs, "docs", "alpha", NULL, org);
+    commit_file("alpha-docs", "repo.json", docs);
+}
+
+static void expect_push_sent(const char *checkout, const char *label) {
+    expect_git(git_through_helper(checkout, "push", "--quiet", "origin", "main", NULL), 1, label);
+}
+
+/** A registry implementing its own standards is judged against the change pushed, not the tip it replaces. */
+static void a_push_raising_a_repos_own_standard_is_judged_against_itself(void) {
+    start_case();
+    char root[1024];
+    char checkout[1200];
+    char hex[65];
+    make_app_root(",\"standards\":[" KIT_AT_ONE "]", 0, root, checkout, hex);
+    require_standards_of_app(hex);
+    commit_self_implementing(checkout, hex, KIT_AT_ONE, "{\"name\":\"kit\",\"version\":1}");
+    expect_push_sent(checkout, "a push implementing its own standard");
+    commit_self_implementing(checkout, hex, KIT_AT_TWO, "{\"name\":\"kit\",\"version\":1}");
+    expect_push_refused(checkout, "standard-behind", "a push raising its standard alone");
+    commit_self_implementing(checkout, hex, KIT_AT_TWO, "{\"name\":\"kit\",\"version\":2}");
+    expect_push_sent(checkout, "a push raising its standard and its own item");
+    commit_self_implementing(checkout, hex,
+                             KIT_AT_TWO ",{\"name\":\"tools\",\"version\":1,\"oldest\":1,\"required\":true}",
+                             "{\"name\":\"kit\",\"version\":2},{\"name\":\"tools\",\"version\":1}");
+    expect_push_sent(checkout, "a push adding a required standard with its own item");
+    commit_self_implementing(checkout, hex, KIT_AT_TWO, "{\"name\":\"kit\",\"version\":2}");
+    expect_push_refused(checkout, "standard-dropped", "a push dropping an unretired standard with its own item");
+}
+
+/** A copy of the registry, served beside it, is held to what the registry's own tip requires. */
+static void a_push_of_a_copy_never_decides_what_the_org_requires(void) {
+    start_case();
+    char root[1024];
+    char checkout[1200];
+    char hex[65];
+    make_app_root(",\"standards\":[" KIT_AT_ONE "]", 0, root, checkout, hex);
+    require_standards_of_app(hex);
+    bare_clone("app", "app-copy.git");
+    serve(503, "alpha", "app-copy", "app-copy.git", NULL);
+    char file[TEXT_SIZE];
+    homes_file(file, "app-copy", "alpha", NULL, ",\"standards\":[" KIT_AT_ONE "]");
+    extend_bare("app-copy.git", "copy-work", "repo.json", file);
+    git(checkout, "config", "--replace-all", "remote.origin.naula-at", "forge:503", NULL);
+    git(checkout, "pull", "--quiet", served(503)->path, "main", NULL);
+    homes_file(file, "app-copy", "alpha", NULL, ",\"standards\":[{\"name\":\"kit\",\"version\":1,\"oldest\":1}]");
+    commit_in(checkout, "repo.json", file);
+    char before[65];
+    char after[65];
+    revision(served(503)->path, "refs/heads/main", before);
+    expect_push_refused(checkout, "standard-missing", "a push of a copy that stops requiring a standard");
+    revision(served(503)->path, "refs/heads/main", after);
+    check_text(after, before, "nothing reached the copy");
+}
+
 typedef struct test_entry {
     const char *name;
     void (*run)(void);
@@ -1110,6 +1188,9 @@ static const test_entry tests[] = {
     {"helper_refuses_a_proposed_home_while_an_org_is_unheard", helper_refuses_a_proposed_home_while_an_org_is_unheard},
     {"helper_refuses_a_push_its_standard_refuses", helper_refuses_a_push_its_standard_refuses},
     {"helper_refuses_a_force_push_lowering_the_standard", helper_refuses_a_force_push_lowering_the_standard},
+    {"a_push_raising_a_repos_own_standard_is_judged_against_itself",
+     a_push_raising_a_repos_own_standard_is_judged_against_itself},
+    {"a_push_of_a_copy_never_decides_what_the_org_requires", a_push_of_a_copy_never_decides_what_the_org_requires},
     {"a_push_missing_a_required_standard_is_refused_on_the_working_branch",
      a_push_missing_a_required_standard_is_refused_on_the_working_branch},
 };

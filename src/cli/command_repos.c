@@ -333,14 +333,15 @@ static const naula_verdict *verdict_at(const naula_resolution *resolution, const
     return NULL;
 }
 
-/** The listings of `listings[first]`'s id in held accounts, whether more than one account lists it. */
-static size_t members_of(const repos_run *run, size_t first, size_t *members, size_t capacity, int *accounts) {
+/** The listings of `listings[first]`'s id in held accounts; `contended` when sync would judge between them. */
+static size_t members_of(const repos_run *run, size_t first, size_t *members, size_t capacity, int *contended) {
     size_t count = 0;
-    *accounts = 0;
+    *contended = 0;
     for (size_t index = first; index < run->listing_count && count < capacity; index++) {
         const repos_listing *each = &run->listings[index];
         if (counts(run, each) && same_text(each->id, run->listings[first].id)) {
-            *accounts |= each->account != run->listings[first].account;
+            *contended |= each->account != run->listings[first].account || (each->archived && index != first) ||
+                          (run->listings[first].archived && index != first);
             members[count++] = index;
         }
     }
@@ -364,8 +365,9 @@ static void mark_copy(repos_listing *listing, const naula_verdict *verdict) {
 }
 
 /**
- * Judges one id that two accounts of the org list the way sync does: custody resolves it from the listings it can
- * judge, and a listing it did not admit, in another account than every admitted one, is a copy and never a home.
+ * Judges one id that two listings of the org carry the way sync does: custody resolves it from the listings it can
+ * judge, and a listing it did not admit, archived or in another account than every admitted one, is a copy and never a
+ * home.
  */
 static naula_status judge_id(repos_run *run, const size_t *members, size_t count) {
     naula_place places[REPO_HOME_LIMIT];
@@ -407,7 +409,7 @@ static naula_status judge_id(repos_run *run, const size_t *members, size_t count
             any_home |= admitted[other];
             beside_a_home |= admitted[other] && run->listings[members[other]].account == listing->account;
         }
-        if (any_home && !admitted[index] && !beside_a_home) {
+        if (any_home && !admitted[index] && (listing->archived || !beside_a_home)) {
             naula_place place = place_of(run, listing);
             mark_copy(listing, is_judged(listing) ? verdict_at(&resolution, &place) : NULL);
         }
@@ -421,7 +423,7 @@ static naula_status judge_copies(repos_run *run) {
     for (size_t first = 0; status == NAULA_OK && first < run->listing_count; first++) {
         const repos_listing *listing = &run->listings[first];
         size_t members[REPO_HOME_LIMIT];
-        int accounts = 0;
+        int contended = 0;
         int earlier = 0;
         for (size_t index = 0; index < first && !earlier; index++) {
             earlier = counts(run, &run->listings[index]) && same_text(run->listings[index].id, listing->id);
@@ -429,8 +431,8 @@ static naula_status judge_copies(repos_run *run) {
         if (listing->id == NULL || !counts(run, listing) || earlier) {
             continue;
         }
-        size_t count = members_of(run, first, members, REPO_HOME_LIMIT, &accounts);
-        if (accounts) {
+        size_t count = members_of(run, first, members, REPO_HOME_LIMIT, &contended);
+        if (contended) {
             status = judge_id(run, members, count);
         }
     }

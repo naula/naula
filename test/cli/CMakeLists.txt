@@ -94,6 +94,19 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         a_waived_item_is_noted_every_run
         an_org_below_inherits_the_required_standards_repos
         a_required_registry_unreadable_is_unverifiable
+        a_registry_raises_a_standard_and_its_own_item_in_one_push
+        a_registry_raising_a_standard_alone_is_behind_itself
+        a_registry_adds_and_retires_a_required_standard_with_its_own_item
+        a_registry_dropping_an_unretired_standard_with_its_own_item_is_refused
+        a_copy_of_the_registry_never_decides_what_the_org_requires_of_it
+        a_mirror_of_the_registry_is_judged_as_the_registry
+        a_registry_naming_a_standard_it_does_not_declare_is_told_of_the_change
+        a_registry_whose_host_budget_is_spent_is_unverifiable
+        a_dependency_whose_host_budget_is_spent_stays_unresolved
+        a_required_registry_no_credential_can_read_is_unverifiable
+        an_implementation_of_a_registry_no_credential_can_read_is_unverifiable
+        an_implementation_whose_home_serves_another_repo_is_unresolved
+        a_dependency_no_credential_can_read_stays_unresolved
         a_registry_implementing_its_own_required_standards_is_accepted
         an_implementation_whose_standard_is_half_heard_is_unverifiable
         a_pin_whose_standard_is_half_heard_is_unverifiable
@@ -194,6 +207,25 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         repos_merges_an_orgs_repos_by_id_across_its_accounts
         init_clones_once_a_repo_two_accounts_of_its_org_list
         init_refuses_a_fork_of_its_id_in_a_second_account_of_its_org
+        init_reads_an_unadopted_repos_id_from_its_commits_alone
+        sync_reads_the_whole_history_where_the_commits_alone_are_broken
+        init_never_asks_a_shallow_repo_for_the_commits_it_lacks
+        sync_reads_the_whole_history_where_the_commits_alone_are_too_slow
+        sync_removes_an_archived_checkout_a_clone_would_bring_back
+        sync_keeps_an_archived_checkout_holding_a_stash
+        sync_keeps_an_archived_checkout_holding_a_detached_commit
+        sync_keeps_an_archived_checkout_holding_a_commit_only_a_tag_names
+        sync_keeps_an_archived_checkout_holding_an_ignored_file
+        sync_never_gives_a_hand_made_clone_of_an_archived_repo_to_a_live_fork
+        sync_gives_a_clean_checkout_of_an_archived_repo_to_the_repo_it_moved_to
+        repos_never_answers_from_an_earlier_fetch_where_the_home_is_now_shallow
+        sync_never_gives_an_archived_repos_checkout_to_a_live_fork_in_its_account
+        sync_never_gives_an_archived_repos_checkout_to_a_live_fork_in_another_org
+        init_skips_an_archived_fork_in_the_account_of_the_repo_it_forks
+        sync_skips_an_archived_fork_in_the_account_of_another_org
+        repos_lists_an_archived_fork_in_the_account_of_the_repo_it_forks_as_a_copy
+        init_places_an_archived_repo_whose_file_it_cannot_read
+        init_refuses_a_live_repo_whose_file_it_cannot_read
         init_skips_an_unadopted_fork_in_a_second_account_of_its_org
         init_skips_an_archived_fork_in_a_second_account_of_its_org
         init_skips_an_unadopted_fork_whose_account_is_listed_first

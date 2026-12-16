@@ -345,8 +345,11 @@ static naula_status hold_contested_place(sync_model *model, const naula_id *id, 
     return status;
 }
 
-/** The repo.json the listed home holds on its working branch; `*file` stays empty for an unadopted repo. */
-static naula_status read_listed_file(cli_context *context, sync_model *model, sync_repo *repo,
+/**
+ * The repo.json the listed home holds on its working branch; `*file` stays empty for an unadopted repo, and for an
+ * archived one whose file naula does not read: it can take no new file, and the host alone places it (spec 8.6).
+ */
+static naula_status read_listed_file(cli_context *context, sync_model *model, sync_repo *repo, int archived,
                                      naula_repo_file *file, int *adopted, int *skipped, naula_refusal *refusal) {
     uint8_t *bytes = NULL;
     size_t length = 0;
@@ -370,9 +373,11 @@ static naula_status read_listed_file(cli_context *context, sync_model *model, sy
         return status;
     }
     if (status != NAULA_OK) {
-        record_unread_place(model, "repo-file-invalid", &repo->place, &parsed);
         naula_repo_file_release(file);
-        *skipped = 1;
+        if (!archived) {
+            record_unread_place(model, "repo-file-invalid", &repo->place, &parsed);
+            *skipped = 1;
+        }
         return NAULA_OK;
     }
     *adopted = 1;
@@ -478,7 +483,7 @@ static naula_status derive_listed_id(cli_context *context, sync_model *model, sy
     naula_status status = cli_history_id(context->history, repo->clone_url, listed->default_branch, NULL,
                                          &repo->layout.id, &repo->working_branch, refusal);
     if (status == NAULA_OK) {
-        status = read_listed_file(context, model, repo, file, adopted, skipped, refusal);
+        status = read_listed_file(context, model, repo, listed->archived, file, adopted, skipped, refusal);
     }
     if (status == NAULA_OK && !*skipped && *adopted && file->id != NULL) {
         naula_id_release(&repo->layout.id);
@@ -503,7 +508,7 @@ static const naula_verdict *copy_verdict(const sync_repo *repo) {
 }
 
 static naula_status add_copy(sync_model *model, sync_repo *repo, const char *name, const naula_verdict *verdict,
-                             int in_another_account) {
+                             int yields_its_link) {
     sync_copy *grown = naula_memory_reallocate(model->copies, (model->copy_count + 1) * sizeof *grown);
     if (grown == NULL) {
         return NAULA_OUT_OF_MEMORY;
@@ -523,7 +528,8 @@ static naula_status add_copy(sync_model *model, sync_repo *repo, const char *nam
     repo->layout.id.size = sizeof repo->layout.id;
     snprintf(copy->code, sizeof copy->code, "%s", verdict->code);
     snprintf(copy->detail, sizeof copy->detail, "%s", verdict->detail);
-    copy->in_another_account = in_another_account;
+    copy->archived = repo->layout.archived;
+    copy->yields_its_link = yields_its_link;
     model->copy_count++;
     return NAULA_OK;
 }
@@ -817,6 +823,20 @@ static size_t find_sharer(const sync_model *model, size_t index, int want_judged
     return model->repo_count;
 }
 
+/**
+ * Whether `index` is an archived listing of an id a judged repo of this root holds, in whichever account. Its owner can
+ * neither adopt it nor state another id, so it never contests the repo that can.
+ */
+static int is_archived_copy(const sync_model *model, size_t index) {
+    const sync_repo *repo = &model->repos[index];
+    for (size_t other = 0; repo->layout.archived && other < model->repo_count; other++) {
+        if (!model->repos[other].unjudged && naula_id_compare(&model->repos[other].layout.id, &repo->layout.id) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 static naula_status skip_as_copy_of_judged(sync_model *model, size_t index) {
     sync_repo *repo = &model->repos[index];
     naula_verdict verdict;
@@ -853,8 +873,9 @@ static naula_status refuse_contested(sync_model *model, size_t first, size_t sec
 
 /**
  * Settles every listing custody did not judge, once every account was gathered, so the order accounts are listed in
- * never matters: one whose id a judged repo of its org holds is a copy of it, two of one id in different accounts of
- * one org with no judged one are contested, and neither kind is ever cloned or merged as a home.
+ * never matters: one whose id a judged repo of its org holds is a copy of it, as an archived one is of a judged repo
+ * anywhere, two of one id in different accounts of one org with no judged one are contested, and neither kind is ever
+ * cloned or merged as a home.
  */
 static naula_status settle_unjudged(sync_model *model) {
     naula_status status = NAULA_OK;
@@ -862,7 +883,7 @@ static naula_status settle_unjudged(sync_model *model) {
     while (status == NAULA_OK && index < model->repo_count) {
         size_t judged = model->repos[index].unjudged ? find_sharer(model, index, 1) : model->repo_count;
         size_t rival = model->repos[index].unjudged ? find_sharer(model, index, 0) : model->repo_count;
-        if (judged < model->repo_count) {
+        if (judged < model->repo_count || (model->repos[index].unjudged && is_archived_copy(model, index))) {
             status = skip_as_copy_of_judged(model, index);
         } else if (rival < model->repo_count) {
             status = refuse_contested(model, index, rival);
@@ -959,6 +980,10 @@ naula_status sync_gather_extra(cli_context *context, sync_model *model, const na
     return status;
 }
 
+/**
+ * Adds the checkout at `path`. It is clean and pushed, which lets sync remove an archived repo's, only when the folder
+ * holds nothing a clone would not bring back: no ignored file, stash, detached commit or tag of its own either.
+ */
 static naula_status add_checkout(sync_model *model, const char *path) {
     naula_refusal refusal = cli_fresh_refusal();
     sync_checkout found;
@@ -984,8 +1009,8 @@ static naula_status add_checkout(sync_model *model, const char *path) {
     if (status != NAULA_OK) {
         return status == NAULA_OUT_OF_MEMORY ? status : NAULA_OK;
     }
-    const char *changes[] = {"status", "--porcelain", NULL};
-    const char *unpushed[] = {"rev-list", "--count", "--branches", "--not", "--remotes", NULL};
+    const char *changes[] = {"status", "--porcelain", "--ignored", NULL};
+    const char *unpushed[] = {"rev-list", "--count", "--all", "--not", "--remotes", NULL};
     naula_run_result result;
     int clean = 0;
     if (cli_git(path, changes, &result, &refusal) == NAULA_OK) {
@@ -1151,19 +1176,84 @@ static int is_claimed_checkout(const sync_model *model, const char *path) {
     return 0;
 }
 
-/** Whether `copy` is a copy of a repo this run lays out from another account of its org, never a rival of it. */
-static int copies_a_repo_of_its_org(const sync_model *model, const sync_copy *copy) {
-    return copy->in_another_account && sync_model_holds(model, &copy->id);
+/** Whether one line git config prints for `key` in the checkout at `path` is `wanted`. */
+static int checkout_names(const char *path, const char *key, const char *wanted) {
+    const char *arguments[] = {"config", "--get-all", key, NULL};
+    naula_run_result result;
+    naula_refusal refusal = cli_fresh_refusal();
+    if (wanted == NULL || cli_git(path, arguments, &result, &refusal) != NAULA_OK) {
+        return 0;
+    }
+    int found = 0;
+    for (char *line = result.output_length > 0 ? strtok(result.output, "\r\n") : NULL; line != NULL && !found;
+         line = strtok(NULL, "\r\n")) {
+        found = strcmp(line, wanted) == 0;
+    }
+    naula_run_result_release(&result);
+    return found;
+}
+
+/** Whether the checkout was cloned from `repo`'s own home, by the numbers or the url its origin keeps. */
+static int is_cloned_from(const sync_checkout *checkout, const sync_repo *repo) {
+    char *place = naula_place_text(&repo->place);
+    int cloned = checkout_names(checkout->path, "remote.origin.naula-at", place) ||
+                 checkout_names(checkout->path, "remote.origin.url", repo->clone_url);
+    naula_memory_release(place);
+    for (size_t index = 0; !cloned && index < repo->at_count; index++) {
+        cloned = checkout_names(checkout->path, "remote.origin.naula-at", repo->at[index]);
+    }
+    return cloned;
+}
+
+static const sync_repo *laid_out_repo_of(const sync_model *model, const naula_id *id) {
+    for (size_t index = 0; index < model->repo_count; index++) {
+        if (naula_id_compare(&model->repos[index].layout.id, id) == 0) {
+            return &model->repos[index];
+        }
+    }
+    return NULL;
 }
 
 /**
- * A copy naula recorded a link for refuses: it may be our own repo with a mistake in its homes. A copy of a repo this
- * run lays out from another account of its org is not: the link is that repo's, as init judged it.
+ * Holds the id of every archived copy of a repo this run lays out while a checkout of that id keeps work no home has
+ * and does not name that repo as its origin: the work may be the archived one's, so the live repo never takes it over.
+ */
+static naula_status hold_checked_out_copies(sync_model *model) {
+    naula_status status = NAULA_OK;
+    for (size_t index = 0; index < model->copy_count; index++) {
+        const sync_copy *copy = &model->copies[index];
+        const sync_repo *repo = copy->archived ? laid_out_repo_of(model, &copy->id) : NULL;
+        for (size_t each = 0; status == NAULA_OK && repo != NULL && each < model->checkout_count; each++) {
+            const sync_checkout *checkout = &model->checkouts[each];
+            if (checkout->clean_and_pushed || naula_id_compare(&checkout->id, &copy->id) != 0 ||
+                is_cloned_from(checkout, repo)) {
+                continue;
+            }
+            naula_refusal refusal = cli_fresh_refusal();
+            naula_refuse(&refusal, "id-contested",
+                         "push the work to the repo it belongs to, or move the checkout out of the root, then run again",
+                         "%s is archived and %s carries its id git:%s, and the checkout at %s holds work no home has "
+                         "and does not name %s as its origin",
+                         copy->place, repo->layout.name, copy->id.commit, checkout->path, repo->layout.name);
+            status = hold_contested(model, &copy->id, copy->place, &refusal);
+        }
+    }
+    return status;
+}
+
+/** Whether `copy` is a copy of a repo this run lays out that yields its link to it, never a rival of it. */
+static int copies_a_repo_of_this_run(const sync_model *model, const sync_copy *copy) {
+    return copy->yields_its_link && sync_model_holds(model, &copy->id);
+}
+
+/**
+ * A copy naula recorded a link for refuses: it may be our own repo with a mistake in its homes. A copy that yields its
+ * link to a repo this run lays out does not: the link is that repo's, as init judged it.
  */
 static void judge_copies(sync_model *model) {
     for (size_t index = 0; index < model->copy_count; index++) {
         const sync_copy *copy = &model->copies[index];
-        if (!copies_a_repo_of_its_org(model, copy) && has_recorded_link(model, &copy->id, copy->name)) {
+        if (!copies_a_repo_of_this_run(model, copy) && has_recorded_link(model, &copy->id, copy->name)) {
             naula_refusal refusal = cli_fresh_refusal();
             naula_refuse(&refusal, copy->code, "fix the homes in its repo.json, or remove the link by hand",
                          "%s, and naula linked a checkout of its id for it", copy->detail);
@@ -1226,7 +1316,7 @@ static naula_status list_carriers(const sync_model *model, id_carrier **carriers
     }
     for (size_t index = 0; index < model->copy_count; index++) {
         const sync_copy *copy = &model->copies[index];
-        if (copies_a_repo_of_its_org(model, copy)) {
+        if (copies_a_repo_of_this_run(model, copy)) {
             continue;
         }
         id_carrier carrier = {&copy->id, copy->name, copy_text(copy->place)};
@@ -1378,6 +1468,9 @@ naula_status sync_gather(cli_context *context, const sync_request *request, sync
         if (status == NAULA_OK) {
             status = naula_layout_links_scan(request->root, &model->links, refusal);
         }
+    }
+    if (status == NAULA_OK) {
+        status = hold_checked_out_copies(model);
     }
     if (status == NAULA_OK) {
         drop_held(model);

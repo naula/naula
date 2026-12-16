@@ -264,6 +264,11 @@ static check_naming_chain *serving_orgs(helper *session, const pushed_tip *tip, 
     return NULL;
 }
 
+static const naula_place *serving_place(const helper *session) {
+    size_t serving = cli_serving_home(&session->resolution);
+    return serving < session->resolution.home_count ? &session->resolution.homes[serving] : NULL;
+}
+
 /** The helper gates only a push to the working branch, so it judges every rule as one. */
 static int always_working(void *decider) {
     (void)decider;
@@ -291,7 +296,10 @@ static void check_org_rules(helper *session, const pushed_tip *tip, const pushed
         check_naming_name(chain, &tip->file, findings);
     }
     if (chain != NULL) {
-        check_standard_scope scope = {&session->context, session->git_dir, always_working, NULL, findings};
+        char own_id[80];
+        own_id_of(session, tip, own_id);
+        check_standard_scope scope = {&session->context, session->git_dir, own_id, serving_place(session),
+                                      always_working, NULL, findings};
         check_required_standards(&scope, chain, &tip->file);
         check_naming_chain_release(chain);
         naula_memory_release(chain);
@@ -355,7 +363,10 @@ static naula_status check_version_rules(helper *session, const pushed_tip *tip, 
         return NAULA_OUT_OF_MEMORY;
     }
     memset(findings, 0, sizeof *findings);
-    check_standard_scope scope = {&session->context, session->git_dir, always_working, NULL, findings};
+    char own_id[80];
+    own_id_of(session, tip, own_id);
+    check_standard_scope scope = {&session->context, session->git_dir, own_id, serving_place(session),
+                                  always_working, NULL, findings};
     check_implementations(&scope, &tip->file);
     check_dependency_standards(&scope, &tip->file);
     naula_status status = findings->out_of_memory ? NAULA_OUT_OF_MEMORY : refuse_first_error(findings, refusal);

@@ -224,7 +224,9 @@ static int decide_working_branch(void *run) {
 }
 
 static check_standard_scope standard_scope(check_run *run, cli_context *context) {
-    check_standard_scope scope = {context, run->repository, decide_working_branch, run, &run->findings};
+    const naula_place *place = run->has_home ? &run->home : NULL;
+    check_standard_scope scope = {context, run->repository, run->own_id, place, decide_working_branch, run,
+                                  &run->findings};
     return scope;
 }
 

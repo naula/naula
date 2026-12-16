@@ -6,6 +6,7 @@
 #include "check_run.h"
 #include "cli.h"
 #include "naula/memory.h"
+#include "resolve_internal.h"
 
 static const char *const BEHIND_FIX =
     "move to the standard's current version and declare it, or write \"pinned\": \"<task id>\" on the entry naming "
@@ -20,6 +21,8 @@ static const char *const AHEAD_FIX = "declare the version the implementation fol
 static const char *const NO_STANDARD_FIX =
     "name a standard the repo owns, or declare it in that repo's \"standards\"";
 static const char *const UNHEARD_FIX = "run the check again once its homes answer";
+static const char *const HIDDEN_FIX =
+    "give a credential that can read the repo, or, if the repo is gone, correct its `at` or remove the entry naming it";
 static const char *const PIN_LOWERED_FIX =
     "restore the standard's version at its tip: a version only rises, and its own check refuses a change lowering it";
 static const char *const DROPPED_FIX =
@@ -121,13 +124,17 @@ static void judge_version(const check_standard_scope *scope, size_t index, const
     }
 }
 
+static int is_own(const check_standard_scope *scope, const char *id) {
+    return strcmp(id, scope->own_id) == 0;
+}
+
 /** A waived item states no version to judge, so only its name is, and the waiver is noted on every run. */
 static void judge_implemented(const check_standard_scope *scope, size_t index, const char *id,
                               const naula_implemented_standard *item, const naula_owned_standard *standard) {
     if (standard == NULL) {
         check_add(scope->findings, CHECK_ERROR, "standard-unsupported", NO_STANDARD_FIX,
-                  "implements[%zu] names %s %s, and that repo declares no standard \"%s\" at its tip", index, id,
-                  item->name, item->name);
+                  "implements[%zu] names %s %s, and %s declares no standard \"%s\"%s", index, id, item->name,
+                  is_own(scope, id) ? "this change" : "that repo", item->name, is_own(scope, id) ? "" : " at its tip");
     } else if (standard->retired != NULL) {
         check_add(scope->findings, CHECK_ERROR, "standard-unsupported", RETIRED_FIX,
                   "implements[%zu] names %s %s, which that repo retires by task %s", index, id, item->name,
@@ -148,12 +155,50 @@ static void judge_implementation(const check_standard_scope *scope, size_t index
     }
 }
 
+static int has_hidden_home(const naula_resolution *resolution) {
+    for (size_t index = 0; index < resolution->verdict_count; index++) {
+        if (resolution->verdicts[index].hidden) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int has_spent_home(const naula_resolution *resolution) {
+    for (size_t index = 0; index < resolution->verdict_count; index++) {
+        if (resolution->verdicts[index].spent) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/** Whether homes that did answer contradict each other, which no home left unread explains. */
+static int is_contradicted(const naula_refusal *refusal) {
+    return strcmp(refusal->code, "id-contested") == 0 || strcmp(refusal->code, "history-rewritten") == 0;
+}
+
+/** Whether asking again later may read the standards: a home was not heard, or its host's request budget is spent. */
+static int is_unheard_for_now(naula_status status, const naula_resolution *resolution, const naula_refusal *refusal) {
+    return check_is_unheard(status) || (has_spent_home(resolution) && !is_contradicted(refusal));
+}
+
+static int is_hidden_from_credential(naula_status status, const naula_resolution *resolution,
+                                     const naula_refusal *refusal) {
+    return has_hidden_home(resolution) && !is_unheard_for_now(status, resolution, refusal) && !is_contradicted(refusal);
+}
+
 /** `subject` names what the standards were read for, `implements[0] (git:...)` or the org's requirement. */
 static void report_unread(const check_standard_scope *scope, const char *subject, naula_status status,
-                          const naula_refusal *refusal) {
+                          const naula_resolution *resolution, const naula_refusal *refusal) {
     if (status == NAULA_OUT_OF_MEMORY) {
         scope->findings->out_of_memory = 1;
-    } else if (status == NAULA_OK || check_is_unheard(status)) {
+    } else if (is_hidden_from_credential(status, resolution, refusal)) {
+        check_add(scope->findings, unproven_level(scope), "standard-unverifiable", HIDDEN_FIX,
+                  "%s: the standards its repo declares could not be read: the repo is gone, or this credential cannot "
+                  "read it: %s",
+                  subject, status == NAULA_OK ? "answered only from the cache" : refusal->detail);
+    } else if (status == NAULA_OK || is_unheard_for_now(status, resolution, refusal)) {
         check_add(scope->findings, unproven_level(scope), "standard-unverifiable", UNHEARD_FIX,
                   "%s: the standards its repo declares could not be read: %s", subject,
                   status == NAULA_OK ? "answered only from the cache" : refusal->detail);
@@ -177,21 +222,30 @@ static void judge_resolved_implementation(const check_standard_scope *scope, siz
     judge_implementation(scope, index, entry, &resolution->file);
 }
 
+static void judge_followed_implementation(const check_standard_scope *scope, size_t index,
+                                          const naula_implementation *entry) {
+    naula_resolution resolution;
+    naula_refusal refusal = cli_fresh_refusal();
+    naula_status status = cli_resolve(scope->context, &entry->reference, &resolution, &refusal);
+    if (status == NAULA_OK && resolution.state == NAULA_CURRENT) {
+        judge_resolved_implementation(scope, index, entry, &resolution);
+    } else {
+        char subject[128];
+        snprintf(subject, sizeof subject, "implements[%zu] (%s)", index, entry->reference.id);
+        report_unread(scope, subject, status, &resolution, &refusal);
+    }
+    naula_resolution_release(&resolution);
+}
+
 void check_implementations(const check_standard_scope *scope, const naula_repo_file *file) {
     size_t count = 0;
     const naula_implementation *entries = naula_repo_file_implementations(file, &count);
     for (size_t index = 0; index < count; index++) {
-        naula_resolution resolution;
-        naula_refusal refusal = cli_fresh_refusal();
-        naula_status status = cli_resolve(scope->context, &entries[index].reference, &resolution, &refusal);
-        if (status == NAULA_OK && resolution.state == NAULA_CURRENT) {
-            judge_resolved_implementation(scope, index, &entries[index], &resolution);
+        if (is_own(scope, entries[index].reference.id)) {
+            judge_implementation(scope, index, &entries[index], file);
         } else {
-            char subject[128];
-            snprintf(subject, sizeof subject, "implements[%zu] (%s)", index, entries[index].reference.id);
-            report_unread(scope, subject, status, &refusal);
+            judge_followed_implementation(scope, index, &entries[index]);
         }
-        naula_resolution_release(&resolution);
     }
 }
 
@@ -490,14 +544,26 @@ static void judge_required_names(const check_standard_scope *scope, const char *
     }
 }
 
-static void judge_required_repo(const check_standard_scope *scope, const naula_reference *reference,
-                                const naula_repo_file *file) {
+/** Whether `resolution`, of a repo with the judged repo's id, is the judged repo: a copy shares the id, never a home. */
+static int admits_judged_place(const check_standard_scope *scope, const naula_resolution *resolution) {
+    for (size_t index = 0; index < resolution->home_count; index++) {
+        if (naula_resolver_same_place(&resolution->homes[index], NULL, scope->place, NULL)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static void judge_resolved_required_repo(const check_standard_scope *scope, const naula_reference *reference,
+                                         const naula_repo_file *file) {
     naula_resolution resolution;
     naula_refusal refusal = cli_fresh_refusal();
     naula_status status = cli_resolve(scope->context, reference, &resolution, &refusal);
     char subject[128];
     snprintf(subject, sizeof subject, "the org's required standards repo %s", reference->id);
-    if (status == NAULA_OK && resolution.state == NAULA_CURRENT) {
+    if (status == NAULA_OK && is_own(scope, reference->id) && admits_judged_place(scope, &resolution)) {
+        judge_required_names(scope, reference->id, file, file);
+    } else if (status == NAULA_OK && resolution.state == NAULA_CURRENT) {
         if (!heard_in_full(&resolution)) {
             check_add(scope->findings, unproven_level(scope), "standard-unverifiable", UNHEARD_FIX,
                       "%s: not every home was heard serving its true tip, so the standards it requires may not be "
@@ -506,9 +572,18 @@ static void judge_required_repo(const check_standard_scope *scope, const naula_r
         }
         judge_required_names(scope, reference->id, &resolution.file, file);
     } else {
-        report_unread(scope, subject, status, &refusal);
+        report_unread(scope, subject, status, &resolution, &refusal);
     }
     naula_resolution_release(&resolution);
+}
+
+static void judge_required_repo(const check_standard_scope *scope, const naula_reference *reference,
+                                const naula_repo_file *file) {
+    if (is_own(scope, reference->id) && scope->place == NULL) {
+        judge_required_names(scope, reference->id, file, file);
+    } else {
+        judge_resolved_required_repo(scope, reference, file);
+    }
 }
 
 /** Whether a level nearer than `level`, or an earlier entry of it, already requires the repo `id`. */

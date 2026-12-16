@@ -5838,6 +5838,438 @@ static void expect_unadopted_fork_skipped(int archived, int mirror_first, const 
     CHECK(!exists(planted));
 }
 
+/** Serves at alpha a repo whose repo.json is of format 1, which naula no longer reads, archived when asked. */
+static void serve_a_format_one_relic(int archived) {
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    make_orgs(alpha, beta_app, gamma);
+    const char *files[] = {"repo.json", "{\"format\":1,\"id\":\"forge:190\",\"importName\":\"relic\"}\n", NULL};
+    make_repo("alpha-relic", files);
+    serve(190, "alpha", "relic", "alpha-relic", NULL);
+    served(190)->archived = archived;
+}
+
+static int scratch_holds(const char *store, const char *object) {
+    char path[1200];
+    snprintf(path, sizeof path, "%s/cache/history/%s", here.folder, store);
+    const char *arguments[] = {"git", "cat-file", "-e", object, NULL};
+    naula_run_result result;
+    if (!exists(path) || !run_in(path, arguments, NULL, &result)) {
+        return 0;
+    }
+    int held = result.exit_code == 0;
+    naula_run_result_release(&result);
+    return held;
+}
+
+/** The store naula keeps for the commits of the repo it fetches from `folder`, relative to its history cache. */
+static void commits_store_of(const char *folder, char store[64]) {
+    char url[1100];
+    char hex[DOWNLOAD_SHA256_HEX_SIZE];
+    download_sha256 hash;
+    forge_url(folder, url);
+    download_sha256_start(&hash);
+    download_sha256_add(&hash, (const uint8_t *)url, strlen(url));
+    download_sha256_hex(&hash, hex);
+    snprintf(store, 64, "commits/%.16s.git", hex);
+}
+
+/** An unadopted repo of alpha holding a file of 200 KiB, whose id is all naula asks of its history. */
+static void serve_an_unadopted_vast_repo(char tip[65], char noise[65]) {
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    char vast[1024];
+    char file[1100];
+    make_orgs(alpha, beta_app, gamma);
+    const char *files[] = {"readme.txt", "no repo.json here\n", NULL};
+    make_repo("alpha-vast", files);
+    path_in(vast, "alpha-vast");
+    snprintf(file, sizeof file, "%s/noise.bin", vast);
+    write_noise(file, 200 * 1024);
+    git(vast, "add", "-A", NULL);
+    git(vast, "commit", "--quiet", "-m", "noise", NULL);
+    serve(191, "alpha", "vast", "alpha-vast", NULL);
+    revision(vast, "HEAD", tip);
+    revision(vast, "HEAD:noise.bin", noise);
+}
+
+static void init_reads_an_unadopted_repos_id_from_its_commits_alone(void) {
+    start_case();
+    char tip[65];
+    char noise[65];
+    char store[64];
+    serve_an_unadopted_vast_repo(tip, noise);
+    commits_store_of("alpha-vast", store);
+    char root[1024];
+    init_root(root);
+    CHECK(scratch_holds(store, tip));
+    CHECK(!scratch_holds(store, noise));
+    CHECK(!scratch_holds("sha1.git", tip));
+}
+
+static void sync_reads_the_whole_history_where_the_commits_alone_are_broken(void) {
+    start_case();
+    char tip[65];
+    char noise[65];
+    char store[64];
+    char head[1200];
+    serve_an_unadopted_vast_repo(tip, noise);
+    commits_store_of("alpha-vast", store);
+    char root[1024];
+    init_root(root);
+    snprintf(head, sizeof head, "%s/cache/history/%s/HEAD", here.folder, store);
+    write_text(head, "no ref\n");
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync over a store git no longer opens");
+    expect_output("repos-unread", 0, "the repo is still read");
+    CHECK(scratch_holds("sha1.git", tip));
+}
+
+/** How many git processes ran under GIT_TRACE into `file`, each of which traces its own start. */
+static size_t traced_gits(const char *file) {
+    char line[4096];
+    size_t count = 0;
+    FILE *trace = fopen(file, "r");
+    while (trace != NULL && fgets(line, sizeof line, trace) != NULL) {
+        count += strstr(line, "trace: built-in:") != NULL;
+    }
+    if (trace != NULL) {
+        fclose(trace);
+    }
+    return count;
+}
+
+/** Whether this git reads GIT_NO_LAZY_FETCH, new in 2.45. */
+static int git_knows_no_lazy_fetch(void) {
+    const char *arguments[] = {"git", "--version", NULL};
+    naula_run_result result;
+    int major = 0;
+    int minor = 0;
+    if (run_in(NULL, arguments, NULL, &result)) {
+        if (sscanf(result.output, "git version %d.%d", &major, &minor) != 2) {
+            major = 0;
+        }
+        naula_run_result_release(&result);
+    }
+    return major > 2 || (major == 2 && minor >= 45);
+}
+
+/** A shallow home lacks the commits past its cut, which git would ask it for one by one, each answer another such fetch. */
+static void init_never_asks_a_shallow_repo_for_the_commits_it_lacks(void) {
+    start_case();
+    char tip[65];
+    char noise[65];
+    char source[1100];
+    char shallow[1024];
+    char trace[1100];
+    char variable[1200];
+    serve_an_unadopted_vast_repo(tip, noise);
+    commit_file("alpha-vast", "more.txt", "a commit past the cut\n");
+    forge_url("alpha-vast", source);
+    path_in(shallow, "alpha-shallow");
+    git(NULL, "clone", "--quiet", "--bare", "--depth", "2", source, shallow, NULL);
+    git(shallow, "config", "uploadpack.allowFilter", "true", NULL);
+    git(shallow, "config", "uploadpack.allowAnySHA1InWant", "true", NULL);
+    path_in(served(191)->path, "alpha-shallow");
+    path_in(trace, "trace.txt");
+    snprintf(variable, sizeof variable, "GIT_TRACE=%s", trace);
+    here.environment[0] = variable;
+    char root[1024];
+    path_in(root, "root");
+    expect_exit(naula("init", root, "forge:101", NULL), 1, "init beside a shallow home");
+    expect_output("history-incomplete", 1, "a shallow home is never taken for an empty one");
+    CHECK(traced_gits(trace) > 0);
+    CHECK(traced_gits(trace) < 500 || !git_knows_no_lazy_fetch());
+}
+
+static void repos_never_answers_from_an_earlier_fetch_where_the_home_is_now_shallow(void) {
+    start_case();
+    char tip[65];
+    char noise[65];
+    char url[1100];
+    char shallow[1024];
+    serve_an_unadopted_vast_repo(tip, noise);
+    naula("repos", "forge:101", NULL);
+    expect_output("homes forge:191", 1, "the whole home is read");
+    commit_file("alpha-vast", "more.txt", "a commit the first fetch never saw\n");
+    forge_url("alpha-vast", url);
+    path_in(shallow, "alpha-shallow");
+    git(NULL, "clone", "--quiet", "--bare", "--depth", "1", url, shallow, NULL);
+    git(shallow, "config", "uploadpack.allowFilter", "true", NULL);
+    path_in(served(191)->path, "alpha-vast");
+    char kept[1024];
+    path_in(kept, "alpha-vast-whole");
+    CHECK(rename(served(191)->path, kept) == 0);
+    CHECK(rename(shallow, served(191)->path) == 0);
+    naula("repos", "forge:101", NULL);
+    expect_output("unread history-incomplete", 1, "the shallow home is unread");
+}
+
+static int names_a_remote(const char *store) {
+    char path[1200];
+    snprintf(path, sizeof path, "%s/cache/history/%s", here.folder, store);
+    const char *arguments[] = {"git", "config", "--local", "--get-regexp", "^remote[.]", NULL};
+    naula_run_result result;
+    if (!run_in(path, arguments, NULL, &result)) {
+        return 1;
+    }
+    int named = result.exit_code == 0;
+    naula_run_result_release(&result);
+    return named;
+}
+
+static void sync_reads_the_whole_history_where_the_commits_alone_are_too_slow(void) {
+    start_case();
+    char tip[65];
+    char noise[65];
+    char store[64];
+    serve_an_unadopted_vast_repo(tip, noise);
+    commits_store_of("alpha-vast", store);
+    char root[1024];
+    char url[1100];
+    char promisor[1200];
+    char path[1200];
+    init_root(root);
+    forge_url("alpha-vast", url);
+    snprintf(promisor, sizeof promisor, "remote.%s.promisor", url);
+    snprintf(path, sizeof path, "%s/cache/history/%s", here.folder, store);
+    git(path, "config", promisor, "true", NULL);
+    CHECK(names_a_remote(store));
+    here.environment[0] = "NAULA_TEST_COMMITS_TIME_LIMIT_MS=1";
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync whose commits-only fetch is too slow");
+    expect_output("repos-unread", 0, "the repo is still read");
+    CHECK(scratch_holds("sha1.git", tip));
+    CHECK(!names_a_remote(store));
+}
+
+/** Serves at `account` an archived fork of alpha's tool, one commit past it, whose repo.json is of format 1. */
+static void serve_an_archived_fork_of_the_tool(const char *account) {
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    char url[1100];
+    char fork[1024];
+    make_orgs(alpha, beta_app, gamma);
+    forge_url("alpha-tool", url);
+    path_in(fork, "old-tool");
+    git(NULL, "clone", "--quiet", url, fork, NULL);
+    git(fork, "config", "uploadpack.allowFilter", "true", NULL);
+    commit_file("old-tool", "repo.json", "{\"format\":1,\"id\":\"forge:192\",\"importName\":\"old-tool\"}\n");
+    serve(192, account, "old-tool", "old-tool", NULL);
+    served(192)->archived = 1;
+}
+
+/** Lays alpha out, and `held` beside it unless that is NULL, with the fork at `account`. */
+static void expect_archived_fork_skipped(const char *account, const char *held) {
+    start_case();
+    serve_an_archived_fork_of_the_tool(account);
+    char tool[65];
+    char path[1024];
+    char root[1024];
+    char relative[128];
+    path_in(path, "alpha-tool");
+    root_commit(path, tool);
+    init_root(root);
+    if (held != NULL) {
+        expect_exit(naula("hold", held, "--root", root, NULL), 0, "hold the org of the archived fork");
+    }
+    expect_output("copy-skipped: forge:192: copy-of", 1, "the fork is a copy");
+    checkout_of(tool, relative, NULL);
+    expect_path(root, relative, 0, "the tool is laid out");
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync after init");
+    expect_output("id-contested", 0, "the tool is not contested by its archived fork");
+    expect_output("copy-linked", 0, "the link is the tool's");
+    expect_path(root, relative, 0, "the tool keeps its checkout");
+}
+
+static void init_skips_an_archived_fork_in_the_account_of_the_repo_it_forks(void) {
+    expect_archived_fork_skipped("alpha", NULL);
+}
+
+static void sync_skips_an_archived_fork_in_the_account_of_another_org(void) {
+    expect_archived_fork_skipped("beta", "forge:201");
+}
+
+/**
+ * alpha's tool is laid out, gains work only its checkout holds, and is archived and renamed on its host; then a live
+ * fork of it appears at `account`. With `origin` the checkout is one cloned by hand from there, keeping no naula-at.
+ */
+static void expect_archived_checkout_kept(const char *account, const char *origin) {
+    start_case();
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    char root[1024];
+    char tool[65];
+    char relative[128];
+    char path[1200];
+    char url[1100];
+    char fork[1024];
+    char file[TEXT_SIZE];
+    make_orgs(alpha, beta_app, gamma);
+    init_root(root);
+    expect_exit(naula("hold", "forge:201", "--root", root, NULL), 0, "hold beta");
+    path_in(path, "alpha-tool");
+    root_commit(path, tool);
+    checkout_of(tool, relative, NULL);
+    snprintf(path, sizeof path, "%s/%s", root, relative);
+    git(path, "commit", "--quiet", "--allow-empty", "-m", "work only this checkout holds", NULL);
+    if (origin != NULL) {
+        git(path, "config", "--unset-all", "remote.origin.naula-at", NULL);
+        git(path, "remote", "set-url", "origin", origin, NULL);
+    }
+    served(102)->archived = 1;
+    snprintf(served(102)->name, sizeof served(102)->name, "old-tool");
+    naula("sync", "--root", root, NULL);
+    expect_output("archived-kept-dirty", 1, "the archived tool's checkout is kept for its work");
+    forge_url("alpha-tool", url);
+    path_in(fork, "taker");
+    git(NULL, "clone", "--quiet", url, fork, NULL);
+    git(fork, "config", "uploadpack.allowFilter", "true", NULL);
+    app_file(file, "taker", account, NULL);
+    commit_file("taker", "repo.json", file);
+    serve(290, account, "taker", "taker", NULL);
+    expect_exit(naula("sync", "--root", root, NULL), 1, "a sync beside a live fork of the archived tool");
+    expect_output("id-contested", 1, "the fork never takes the checkout");
+    expect_path(root, relative, 0, "the archived tool keeps its checkout");
+}
+
+static void sync_never_gives_an_archived_repos_checkout_to_a_live_fork_in_its_account(void) {
+    expect_archived_checkout_kept("alpha", NULL);
+}
+
+static void sync_never_gives_an_archived_repos_checkout_to_a_live_fork_in_another_org(void) {
+    expect_archived_checkout_kept("beta", NULL);
+}
+
+static void sync_never_gives_a_hand_made_clone_of_an_archived_repo_to_a_live_fork(void) {
+    expect_archived_checkout_kept("alpha", "git@forge.example:alpha/tool.git");
+}
+
+typedef enum unpushed_work { WORK_NONE, WORK_STASHED, WORK_DETACHED, WORK_TAGGED, WORK_IGNORED } unpushed_work;
+
+/** Leaves in the checkout at `path` work that no branch holds and `git status` alone does not show. */
+static void leave_work(const char *path, unpushed_work work) {
+    char file[1300];
+    if (work == WORK_STASHED) {
+        snprintf(file, sizeof file, "%s/repo.json", path);
+        write_text(file, "{}\n");
+        git(path, "stash", "--quiet", NULL);
+    } else if (work == WORK_DETACHED) {
+        git(path, "checkout", "--quiet", "--detach", NULL);
+        git(path, "commit", "--quiet", "--allow-empty", "-m", "detached work", NULL);
+    } else if (work == WORK_TAGGED) {
+        git(path, "checkout", "--quiet", "--detach", NULL);
+        git(path, "commit", "--quiet", "--allow-empty", "-m", "tagged work", NULL);
+        git(path, "tag", "kept", NULL);
+        git(path, "checkout", "--quiet", "main", NULL);
+    } else if (work == WORK_IGNORED) {
+        snprintf(file, sizeof file, "%s/.git/info/exclude", path);
+        write_text(file, "secrets.env\n");
+        snprintf(file, sizeof file, "%s/secrets.env", path);
+        write_text(file, "a key only this folder holds\n");
+    }
+}
+
+static void expect_archived_checkout(unpushed_work work, int kept) {
+    start_case();
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    char root[1024];
+    char tool[65];
+    char relative[128];
+    char path[1200];
+    make_orgs(alpha, beta_app, gamma);
+    init_root(root);
+    path_in(path, "alpha-tool");
+    root_commit(path, tool);
+    checkout_of(tool, relative, NULL);
+    snprintf(path, sizeof path, "%s/%s", root, relative);
+    leave_work(path, work);
+    served(102)->archived = 1;
+    naula("sync", "--root", root, NULL);
+    CHECK(exists(path) == kept);
+}
+
+static void sync_removes_an_archived_checkout_a_clone_would_bring_back(void) {
+    expect_archived_checkout(WORK_NONE, 0);
+}
+
+static void sync_keeps_an_archived_checkout_holding_a_stash(void) {
+    expect_archived_checkout(WORK_STASHED, 1);
+}
+
+static void sync_keeps_an_archived_checkout_holding_a_detached_commit(void) {
+    expect_archived_checkout(WORK_DETACHED, 1);
+}
+
+static void sync_keeps_an_archived_checkout_holding_a_commit_only_a_tag_names(void) {
+    expect_archived_checkout(WORK_TAGGED, 1);
+}
+
+static void sync_keeps_an_archived_checkout_holding_an_ignored_file(void) {
+    expect_archived_checkout(WORK_IGNORED, 1);
+}
+
+/** alpha's tool moves to another repo number of alpha: the old one is archived, and the clean checkout moves with it. */
+static void sync_gives_a_clean_checkout_of_an_archived_repo_to_the_repo_it_moved_to(void) {
+    start_case();
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    char root[1024];
+    char tool[65];
+    char relative[128];
+    char path[1024];
+    char url[1100];
+    char moved[1024];
+    make_orgs(alpha, beta_app, gamma);
+    init_root(root);
+    path_in(path, "alpha-tool");
+    root_commit(path, tool);
+    checkout_of(tool, relative, NULL);
+    forge_url("alpha-tool", url);
+    path_in(moved, "moved-tool");
+    git(NULL, "clone", "--quiet", url, moved, NULL);
+    git(moved, "config", "uploadpack.allowFilter", "true", NULL);
+    served(102)->archived = 1;
+    snprintf(served(102)->name, sizeof served(102)->name, "old-tool");
+    serve(291, "alpha", "tool", "moved-tool", NULL);
+    naula("sync", "--root", root, NULL);
+    expect_output("id-contested", 0, "a clean checkout holds nothing to lose");
+    expect_path(root, relative, 0, "the moved repo keeps the checkout");
+    expect_path(root, "tools/tool", 1, "and its link");
+}
+
+static void repos_lists_an_archived_fork_in_the_account_of_the_repo_it_forks_as_a_copy(void) {
+    start_case();
+    serve_an_archived_fork_of_the_tool("alpha");
+    expect_exit(naula("repos", "forge:101", NULL), 0, "repos of alpha beside the archived fork");
+    expect_output("copy forge:192 of git:", 1, "the fork is a copy, as init and sync judge it");
+    expect_output("homes forge:102 forge:192", 0, "and never a home of the tool");
+}
+
+static void init_places_an_archived_repo_whose_file_it_cannot_read(void) {
+    start_case();
+    serve_a_format_one_relic(1);
+    char root[1024];
+    init_root(root);
+    expect_output("repos-unread", 0, "an archived repo can never be converted, so its file is not asked for");
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync beside it");
+}
+
+static void init_refuses_a_live_repo_whose_file_it_cannot_read(void) {
+    start_case();
+    serve_a_format_one_relic(0);
+    char root[1024];
+    path_in(root, "root");
+    expect_exit(naula("init", root, "forge:101", NULL), 1, "a repo still of format 1");
+    expect_output("repo-file-format-one", 1, "the repo to convert is named");
+    expect_output("repos-unread", 1, "and nothing is laid out from part of a root");
+}
+
 static void init_skips_an_unadopted_fork_in_a_second_account_of_its_org(void) {
     expect_unadopted_fork_skipped(0, 0, "without its repo file");
 }
@@ -8513,6 +8945,298 @@ static void a_required_registry_unreadable_is_unverifiable(void) {
     expect_output("warning standard-unverifiable", 1, "elsewhere it is warned");
 }
 
+#define KIT_AT_ONE "{\"name\":\"kit\",\"version\":1,\"oldest\":1,\"required\":true}"
+
+/** `registry`'s repo.json owning `owned` and implementing `items` of its own standards. */
+static void self_implementing_file(char *out, const char *root, const char *owned, const char *items) {
+    char entry[512];
+    char declaration[1024];
+    implements_entry(entry, sizeof entry, root, 201, items);
+    snprintf(declaration, sizeof declaration, ",\"standards\":[%s],\"implements\":[%s]", owned, entry);
+    app_file(out, "std", "alpha", declaration);
+}
+
+/**
+ * A registry `std` of alpha, which requires it, owning kit at version 1 and implementing it, with the clone `local` a
+ * change is committed in, so its served tip stays the one before; that tip goes to `before`.
+ */
+static void make_self_implementing_registry(char root[65], char before[65]) {
+    start_case();
+    make_standards_repo("std", 201, "alpha", ",\"standards\":[" KIT_AT_ONE "]", root);
+    char extra[256];
+    requiring(extra, sizeof extra, root, 201);
+    char alpha[65];
+    make_requiring_org("alpha-docs", 101, "alpha", extra, alpha);
+    char file[TEXT_SIZE];
+    self_implementing_file(file, root, KIT_AT_ONE, "{\"name\":\"kit\",\"version\":1}");
+    commit_file("std", "repo.json", file);
+    char registry[1024];
+    path_in(registry, "std");
+    revision(registry, "HEAD", before);
+    char local[1024];
+    clone_of("std", "local", local);
+}
+
+static int check_registry_change(const char *root, const char *before, const char *ref, const char *owned,
+                                 const char *items) {
+    char file[TEXT_SIZE];
+    self_implementing_file(file, root, owned, items);
+    commit_file("local", "repo.json", file);
+    char local[1024];
+    path_in(local, "local");
+    return naula("check", "--repo", local, "--home", "forge:201", "--previous", before, "--ref", ref, NULL);
+}
+
+static void a_registry_raises_a_standard_and_its_own_item_in_one_push(void) {
+    char root[65];
+    char before[65];
+    make_self_implementing_registry(root, before);
+    expect_exit(check_registry_change(root, before, DEVELOPMENT_REF,
+                                      "{\"name\":\"kit\",\"version\":2,\"oldest\":1,\"required\":true}",
+                                      "{\"name\":\"kit\",\"version\":2}"),
+                0, "a standard and its own item raised in one push");
+    expect_output("standard-", 0, "nothing is reported of the raised standard");
+}
+
+static void a_registry_raising_a_standard_alone_is_behind_itself(void) {
+    char root[65];
+    char before[65];
+    make_self_implementing_registry(root, before);
+    const char *raised = "{\"name\":\"kit\",\"version\":2,\"oldest\":1,\"required\":true}";
+    expect_exit(check_registry_change(root, before, DEVELOPMENT_REF, raised, "{\"name\":\"kit\",\"version\":1}"), 1,
+                "a standard raised above its own item fails on development");
+    expect_output("error standard-behind", 1, "its own item is behind the change");
+    expect_standard_named(root, "kit", 1, "the finding names the raised standard");
+    char local[1024];
+    path_in(local, "local");
+    expect_exit(naula("check", "--repo", local, "--home", "forge:201", "--previous", before, "--ref", FEATURE_REF, NULL),
+                0, "a standard raised above its own item passes on a feature branch");
+    expect_output("note standard-behind", 1, "it is noted there");
+}
+
+static void a_registry_adds_and_retires_a_required_standard_with_its_own_item(void) {
+    char root[65];
+    char before[65];
+    make_self_implementing_registry(root, before);
+    const char *tools = KIT_AT_ONE ",{\"name\":\"tools\",\"version\":1,\"oldest\":1,\"required\":true}";
+    expect_exit(check_registry_change(root, before, DEVELOPMENT_REF, tools,
+                                      "{\"name\":\"kit\",\"version\":1},{\"name\":\"tools\",\"version\":1}"),
+                0, "a required standard added with its own item");
+    expect_output("standard-", 0, "nothing is reported of the added standard");
+    expect_exit(check_registry_change(root, before, DEVELOPMENT_REF, tools, "{\"name\":\"kit\",\"version\":1}"), 1,
+                "a required standard added without its own item");
+    expect_output("error standard-missing", 1, "the registry must implement what it requires");
+    expect_standard_named(root, "tools", 1, "the finding names the added standard");
+    expect_exit(check_registry_change(root, before, DEVELOPMENT_REF,
+                                      "{\"name\":\"kit\",\"version\":1,\"oldest\":1,\"required\":true,\"retired\":"
+                                      "\"S-9\"},{\"name\":\"tools\",\"version\":1,\"oldest\":1}",
+                                      "{\"name\":\"tools\",\"version\":1}"),
+                0, "a standard retired with its own item deleted");
+    expect_output("standard-", 0, "nothing is reported of the retired standard");
+}
+
+static void a_registry_dropping_an_unretired_standard_with_its_own_item_is_refused(void) {
+    char root[65];
+    char before[65];
+    make_self_implementing_registry(root, before);
+    expect_exit(check_registry_change(root, before, DEVELOPMENT_REF,
+                                      "{\"name\":\"tools\",\"version\":1,\"oldest\":1}",
+                                      "{\"name\":\"tools\",\"version\":1}"),
+                1, "an unretired standard dropped with its own item");
+    expect_output("error standard-dropped", 1, "its own change is judged against the previous version");
+    expect_standard_named(root, "kit", 1, "the finding names the dropped standard");
+}
+
+/** The copy `std-fork` at forge:301, in alpha beside the registry, with `declaration` committed at its own tip. */
+static int check_copy(const char *declaration, const char *previous) {
+    char file[TEXT_SIZE];
+    snprintf(file, sizeof file,
+             "{\"format\":3,\"name\":\"std-fork\",\"importName\":\"std\",\"homes\":[{\"provider\":\"forge\","
+             "\"account\":\"alpha\"}]%s}\n",
+             declaration);
+    commit_file("std-fork", "repo.json", file);
+    char copy[1024];
+    path_in(copy, "std-fork");
+    return naula("check", "--repo", copy, "--home", "forge:301", "--ref", DEVELOPMENT_REF,
+                 previous == NULL ? NULL : "--previous", previous, NULL);
+}
+
+static void a_copy_of_the_registry_never_decides_what_the_org_requires_of_it(void) {
+    char root[65];
+    char before[65];
+    make_self_implementing_registry(root, before);
+    char copy[1024];
+    clone_of("std", "std-fork", copy);
+    serve(301, "alpha", "std-fork", "std-fork", NULL);
+    expect_exit(check_copy(",\"standards\":[{\"name\":\"kit\",\"version\":1,\"oldest\":1}]",
+                           before),
+                1, "a copy that stops requiring a standard");
+    expect_output("error standard-missing", 1, "the registry's tip says what is required, not the copy");
+    expect_standard_named(root, "kit", 1, "the finding names the required standard");
+    expect_exit(check_copy("", NULL), 1, "a copy declaring no standards, with no previous tip");
+    expect_output("error standard-missing", 1, "declaring none requires no less");
+}
+
+static void a_mirror_of_the_registry_is_judged_as_the_registry(void) {
+    start_case();
+    char root[65];
+    char file[TEXT_SIZE];
+    homes_file(file, "std", "alpha", "beta", ",\"standards\":[" KIT_AT_ONE "]");
+    const char *files[] = {"repo.json", file, NULL};
+    make_repo("std", files);
+    serve(201, "alpha", "std", "std", NULL);
+    char registry[1024];
+    path_in(registry, "std");
+    root_commit(registry, root);
+    char extra[256];
+    char org[65];
+    requiring(extra, sizeof extra, root, 201);
+    make_requiring_org("alpha-docs", 101, "alpha", extra, org);
+    make_requiring_org("beta-docs", 102, "beta", extra, org);
+    bare_clone("std", "beta-std.git");
+    serve(202, "beta", "std", "beta-std.git", NULL);
+    char before[65];
+    revision(registry, "HEAD", before);
+    char local[1024];
+    clone_of("std", "local", local);
+    char entry[512];
+    char declaration[1024];
+    implements_entry(entry, sizeof entry, root, 201,
+                     "{\"name\":\"kit\",\"version\":1},{\"name\":\"tools\",\"version\":1}");
+    snprintf(declaration, sizeof declaration, ",\"standards\":[%s,%s],\"implements\":[%s]", KIT_AT_ONE,
+             "{\"name\":\"tools\",\"version\":1,\"oldest\":1,\"required\":true}", entry);
+    homes_file(file, "std", "alpha", "beta", declaration);
+    commit_file("local", "repo.json", file);
+    expect_exit(naula("check", "--repo", local, "--home", "forge:202", "--previous", before, "--ref", DEVELOPMENT_REF,
+                      NULL),
+                0, "a standard added through the registry's mirror with its own item");
+    expect_output("standard-", 0, "nothing is reported of it");
+    snprintf(declaration, sizeof declaration, ",\"standards\":[%s,%s]", KIT_AT_ONE,
+             "{\"name\":\"tools\",\"version\":1,\"oldest\":1,\"required\":true}");
+    homes_file(file, "std", "alpha", "beta", declaration);
+    commit_file("local", "repo.json", file);
+    expect_exit(naula("check", "--repo", local, "--home", "forge:202", "--previous", before, "--ref", DEVELOPMENT_REF,
+                      NULL),
+                1, "a standard added through the mirror without its own item");
+    expect_standard_named(root, "tools", 1, "the change itself says what the registry requires");
+}
+
+static void a_registry_naming_a_standard_it_does_not_declare_is_told_of_the_change(void) {
+    char root[65];
+    char before[65];
+    make_self_implementing_registry(root, before);
+    expect_exit(check_registry_change(root, before, FEATURE_REF, KIT_AT_ONE,
+                                      "{\"name\":\"kit\",\"version\":1},{\"name\":\"tools\",\"version\":1}"),
+                1, "an own item naming a standard the change does not declare");
+    expect_output("error standard-unsupported", 1, "it is unsupported");
+    expect_output("this change declares no standard \"tools\"", 1, "the message names the change, not the tip");
+}
+
+/** The registry at forge:201, hidden from this run, is an error on the working branch alone, naming both reasons. */
+static void expect_hidden_registry(void) {
+    expect_exit(check_app_at(DEVELOPMENT_REF), 1, "a hidden registry fails on development");
+    expect_output("error standard-unverifiable", 1, "the gate cannot prove the standards there");
+    expect_output("is gone, or this credential cannot read it", 1, "the finding names both reasons");
+    expect_exit(check_app_at(FEATURE_REF), 0, "a hidden registry passes elsewhere");
+    expect_output("warning standard-unverifiable", 1, "elsewhere it is warned");
+    expect_output("is gone, or this credential cannot read it", 1, "the warning names both reasons");
+    expect_output("standard-unresolved", 0, "a hidden registry is never unresolved");
+}
+
+static void a_required_registry_no_credential_can_read_is_unverifiable(void) {
+    start_case();
+    char root[65];
+    make_org_requiring_kit(root);
+    make_app_implementing(root, NULL);
+    served(201)->gone = 1;
+    expect_hidden_registry();
+    expect_output("standard-missing", 0, "a hidden registry reports nothing missing");
+    served(201)->gone = 0;
+    served(201)->forbidden = 1;
+    expect_hidden_registry();
+}
+
+static void an_implementation_of_a_registry_no_credential_can_read_is_unverifiable(void) {
+    start_case();
+    char root[65];
+    make_standards_repo("std", 201, "registry", ",\"standards\":[{\"name\":\"kit\",\"version\":1,\"oldest\":1}]", root);
+    make_app_implementing(root, "{\"name\":\"kit\",\"version\":1}");
+    served(201)->gone = 1;
+    expect_hidden_registry();
+    served(201)->gone = 0;
+    served(201)->forbidden = 1;
+    expect_hidden_registry();
+    served(201)->forbidden = 0;
+    expect_exit(check_app_at(DEVELOPMENT_REF), 0, "the same entry passes once the registry is read");
+    served(201)->gone = 1;
+    expect_hidden_registry();
+}
+
+static void an_implementation_whose_home_serves_another_repo_is_unresolved(void) {
+    start_case();
+    char root[65];
+    make_standards_repo("std", 201, "registry", ",\"standards\":[{\"name\":\"kit\",\"version\":1,\"oldest\":1}]", root);
+    make_app_implementing("0123456789abcdef0123456789abcdef01234567", "{\"name\":\"kit\",\"version\":1}");
+    expect_exit(check_app_at(FEATURE_REF), 1, "an entry whose home serves another repo fails everywhere");
+    expect_output("error standard-unresolved", 1, "the home answered, so the entry is wrong");
+}
+
+static void a_dependency_no_credential_can_read_stays_unresolved(void) {
+    start_case();
+    char root[65];
+    char tip[65];
+    make_standards_repo("std", 201, "registry", ",\"standards\":[{\"name\":\"kit\",\"version\":1,\"oldest\":1}]", root);
+    char standard[1024];
+    path_in(standard, "std");
+    revision(standard, "HEAD", tip);
+    pin_app_at(root, tip, NULL, 1);
+    served(201)->gone = 1;
+    expect_exit(check_app_at(FEATURE_REF), 1, "a dependency answering 404 fails everywhere");
+    expect_output("error dependency-unresolved", 1, "a pin that cannot be read is an error");
+    served(201)->gone = 0;
+    served(201)->forbidden = 1;
+    expect_exit(check_app_at(FEATURE_REF), 1, "a dependency answering 403 fails everywhere");
+    expect_output("error dependency-unresolved", 1, "a pin the credential cannot read is an error");
+}
+
+static void expect_spent_registry(void) {
+    here.environment[0] = "NAULA_TEST_FORGE_SPENT_AT=201";
+    expect_exit(check_app_at(DEVELOPMENT_REF), 1, "a registry past the request budget fails on development");
+    expect_output("error standard-unverifiable", 1, "the gate cannot prove the standards there");
+    expect_exit(check_app_at(FEATURE_REF), 0, "a registry past the request budget passes elsewhere");
+    expect_output("warning standard-unverifiable", 1, "elsewhere it is warned");
+    expect_output("rate_limited", 1, "the warning names the spent budget");
+    expect_output("this credential cannot read it", 0, "the credential is not blamed");
+    here.environment[0] = NULL;
+}
+
+static void a_registry_whose_host_budget_is_spent_is_unverifiable(void) {
+    start_case();
+    char root[65];
+    make_standards_repo("std", 201, "registry", ",\"standards\":[{\"name\":\"kit\",\"version\":1,\"oldest\":1}]", root);
+    make_app_implementing(root, "{\"name\":\"kit\",\"version\":1}");
+    expect_spent_registry();
+    start_case();
+    make_org_requiring_kit(root);
+    make_app_implementing(root, NULL);
+    expect_spent_registry();
+}
+
+static void a_dependency_whose_host_budget_is_spent_stays_unresolved(void) {
+    start_case();
+    char root[65];
+    char tip[65];
+    make_standards_repo("std", 201, "registry", ",\"standards\":[{\"name\":\"kit\",\"version\":1,\"oldest\":1}]", root);
+    char standard[1024];
+    path_in(standard, "std");
+    revision(standard, "HEAD", tip);
+    pin_app_at(root, tip, NULL, 1);
+    here.environment[0] = "NAULA_TEST_FORGE_SPENT_AT=201";
+    expect_exit(check_app_at(FEATURE_REF), 1, "a dependency past the request budget fails everywhere");
+    expect_output("error dependency-unresolved", 1, "a pin that cannot be read is an error");
+    here.environment[0] = NULL;
+}
+
 typedef struct test_entry {
     const char *name;
     void (*run)(void);
@@ -8607,6 +9331,32 @@ static const test_entry tests[] = {
     {"a_waived_item_is_noted_every_run", a_waived_item_is_noted_every_run},
     {"an_org_below_inherits_the_required_standards_repos", an_org_below_inherits_the_required_standards_repos},
     {"a_required_registry_unreadable_is_unverifiable", a_required_registry_unreadable_is_unverifiable},
+    {"a_registry_raises_a_standard_and_its_own_item_in_one_push",
+     a_registry_raises_a_standard_and_its_own_item_in_one_push},
+    {"a_registry_raising_a_standard_alone_is_behind_itself",
+     a_registry_raising_a_standard_alone_is_behind_itself},
+    {"a_registry_adds_and_retires_a_required_standard_with_its_own_item",
+     a_registry_adds_and_retires_a_required_standard_with_its_own_item},
+    {"a_registry_dropping_an_unretired_standard_with_its_own_item_is_refused",
+     a_registry_dropping_an_unretired_standard_with_its_own_item_is_refused},
+    {"a_copy_of_the_registry_never_decides_what_the_org_requires_of_it",
+     a_copy_of_the_registry_never_decides_what_the_org_requires_of_it},
+    {"a_mirror_of_the_registry_is_judged_as_the_registry",
+     a_mirror_of_the_registry_is_judged_as_the_registry},
+    {"a_registry_naming_a_standard_it_does_not_declare_is_told_of_the_change",
+     a_registry_naming_a_standard_it_does_not_declare_is_told_of_the_change},
+    {"a_registry_whose_host_budget_is_spent_is_unverifiable",
+     a_registry_whose_host_budget_is_spent_is_unverifiable},
+    {"a_dependency_whose_host_budget_is_spent_stays_unresolved",
+     a_dependency_whose_host_budget_is_spent_stays_unresolved},
+    {"a_required_registry_no_credential_can_read_is_unverifiable",
+     a_required_registry_no_credential_can_read_is_unverifiable},
+    {"an_implementation_of_a_registry_no_credential_can_read_is_unverifiable",
+     an_implementation_of_a_registry_no_credential_can_read_is_unverifiable},
+    {"an_implementation_whose_home_serves_another_repo_is_unresolved",
+     an_implementation_whose_home_serves_another_repo_is_unresolved},
+    {"a_dependency_no_credential_can_read_stays_unresolved",
+     a_dependency_no_credential_can_read_stays_unresolved},
     {"a_registry_implementing_its_own_required_standards_is_accepted",
      a_registry_implementing_its_own_required_standards_is_accepted},
     {"an_implementation_whose_standard_is_half_heard_is_unverifiable",
@@ -8742,6 +9492,43 @@ static const test_entry tests[] = {
     {"init_clones_once_a_repo_two_accounts_of_its_org_list", init_clones_once_a_repo_two_accounts_of_its_org_list},
     {"init_refuses_a_fork_of_its_id_in_a_second_account_of_its_org",
      init_refuses_a_fork_of_its_id_in_a_second_account_of_its_org},
+    {"init_reads_an_unadopted_repos_id_from_its_commits_alone",
+     init_reads_an_unadopted_repos_id_from_its_commits_alone},
+    {"sync_reads_the_whole_history_where_the_commits_alone_are_broken",
+     sync_reads_the_whole_history_where_the_commits_alone_are_broken},
+    {"init_never_asks_a_shallow_repo_for_the_commits_it_lacks",
+     init_never_asks_a_shallow_repo_for_the_commits_it_lacks},
+    {"sync_reads_the_whole_history_where_the_commits_alone_are_too_slow",
+     sync_reads_the_whole_history_where_the_commits_alone_are_too_slow},
+    {"sync_removes_an_archived_checkout_a_clone_would_bring_back",
+     sync_removes_an_archived_checkout_a_clone_would_bring_back},
+    {"sync_keeps_an_archived_checkout_holding_a_stash",
+     sync_keeps_an_archived_checkout_holding_a_stash},
+    {"sync_keeps_an_archived_checkout_holding_a_detached_commit",
+     sync_keeps_an_archived_checkout_holding_a_detached_commit},
+    {"sync_keeps_an_archived_checkout_holding_a_commit_only_a_tag_names",
+     sync_keeps_an_archived_checkout_holding_a_commit_only_a_tag_names},
+    {"sync_keeps_an_archived_checkout_holding_an_ignored_file",
+     sync_keeps_an_archived_checkout_holding_an_ignored_file},
+    {"sync_never_gives_a_hand_made_clone_of_an_archived_repo_to_a_live_fork",
+     sync_never_gives_a_hand_made_clone_of_an_archived_repo_to_a_live_fork},
+    {"sync_gives_a_clean_checkout_of_an_archived_repo_to_the_repo_it_moved_to",
+     sync_gives_a_clean_checkout_of_an_archived_repo_to_the_repo_it_moved_to},
+    {"repos_never_answers_from_an_earlier_fetch_where_the_home_is_now_shallow",
+     repos_never_answers_from_an_earlier_fetch_where_the_home_is_now_shallow},
+    {"sync_never_gives_an_archived_repos_checkout_to_a_live_fork_in_its_account",
+     sync_never_gives_an_archived_repos_checkout_to_a_live_fork_in_its_account},
+    {"sync_never_gives_an_archived_repos_checkout_to_a_live_fork_in_another_org",
+     sync_never_gives_an_archived_repos_checkout_to_a_live_fork_in_another_org},
+    {"init_skips_an_archived_fork_in_the_account_of_the_repo_it_forks",
+     init_skips_an_archived_fork_in_the_account_of_the_repo_it_forks},
+    {"sync_skips_an_archived_fork_in_the_account_of_another_org",
+     sync_skips_an_archived_fork_in_the_account_of_another_org},
+    {"repos_lists_an_archived_fork_in_the_account_of_the_repo_it_forks_as_a_copy",
+     repos_lists_an_archived_fork_in_the_account_of_the_repo_it_forks_as_a_copy},
+    {"init_places_an_archived_repo_whose_file_it_cannot_read",
+     init_places_an_archived_repo_whose_file_it_cannot_read},
+    {"init_refuses_a_live_repo_whose_file_it_cannot_read", init_refuses_a_live_repo_whose_file_it_cannot_read},
     {"init_skips_an_unadopted_fork_in_a_second_account_of_its_org",
      init_skips_an_unadopted_fork_in_a_second_account_of_its_org},
     {"init_skips_an_archived_fork_in_a_second_account_of_its_org",
