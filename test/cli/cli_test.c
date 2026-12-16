@@ -913,9 +913,10 @@ static void make_app_over(const char *format, const char *nested, char *app) {
 
 #define CORE_FIRST_AT(path) "{\"id\":\"git:%s\",\"at\":[\"forge:410\"],\"commit\":\"%s\",\"path\":\"" path "\"}"
 #define CORE_AT(path) CORE_FIRST_AT(path)
+#define CORE_WITHOUT_PATH "{\"id\":\"git:%s\",\"at\":[\"forge:410\"],\"commit\":\"%s\"}"
 #define KIT_WITHOUT_PATH "{\"id\":\"git:%s\",\"at\":[\"forge:411\"],\"commit\":\"%s\"}"
 
-static void a_nested_name_never_means_a_copied_entry_or_one_of_two(void) {
+static void a_nested_name_never_means_a_copied_entry(void) {
     start_case();
     char app[1024];
     char head[65];
@@ -926,7 +927,11 @@ static void a_nested_name_never_means_a_copied_entry_or_one_of_two(void) {
     revision(core, "HEAD", head);
     expect_exit(naula("siblings", "--repo", app, NULL), 0, "a copied entry of the same name");
     expect_sibling_at(app, "siblings/lib/siblings/core", head);
+}
+
+static void a_nested_name_of_two_entries_is_refused(void) {
     start_case();
+    char app[1024];
     make_app_over(KIT_WITHOUT_PATH "," CORE_FIRST_AT("vendor/core") "," CORE_AT("siblings/core"),
                   "[\"core\"]", app);
     expect_exit(naula("siblings", "--repo", app, NULL), 1, "two entries of one name");
@@ -965,6 +970,14 @@ static void an_entry_that_cannot_be_read_blocks_no_other_name(void) {
     served(411)->gone = 1;
     expect_exit(naula("siblings", "--repo", app, NULL), 0, "an unreadable entry beside the one named");
     expect_exit(naula("check", "--repo", app, NULL), 0, "a check of the same");
+}
+
+static void an_unreadable_entry_before_the_one_named_is_passed_over(void) {
+    start_case();
+    char app[1024];
+    make_app_over(KIT_WITHOUT_PATH "," CORE_FIRST_AT("siblings/old") "," CORE_WITHOUT_PATH, "[\"core\"]", app);
+    served(411)->gone = 1;
+    expect_exit(naula("siblings", "--repo", app, NULL), 0, "an unreadable entry before the one named");
 }
 
 /** A host whose file API answers another file than the commit it serves holds. */
@@ -9782,10 +9795,12 @@ static const test_entry tests[] = {
      siblings_places_what_nested_names_at_the_dependencys_own_commits},
     {"a_nested_name_the_dependency_does_not_list_is_refused", a_nested_name_the_dependency_does_not_list_is_refused},
     {"a_copied_entry_is_warned_of", a_copied_entry_is_warned_of},
-    {"a_nested_name_never_means_a_copied_entry_or_one_of_two", a_nested_name_never_means_a_copied_entry_or_one_of_two},
+    {"a_nested_name_never_means_a_copied_entry", a_nested_name_never_means_a_copied_entry},
+    {"a_nested_name_of_two_entries_is_refused", a_nested_name_of_two_entries_is_refused},
     {"nested_dependencies_on_disk_need_no_home", nested_dependencies_on_disk_need_no_home},
     {"a_home_that_is_down_is_no_error_of_a_nested_name", a_home_that_is_down_is_no_error_of_a_nested_name},
     {"an_entry_that_cannot_be_read_blocks_no_other_name", an_entry_that_cannot_be_read_blocks_no_other_name},
+    {"an_unreadable_entry_before_the_one_named_is_passed_over", an_unreadable_entry_before_the_one_named_is_passed_over},
     {"nested_is_read_from_the_commit_and_never_from_the_hosts_word",
      nested_is_read_from_the_commit_and_never_from_the_hosts_word},
     {"nested_beside_a_url_is_refused_by_check_too", nested_beside_a_url_is_refused_by_check_too},
