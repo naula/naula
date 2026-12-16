@@ -170,6 +170,13 @@ void cli_credentials_close(cli_credentials *credentials);
 typedef struct cli_history cli_history;
 
 /**
+ * How many commits `to` holds at `place` that `from` does not, both whole commits; `*holds_from` is 0, and nothing counted,
+ * where `to` does not hold `from`.
+ */
+naula_status cli_history_count(cli_history *history, const naula_place *place, const char *from, const char *to,
+                               int *holds_from, size_t *count, naula_refusal *refusal);
+
+/**
  * The command line's history reader: each home's branches are fetched once in a run, commits only, into a bare repo
  * under `<cache>/history`, and every question is answered there by git.
  */
@@ -236,6 +243,9 @@ naula_status cli_read_home_file(cli_context *context, const naula_place *place, 
 naula_status cli_reference_from_arguments(cli_context *context, const char *text, const char *const *at,
                                           size_t at_count, naula_reference *reference, naula_refusal *refusal);
 void cli_reference_release(naula_reference *reference);
+
+/** Whether `at` names `home`, however either writes it. */
+int cli_reference_names(const naula_reference *reference, const naula_place *home);
 
 /** The id of the repo at a provider place: its history's first-parent root, or the fork id its repo.json states. */
 naula_status cli_derive_id(cli_context *context, const naula_place *place, char **id_text, naula_refusal *refusal);
@@ -335,5 +345,6 @@ int cli_command_repos(int count, char **values);
 int cli_command_org(int count, char **values);
 int cli_command_stamp(int count, char **values);
 int cli_command_status(int count, char **values);
+int cli_command_update(int count, char **values);
 
 #endif

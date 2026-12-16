@@ -30,4 +30,11 @@ naula_status nested_find(cli_context *context, nested_files *files, const naula_
 /** Whether the entry is checked out below another dependency's own siblings, so it copies what that one's file says. */
 int nested_is_copied(const naula_dependency *dependency);
 
+/** The name `nested` gives the copied entry at `path`: every folder below the dependency it lies in. NULL without memory. */
+char *nested_name_of(const char *path);
+
+/** The import name of `dependency`, as its file at the pinned commit gives it, released with naula_memory_release. */
+naula_status nested_import_name(cli_context *context, nested_files *files, const naula_dependency *dependency, char **name,
+                                naula_refusal *refusal);
+
 #endif

@@ -1023,6 +1023,33 @@ naula_status cli_history_check_commit(cli_history *history, const char *url, con
     return status;
 }
 
+naula_status cli_history_count(cli_history *history, const naula_place *place, const char *from, const char *to,
+                               int *holds_from, size_t *count, naula_refusal *refusal) {
+    *holds_from = 0;
+    *count = 0;
+    naula_status status = history_contains(history, place, to, from, holds_from, refusal);
+    fetched_home *home = NULL;
+    if (status == NAULA_OK && *holds_from) {
+        status = fetch_place(history, place, &home, refusal);
+    }
+    if (home == NULL || status != NAULA_OK) {
+        return status;
+    }
+    char *range = cli_format("%s..%s", from, to);
+    if (range == NULL) {
+        return NAULA_OUT_OF_MEMORY;
+    }
+    const char *arguments[] = {"rev-list", "--count", range, "--", NULL};
+    naula_run_result result;
+    status = succeed_in_scratch(history, home, arguments, &result, refusal);
+    naula_memory_release(range);
+    if (status == NAULA_OK) {
+        *count = (size_t)strtoull(result.output, NULL, 10);
+        naula_run_result_release(&result);
+    }
+    return status;
+}
+
 naula_status cli_history_open(const char *cache_directory, naula_providers *providers, cli_credentials *credentials,
                               cli_history **opened, naula_refusal *refusal) {
     cli_history *history = naula_memory_allocate(sizeof *history);

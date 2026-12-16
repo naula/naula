@@ -405,3 +405,24 @@ naula_status nested_find(cli_context *context, nested_files *files, const naula_
     *place = below;
     return NAULA_OK;
 }
+
+char *nested_name_of(const char *path) {
+    static const char siblings[] = "/siblings/";
+    const char *first = strstr(path, siblings);
+    char *name = first == NULL ? NULL : naula_memory_duplicate_text(first + sizeof siblings - 1);
+    for (char *each = name == NULL ? NULL : strstr(name, siblings); each != NULL; each = strstr(each, siblings)) {
+        memmove(each + 1, each + sizeof siblings - 1, strlen(each + sizeof siblings - 1) + 1);
+    }
+    return name;
+}
+
+naula_status nested_import_name(cli_context *context, nested_files *files, const naula_dependency *dependency, char **name,
+                                naula_refusal *refusal) {
+    const naula_repo_file *file = NULL;
+    naula_status status = file_of(context, files, dependency, NULL, &file, refusal);
+    if (status != NAULA_OK) {
+        return status;
+    }
+    *name = naula_memory_duplicate_text(naula_repo_file_import_name(file));
+    return *name == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+}

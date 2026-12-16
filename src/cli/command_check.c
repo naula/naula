@@ -166,18 +166,6 @@ static size_t collect_accounts(const check_run *run, const char **accounts) {
     return count;
 }
 
-static int at_names(const naula_reference *reference, const char *text) {
-    for (size_t index = 0; index < reference->at_count; index++) {
-        char *each = naula_place_text(&reference->at[index]);
-        int same = each != NULL && strcmp(each, text) == 0;
-        naula_memory_release(each);
-        if (same) {
-            return 1;
-        }
-    }
-    return 0;
-}
-
 /** `"at": [...]` naming every home admitted at the true tip, the line the gate asks to commit. */
 static char *at_line(const naula_resolution *resolution) {
     char *line = naula_memory_duplicate_text("\"at\": [");
@@ -197,12 +185,10 @@ void check_at_narrow(check_findings *findings, const char *label, const char *na
                      const naula_resolution *resolution) {
     size_t named = 0;
     for (size_t home = 0; home < resolution->home_count; home++) {
-        char *text = naula_place_text(&resolution->homes[home]);
-        named += text != NULL && at_names(reference, text);
-        naula_memory_release(text);
+        named += cli_reference_names(reference, &resolution->homes[home]);
     }
     if (named < resolution->home_count) {
-        check_add(findings, CHECK_WARNING, "at-narrow", "commit the line below in that entry",
+        check_add(findings, CHECK_WARNING, "at-narrow", "run naula update, or commit the line below in that entry",
                   "%s (%s) names %zu of its %zu admitted homes in at", label, name, named, resolution->home_count);
         check_attach_line(findings, at_line(resolution));
     }
@@ -229,16 +215,6 @@ static check_standard_scope standard_scope(check_run *run, cli_context *context)
     check_standard_scope scope = {context, run->repository, run->own_id, place, decide_working_branch, run,
                                   &run->findings};
     return scope;
-}
-
-/** The line `nested` would hold for the copied entry at `path`: every folder below the dependency it lies in. */
-static char *nested_name_of(const char *path) {
-    static const char siblings[] = "/siblings/";
-    char *name = naula_memory_duplicate_text(strstr(path, siblings) + sizeof siblings - 1);
-    for (char *each = name == NULL ? NULL : strstr(name, siblings); each != NULL; each = strstr(each, siblings)) {
-        memmove(each + 1, each + sizeof siblings - 1, strlen(each + sizeof siblings - 1) + 1);
-    }
-    return name;
 }
 
 /** A copied entry says what the file of the dependency it lies in says already. It is a warning while repos carry them. */

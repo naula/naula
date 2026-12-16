@@ -71,6 +71,10 @@ A C library and command line that lays out, identifies and renames git repos fro
   in between records nothing; it holds that account for that sub-org alone, never for another org or sub-org naming it,
   and it is dropped once an applied state no longer places that sub-org there. The repos a toggle moved so stay held
   with no `memberOf` written by hand. Owning an account never holds it.
+- **Updating** (`update`): every dependency, or those named, moves to the true tip of its development branch, its `at` names
+  every admitted home, and an entry copied from a dependency's own file becomes a name in that one's `nested`. It writes
+  `repo.json` and commits nothing. Left as they are, each with its reason: one `pinned` by a task, one named by url, one whose
+  branch does not hold the commit pinned now, and one that is not on naula unless it is named.
 - **Nested dependencies**: a dependency's `nested` names the folders below its own `siblings` a build needs too, and `siblings`
   checks each out there at the commit the dependency's own repo.json pins, so no consumer copies a commit. A dependency only
   passed through, as `tool` in `tool/core`, is checked out nowhere, so its home is asked every time. A name not listed
