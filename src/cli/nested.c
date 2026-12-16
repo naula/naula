@@ -6,7 +6,10 @@
 
 static const char *const UNKNOWN_FIX = "name one the dependency lists, or leave it out of nested";
 
-/** One dependency's file at its pinned commit, or why it could not be read, kept so no name asks again. */
+/**
+ * One dependency's file at its pinned commit, kept so no name asks again. The commit fixes what a file says, so `key` is
+ * the id and commit; a home that could not answer is kept under the places it was asked at too, and speaks for no others.
+ */
 struct nested_file {
     char *key;
     naula_status status;
@@ -102,51 +105,126 @@ static naula_status read_from_home(cli_context *context, const naula_dependency 
     return status;
 }
 
-static naula_status read_file(cli_context *context, const naula_dependency *dependency, const char *checkout,
-                              naula_repo_file *file, naula_refusal *refusal) {
-    if (dependency->reference.id == NULL) {
-        naula_refuse(refusal, "nested-unread", "name the dependency by its id and at, or leave nested out",
-                     "%s is named by url, so naula cannot tell what its own dependencies are",
-                     cli_dependency_label(dependency));
-        return NAULA_REFUSED;
-    }
-    int found = 0;
-    naula_status status = read_on_disk(checkout, dependency, &found, file, refusal);
-    return status == NAULA_OK && !found ? read_from_home(context, dependency, file, refusal) : status;
+static naula_status refuse_url(const naula_dependency *dependency, naula_refusal *refusal) {
+    naula_refuse(refusal, "nested-unread", "name the dependency by its id and at, or leave nested out",
+                 "%s is named by url, so naula cannot tell what its own dependencies are", cli_dependency_label(dependency));
+    return NAULA_REFUSED;
 }
 
-/** The file of `dependency`, read once a run; `checkout` is where it may be checked out already, or NULL. */
-static naula_status file_of(cli_context *context, nested_files *files, const naula_dependency *dependency,
-                            const char *checkout, const naula_repo_file **file, naula_refusal *refusal) {
-    char *key = cli_format("%s@%s", cli_dependency_label(dependency), dependency->commit);
-    nested_file *known = NULL;
-    for (size_t index = 0; key != NULL && known == NULL && index < files->count; index++) {
-        known = strcmp(files->items[index]->key, key) == 0 ? files->items[index] : NULL;
-    }
-    if (known != NULL || key == NULL) {
-        naula_memory_release(key);
-    } else {
-        nested_file **grown = naula_memory_reallocate(files->items, (files->count + 1) * sizeof *grown);
-        files->items = grown == NULL ? files->items : grown;
-        known = grown == NULL ? NULL : naula_memory_allocate(sizeof *known);
-        if (known == NULL) {
-            naula_memory_release(key);
-            return NAULA_OUT_OF_MEMORY;
+static nested_file *recall(const nested_files *files, const char *key) {
+    for (size_t index = 0; index < files->count; index++) {
+        if (strcmp(files->items[index]->key, key) == 0) {
+            return files->items[index];
         }
-        memset(known, 0, sizeof *known);
-        known->key = key;
-        known->refusal = cli_fresh_refusal();
-        files->items[files->count++] = known;
-        known->status = read_file(context, dependency, checkout, &known->file, &known->refusal);
     }
-    if (known == NULL) {
+    return NULL;
+}
+
+/** Keeps a new file under `key`, which it takes over; NULL when memory ran out. */
+static nested_file *keep(nested_files *files, char *key) {
+    nested_file **grown = naula_memory_reallocate(files->items, (files->count + 1) * sizeof *grown);
+    files->items = grown == NULL ? files->items : grown;
+    nested_file *kept = grown == NULL || key == NULL ? NULL : naula_memory_allocate(sizeof *kept);
+    if (kept == NULL) {
+        naula_memory_release(key);
+        return NULL;
+    }
+    memset(kept, 0, sizeof *kept);
+    kept->key = key;
+    kept->refusal = cli_fresh_refusal();
+    files->items[files->count++] = kept;
+    return kept;
+}
+
+static naula_status answer(const nested_file *kept, const naula_repo_file **file, naula_refusal *refusal) {
+    if (kept == NULL) {
         return NAULA_OUT_OF_MEMORY;
     }
-    *file = &known->file;
-    if (known->status != NAULA_OK) {
-        *refusal = known->refusal;
+    *file = &kept->file;
+    if (kept->status != NAULA_OK) {
+        *refusal = kept->refusal;
     }
-    return known->status;
+    return kept->status;
+}
+
+static char *commit_key(const naula_dependency *dependency) {
+    return cli_format("%s@%s", cli_dependency_label(dependency), dependency->commit);
+}
+
+static char *places_key(const naula_dependency *dependency) {
+    char *key = commit_key(dependency);
+    for (size_t index = 0; key != NULL && index < dependency->reference.at_count; index++) {
+        char *place = naula_place_text(&dependency->reference.at[index]);
+        char *longer = place == NULL ? NULL : cli_format("%s %s", key, place);
+        naula_memory_release(place);
+        naula_memory_release(key);
+        key = longer;
+    }
+    return key;
+}
+
+/**
+ * The file of `dependency` where it was read already or stands in the checkout at `checkout`, which may be NULL;
+ * NAULA_NOT_FOUND where only a home could say.
+ */
+static naula_status file_at_hand(nested_files *files, const naula_dependency *dependency, const char *checkout,
+                                 const naula_repo_file **file, naula_refusal *refusal) {
+    char *key = commit_key(dependency);
+    nested_file *kept = key == NULL ? NULL : recall(files, key);
+    if (key == NULL || kept != NULL) {
+        naula_memory_release(key);
+        return answer(kept, file, refusal);
+    }
+    int found = 0;
+    naula_repo_file read;
+    naula_refusal why = cli_fresh_refusal();
+    memset(&read, 0, sizeof read);
+    naula_status status = read_on_disk(checkout, dependency, &found, &read, &why);
+    if (!found) {
+        naula_memory_release(key);
+        return status == NAULA_OK ? NAULA_NOT_FOUND : status;
+    }
+    kept = keep(files, key);
+    if (kept == NULL) {
+        naula_repo_file_release(&read);
+        return NAULA_OUT_OF_MEMORY;
+    }
+    kept->file = read;
+    kept->status = status;
+    kept->refusal = why;
+    return answer(kept, file, refusal);
+}
+
+/** The file of `dependency`, from what is at hand or else from a home. */
+static naula_status file_of(cli_context *context, nested_files *files, const naula_dependency *dependency,
+                            const char *checkout, const naula_repo_file **file, naula_refusal *refusal) {
+    if (dependency->reference.id == NULL) {
+        return refuse_url(dependency, refusal);
+    }
+    naula_status status = file_at_hand(files, dependency, checkout, file, refusal);
+    if (status != NAULA_NOT_FOUND) {
+        return status;
+    }
+    char *key = places_key(dependency);
+    nested_file *kept = key == NULL ? NULL : recall(files, key);
+    if (key == NULL || kept != NULL) {
+        naula_memory_release(key);
+        return answer(kept, file, refusal);
+    }
+    kept = keep(files, key);
+    if (kept == NULL) {
+        return NAULA_OUT_OF_MEMORY;
+    }
+    kept->status = read_from_home(context, dependency, &kept->file, &kept->refusal);
+    if (kept->status == NAULA_OK) {
+        char *shared = commit_key(dependency);
+        if (shared == NULL) {
+            return NAULA_OUT_OF_MEMORY;
+        }
+        naula_memory_release(kept->key);
+        kept->key = shared;
+    }
+    return answer(kept, file, refusal);
 }
 
 /** What one search among the dependencies a file lists has found. */
@@ -199,10 +277,34 @@ static naula_status search_placed(nested_search *search, const naula_repo_file *
     return status;
 }
 
+/** Looks for the name among the entries without a path in the folder it would stand in, so what is there needs no home. */
+static naula_status search_on_disk(nested_files *files, nested_search *search, const naula_repo_file *file,
+                                   const char *checkout, naula_refusal *refusal) {
+    char *place = cli_format("siblings/%.*s", (int)search->length, search->name);
+    char *beside = place == NULL || checkout == NULL ? NULL : cli_join(checkout, place);
+    naula_status status = place == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+    for (size_t index = 0; status == NAULA_OK && beside != NULL && index < file->dependency_count; index++) {
+        const naula_dependency *entry = &file->dependencies[index];
+        const naula_repo_file *own = NULL;
+        naula_refusal ignored = cli_fresh_refusal();
+        if (entry->path != NULL || entry->reference.id == NULL) {
+            continue;
+        }
+        naula_status read = file_at_hand(files, entry, beside, &own, &ignored);
+        if (read == NAULA_OUT_OF_MEMORY) {
+            status = read;
+        } else if (read == NAULA_OK && strcmp(naula_repo_file_import_name(own), last_segment(place)) == 0) {
+            status = weigh(search, entry, place, refusal);
+        }
+    }
+    naula_memory_release(beside);
+    naula_memory_release(place);
+    return status;
+}
+
 /** An entry without a path goes by its own import name; one that cannot be read matters only if no other is meant. */
 static naula_status search_named(cli_context *context, nested_files *files, nested_search *search,
-                                 const naula_repo_file *file, const char *checkout, naula_refusal *refusal) {
-    char *beside = checkout == NULL ? NULL : cli_format("%s/siblings/%.*s", checkout, (int)search->length, search->name);
+                                 const naula_repo_file *file, naula_refusal *refusal) {
     naula_status status = NAULA_OK;
     for (size_t index = 0; status == NAULA_OK && index < file->dependency_count; index++) {
         const naula_dependency *entry = &file->dependencies[index];
@@ -211,7 +313,7 @@ static naula_status search_named(cli_context *context, nested_files *files, nest
         if (entry->path != NULL) {
             continue;
         }
-        naula_status read = file_of(context, files, entry, beside, &own, &unread);
+        naula_status read = file_of(context, files, entry, NULL, &own, &unread);
         if (read == NAULA_OUT_OF_MEMORY) {
             status = read;
         } else if (read != NAULA_OK) {
@@ -223,7 +325,6 @@ static naula_status search_named(cli_context *context, nested_files *files, nest
             naula_memory_release(place);
         }
     }
-    naula_memory_release(beside);
     return status;
 }
 
@@ -253,7 +354,10 @@ static naula_status find_one(cli_context *context, nested_files *files, const na
         status = search_placed(&search, file, refusal);
     }
     if (status == NAULA_OK && search.found == NULL) {
-        status = search_named(context, files, &search, file, checkout, refusal);
+        status = search_on_disk(files, &search, file, checkout, refusal);
+    }
+    if (status == NAULA_OK && search.found == NULL) {
+        status = search_named(context, files, &search, file, refusal);
     }
     if (status == NAULA_OK && search.found == NULL) {
         status = refuse_not_found(&search, owner, refusal);

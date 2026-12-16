@@ -19,8 +19,9 @@ void nested_files_release(nested_files *files);
  * The entry `name`, as a `nested` list writes it, stands for: the dependency of that folder which `dependency`'s own
  * repo.json lists at its pinned commit, and for each further segment one that one lists. `*place` is where it goes below
  * `dependency`, released with naula_memory_release. `checkout` is the folder `dependency` may be checked out in already,
- * which is then read in place of a home; NULL for none. Refused `nested-unknown` for a name not listed and
- * `nested-ambiguous` for one that names two; NAULA_UNREACHABLE or NAULA_TIMED_OUT when no home answered.
+ * which is then read in place of a home; NULL for none. An entry that states a `path` is meant before one that does not.
+ * Refused `nested-unknown` for a name not listed and `nested-ambiguous` for one that two of a kind share; NAULA_UNREACHABLE
+ * or NAULA_TIMED_OUT when no home answered.
  */
 naula_status nested_find(cli_context *context, nested_files *files, const naula_dependency *dependency,
                          const char *checkout, const char *name, const naula_dependency **found, char **place,

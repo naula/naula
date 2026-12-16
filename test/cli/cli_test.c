@@ -980,6 +980,62 @@ static void an_unreadable_entry_before_the_one_named_is_passed_over(void) {
     expect_exit(naula("siblings", "--repo", app, NULL), 0, "an unreadable entry before the one named");
 }
 
+static void nested_dependencies_without_a_path_need_no_home_once_there(void) {
+    start_case();
+    char app[1024];
+    make_app_over(KIT_WITHOUT_PATH "," CORE_FIRST_AT("siblings/old") "," CORE_WITHOUT_PATH, "[\"core\",\"kit\"]", app);
+    expect_exit(naula("siblings", "--repo", app, NULL), 0, "the first run");
+    expect_exit(naula("siblings", "--repo", app, "--offline", NULL), 0, "a run offline over what is there");
+    served(410)->timed_out = 1;
+    served(411)->timed_out = 1;
+    served(413)->timed_out = 1;
+    expect_exit(naula("siblings", "--repo", app, NULL), 0, "a run while the homes are down");
+}
+
+/** `one` and `two` list the same commit of kit, one at a home that is gone and the other at the one that serves it. */
+static void a_dead_home_of_one_dependency_blocks_no_other(void) {
+    start_case();
+    char path[1024];
+    char kit_root[65];
+    char kit[65];
+    char roots[2][65];
+    char heads[2][65];
+    static char file[TEXT_SIZE * 2];
+    static char entries[TEXT_SIZE];
+    static const char *const names[] = {"one", "two"};
+    app_file(file, "kit", "alpha", NULL);
+    const char *kit_files[] = {"repo.json", file, NULL};
+    make_repo("kit", kit_files);
+    path_in(path, "kit");
+    serve(411, "alpha", "kit", "kit", NULL);
+    root_commit(path, kit_root);
+    revision(path, "HEAD", kit);
+    for (size_t index = 0; index < 2; index++) {
+        snprintf(entries, sizeof entries,
+                 ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[\"forge:%d\"],\"commit\":\"%s\"},{\"id\":\"git:%s\",\"at\":"
+                 "[\"forge:411\"],\"commit\":\"%s\",\"path\":\"siblings/other\"}]",
+                 kit_root, index == 0 ? 499 : 411, kit, kit_root, kit);
+        app_file(file, names[index], "alpha", entries);
+        const char *files[] = {"repo.json", file, NULL};
+        make_repo(names[index], files);
+        path_in(path, names[index]);
+        serve(420 + (unsigned)index, "alpha", names[index], names[index], NULL);
+        root_commit(path, roots[index]);
+        revision(path, "HEAD", heads[index]);
+    }
+    snprintf(entries, sizeof entries,
+             ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[\"forge:420\"],\"commit\":\"%s\",\"nested\":[\"nothing\"]},"
+             "{\"id\":\"git:%s\",\"at\":[\"forge:421\"],\"commit\":\"%s\",\"nested\":[\"kit\"]}]",
+             roots[0], heads[0], roots[1], heads[1]);
+    app_file(file, "app", "gamma", entries);
+    const char *files[] = {"repo.json", file, NULL};
+    make_repo("app", files);
+    path_in(path, "app");
+    naula("check", "--repo", path, NULL);
+    expect_output("dependencies[0].nested[0]", 1, "the name that is not there");
+    expect_output("dependencies[1].nested[0]", 0, "the name a home that answers holds");
+}
+
 /** A host whose file API answers another file than the commit it serves holds. */
 static void nested_is_read_from_the_commit_and_never_from_the_hosts_word(void) {
     start_case();
@@ -9798,6 +9854,9 @@ static const test_entry tests[] = {
     {"a_nested_name_never_means_a_copied_entry", a_nested_name_never_means_a_copied_entry},
     {"a_nested_name_of_two_entries_is_refused", a_nested_name_of_two_entries_is_refused},
     {"nested_dependencies_on_disk_need_no_home", nested_dependencies_on_disk_need_no_home},
+    {"nested_dependencies_without_a_path_need_no_home_once_there",
+     nested_dependencies_without_a_path_need_no_home_once_there},
+    {"a_dead_home_of_one_dependency_blocks_no_other", a_dead_home_of_one_dependency_blocks_no_other},
     {"a_home_that_is_down_is_no_error_of_a_nested_name", a_home_that_is_down_is_no_error_of_a_nested_name},
     {"an_entry_that_cannot_be_read_blocks_no_other_name", an_entry_that_cannot_be_read_blocks_no_other_name},
     {"an_unreadable_entry_before_the_one_named_is_passed_over", an_unreadable_entry_before_the_one_named_is_passed_over},

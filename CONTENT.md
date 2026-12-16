@@ -72,7 +72,8 @@ A C library and command line that lays out, identifies and renames git repos fro
   and it is dropped once an applied state no longer places that sub-org there. The repos a toggle moved so stay held
   with no `memberOf` written by hand. Owning an account never holds it.
 - **Nested dependencies**: a dependency's `nested` names the folders below its own `siblings` a build needs too, and `siblings`
-  checks each out there at the commit the dependency's own repo.json pins, so no consumer copies a commit. A name not listed
+  checks each out there at the commit the dependency's own repo.json pins, so no consumer copies a commit. A dependency only
+  passed through, as `tool` in `tool/core`, is checked out nowhere, so its home is asked every time. A name not listed
   there is `nested-unknown`; `check` warns of an entry written inside another dependency (`dependency-copied`).
 - **The secrets place** is spisor's S-51 file store under naula's own name: `NAULA_SECRETS` when it names an absolute
   folder, else `%LOCALAPPDATA%/naula` on Windows, `~/Library/Application Support/naula` on macOS, and

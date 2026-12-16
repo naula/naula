@@ -44,6 +44,7 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         siblings_places_what_nested_names_at_the_dependencys_own_commits
         a_nested_name_the_dependency_does_not_list_is_refused a_copied_entry_is_warned_of
         a_nested_name_never_means_a_copied_entry a_nested_name_of_two_entries_is_refused nested_dependencies_on_disk_need_no_home
+        nested_dependencies_without_a_path_need_no_home_once_there a_dead_home_of_one_dependency_blocks_no_other
         a_home_that_is_down_is_no_error_of_a_nested_name an_entry_that_cannot_be_read_blocks_no_other_name an_unreadable_entry_before_the_one_named_is_passed_over
         nested_is_read_from_the_commit_and_never_from_the_hosts_word nested_beside_a_url_is_refused_by_check_too
         a_copied_entry_deeper_down_is_named_whole sync_is_a_no_op_on_a_laid_out_root
