@@ -1,5 +1,6 @@
 #include <limits.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "cJSON.h"
@@ -12,8 +13,9 @@
 #define SMALL_PAGE_SIZE 10u
 #define PAGE_LIMIT 100u
 #define RUNS_ANSWERED 1000u
+#define READING_LIMIT 3u
 #define ACTIONS_APP "github-actions"
-#define READ_AGAIN "read the checks again in a moment; where it stays so, judge a newer commit"
+#define READ_AGAIN "read the checks again in a moment; where it stays so, push a newer commit and judge that"
 
 /** One read of a commit's checks, and the list it fills. */
 typedef struct checks_read {
@@ -53,13 +55,17 @@ static const github_listing workflow_jobs = {"jobs", "id", "jobs of a workflow r
                                              "read the commit's checks again, the run was deleted meanwhile",
                                              "give a token that may read Actions in the repository"};
 
-/** One reading of a list: its items, how many its first page says there are, and whether it moved under the reader. */
+/**
+ * One reading of a list: its items, on how many pages they came, and how many the first page says there are. `identities`
+ * points at what tells each item from every other, in order once the reading is done.
+ */
 typedef struct listing_reading {
     unsigned page_size;
     cJSON *items;
+    const cJSON **identities;
     size_t count;
+    unsigned pages;
     uint64_t total;
-    int moved;
 } listing_reading;
 
 typedef naula_status (*take_item)(const checks_read *at, const cJSON *item, void *into, naula_refusal *refusal);
@@ -104,30 +110,93 @@ static naula_status read_total(const cJSON *page, uint64_t *total, naula_refusal
                : refuse_malformed(refusal, "a page of checks that does not say how many there are");
 }
 
-/** Whether one of the first `before` items of the reading, those of earlier pages, is this one. */
-static int was_answered(const listing_reading *reading, size_t before, const char *member, const cJSON *identity) {
-    const cJSON *item = reading->items->child;
-    for (size_t index = 0; index < before && item != NULL; index++, item = item->next) {
-        if (cJSON_Compare(cJSON_GetObjectItemCaseSensitive(item, member), identity, 1)) {
+/** The members of an item that are read; the rest, such as a suite's whole `repository`, would be kept a thousandfold. */
+static int is_read(const char *member) {
+    static const char *const read[] = {"id",          "path",     "event",  "head_sha",   "run_attempt", "status",
+                                       "conclusion",  "name",     "app",    "slug",       "head_branch", "html_url",
+                                       "details_url", "context",  "state",  "target_url", "runner_id",
+                                       "latest_check_runs_count"};
+    for (size_t index = 0; index < sizeof read / sizeof read[0]; index++) {
+        if (strcmp(read[index], member) == 0) {
             return 1;
         }
     }
     return 0;
 }
 
+static void drop_unread_members(cJSON *object) {
+    cJSON *member = cJSON_IsObject(object) ? object->child : NULL;
+    while (member != NULL) {
+        cJSON *next = member->next;
+        if (!is_read(member->string)) {
+            cJSON_Delete(cJSON_DetachItemViaPointer(object, member));
+        }
+        member = next;
+    }
+}
+
 static naula_status keep_items(const github_listing *listing, cJSON *page_items, listing_reading *reading,
                                naula_refusal *refusal) {
-    size_t before = reading->count;
+    reading->pages += page_items->child != NULL;
     while (page_items->child != NULL) {
-        const cJSON *identity = cJSON_GetObjectItemCaseSensitive(page_items->child, listing->identity);
+        cJSON *item = cJSON_DetachItemViaPointer(page_items, page_items->child);
+        cJSON_AddItemToArray(reading->items, item);
+        reading->count++;
+        const cJSON *identity = cJSON_GetObjectItemCaseSensitive(item, listing->identity);
         if (!cJSON_IsNumber(identity) && !cJSON_IsString(identity)) {
             return refuse_malformed(refusal, "a check with nothing to tell it from another");
         }
-        reading->moved = reading->moved || was_answered(reading, before, listing->identity, identity);
-        cJSON_AddItemToArray(reading->items, cJSON_DetachItemViaPointer(page_items, page_items->child));
-        reading->count++;
+        drop_unread_members(item);
+        drop_unread_members(cJSON_GetObjectItemCaseSensitive(item, "app"));
     }
     return NAULA_OK;
+}
+
+static int compare_identities(const void *left, const void *right) {
+    const cJSON *one = *(const cJSON *const *)left;
+    const cJSON *other = *(const cJSON *const *)right;
+    if (cJSON_IsString(one) && cJSON_IsString(other)) {
+        return strcmp(one->valuestring, other->valuestring);
+    }
+    if (cJSON_IsNumber(one) && cJSON_IsNumber(other)) {
+        return (one->valuedouble > other->valuedouble) - (one->valuedouble < other->valuedouble);
+    }
+    return cJSON_IsString(one) ? 1 : -1;
+}
+
+static naula_status order_identities(const github_listing *listing, listing_reading *reading) {
+    reading->identities = naula_memory_allocate((reading->count + 1) * sizeof *reading->identities);
+    if (reading->identities == NULL) {
+        return NAULA_OUT_OF_MEMORY;
+    }
+    size_t index = 0;
+    const cJSON *item = NULL;
+    cJSON_ArrayForEach(item, reading->items) {
+        reading->identities[index++] = cJSON_GetObjectItemCaseSensitive(item, listing->identity);
+    }
+    qsort((void *)reading->identities, reading->count, sizeof *reading->identities, compare_identities);
+    return NAULA_OK;
+}
+
+static int answers_one_twice(const listing_reading *reading) {
+    for (size_t index = 1; index < reading->count; index++) {
+        if (compare_identities(&reading->identities[index - 1], &reading->identities[index]) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int hold_the_same(const listing_reading *one, const listing_reading *other) {
+    if (one->identities == NULL || other->identities == NULL || one->count != other->count) {
+        return 0;
+    }
+    for (size_t index = 0; index < one->count; index++) {
+        if (compare_identities(&one->identities[index], &other->identities[index]) != 0) {
+            return 0;
+        }
+    }
+    return 1;
 }
 
 static naula_status read_page(const checks_read *at, const github_listing *listing, const char *query, unsigned page,
@@ -179,59 +248,82 @@ static naula_status read_pages(const checks_read *at, const github_listing *list
     return NAULA_OK;
 }
 
-static void start_over(listing_reading *reading, unsigned page_size) {
+static void release_reading(listing_reading *reading) {
     cJSON_Delete(reading->items);
+    naula_memory_release((void *)reading->identities);
     memset(reading, 0, sizeof *reading);
-    reading->page_size = page_size;
 }
 
-static naula_status refuse_incomplete(const github_listing *listing, const listing_reading *reading,
-                                      uint64_t answered_at_most, naula_refusal *refusal) {
-    if (!can_hold(reading, answered_at_most)) {
-        naula_refuse(refusal, "checks-incomplete", "judge a newer commit, which has fewer",
-                     "the commit holds %llu %s, more than GitHub lets a caller read",
-                     (unsigned long long)reading->total, listing->label);
-    } else if (reading->moved) {
-        naula_refuse(refusal, "checks-incomplete", READ_AGAIN, "the %s of the commit changed while they were read",
-                     listing->label);
-    } else {
-        naula_refuse(refusal, "checks-incomplete", READ_AGAIN, "GitHub says the commit holds %llu %s and answered %zu",
-                     (unsigned long long)reading->total, listing->label, reading->count);
+/** Reads the list once, a page past the byte limit asked for again in smaller ones, which `*page_size` then keeps. */
+static naula_status read_once(const checks_read *at, const github_listing *listing, const char *query,
+                              uint64_t answered_at_most, unsigned *page_size, listing_reading *reading,
+                              naula_refusal *refusal) {
+    naula_refusal answer;
+    memset(&answer, 0, sizeof answer);
+    answer.size = sizeof answer;
+    reading->page_size = *page_size;
+    naula_status status = read_pages(at, listing, query, answered_at_most, reading, &answer);
+    if (status == NAULA_REFUSED && *page_size == PAGE_SIZE && strcmp(answer.code, "answer_too_large") == 0) {
+        release_reading(reading);
+        reading->page_size = *page_size = SMALL_PAGE_SIZE;
+        status = read_pages(at, listing, query, answered_at_most, reading, refusal);
+    } else if (status != NAULA_OK && refusal != NULL) {
+        *refusal = answer;
     }
+    return status == NAULA_OK ? order_identities(listing, reading) : status;
+}
+
+static naula_status refuse_too_many(const github_listing *listing, const listing_reading *reading,
+                                    uint64_t answered_at_most, naula_refusal *refusal) {
+    int is_hosts_limit = reading->total > answered_at_most;
+    uint64_t read_at_most = (uint64_t)reading->page_size * PAGE_LIMIT;
+    naula_refuse(refusal, "checks-incomplete", "push a newer commit and judge that, it starts with none",
+                 "the commit holds %llu %s, more than the %llu %s", (unsigned long long)reading->total, listing->label,
+                 (unsigned long long)(is_hosts_limit ? answered_at_most : read_at_most),
+                 is_hosts_limit ? "GitHub lets a caller read" : "naula reads");
+    return NAULA_REFUSED;
+}
+
+static naula_status refuse_short(const github_listing *listing, const listing_reading *reading, naula_refusal *refusal) {
+    naula_refuse(refusal, "checks-incomplete", READ_AGAIN, "GitHub says the commit holds %llu %s and answered %zu",
+                 (unsigned long long)reading->total, listing->label, reading->count);
     return NAULA_REFUSED;
 }
 
 /**
- * Reads a whole list into `reading`, whose `items` the caller deletes whatever the answer. `query` is a route
- * under the repository ending in `?` or `&`. A list that did not come out whole is refused `checks-incomplete`.
+ * Reads a whole list into `reading`, which the caller releases whatever the answer. `query` is a route under the
+ * repository ending in `?` or `&`. A list that did not come out whole is refused `checks-incomplete`.
  *
- * @implNote An item that changes between two pages may move past the reader, and pulls or pushes another across the edge
- * of a page: one answered twice says so, and the list is then read once more. A page past the byte limit is asked for
- * again in smaller ones.
+ * @implNote An item that changes between two pages may move past the reader and pull another across the edge of a page.
+ * A status answered twice shows it, but a check run requested again comes back under a new id, which neither an id nor the
+ * total shows, so a list of more than one page is whole only when two readings in a row hold the same.
  */
 static naula_status read_listing(const checks_read *at, const github_listing *listing, const char *query,
                                  uint64_t answered_at_most, listing_reading *reading, naula_refusal *refusal) {
-    int read_again = 0;
-    start_over(reading, PAGE_SIZE);
-    for (;;) {
-        naula_refusal answer;
-        memset(&answer, 0, sizeof answer);
-        answer.size = sizeof answer;
-        naula_status status = read_pages(at, listing, query, answered_at_most, reading, &answer);
-        if (status == NAULA_REFUSED && reading->page_size == PAGE_SIZE && strcmp(answer.code, "answer_too_large") == 0) {
-            start_over(reading, SMALL_PAGE_SIZE);
-        } else if (status == NAULA_OK && reading->moved && !read_again) {
-            read_again = 1;
-            start_over(reading, reading->page_size);
-        } else if (status == NAULA_OK && (reading->moved || reading->count < reading->total)) {
-            return refuse_incomplete(listing, reading, answered_at_most, refusal);
-        } else {
-            if (status != NAULA_OK && refusal != NULL) {
-                *refusal = answer;
-            }
-            return status;
+    listing_reading earlier = {0};
+    unsigned page_size = PAGE_SIZE;
+    naula_status status = NAULA_OK;
+    int is_settled = 0;
+    for (unsigned attempt = 0; status == NAULA_OK && !is_settled && attempt < READING_LIMIT; attempt++) {
+        release_reading(&earlier);
+        earlier = *reading;
+        memset(reading, 0, sizeof *reading);
+        status = read_once(at, listing, query, answered_at_most, &page_size, reading, refusal);
+        int repeats = status == NAULA_OK && reading->pages > 1 && answers_one_twice(reading);
+        if (status == NAULA_OK && !can_hold(reading, answered_at_most)) {
+            status = refuse_too_many(listing, reading, answered_at_most, refusal);
+        } else if (status == NAULA_OK && !repeats && reading->count < reading->total) {
+            status = refuse_short(listing, reading, refusal);
         }
+        is_settled = reading->pages <= 1 || (!repeats && hold_the_same(&earlier, reading));
     }
+    release_reading(&earlier);
+    if (status == NAULA_OK && !is_settled) {
+        naula_refuse(refusal, "checks-incomplete", READ_AGAIN, "the %s of the commit changed while they were read",
+                     listing->label);
+        status = NAULA_REFUSED;
+    }
+    return status;
 }
 
 static naula_status take_items(const checks_read *at, const cJSON *items, take_item take, void *into,
@@ -253,7 +345,7 @@ static naula_status take_listing(const checks_read *at, const github_listing *li
     if (status == NAULA_OK) {
         status = take_items(at, reading.items, take, into, refusal);
     }
-    cJSON_Delete(reading.items);
+    release_reading(&reading);
     return status;
 }
 
@@ -461,6 +553,7 @@ static naula_status take_runs(const checks_read *at, naula_refusal *refusal) {
     snprintf(query, sizeof query, "actions/runs?head_sha=%s&", at->commit);
     naula_status status = read_listing(at, &workflow_runs, query, RUNS_ANSWERED, &reading, &answer);
     if (reading.total > RUNS_ANSWERED) {
+        release_reading(&reading);
         snprintf(query, sizeof query, "actions/runs?head_sha=%s&event=push&", at->commit);
         status = read_listing(at, &workflow_runs, query, RUNS_ANSWERED, &reading, refusal);
     } else if (status != NAULA_OK && refusal != NULL) {
@@ -469,7 +562,7 @@ static naula_status take_runs(const checks_read *at, naula_refusal *refusal) {
     if (status == NAULA_OK) {
         status = take_items(at, reading.items, take_run, NULL, refusal);
     }
-    cJSON_Delete(reading.items);
+    release_reading(&reading);
     return status;
 }
 

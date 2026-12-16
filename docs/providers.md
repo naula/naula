@@ -141,7 +141,7 @@ docs.gitea.com/api (rename-org, org-create, org-get-user-permissions), the merge
 | `missing_commit_or_ref` | the repository is live and does not hold the commit |
 | `missing_run` | GitHub: a run was deleted between the list and its jobs |
 | `not_permitted` | `rerun` answered 404 while the repository is live |
-| `checks-incomplete` | GitHub: a list came out shorter than its first page states, moved during both of two reads, or holds more than can be read |
+| `checks-incomplete` | GitHub: a list came out shorter than its first page states, never read the same twice in a row in three reads, or holds more than is read: 1000 runs, GitHub's own limit, or 10000 of anything else, naula's |
 | `missing_check_suite` | GitHub: a suite was deleted between the list and its check runs |
 | `too_many_checks` | Gitea and Forgejo: more pages than are read |
 | `checks_moving` | Gitea and Forgejo: the statuses changed during each of three reads |
@@ -159,10 +159,13 @@ docs.gitea.com/api (rename-org, org-create, org-get-user-permissions), the merge
   `event=push`: a dispatched run left out can lose a green answer, never hide a red one. Past 1000 of those it is
   `checks-incomplete`.
 - **The check runs of a commit are those of its newest 1000 suites**, and the list states no more than it answers: 1000 for
-  that commit of 16450 suites, which the list of suites states and answers in full, oldest first. Every workflow run is a
-  suite, so the check runs are read by suite. Each installed app has an empty suite, which is not asked for.
-- An item that changes between two pages moves past the reader; the statuses of `python/cpython` came oldest first. One
-  answered twice shows it, and the list is read once more.
+  that commit of 16450 suites, which the list of suites states and answers to its last page, oldest first. Every workflow
+  run is a suite, so the check runs are read by suite. Each installed app has an empty suite, which is not asked for.
+  naula stops at 10000 suites (1000 where a page had to be made smaller) and refuses that commit; a schedule every five
+  minutes gets there in 35 days, and a push, whose commit starts with none, ends it.
+- An item that changes between two pages moves past the reader; the statuses of `python/cpython` came oldest first, and so
+  do check runs, where one requested again comes back at the end under a new id. So a list of more than one page is read
+  until two readings in a row hold the same, three times at most.
 - A page is read up to 8 MiB. The largest check run seen in ten busy repositories was 23 KB and the largest page of 100
   2.2 MB, but GitHub's reference allows 65535 characters each of `summary` and `text`, 13 MB for a hundred. Ten fit
   whatever they hold.

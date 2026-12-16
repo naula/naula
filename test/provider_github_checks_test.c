@@ -278,18 +278,23 @@ static void runs_that_test_a_merge_are_left_out(void) {
     release(&answer);
 }
 
+#define NUMBERED_RUN(conclusion) \
+    RUN_OF(COMMIT, "%u", ".github/workflows/first.yml", "push", "completed", conclusion)
+
+/** A page of a hundred items, `item` a format that takes the number of each, from 1000 on. */
 static const char *full_page(const char *opening, const char *item) {
     static char text[PAGE_TEXT_SIZE];
     size_t length = (size_t)snprintf(text, sizeof text, "%s", opening);
-    for (size_t index = 0; index < 100; index++) {
-        length += (size_t)snprintf(text + length, sizeof text - length, "%s%s", index == 0 ? "" : ",", item);
+    for (unsigned index = 0; index < 100; index++) {
+        length += (size_t)snprintf(text + length, sizeof text - length, "%s", index == 0 ? "" : ",");
+        length += (size_t)snprintf(text + length, sizeof text - length, item, 1000 + index, 1000 + index);
     }
     snprintf(text + length, sizeof text - length, "]}");
     return text;
 }
 
 static void every_page_of_runs_is_read(void) {
-    const char *first = full_page("{\"total_count\":101,\"workflow_runs\":[", RUN("1", "push", "completed", "\"success\""));
+    const char *first = full_page("{\"total_count\":101,\"workflow_runs\":[", NUMBERED_RUN("\"success\""));
     http_route routes[5] = {
         route(RUNS_PAGE("1"), 200, first),
         route(RUNS_PAGE("2"), 200, RUNS(RUN("2", "push", "completed", "\"failure\""))),
@@ -303,7 +308,7 @@ static void every_page_of_runs_is_read(void) {
 
 /** A hundred jobs no machine took hide one that failed for real, which only the second page shows. */
 static void every_page_of_jobs_is_read(void) {
-    const char *first = full_page("{\"total_count\":101,\"jobs\":[", UNCLAIMED_JOB);
+    const char *first = full_page("{\"total_count\":101,\"jobs\":[", JOB_OF("%u", "\"cancelled\"", "0"));
     http_route routes[5] = {
         route(RUNS_PAGE("1"), 200, RUNS(RUN("1", "push", "completed", "\"failure\""))),
         route(JOBS_PAGE("1", "1"), 200, first), route(JOBS_PAGE("1", "2"), 200, JOBS(JOB_OF("2", "\"failure\"", "4"))),
@@ -377,7 +382,7 @@ static void a_report_older_than_a_thousand_suites_is_read(void) {
     http_route routes[6] = {
         route(RUNS_PAGE("1"), 200, NO_RUNS),
         route(SUITES_PAGE("1"), 200, full_page("{\"total_count\":103,\"check_suites\":[",
-                                               SUITE("1", "github-actions", "4"))),
+                                               SUITE("%u", "github-actions", "4"))),
         route(SUITES_PAGE("2"), 200,
               SUITES_OF("103", SUITE("2", "quiet", "0") "," SUITE("3", "scanner", "1") ","
                         "{\"id\":4,\"app\":null}")),
@@ -433,7 +438,7 @@ static void a_list_shorter_than_its_first_page_says_is_refused(void) {
 /** GitHub answers the newest 1000 runs of a commit alone, so past that only its push runs are read. */
 static void a_commit_of_too_many_runs_is_judged_by_its_push_runs(void) {
     const char *cut = full_page("{\"total_count\":2500,\"workflow_runs\":[",
-                                RUN("1", "schedule", "completed", "\"success\""));
+                                NUMBERED_RUN("\"success\""));
     http_route routes[6] = {
         route(RUNS_PAGE("1"), 200, cut),
         route(PUSH_RUNS_PAGE("1"), 200, RUNS(RUN("2", "push", "completed", "\"failure\""))),
@@ -462,7 +467,7 @@ static void fill_statuses(char *text, size_t capacity, unsigned total, unsigned 
 }
 
 /** Between the two pages c0 reports again and moves to the end, which pulls the red c100 onto the page already read. */
-static void a_list_that_moved_between_two_pages_is_read_again_once(void) {
+static void a_list_that_moved_between_two_pages_is_read_again(void) {
     static char before[PAGE_TEXT_SIZE];
     static char after[PAGE_TEXT_SIZE];
     fill_statuses(before, sizeof before, 102, 0, 100);
@@ -480,11 +485,71 @@ static void a_list_that_moved_between_two_pages_is_read_again_once(void) {
     expect_incomplete(routes, 5, "a list that moved twice");
 }
 
+/** The check runs `c<first>` to `c<first + 99>` by their id, each green but the red one, as one page of `total`. */
+static void fill_check_runs(char *text, size_t capacity, unsigned total, unsigned first, unsigned red) {
+    size_t length = (size_t)snprintf(text, capacity, "{\"total_count\":%u,\"check_runs\":[", total);
+    for (unsigned index = first; index < first + 100; index++) {
+        length += (size_t)snprintf(text + length, capacity - length,
+                                   "%s{\"id\":%u,\"name\":\"c%u\",\"status\":\"completed\",\"conclusion\":\"%s\"}",
+                                   index == first ? "" : ",", index + 1, index, index == red ? "failure" : "success");
+    }
+    snprintf(text + length, capacity - length, "]}");
+}
+
+/**
+ * Between the two pages c0 is requested again: it comes back at the end under a new id, so neither the total nor an id
+ * answered twice shows that the red c100 moved onto the page already read.
+ */
+static void a_check_run_replaced_between_two_pages_hides_no_other(void) {
+    static char before[PAGE_TEXT_SIZE];
+    static char after[PAGE_TEXT_SIZE];
+    fill_check_runs(before, sizeof before, 102, 0, 100);
+    fill_check_runs(after, sizeof after, 102, 1, 100);
+    const char *last = CHECK_RUNS_OF("102", "{\"id\":102,\"name\":\"c101\",\"status\":\"queued\"},"
+                                            "{\"id\":900,\"name\":\"c0\",\"status\":\"queued\"}");
+    http_route routes[6] = {
+        route(RUNS_PAGE("1"), 200, NO_RUNS), route(SUITES_PAGE("1"), 200, SUITES_OF("1", SUITE("3", "scanner", "102"))),
+        route(SUITE_RUNS_PAGE("3", "1"), 200, before), route(SUITE_RUNS_PAGE("3", "1"), 200, after),
+        route(SUITE_RUNS_PAGE("3", "2"), 200, last), route(STATUSES_PAGE("1"), 200, NO_STATUSES)};
+    routes[2].answer_limit = 1;
+    checks_answer answer = answered(routes, 6, NULL);
+    CHECK(answer.status == NAULA_OK && answer.count == 102);
+    expect_state(&answer, "app//c100", NAULA_CHECK_FAILED);
+    release(&answer);
+    http_route moving[7];
+    memcpy(moving, routes, sizeof routes);
+    moving[6] = route(SUITE_RUNS_PAGE("3", "1"), 200, before);
+    moving[3].answer_limit = 1;
+    expect_incomplete(moving, 7, "no two readings alike");
+}
+
+/** Whose limit a list is past is said, since GitHub answers every suite of a commit and naula stops reading. */
+static void a_list_past_a_limit_names_whose_it_is(void) {
+    http_route routes[3] = {
+        route(RUNS_PAGE("1"), 200, NO_RUNS),
+        route(SUITES_PAGE("1"), 200, full_page("{\"total_count\":16450,\"check_suites\":[",
+                                               SUITE("%u", "github-actions", "4"))),
+        route(STATUSES_PAGE("1"), 200, NO_STATUSES)};
+    checks_answer answer = answered(routes, 3, NULL);
+    check_text(answer.refusal.code, "checks-incomplete", "16450 suites");
+    check_text(answer.refusal.detail, "the commit holds 16450 check suites, more than the 10000 naula reads",
+               "naula's own limit");
+    CHECK(answer.refusal.fix != NULL && strstr(answer.refusal.fix, "push") != NULL);
+    release(&answer);
+    const char *cut = full_page("{\"total_count\":2500,\"workflow_runs\":[", NUMBERED_RUN("\"success\""));
+    routes[0] = route(RUNS_PAGE("1"), 200, cut);
+    routes[1] = route(PUSH_RUNS_PAGE("1"), 200, cut);
+    answer = answered(routes, 3, NULL);
+    check_text(answer.refusal.detail, "the commit holds 2500 workflow runs, more than the 1000 GitHub lets a caller read",
+               "GitHub's limit");
+    release(&answer);
+}
+
 static void runs_that_moved_between_two_pages_are_never_answered(void) {
     const char *first = full_page("{\"total_count\":101,\"workflow_runs\":[",
-                                  RUN("1", "push", "completed", "\"success\""));
+                                  NUMBERED_RUN("\"success\""));
     http_route routes[4] = {route(RUNS_PAGE("1"), 200, first),
-                            route(RUNS_PAGE("2"), 200, RUNS(RUN("1", "push", "completed", "\"success\""))),
+                            route(RUNS_PAGE("2"), 200, RUNS(RUN("1000", "push", "completed", "\"success\""))),
                             route(SUITES_PAGE("1"), 200, NO_SUITES),
                             route(STATUSES_PAGE("1"), 200, NO_STATUSES)};
     expect_incomplete(routes, 4, "a run answered on both pages");
@@ -805,7 +870,9 @@ int main(void) {
     a_report_older_than_a_thousand_suites_is_read();
     a_list_shorter_than_its_first_page_says_is_refused();
     a_commit_of_too_many_runs_is_judged_by_its_push_runs();
-    a_list_that_moved_between_two_pages_is_read_again_once();
+    a_list_that_moved_between_two_pages_is_read_again();
+    a_check_run_replaced_between_two_pages_hides_no_other();
+    a_list_past_a_limit_names_whose_it_is();
     runs_that_moved_between_two_pages_are_never_answered();
     a_page_too_large_to_read_is_asked_for_in_smaller_ones();
     a_token_that_may_not_read_a_list_is_forbidden_with_the_permission_it_lacks();
