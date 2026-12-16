@@ -370,13 +370,14 @@ static naula_status github_commit(void *context, const char *host, uint64_t numb
     return status;
 }
 
-static naula_status read_pages(const char *host, const char *kind, const char *account, const char *token,
+/** Reads every page of `listing`, a route that ends where its next query member goes. */
+static naula_status read_pages(const char *host, const char *listing, const char *account, const char *token,
                                forge_repository_list *list, naula_refusal *refusal) {
     for (unsigned page = 1; page <= PAGE_LIMIT; page++) {
         char route[ROUTE_SIZE];
         forge_reply reply;
         size_t page_count = 0;
-        snprintf(route, sizeof route, "%s/%s/repos?per_page=%u&page=%u", kind, account, PAGE_SIZE, page);
+        snprintf(route, sizeof route, "%sper_page=%u&page=%u", listing, PAGE_SIZE, page);
         naula_status status = github_get(host, route, token, HISTORY_BODY_CAPACITY, &reply, refusal);
         if (status == NAULA_OK) {
             status = naula_forge_append_page(&flavor, list, &reply, &page_count, refusal);
@@ -390,9 +391,42 @@ static naula_status read_pages(const char *host, const char *kind, const char *a
                        "%s holds more repositories than are listed", account);
 }
 
+/**
+ * Lists a user's repositories. `users/{user}/repos` answers the public ones whoever asks, so the token's own user is
+ * listed from `user/repos`, the one route that holds the private ones.
+ */
+static naula_status read_user_pages(const char *host, const char *account, const char *token,
+                                    forge_repository_list *list, naula_refusal *refusal) {
+    char listing[ROUTE_SIZE / 2];
+    naula_refusal asked;
+    int own = 0;
+    int private_hidden = 0;
+    memset(&asked, 0, sizeof asked);
+    asked.size = sizeof asked;
+    naula_status status =
+        token == NULL ? NAULA_OK : naula_github_own_login_is(host, account, token, &own, &private_hidden, &asked);
+    if (status != NAULA_OK && !naula_github_is_no_person(status, &asked)) {
+        if (refusal != NULL) {
+            *refusal = asked;
+        }
+        return status;
+    }
+    if (own && private_hidden) {
+        return refuse_with(refusal, NAULA_REFUSED, "listing_incomplete", "give a token with the repo scope",
+                           "the token of %s may not see its private repositories, so a listing would lack them",
+                           account);
+    }
+    if (own) {
+        return read_pages(host, "user/repos?affiliation=owner&", account, token, list, refusal);
+    }
+    snprintf(listing, sizeof listing, "users/%s/repos?", account);
+    return read_pages(host, listing, account, token, list, refusal);
+}
+
 static naula_status github_list_repos(void *context, const char *host, const char *account, const char *token,
                                       naula_repository **out, size_t *count, naula_refusal *refusal) {
     forge_repository_list list = {NULL, 0, 0};
+    char listing[ROUTE_SIZE / 2];
     naula_refusal absent;
     (void)context;
     *out = NULL;
@@ -402,11 +436,12 @@ static naula_status github_list_repos(void *context, const char *host, const cha
     }
     memset(&absent, 0, sizeof absent);
     absent.size = sizeof absent;
-    naula_status status = read_pages(host, "orgs", account, token, &list, &absent);
+    snprintf(listing, sizeof listing, "orgs/%s/repos?", account);
+    naula_status status = read_pages(host, listing, account, token, &list, &absent);
     if (status == NAULA_NOT_FOUND) {
         naula_repository_list_release(list.items, list.count);
         list = (forge_repository_list){NULL, 0, 0};
-        status = read_pages(host, "users", account, token, &list, refusal);
+        status = read_user_pages(host, account, token, &list, refusal);
     } else if (status != NAULA_OK && refusal != NULL) {
         *refusal = absent;
     }

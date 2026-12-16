@@ -28,6 +28,16 @@ naula_status naula_github_write_metadata(void *context, const char *host, uint64
                                          const naula_metadata *wanted, const char *token, uint32_t *applied,
                                          naula_refusal *refusal);
 
+/**
+ * Whether `account` is the token's own user, and whether the token says it may not see that user's private
+ * repositories. A token that belongs to no person, as a CI job's does, is refused, see naula_github_is_no_person.
+ */
+naula_status naula_github_own_login_is(const char *host, const char *account, const char *token, int *own,
+                                       int *private_hidden, naula_refusal *refusal);
+
+/** Whether naula_github_own_login_is was refused because the token belongs to no person. */
+int naula_github_is_no_person(naula_status status, const naula_refusal *refusal);
+
 naula_status naula_github_account_role(void *context, const char *host, const char *account, const char *token,
                                       uint32_t *role, naula_refusal *refusal);
 naula_status naula_github_create_account(void *context, const char *host, const char *account, const char *token,

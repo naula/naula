@@ -574,6 +574,95 @@ static void list_repos_falls_back_to_a_user_when_no_organization_has_the_name(vo
     naula_memory_release(page);
 }
 
+#define OWNED_PAGE                                                                                                \
+    "[{\"id\":1,\"name\":\"open\",\"archived\":false,\"fork\":false,\"default_branch\":\"main\","                 \
+    "\"clone_url\":\"https://github.com/intisy/open.git\",\"owner\":{\"login\":\"intisy\"}},"                     \
+    "{\"id\":2,\"name\":\"docs\",\"private\":true,\"archived\":false,\"fork\":false,\"default_branch\":\"main\"," \
+    "\"clone_url\":\"https://github.com/intisy/docs.git\",\"owner\":{\"login\":\"intisy\"}}]"
+#define NO_ORGANIZATION route("/orgs/intisy/repos?per_page=100&page=1", 404, NOT_FOUND_BODY)
+#define OWNED_ROUTE "/user/repos?affiliation=owner&per_page=100&page=1"
+#define PUBLIC_ROUTE "/users/intisy/repos?per_page=100&page=1"
+
+/** Lists `intisy` with a token from `routes`; answers the requests sent, freed by the caller. */
+static char *list_intisy(const http_route *routes, size_t route_count, naula_status *status, size_t *count,
+                         naula_refusal *refusal) {
+    http_fixture *server = serve(routes, route_count);
+    naula_repository *repositories = NULL;
+    *refusal = fresh_refusal();
+    *count = 0;
+    *status = github()->list_repos(NULL, NULL, "intisy", TOKEN_TEXT, &repositories, count, refusal);
+    naula_repository_list_release(repositories, *count);
+    return finish(server);
+}
+
+static void list_repos_of_the_tokens_own_account_holds_its_private_ones(void) {
+    http_route routes[4] = {NO_ORGANIZATION, route("/user", 200, "{\"login\":\"Intisy\"}"),
+                            route(OWNED_ROUTE, 200, OWNED_PAGE), route(PUBLIC_ROUTE, 200, "[]")};
+    naula_status status;
+    naula_refusal refusal;
+    size_t count = 0;
+    char *log = list_intisy(routes, 4, &status, &count, &refusal);
+    CHECK(status == NAULA_OK && count == 2);
+    CHECK(log != NULL && strstr(log, "GET /users/") == NULL);
+    naula_memory_release(log);
+    routes[1].extra_headers = "X-OAuth-Scopes: gist, repo, workflow\r\n";
+    log = list_intisy(routes, 4, &status, &count, &refusal);
+    CHECK(status == NAULA_OK && count == 2);
+    naula_memory_release(log);
+}
+
+static void list_repos_of_anothers_account_stays_the_public_ones(void) {
+    char *page = page_of(7, 2);
+    http_route routes[3] = {NO_ORGANIZATION, route("/user", 200, "{\"login\":\"stranger\"}"),
+                            route(PUBLIC_ROUTE, 200, page)};
+    routes[1].extra_headers = "X-OAuth-Scopes: gist\r\n";
+    naula_status status;
+    naula_refusal refusal;
+    size_t count = 0;
+    char *log = list_intisy(routes, 3, &status, &count, &refusal);
+    CHECK(status == NAULA_OK && count == 2);
+    CHECK(log != NULL && strstr(log, "GET /user/repos") == NULL);
+    naula_memory_release(log);
+    naula_memory_release(page);
+}
+
+/** A CI job's token belongs to no person, and GitHub refuses it at `/user`. */
+static void list_repos_with_a_token_of_no_person_stays_the_public_ones(void) {
+    char *page = page_of(7, 2);
+    http_route routes[3] = {NO_ORGANIZATION, route("/user", 403, "{}"), route(PUBLIC_ROUTE, 200, page)};
+    naula_status status;
+    naula_refusal refusal;
+    size_t count = 0;
+    naula_memory_release(list_intisy(routes, 3, &status, &count, &refusal));
+    CHECK(status == NAULA_OK && count == 2);
+    routes[1].extra_headers = "X-RateLimit-Remaining: 4000\r\n";
+    naula_memory_release(list_intisy(routes, 3, &status, &count, &refusal));
+    CHECK(status == NAULA_OK && count == 2);
+    naula_memory_release(page);
+}
+
+static void list_repos_never_answers_a_part_for_the_whole(void) {
+    char *page = page_of(7, 2);
+    http_route routes[4] = {NO_ORGANIZATION, route("/user", 500, "{}"), route(PUBLIC_ROUTE, 200, page),
+                            route(OWNED_ROUTE, 200, OWNED_PAGE)};
+    naula_status status;
+    naula_refusal refusal;
+    size_t count = 0;
+    naula_memory_release(list_intisy(routes, 4, &status, &count, &refusal));
+    CHECK(status == NAULA_REFUSED && count == 0 && strcmp(refusal.code, "unexpected_status") == 0);
+
+    routes[1] = route("/user", 403, "{}");
+    routes[1].extra_headers = "X-RateLimit-Remaining: 0\r\n";
+    naula_memory_release(list_intisy(routes, 4, &status, &count, &refusal));
+    CHECK(status == NAULA_REFUSED && count == 0 && strcmp(refusal.code, "rate_limited") == 0);
+
+    routes[1] = route("/user", 200, "{\"login\":\"intisy\"}");
+    routes[1].extra_headers = "X-OAuth-Scopes: gist, public_repo, repo:status\r\n";
+    naula_memory_release(list_intisy(routes, 4, &status, &count, &refusal));
+    CHECK(status == NAULA_REFUSED && count == 0 && strcmp(refusal.code, "listing_incomplete") == 0);
+    naula_memory_release(page);
+}
+
 static void list_repos_of_neither_an_organization_nor_a_user_is_not_found(void) {
     http_route routes[2] = {route("/orgs/nobody/repos?per_page=100&page=1", 404, NOT_FOUND_BODY),
                             route("/users/nobody/repos?per_page=100&page=1", 404, NOT_FOUND_BODY)};
@@ -855,6 +944,10 @@ int main(void) {
     list_repos_reads_every_page_of_an_organization();
     list_repos_falls_back_to_a_user_when_no_organization_has_the_name();
     list_repos_of_neither_an_organization_nor_a_user_is_not_found();
+    list_repos_of_the_tokens_own_account_holds_its_private_ones();
+    list_repos_of_anothers_account_stays_the_public_ones();
+    list_repos_with_a_token_of_no_person_stays_the_public_ones();
+    list_repos_never_answers_a_part_for_the_whole();
     describe_names_the_supported_operations();
     release_index_reads_the_asset_of_the_latest_release_by_number();
     release_index_reads_a_tagged_release_with_the_tag_encoded();

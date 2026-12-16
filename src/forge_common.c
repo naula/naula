@@ -27,6 +27,7 @@
 void naula_forge_reply_release(forge_reply *reply) {
     naula_memory_release(reply->body);
     naula_memory_release(reply->etag);
+    naula_memory_release(reply->scopes);
     memset(reply, 0, sizeof *reply);
 }
 
@@ -141,9 +142,10 @@ naula_status naula_forge_refuse_unsupported(const forge_flavor *flavor, naula_re
     return NAULA_REFUSED;
 }
 
-/** The response headers naula reads by name, in the order forge_rate_limit_of takes them. */
-static const char *const rate_limit_header_names[] = {"X-RateLimit-Remaining", "X-RateLimit-Reset", "Retry-After",
-                                                      NULL};
+/** The response headers naula reads by name: forge_rate_limit_of takes the first three in this order. */
+static const char *const read_header_names[] = {"X-RateLimit-Remaining", "X-RateLimit-Reset", "Retry-After",
+                                                "X-OAuth-Scopes", NULL};
+#define SCOPES_HEADER 3u
 
 /**
  * What an answer said of the caller's request budget: `remaining`, `reset` (seconds since 1970, UTC) and
@@ -333,16 +335,19 @@ static download_request download_request_of(const forge_flavor *flavor, const fo
     request.deadline_milliseconds = deadline_milliseconds();
     request.limited = 1;
     request.byte_limit = capacity;
-    request.response_header_names = rate_limit_header_names;
+    request.response_header_names = read_header_names;
     return request;
 }
 
 /** naula's own copy of what the answer carries, so its reply is released with naula's allocator like every other. */
 static naula_status keep_reply(download_answer *answer, forge_reply *reply) {
     size_t length = (size_t)answer->bytes;
+    const char *scopes = header_value(answer, SCOPES_HEADER);
     reply->body = naula_memory_allocate(length == 0 ? 1 : length);
     reply->etag = answer->etag == NULL ? NULL : naula_memory_allocate(strlen(answer->etag) + 1);
-    if (reply->body == NULL || (answer->etag != NULL && reply->etag == NULL)) {
+    reply->scopes = scopes == NULL ? NULL : naula_memory_duplicate_text(scopes);
+    if (reply->body == NULL || (answer->etag != NULL && reply->etag == NULL) ||
+        (scopes != NULL && reply->scopes == NULL)) {
         naula_forge_reply_release(reply);
         return NAULA_OUT_OF_MEMORY;
     }

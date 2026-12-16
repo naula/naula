@@ -134,9 +134,19 @@ limits) and measured for reads only; whether GitHub takes a write on it is first
 | `archive` | `PATCH repositories/{id}` with `archived: true`; the answer must say archived |
 | `read_metadata` | `GET repositories/{id}`: `description`, `homepage`, `topics`, `private`, `default_branch`, `has_issues`, `has_wiki`, every one present in the anonymous answer for 1296269 on 2026-11-26 |
 | `write_metadata` | `PATCH repositories/{id}` with the members above, then `PUT repositories/{id}/topics` with `names` |
+| `list_repos` | `GET orgs/{account}/repos`, else for a user `GET user/repos?affiliation=owner` when `GET user` answers that login for the token, else `GET users/{account}/repos`; see below |
 | `release_index` | `GET repositories/{id}/releases/latest` or `releases/tags/{tag}`, then the asset by `GET repositories/{id}/releases/assets/{asset id}` with `Accept: application/octet-stream`; measured anonymously on 2026-11-26 for `cli/cli` (212613049): both by number, and the asset route answers 302 to `release-assets.githubusercontent.com`, which is followed without the token |
 
 `release_index` needs no lookup afterwards: every route it reads is by number, the asset's included.
+
+**A user's private repositories** are in no answer of `GET users/{account}/repos`, which "lists public repositories for
+the specified user" whoever asks (docs.github.com/en/rest/repos/repos; on 2026-12-16 it answered 26 of 39 to the
+account's own token, and `user/repos?affiliation=owner` all 39). So a listing with a token asks `GET user` once an
+account is no org. A token of another person, and one of no person, which GitHub refuses there with a 403 (a CI job's),
+get the public ones as before. Any other failure of that question fails the listing, and so does a token of the
+account itself whose `X-OAuth-Scopes` lacks `repo`, refused `listing_incomplete`: either would answer a part that looks
+whole. **Known limit**: a fine-grained token states no scopes, so one limited to selected repositories lists those and
+the public ones, and nothing in the answer says that others exist.
 
 ## Gitea and Forgejo
 
@@ -154,7 +164,7 @@ only `Accept: application/json`.
 | `commit` | `GET repos/{owner}/{repo}/git/commits/{ref}?stat=false&verification=false&files=false`, `ref` a branch or a commit | `sha`, and `parents` whose first is the first parent |
 | version | `GET version` | `{"version":"17.0.0-121-39320c0+gitea-1.22.0"}` on Codeberg |
 | fork parent | `parent.id` in the repository answer | present, null for a repo that is no fork |
-| `list_repos` | `GET orgs/{org}/repos`, then `users/{user}/repos`, `limit` and `page` | `limit` is clamped to the host's `max_response_items` (50 on Codeberg), so pages are read until an empty one |
+| `list_repos` | `GET orgs/{org}/repos`, then `users/{user}/repos`, `limit` and `page` | `limit` is clamped to the host's `max_response_items` (50 on Codeberg), so pages are read until an empty one; a signed-in caller gets every private repository he may read from either route, so his own account is listed whole (`private := ctx.IsSigned` in `routers/api/v1/user/repo.go` at Gitea v1.20.0 and main, and in Forgejo's), unless his token is limited to public ones |
 | `create` | `GET orgs/{account}`, else `GET user`; then `POST orgs/{account}/repos` or `POST user/repos` with `name` and `private` | the probe measured on 2026-11-26: `GET orgs/Codeberg` 200, a name that is no org 404; the `POST` not exercised, 409 is a taken name |
 | `rename` | `PATCH repos/{owner}/{repo}` with `name` | in the API definition; not exercised, 422 is a taken (or reserved) name |
 | `transfer` | `POST repos/{owner}/{repo}/transfer` with `new_owner` | in the API definition; not exercised, 202 with the repository |

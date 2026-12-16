@@ -19,6 +19,8 @@ A C library and command line that lays out, identifies and renames git repos fro
 - **Providers** (`naula/provider.h`): GitHub, Gitea and Forgejo are built in, and a plugin adds a word. Each reads a
   repository by its number, including `release_index`, the named asset of its latest or tagged release with the address
   that release offers it at. What each host was measured to answer is in `docs/providers.md`.
+  `list_repos` with a credential for the listed account itself answers every repo it owns, the private ones of a personal
+  account included, or refuses; with another's credential or none, what the host shows them.
   A host's spent request budget is `rate_limited`, naming when it resets: naula asks its transport, `intisy/download`,
   for `X-RateLimit-Remaining`, `X-RateLimit-Reset` and `Retry-After` by name, so a 403 with no budget left is told from one
   refusing the token (`forbidden`). The command line remembers, for one run, every lookup, find, account role and file

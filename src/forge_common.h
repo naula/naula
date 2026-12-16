@@ -22,11 +22,15 @@ typedef struct forge_flavor {
     const char *const *request_headers;
 } forge_flavor;
 
-/** A host's answer; `status` is the HTTP status of a refused answer, 0 when none arrived. */
+/**
+ * A host's answer; `status` is the HTTP status of a refused answer, 0 when none arrived. `scopes` is what the host said
+ * the token may do (`X-OAuth-Scopes`), NULL where it said nothing.
+ */
 typedef struct forge_reply {
     uint8_t *body;
     size_t length;
     char *etag;
+    char *scopes;
     long status;
 } forge_reply;
 
