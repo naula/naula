@@ -76,7 +76,8 @@ static void make_published(const char *folder) {
 }
 
 static void local_urls_are_told_from_remote_ones(void) {
-    const char *local[] = {"/a", "../a", "a", "C:/a", "c:\\a", "file:///a", "file://localhost/a", "FILE:///F:/a"};
+    const char *local[] = {"/a", "../a", "a", "C:/a", "c:\\a", "file:///a", "file://localhost/a", "FILE:///F:/a",
+                           "file://C:/a"};
     const char *remote[] = {"https://h/a", "git@h:a",           "host:a",
                             "ssh://h/a",   "//server/a",        "\\\\server\\a",
                             "file://server/a", "naula::git:ab"};
@@ -590,6 +591,198 @@ static void unpushed_and_tagged_commits_are_told_apart(void) {
     CHECK(repo_of("mixed")->branch_count == 1);
 }
 
+static void a_detached_worktree_whose_folder_is_gone_keeps_its_commits_in_sight(void) {
+    start_case();
+    char path[1024];
+    char tree[1024];
+    make_published("held");
+    path_in(path, "held");
+    path_in(tree, "away");
+    git(path, "worktree", "add", "--quiet", "--detach", tree, NULL);
+    commit_file("away", "only.txt", "only here");
+    remove_folder(tree);
+    scan_all(0);
+    const status_repo *held = repo_of("held");
+    CHECK(held->branch_count == 1);
+    CHECK(held->branch_count == 1 && held->branches[0].kept == 1 && held->branches[0].worktree != NULL);
+}
+
+static void another_repo_at_a_worktrees_path_is_not_its_worktree(void) {
+    start_case();
+    char path[1024];
+    char tree[1024];
+    make_published("held");
+    path_in(path, "held");
+    path_in(tree, "away/tree");
+    git(path, "worktree", "add", "--quiet", "--detach", tree, NULL);
+    commit_file("away/tree", "only.txt", "only here");
+    remove_folder(tree);
+    make_plain("away/tree");
+    git(tree, "checkout", "--quiet", "--detach", NULL);
+    commit_file("away/tree", "foreign.txt", "foreign");
+    path_in(path, "held/new.txt");
+    write_text(path, "new");
+    scan_all(0);
+    const status_repo *held = repo_of("held");
+    CHECK(held->unreadable == NULL && held->trees[0].untracked == 1);
+    CHECK(held->branch_count == 1 && held->branches[0].kept == 1);
+}
+
+/** git asks this program to check a signature wherever it is told to show one. */
+static void no_program_a_repo_names_is_run(void) {
+    start_case();
+    char path[1024];
+    char mark[1024];
+    char script[1200];
+    char program[1024];
+    char tree[65];
+    make_published("named");
+    path_in(path, "named");
+    path_in(mark, "ran");
+    path_in(program, "check.sh");
+    snprintf(script, sizeof script, "#!/bin/sh\necho ran > '%s'\nexit 1\n", mark);
+    write_text(program, script);
+#if !defined(_WIN32)
+    const char *permit[] = {"chmod", "+x", program, NULL};
+    naula_run_result result;
+    CHECK(run_in(NULL, permit, NULL, &result));
+    naula_run_result_release(&result);
+#endif
+    revision(path, "main^{tree}", tree);
+    char commit[1024];
+    char hex[65];
+    char file[1024];
+    snprintf(commit, sizeof commit,
+             "tree %s\nauthor A <a@b> 1 +0000\ncommitter A <a@b> 1 +0000\ngpgsig -----BEGIN PGP SIGNATURE-----\n \n abcd\n"
+             " -----END PGP SIGNATURE-----\n\nsigned\n",
+             tree);
+    path_in(file, "commit");
+    write_text(file, commit);
+    const char *make[] = {"git", "hash-object", "-t", "commit", "-w", file, NULL};
+    naula_run_result made;
+    CHECK(run_in(path, make, NULL, &made) && made.exit_code == 0);
+    snprintf(hex, sizeof hex, "%.40s", made.output == NULL ? "" : made.output);
+    naula_run_result_release(&made);
+    git(path, "update-ref", "--create-reflog", "refs/stash", hex, NULL);
+    git(path, "branch", "--quiet", "signed", hex, NULL);
+    git(path, "config", "log.showSignature", "true", NULL);
+    git(path, "config", "gpg.program", program, NULL);
+    scan_all(0);
+    CHECK(repo_of("named")->stashes == 1 && repo_of("named")->branch_count == 1);
+    CHECK(!exists(mark));
+}
+
+static void one_failing_question_hides_no_other_answer(void) {
+    start_case();
+    char path[1024];
+    make_published("half");
+    path_in(path, "half/new.txt");
+    write_text(path, "new");
+    path_in(path, "half/file.txt");
+    write_text(path, "edited");
+    path_in(path, "half/.git/refs/tags/bad");
+    write_text(path, "1111111111111111111111111111111111111111\n");
+    expect_exit(naula("status", "--root", here.folder, NULL), 0, "status over a bad tag");
+    expect_output("1 changed file; 1 untracked file", 1, "what was read is said");
+    expect_output("bad", 1, "what could not be read is said");
+}
+
+static void an_unreadable_packed_refs_hides_no_stash(void) {
+    start_case();
+    char path[1024];
+    make_published("packed");
+    path_in(path, "packed/file.txt");
+    write_text(path, "stashed");
+    path_in(path, "packed");
+    git(path, "stash", "--quiet", NULL);
+    git(path, "pack-refs", "--all", NULL);
+    path_in(path, "packed/.git/packed-refs");
+    FILE *packed = fopen(path, "ab");
+    char hex[65];
+    char repository[1024];
+    path_in(repository, "packed");
+    revision(repository, "main", hex);
+    CHECK(packed != NULL);
+    for (unsigned index = 0; packed != NULL && index < 260000; index++) {
+        fprintf(packed, "%s refs/zz/%08u-a-long-enough-name\n", hex, index);
+    }
+    if (packed != NULL) {
+        fclose(packed);
+    }
+    scan_all(0);
+    CHECK(repo_of("packed")->stashes == 1);
+}
+
+static void a_stash_whose_log_is_gone_is_still_one(void) {
+    start_case();
+    char path[1024];
+    make_published("kept");
+    path_in(path, "kept/file.txt");
+    write_text(path, "stashed");
+    path_in(path, "kept");
+    git(path, "stash", "--quiet", NULL);
+    path_in(path, "kept/.git/logs/refs/stash");
+    CHECK(remove(path) == 0);
+    scan_all(0);
+    CHECK(repo_of("kept")->stashes == 1);
+}
+
+static void a_broken_nested_checkout_with_a_remote_is_unreadable(void) {
+    start_case();
+    char path[1024];
+    const char *files[] = IGNORING;
+    make_repo("outer", files);
+    make_published("outer/ignored/real");
+    path_in(path, "outer/ignored/real/.git/HEAD");
+    write_text(path, "");
+    scan_all(0);
+    CHECK(repo_of("outer/ignored/real")->read && repo_of("outer/ignored/real")->unreadable != NULL);
+}
+
+static void a_failed_fetch_is_no_fetch(void) {
+    start_case();
+    char path[1024];
+    make_published("tried");
+    path_in(path, "tried/.git/FETCH_HEAD");
+    write_text(path, "");
+    make_published("fetched");
+    path_in(path, "fetched/.git/FETCH_HEAD");
+    write_text(path, "1111111111111111111111111111111111111111\t\tbranch 'main' of https://host.invalid/a\n");
+    scan_all(0);
+    CHECK(repo_of("tried")->fetched == 0);
+    CHECK(repo_of("fetched")->fetched > 0);
+    expect_exit(naula("status", "--root", here.folder, NULL), 0, "status over a failed fetch");
+    expect_output("1 with no fetch on record", 1, "what was never fetched is counted");
+}
+
+static void a_tagged_commit_only_a_folder_remote_holds_is_counted(void) {
+    start_case();
+    char path[1024];
+    make_published("both");
+    path_in(path, "both");
+    git(path, "remote", "add", "backup", "../backup.git", NULL);
+    commit_file("both", "a.txt", "a");
+    git(path, "update-ref", "refs/remotes/backup/main", "main", NULL);
+    git(path, "tag", "v1", NULL);
+    git(path, "reset", "--quiet", "--hard", "HEAD~1", NULL);
+    scan_all(0);
+    CHECK(repo_of("both")->tag_only == 1);
+}
+
+static void a_file_named_like_a_ref_spoils_nothing(void) {
+    start_case();
+    char path[1024];
+    make_published("odd");
+    commit_file("odd", "a.txt", "a");
+    path_in(path, "odd/refs/heads/main");
+    write_text(path, "a file");
+    path_in(path, "odd");
+    git(path, "checkout", "--quiet", "--detach", NULL);
+    scan_all(0);
+    CHECK(repo_of("odd")->unreadable == NULL);
+    CHECK(repo_of("odd")->branch_count == 1);
+}
+
 /** Every file below `folder` with its time and a sum of its bytes. */
 static void fingerprint(const char *folder, char *out, size_t capacity, size_t *length) {
     char **names = NULL;
@@ -688,7 +881,8 @@ static void status_prints_the_sections_in_order(void) {
                    "cloned more than once\n"
                    "  host.invalid/a  a-work, twin\n"
                    "\n"
-                   "1 holds commits only a tag reaches (--all lists them)\n",
+                   "1 holds commits only a tag reaches (--all lists them)\n"
+                   "3 with no fetch on record\n",
                    "the whole answer");
 }
 
@@ -908,6 +1102,16 @@ static const struct {
     CASE(a_config_tells_only_what_it_surely_tells),
     CASE(a_packed_stash_is_counted),
     CASE(unpushed_and_tagged_commits_are_told_apart),
+    CASE(a_detached_worktree_whose_folder_is_gone_keeps_its_commits_in_sight),
+    CASE(another_repo_at_a_worktrees_path_is_not_its_worktree),
+    CASE(no_program_a_repo_names_is_run),
+    CASE(one_failing_question_hides_no_other_answer),
+    CASE(an_unreadable_packed_refs_hides_no_stash),
+    CASE(a_stash_whose_log_is_gone_is_still_one),
+    CASE(a_broken_nested_checkout_with_a_remote_is_unreadable),
+    CASE(a_failed_fetch_is_no_fetch),
+    CASE(a_tagged_commit_only_a_folder_remote_holds_is_counted),
+    CASE(a_file_named_like_a_ref_spoils_nothing),
     CASE(reading_changes_nothing),
     CASE(status_prints_the_sections_in_order),
     CASE(status_json_holds_every_repo_folded_or_not),

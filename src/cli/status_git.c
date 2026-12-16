@@ -64,8 +64,9 @@ static char *why_not_run(naula_status status, const naula_refusal *refusal) {
 
 naula_status status_git_with_input(const char *folder, const char *const *arguments, const char *input, size_t length,
                                    int tolerated, naula_run_result *result, char **reason) {
-    const char *all[ARGUMENT_LIMIT + 5] = {"git", "--no-optional-locks", "-c", "core.fsmonitor=false"};
-    size_t count = 4;
+    const char *all[ARGUMENT_LIMIT + 9] = {"git", "--no-optional-locks", "-c", "core.fsmonitor=false",
+                                           "-c",  "log.showSignature=false", "-c", "protocol.allow=never"};
+    size_t count = 8;
     for (size_t index = 0; arguments[index] != NULL && index < ARGUMENT_LIMIT; index++) {
         all[count++] = arguments[index];
     }

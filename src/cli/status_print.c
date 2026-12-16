@@ -275,7 +275,8 @@ static void print_fold(const status_fold_count *count, const char *name, const c
 
 static void print_summary(const status_answer *answer, int any) {
     size_t folded = answer->quiet.total + answer->archived.total + answer->nested.total;
-    int has_lines = folded + answer->not_read + answer->tag_only + answer->nothing > 0 || answer->oldest_fetch != 0;
+    int has_lines = folded + answer->not_read + answer->tag_only + answer->nothing + answer->never_fetched > 0 ||
+                    answer->oldest_fetch != 0;
     if (any && has_lines) {
         putchar('\n');
     }
@@ -299,9 +300,15 @@ static void print_summary(const status_answer *answer, int any) {
     time_t oldest = (time_t)answer->oldest_fetch;
     const struct tm *day = answer->oldest_fetch == 0 ? NULL : gmtime(&oldest);
     char text[16];
+    const char *separator = "";
     if (day != NULL && strftime(text, sizeof text, "%Y-%m-%d", day) > 0) {
-        printf("remotes as last fetched, the oldest %s\n", text);
+        printf("remotes as last fetched, the oldest %s", text);
+        separator = "; ";
     }
+    if (answer->never_fetched > 0) {
+        printf("%s%zu with no fetch on record", separator, answer->never_fetched);
+    }
+    fputs(day != NULL || answer->never_fetched > 0 ? "\n" : "", stdout);
 }
 
 void status_print_text(const status_answer *answer, const char *root, int all) {

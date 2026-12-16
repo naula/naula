@@ -139,7 +139,7 @@ static naula_status read_repo(const scan_run *run, status_repo *repo) {
     status = status_add_worktrees(repo);
     for (size_t index = 0; status == NAULA_OK && index < repo->tree_count; index++) {
         status_tree *tree = &repo->trees[index];
-        status = tree->unreadable == NULL ? status_read_tree(tree) : NAULA_OK;
+        status = tree->unreadable == NULL && !tree->is_gone ? status_read_tree(tree) : NAULA_OK;
     }
     return status == NAULA_OK ? status_read_repo(repo) : status;
 }

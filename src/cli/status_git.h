@@ -7,7 +7,7 @@
 
 /**
  * Asks git about the checkout at `folder` so that nothing changes and nothing it names runs: no optional lock, no file
- * monitor, no missing object fetched, and a minute at most. Where the folder's own `.git` is broken git fails rather
+ * monitor, no signature checked, no host reached for a missing object, and a minute at most. Where the folder's own `.git` is broken git fails rather
  * than answer for a repo around it, unless status_git_can_stay says it cannot be kept from looking there.
  *
  * `*reason` is NULL once git answered, `result` then holding the answer to release; else it says why not in git's own

@@ -19,7 +19,8 @@ typedef struct status_branch {
 
 /**
  * One working tree. `branch` is NULL on a detached HEAD, `head` before the first commit. `deleted` counts the files gone
- * from the disk alone, which git still holds, apart from those `changed`.
+ * from the disk alone, which git still holds, apart from those `changed`. A tree that `is_gone` is a worktree git still
+ * lists whose folder is not there any more: only its `head` is known, which may be all that holds its commits.
  */
 typedef struct status_tree {
     char *path;
@@ -30,6 +31,7 @@ typedef struct status_tree {
     int outside_root;
     int is_main;
     int is_only_counted;
+    int is_gone;
     size_t changed;
     size_t deleted;
     size_t untracked;
@@ -108,7 +110,7 @@ naula_status status_read_tree(status_tree *tree);
 int status_is_surely_local(const char *path);
 /** Fills the repo's remotes, or `unreadable`, from its first tree. */
 naula_status status_read_remotes(status_repo *repo);
-/** Adds the repo's worktrees that are not among its trees yet and still exist, opened, as outside the root. */
+/** Adds the repo's worktrees that are not among its trees yet, opened, as outside the root, those gone included. */
 naula_status status_add_worktrees(status_repo *repo);
 /** Fills what the trees of a repo share, or `unreadable`, after each tree was read. */
 naula_status status_read_repo(status_repo *repo);

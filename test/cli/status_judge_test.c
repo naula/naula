@@ -212,6 +212,19 @@ static void unreadable_is_found(void) {
     expect_section(1, STATUS_CANNOT_READ);
 }
 
+static void what_was_read_is_said_beside_what_could_not_be(void) {
+    start(2);
+    repos[0].unreadable = text("bad object bad");
+    repos[0].stashes = 1;
+    trees[0][0].changed = 2;
+    repos[1].unreadable = trees[1][0].unreadable = text("gone");
+    judge(0);
+    CHECK(finding(0, STATUS_UNREADABLE)->count == 1 && finding(0, STATUS_CHANGED)->count == 2);
+    CHECK(finding(0, STATUS_STASHED)->count == 1);
+    expect_section(0, STATUS_ONLY_HERE);
+    CHECK(answer.rows[1].finding_count == 1);
+}
+
 static void work_in_another_worktree_names_it(void) {
     start(1);
     trees[0][1].shown = text("C:/elsewhere");
@@ -320,7 +333,10 @@ static void the_oldest_fetch_is_of_a_repo_ever_fetched(void) {
     repos[0].fetched = 300;
     repos[1].fetched = 200;
     judge(0);
-    CHECK(answer.oldest_fetch == 200);
+    CHECK(answer.oldest_fetch == 200 && answer.never_fetched == 1);
+    repos[1].fold = repos[2].fold = STATUS_NESTED;
+    judge(0);
+    CHECK(answer.oldest_fetch == 300 && answer.never_fetched == 0);
 }
 
 int main(void) {
@@ -337,6 +353,7 @@ int main(void) {
     behind_is_found_and_diverged_replaces_it();
     no_upstream_is_said_only_beside_another_finding();
     unreadable_is_found();
+    what_was_read_is_said_beside_what_could_not_be();
     work_in_another_worktree_names_it();
     work_only_here_outranks_being_behind();
     a_folded_repo_is_counted_and_not_listed();

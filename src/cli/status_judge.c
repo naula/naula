@@ -103,11 +103,13 @@ static naula_status judge_repo(status_row *row, const status_repo *repo, int all
     if (!repo->read) {
         return NAULA_OK;
     }
-    if (repo->unreadable != NULL) {
-        return add_finding(row, (status_finding){STATUS_UNREADABLE, 1, 0, repo->unreadable, NULL, 0});
+    int is_whole = repo->unreadable == NULL && repo->trees[0].unreadable == NULL;
+    int has_no_remote = repo->far_remote_count == 0 && (is_whole || repo->has_local_remote);
+    naula_status status = add_when(repo->unreadable != NULL && repo->trees[0].unreadable == NULL, row,
+                                   (status_finding){STATUS_UNREADABLE, 1, 0, repo->unreadable, NULL, 0});
+    if (status == NAULA_OK) {
+        status = add_when(has_no_remote, row, (status_finding){STATUS_NO_REMOTE, 1, 0, repo->remote, NULL, 0});
     }
-    naula_status status = add_when(repo->far_remote_count == 0, row,
-                                   (status_finding){STATUS_NO_REMOTE, 1, 0, repo->remote, NULL, 0});
     for (size_t index = 0; status == NAULA_OK && index < repo->tree_count; index++) {
         status = judge_tree(row, &repo->trees[index], index == 0 ? NULL : repo->trees[index].shown);
     }
@@ -242,6 +244,13 @@ static void count_unlisted(status_answer *answer, const status_row *row, int all
     }
 }
 
+static void count_fetch(status_answer *answer, const status_repo *repo) {
+    answer->never_fetched += repo->fetched == 0 && repo->read && repo->far_remote_count > 0;
+    if (repo->fetched > 0 && (answer->oldest_fetch == 0 || repo->fetched < answer->oldest_fetch)) {
+        answer->oldest_fetch = repo->fetched;
+    }
+}
+
 naula_status status_judge(const status_scan *scan, int all, status_answer *answer) {
     memset(answer, 0, sizeof *answer);
     answer->rows = naula_memory_allocate((scan->count + 1) * sizeof *answer->rows);
@@ -262,11 +271,10 @@ naula_status status_judge(const status_scan *scan, int all, status_answer *answe
     }
     for (size_t index = 0; status == NAULA_OK && index < answer->row_count; index++) {
         status_row *row = &answer->rows[index];
-        int64_t fetched = row->repo->fetched;
         place_row(row, all);
         count_unlisted(answer, row, all);
-        if (fetched > 0 && (answer->oldest_fetch == 0 || fetched < answer->oldest_fetch)) {
-            answer->oldest_fetch = fetched;
+        if (all || row->repo->fold == STATUS_NOT_FOLDED) {
+            count_fetch(answer, row->repo);
         }
     }
     if (status != NAULA_OK) {

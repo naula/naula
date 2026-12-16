@@ -66,7 +66,8 @@ typedef struct status_fold_count {
 /**
  * Every repo of the scan in its order. `clone_group` is 0, or the same number for the rows whose repos have one remote.
  * The counts are of what no row lists; `tag_only` is of unfolded repos whose row leaves that finding out, as the text
- * does until all is asked for.
+ * does until all is asked for. Of the fetches, those of folded repos are left out likewise; `never_fetched` counts the
+ * repos with a remote and no fetch on record, whose remote-tracking branches are as old as their clone.
  */
 typedef struct status_answer {
     status_row *rows;
@@ -79,6 +80,7 @@ typedef struct status_answer {
     size_t tag_only;
     size_t nothing;
     int64_t oldest_fetch;
+    size_t never_fetched;
 } status_answer;
 
 /** Judges the scan, asking neither git nor the disk. The answer points into the scan, which must outlive it. */

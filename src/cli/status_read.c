@@ -40,7 +40,8 @@ static int is_letter(char character) {
 int status_url_is_local(const char *url) {
     if (starts_with_ignoring_case(url, "file://")) {
         const char *host = url + 7;
-        return host[0] == '/' || starts_with_ignoring_case(host, "localhost/");
+        int is_drive = is_letter(host[0]) && host[1] == ':';
+        return host[0] == '/' || is_drive || starts_with_ignoring_case(host, "localhost/");
     }
     if (is_slash(url[0])) {
         return !is_slash(url[1]);
@@ -329,6 +330,15 @@ static int is_shown_before(const shown_remote *left, const shown_remote *right) 
     return order < 0 || (order == 0 && left->length < right->length);
 }
 
+/** `git config` answers outside a repo too, from the user's own file, so finding no remote does not say there is one. */
+static naula_status confirm_repo(status_repo *repo) {
+    const char *arguments[] = {"rev-parse", "--git-dir", NULL};
+    naula_run_result result;
+    naula_status status = status_git(repo->trees[0].path, arguments, &result, &repo->unreadable);
+    naula_run_result_release(&result);
+    return status == NAULA_OK && repo->unreadable != NULL ? say_broken(&repo->unreadable) : status;
+}
+
 naula_status status_read_remotes(status_repo *repo) {
     const char *arguments[] = {"config", "-z", "--get-regexp", "^remote\\..*\\.url$", NULL};
     naula_run_result result;
@@ -356,7 +366,7 @@ naula_status status_read_remotes(status_repo *repo) {
         status = keep_text(&repo->remote, shown.url);
     }
     naula_run_result_release(&result);
-    return status;
+    return status == NAULA_OK && repo->far_remote_count == 0 ? confirm_repo(repo) : status;
 }
 
 static int is_among(const status_repo *repo, const status_tree *tree) {
@@ -381,18 +391,39 @@ void status_tree_release(status_tree *tree) {
     naula_memory_release(tree->unreadable);
 }
 
-static naula_status add_worktree(status_repo *repo, const char *path) {
+/** One entry of `git worktree list`; `head` is NULL unless it is detached. */
+typedef struct listed_worktree {
+    const char *path;
+    const char *head;
+    int is_detached;
+    int is_bare;
+} listed_worktree;
+
+/** Opens the worktree; a folder that is gone, or that another repo has taken since, leaves only its detached HEAD. */
+static naula_status open_worktree(const status_repo *repo, const listed_worktree *listed, status_tree *tree) {
+    naula_status status = keep_text(&tree->path, listed->path);
+    if (status == NAULA_OK) {
+        status = keep_text(&tree->shown, listed->path);
+    }
+    if (status == NAULA_OK && cli_is_folder(listed->path)) {
+        status = status_open_tree(tree);
+    }
+    const char *common = tree->common_directory;
+    tree->is_gone = tree->unreadable == NULL &&
+                    (common == NULL || !apply_same_path(common, repo->trees[0].common_directory));
+    if (status == NAULA_OK && tree->is_gone && listed->is_detached && listed->head != NULL) {
+        status = keep_text(&tree->head, listed->head);
+    }
+    return status;
+}
+
+static naula_status add_worktree(status_repo *repo, const listed_worktree *listed) {
     status_tree tree;
     memset(&tree, 0, sizeof tree);
     tree.outside_root = 1;
-    naula_status status = keep_text(&tree.path, path);
-    if (status == NAULA_OK) {
-        status = keep_text(&tree.shown, path);
-    }
-    if (status == NAULA_OK) {
-        status = status_open_tree(&tree);
-    }
-    int is_new = status == NAULA_OK && !is_among(repo, &tree);
+    naula_status status = open_worktree(repo, listed, &tree);
+    int holds_nothing = tree.is_gone && tree.head == NULL;
+    int is_new = status == NAULA_OK && !holds_nothing && (tree.is_gone || !is_among(repo, &tree));
     if (is_new) {
         status = grow((void **)&repo->trees, repo->tree_count, sizeof *repo->trees);
     }
@@ -417,16 +448,17 @@ naula_status status_add_worktrees(status_repo *repo) {
         return status;
     }
     char *cursor = result.output;
-    const char *path = NULL;
-    int is_bare = 0;
+    listed_worktree listed = {NULL, NULL, 0, 0};
     for (char *line = next_line(&cursor); status == NAULA_OK && line != NULL; line = next_line(&cursor)) {
         if (strncmp(line, "worktree ", 9) == 0) {
-            path = line + 9;
-            is_bare = 0;
+            listed = (listed_worktree){line + 9, NULL, 0, 0};
+        } else if (strncmp(line, "HEAD ", 5) == 0) {
+            listed.head = line + 5;
         }
-        is_bare |= strcmp(line, "bare") == 0;
-        if (line[0] == '\0' && path != NULL && !is_bare && cli_is_folder(path)) {
-            status = add_worktree(repo, path);
+        listed.is_detached |= strcmp(line, "detached") == 0;
+        listed.is_bare |= strcmp(line, "bare") == 0;
+        if (line[0] == '\0' && listed.path != NULL && !listed.is_bare) {
+            status = add_worktree(repo, &listed);
         }
     }
     naula_run_result_release(&result);
@@ -473,7 +505,7 @@ static naula_status add_far_remotes(argument_list *list, const status_repo *repo
 
 static const char *folder_of(const status_repo *repo) {
     for (size_t index = 0; index < repo->tree_count; index++) {
-        if (repo->trees[index].unreadable == NULL) {
+        if (repo->trees[index].unreadable == NULL && !repo->trees[index].is_gone) {
             return repo->trees[index].path;
         }
     }
@@ -500,31 +532,39 @@ static size_t count_lines(const naula_run_result *result) {
     return lines;
 }
 
-/** Whether the repo may have a stash, told from its files where they can: only a newer format hides it in a table. */
-static int may_hold_a_stash(const status_repo *repo) {
-    for (size_t index = 0; index < repo->tree_count; index++) {
-        const char *common = repo->trees[index].common_directory;
-        if (common == NULL) {
-            continue;
-        }
-        char *packed = read_file(common, "packed-refs");
-        int found = holds(common, "refs/stash") || holds(common, "reftable") ||
-                    (packed != NULL && strstr(packed, " refs/stash") != NULL);
-        naula_memory_release(packed);
-        return found;
+typedef enum stash_evidence { STASH_NONE = 0, STASH_UNKNOWN = 1, STASH_CERTAIN = 2 } stash_evidence;
+
+/** What the repo's files alone say of a stash: nothing where a table holds the refs, or the packed ones are unread. */
+static stash_evidence look_for_a_stash(const status_repo *repo) {
+    const char *common = NULL;
+    for (size_t index = 0; common == NULL && index < repo->tree_count; index++) {
+        common = repo->trees[index].common_directory;
     }
-    return 1;
+    if (common == NULL || holds(common, "reftable")) {
+        return STASH_UNKNOWN;
+    }
+    if (holds(common, "refs/stash")) {
+        return STASH_CERTAIN;
+    }
+    char *packed = read_file(common, "packed-refs");
+    stash_evidence evidence = packed == NULL                          ? holds(common, "packed-refs")
+                              : strstr(packed, " refs/stash\n") != NULL ? STASH_CERTAIN
+                                                                      : STASH_NONE;
+    naula_memory_release(packed);
+    return evidence;
 }
 
 static naula_status count_stashes(status_repo *repo) {
-    if (!may_hold_a_stash(repo)) {
+    stash_evidence evidence = look_for_a_stash(repo);
+    if (evidence == STASH_NONE) {
         return NAULA_OK;
     }
     const char *arguments[] = {"stash", "list", "--format=%H", NULL};
     naula_run_result result;
     naula_status status = status_git(folder_of(repo), arguments, &result, &repo->unreadable);
     if (status == NAULA_OK && repo->unreadable == NULL) {
-        repo->stashes = count_lines(&result);
+        size_t listed = count_lines(&result);
+        repo->stashes = listed == 0 && evidence == STASH_CERTAIN ? 1 : listed;
         naula_run_result_release(&result);
     }
     return status;
@@ -536,13 +576,17 @@ static int is_detached(const status_tree *tree) {
 }
 
 static naula_status count_tag_only(status_repo *repo) {
-    argument_list list = {{"rev-list", "--count", "--tags", "--not", "--branches", "--remotes", NULL}, 6, {NULL}, 0};
+    argument_list list = {{"rev-list", "--count", "--tags", "--not", "--branches", NULL}, 5, {NULL}, 0};
+    naula_status status = add_far_remotes(&list, repo);
     for (size_t index = 0; index < repo->tree_count; index++) {
         if (is_detached(&repo->trees[index])) {
             add_argument(&list, repo->trees[index].head);
         }
     }
-    return ask_count(repo, list.items, &repo->tag_only);
+    add_argument(&list, "--");
+    status = status == NAULA_OK ? ask_count(repo, list.items, &repo->tag_only) : status;
+    release_arguments(&list);
+    return status;
 }
 
 /** Whether `hash` is among the changes `cherry` says the remote has already, each on a line `- <hash>`. */
@@ -611,6 +655,7 @@ static naula_status add_unpushed(status_repo *repo, const char *revision, const 
     if (status == NAULA_OK && list.count == 6) {
         list.items[--list.count] = NULL;
     }
+    add_argument(&list, "--");
     naula_run_result result;
     memset(&result, 0, sizeof result);
     if (status == NAULA_OK) {
@@ -715,6 +760,7 @@ static naula_status count_not_far(status_repo *repo, size_t *count) {
     if (list.count == before) {
         list.items[--list.count] = NULL;
     }
+    add_argument(&list, "--");
     if (status == NAULA_OK) {
         status = ask_count(repo, list.items, count);
     }
@@ -744,10 +790,14 @@ static naula_status read_unpushed(status_repo *repo) {
     return status;
 }
 
+/** A fetch that failed leaves the file empty, its time no fetch's. */
 static void take_later(int64_t *latest, const char *folder) {
     char *path = cli_join(folder, "FETCH_HEAD");
+    char *fetched = read_file(folder, "FETCH_HEAD");
+    int is_fetch = fetched != NULL && fetched[0] != '\0';
+    naula_memory_release(fetched);
     int64_t seconds = 0;
-    if (path != NULL && cli_modified_time(path, &seconds) == NAULA_OK && seconds > *latest) {
+    if (path != NULL && is_fetch && cli_modified_time(path, &seconds) == NAULA_OK && seconds > *latest) {
         *latest = seconds;
     }
     naula_memory_release(path);
