@@ -14,6 +14,7 @@ typedef enum status_code {
     STATUS_STASHED,
     STATUS_DIVERGED,
     STATUS_BEHIND,
+    STATUS_DELETED,
     STATUS_SUBMODULE_MOVED,
     STATUS_NO_UPSTREAM,
     STATUS_CLONED_TWICE,
@@ -64,7 +65,8 @@ typedef struct status_fold_count {
 
 /**
  * Every repo of the scan in its order. `clone_group` is 0, or the same number for the rows whose repos have one remote.
- * The counts are of what no row lists.
+ * The counts are of what no row lists; `tag_only` is of unfolded repos whose row leaves that finding out, as the text
+ * does until all is asked for.
  */
 typedef struct status_answer {
     status_row *rows;

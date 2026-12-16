@@ -58,6 +58,16 @@ static naula_status collect_rules_files(sync_request *request, const naula_layou
     return NAULA_OK;
 }
 
+static naula_status holds_root_file(const char *folder, int *found) {
+    char *file = cli_join(folder, ".naula.json");
+    if (file == NULL) {
+        return NAULA_OUT_OF_MEMORY;
+    }
+    *found = cli_exists(file);
+    naula_memory_release(file);
+    return NAULA_OK;
+}
+
 /** A file naming no top org lists folders for naula status alone, so its folder is no root to any other command. */
 static naula_status names_no_top_org(const char *folder, int *none) {
     naula_root_file file;
@@ -71,14 +81,11 @@ static naula_status names_no_top_org(const char *folder, int *none) {
 }
 
 naula_status sync_holds_root(const char *folder, int *found) {
-    char *file = cli_join(folder, ".naula.json");
-    if (file == NULL) {
-        return NAULA_OUT_OF_MEMORY;
-    }
-    *found = cli_exists(file);
-    naula_memory_release(file);
     int none = 0;
-    naula_status status = *found ? names_no_top_org(folder, &none) : NAULA_OK;
+    naula_status status = holds_root_file(folder, found);
+    if (status == NAULA_OK && *found) {
+        status = names_no_top_org(folder, &none);
+    }
     *found = *found && !none;
     return status;
 }
@@ -93,7 +100,7 @@ static int climb(char *path) {
     return 1;
 }
 
-naula_status sync_find_root_above(const char *start, char **root) {
+static naula_status find_above(const char *start, naula_status (*holds)(const char *folder, int *found), char **root) {
     *root = naula_memory_duplicate_text(start);
     if (*root == NULL) {
         return NAULA_OUT_OF_MEMORY;
@@ -101,13 +108,21 @@ naula_status sync_find_root_above(const char *start, char **root) {
     int found = 0;
     naula_status status = NAULA_OK;
     do {
-        status = sync_holds_root(*root, &found);
+        status = holds(*root, &found);
     } while (status == NAULA_OK && !found && climb(*root));
     if (status != NAULA_OK || !found) {
         naula_memory_release(*root);
         *root = NULL;
     }
     return status != NAULA_OK ? status : (found ? NAULA_OK : NAULA_NOT_FOUND);
+}
+
+naula_status sync_find_root_above(const char *start, char **root) {
+    return find_above(start, sync_holds_root, root);
+}
+
+naula_status sync_find_root_file_above(const char *start, char **root) {
+    return find_above(start, holds_root_file, root);
 }
 
 naula_status sync_find_root(const cli_arguments *arguments, char **root, naula_refusal *refusal) {

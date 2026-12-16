@@ -213,6 +213,9 @@ naula_status sync_holds_root(const char *folder, int *found);
 /** The nearest folder at or above the absolute `start` that is a root; NAULA_NOT_FOUND when there is none. */
 naula_status sync_find_root_above(const char *start, char **root);
 
+/** The nearest folder at or above the absolute `start` holding any `.naula.json`; NAULA_NOT_FOUND when there is none. */
+naula_status sync_find_root_file_above(const char *start, char **root);
+
 void sync_request_release(sync_request *request);
 
 /** Finds the root, reads its `.naula.json` and opens the context, for every command acting on a root. */

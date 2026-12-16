@@ -81,6 +81,16 @@ static void changed_and_untracked_are_found(void) {
     expect_section(1, STATUS_ONLY_HERE);
 }
 
+static void deleted_files_are_no_work_only_here(void) {
+    start(1);
+    trees[0][0].deleted = 1097;
+    judge(0);
+    CHECK(finding(0, STATUS_DELETED)->count == 1097);
+    check_text(status_code_text(STATUS_DELETED), "deleted", "the code");
+    check_text(status_code_text(STATUS_ALREADY_THERE), "already-there", "the last code");
+    expect_section(0, STATUS_OUT_OF_DATE);
+}
+
 static void unpushed_is_found_by_what_is_kept(void) {
     start(1);
     branches[0].name = text("topic");
@@ -119,6 +129,9 @@ static void tag_only_is_counted_and_listed_by_nothing(void) {
     CHECK(!answer.rows[0].listed && answer.nothing == 1);
     judge(1);
     CHECK(answer.rows[0].listed && answer.tag_only == 0);
+    trees[0][0].behind = 1;
+    judge(0);
+    CHECK(answer.rows[0].listed && answer.tag_only == 1);
 }
 
 static void stashed_is_found(void) {
@@ -313,6 +326,7 @@ static void the_oldest_fetch_is_of_a_repo_ever_fetched(void) {
 int main(void) {
     a_clean_published_repo_says_nothing();
     changed_and_untracked_are_found();
+    deleted_files_are_no_work_only_here();
     unpushed_is_found_by_what_is_kept();
     already_there_is_said_only_with_all();
     tag_only_is_counted_and_listed_by_nothing();

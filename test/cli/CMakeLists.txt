@@ -368,6 +368,7 @@ naula_expect_exit(check_takes_no_at 2 ARGUMENTS check --at forge:1 --repo ${CMAK
     HAS "--at")
 naula_expect_exit(an_old_git_is_refused_with_the_fix 1 ARGUMENTS check --repo ${CMAKE_CURRENT_BINARY_DIR}
     SEARCH_PATH $<TARGET_FILE_DIR:fake_old_git> HAS "git-too-old" HAS_ALSO "fix: install git 2.24 or newer")
+naula_expect_exit(status_takes_no_fetch_yet 2 ARGUMENTS status --fetch HAS "does not take --fetch")
 naula_expect_exit(no_command_is_a_usage_error 2)
 naula_expect_exit(an_unknown_command_is_a_usage_error 2 ARGUMENTS rename HAS "is not a naula command")
 naula_expect_exit(an_unknown_option_is_a_usage_error 2 ARGUMENTS check --no-such-option)

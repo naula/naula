@@ -9,6 +9,42 @@
 #define ANSWER_LIMIT_MILLISECONDS (60u * 1000u)
 #define ARGUMENT_LIMIT 30
 
+#if defined(_WIN32)
+#define LIST_SEPARATOR ';'
+#else
+#define LIST_SEPARATOR ':'
+#endif
+
+int status_git_can_stay(const char *folder) {
+    return strchr(folder, LIST_SEPARATOR) == NULL && strrchr(folder, '/') != NULL;
+}
+
+/** The folder above `folder` as the one git looks no higher than; a removal of the variable where there is none. */
+static char *ceiling_above(const char *folder) {
+    const char *slash = strrchr(folder, '/');
+    if (!status_git_can_stay(folder)) {
+        return naula_memory_duplicate_text("GIT_CEILING_DIRECTORIES");
+    }
+    size_t length = (size_t)(slash - folder);
+    int is_top = length == 0 || folder[length - 1] == ':';
+    return cli_format("GIT_CEILING_DIRECTORIES=%.*s", (int)(is_top ? length + 1 : length), folder);
+}
+
+/** git's environment as every naula command gives it, with `ceiling` in the place of the variable it removes. */
+static void fill_environment(naula_git_environment_entries *environment, const char *ceiling) {
+    naula_git_environment(environment);
+    size_t count = 0;
+    for (; environment->list[count] != NULL; count++) {
+        if (strcmp(environment->list[count], "GIT_CEILING_DIRECTORIES") == 0) {
+            environment->list[count] = ceiling;
+        }
+    }
+    if (count + 1 < sizeof environment->list / sizeof environment->list[0]) {
+        environment->list[count] = "GIT_NO_LAZY_FETCH=1";
+        environment->list[count + 1] = NULL;
+    }
+}
+
 static const char *after(const char *text, const char *prefix) {
     size_t length = strlen(prefix);
     return strncmp(text, prefix, length) == 0 ? text + length : text;
@@ -28,8 +64,8 @@ static char *why_not_run(naula_status status, const naula_refusal *refusal) {
 
 naula_status status_git_with_input(const char *folder, const char *const *arguments, const char *input, size_t length,
                                    int tolerated, naula_run_result *result, char **reason) {
-    const char *all[ARGUMENT_LIMIT + 4] = {"--no-optional-locks", "-c", "core.fsmonitor=false"};
-    size_t count = 3;
+    const char *all[ARGUMENT_LIMIT + 5] = {"git", "--no-optional-locks", "-c", "core.fsmonitor=false"};
+    size_t count = 4;
     for (size_t index = 0; arguments[index] != NULL && index < ARGUMENT_LIMIT; index++) {
         all[count++] = arguments[index];
     }
@@ -38,7 +74,13 @@ naula_status status_git_with_input(const char *folder, const char *const *argume
     naula_refusal refusal = cli_fresh_refusal();
     memset(result, 0, sizeof *result);
     *reason = NULL;
-    naula_status status = naula_git_run_without_lazy_fetch(folder, all, input, length, &limits, result, &refusal);
+    char *ceiling = ceiling_above(folder);
+    naula_git_environment_entries environment;
+    fill_environment(&environment, ceiling);
+    naula_status status = ceiling == NULL ? NAULA_OUT_OF_MEMORY
+                                          : naula_run_limited(all, folder, environment.list, input, length, &limits,
+                                                              result, &refusal);
+    naula_memory_release(ceiling);
     if (status == NAULA_OUT_OF_MEMORY) {
         return status;
     }

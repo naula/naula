@@ -30,8 +30,10 @@ static const char usage_text[] =
     "  repos <org | org home> [--json]      list the org's repos merged by id, with the credentials git holds\n"
     "  org commit <org> [<sub-org> <id>]    commit the declaring repo's org change, signed, with its Naula-Org line\n"
     "  stamp [<checkout>] [--json]          print the coordinates a release is published under, as key=value lines\n"
+    "  status [<folder>] [--all] [--json]   show every repo beneath the root with work only on this disk or out of\n"
+    "                                       date; asks no host and changes nothing\n"
     "A home is a place: github:<number>, gitea@<host>:<number>, web:<domain> or a git url.\n"
-    "Options: --root <folder>, --json (resolve, check, repos, stamp),--offline, --accept-rewrite <commit>,\n"
+    "Options: --root <folder>, --json (resolve, check, repos, stamp, status), --offline, --accept-rewrite <commit>,\n"
     "  --accept-home <provider>[@<host>]:<account> (sync, new: write to a home in an account no held org owns),\n"
     "  --accept-org <org> (sync: apply an org change no listed key signed), --accept-number <number>,\n"
     "  --accept-account <provider>[@<host>]:<account> (sync: move an org into the account its new name gives).\n"
@@ -173,6 +175,10 @@ static int take_word(const char *command, int count, char **values, int *index, 
     }
     if (strcmp(word, "--dry-run") == 0 && (allowed & CLI_ALLOW_DRY_RUN)) {
         arguments->dry_run = 1;
+        return 1;
+    }
+    if (strcmp(word, "--all") == 0 && (allowed & CLI_ALLOW_ALL)) {
+        arguments->all = 1;
         return 1;
     }
     if (strcmp(word, "--private") == 0 && (allowed & CLI_ALLOW_PRIVATE)) {

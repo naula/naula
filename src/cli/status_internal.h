@@ -17,7 +17,10 @@ typedef struct status_branch {
     int by_others;
 } status_branch;
 
-/** One working tree. `branch` is NULL on a detached HEAD, `head` before the first commit. */
+/**
+ * One working tree. `branch` is NULL on a detached HEAD, `head` before the first commit. `deleted` counts the files gone
+ * from the disk alone, which git still holds, apart from those `changed`.
+ */
 typedef struct status_tree {
     char *path;
     char *shown;
@@ -26,7 +29,9 @@ typedef struct status_tree {
     status_fold fold;
     int outside_root;
     int is_main;
+    int is_only_counted;
     size_t changed;
+    size_t deleted;
     size_t untracked;
     size_t submodules_moved;
     char *first_moved_submodule;
@@ -96,6 +101,11 @@ int status_url_is_local(const char *url);
 naula_status status_open_tree(status_tree *tree);
 /** Fills what one working tree alone holds, or `unreadable`, after status_open_tree. */
 naula_status status_read_tree(status_tree *tree);
+/**
+ * Whether the checkout at `path` surely has no remote off this disk and no worktree elsewhere, told from its files alone
+ * so that thousands of them cost no program. 0 wherever only git could say.
+ */
+int status_is_surely_local(const char *path);
 /** Fills the repo's remotes, or `unreadable`, from its first tree. */
 naula_status status_read_remotes(status_repo *repo);
 /** Adds the repo's worktrees that are not among its trees yet and still exist, opened, as outside the root. */

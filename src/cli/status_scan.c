@@ -19,19 +19,24 @@ typedef struct scan_run {
 
 /** naula lays a checkout out in `repos/<12 hex>` and links it from its org's folder, the name a person knows it by. */
 static char *shown_path(const scan_run *run, const char *path) {
-    const char *known = path;
+    const naula_layout_link *known = NULL;
+    const char *inside = NULL;
     for (size_t index = 0; index < run->links.count; index++) {
         const naula_layout_link *link = &run->links.links[index];
-        int is_first = known == path || strcmp(link->path, known) < 0;
-        if (is_first && apply_same_path(link->target, path)) {
-            known = link->path;
+        const char *rest = apply_below(link->target, path);
+        int reaches = rest != NULL || apply_same_path(link->target, path);
+        if (reaches && (known == NULL || strcmp(link->path, known->path) < 0)) {
+            known = link;
+            inside = rest;
         }
     }
-    if (apply_same_path(run->root, known)) {
+    const char *from = known == NULL ? path : known->path;
+    if (apply_same_path(run->root, from)) {
         return naula_memory_duplicate_text(".");
     }
-    const char *below = apply_below(run->root, known);
-    return naula_memory_duplicate_text(below == NULL ? known : below);
+    const char *below = apply_below(run->root, from);
+    below = below == NULL ? from : below;
+    return inside == NULL ? naula_memory_duplicate_text(below) : cli_join(below, inside);
 }
 
 static naula_status take_found(scan_run *run, status_found_list *found) {
@@ -59,7 +64,14 @@ static naula_status take_found(scan_run *run, status_found_list *found) {
 static void open_one(void *context, size_t index) {
     scan_run *run = context;
     status_tree *tree = &run->trees[index];
-    run->statuses[index] = tree->unreadable == NULL ? status_open_tree(tree) : NAULA_OK;
+    run->statuses[index] = NAULA_OK;
+    if (tree->unreadable != NULL) {
+        return;
+    }
+    tree->is_only_counted = !run->all && tree->fold == STATUS_NESTED && status_is_surely_local(tree->path);
+    if (!tree->is_only_counted) {
+        run->statuses[index] = status_open_tree(tree);
+    }
 }
 
 static int compare_trees(const void *left, const void *right) {
@@ -115,6 +127,9 @@ static naula_status read_repo(const scan_run *run, status_repo *repo) {
     if (repo->trees[0].unreadable != NULL) {
         repo->read = 1;
         return status_read_repo(repo);
+    }
+    if (repo->trees[0].is_only_counted) {
+        return NAULA_OK;
     }
     naula_status status = status_read_remotes(repo);
     repo->read = run->all || repo->fold != STATUS_NESTED || repo->far_remote_count > 0 || repo->unreadable != NULL;

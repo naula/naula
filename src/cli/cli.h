@@ -34,6 +34,7 @@
 #define CLI_ALLOW_REF (1u << 10)
 #define CLI_ALLOW_DRY_RUN (1u << 11)
 #define CLI_ALLOW_PRIVATE (1u << 12)
+#define CLI_ALLOW_ALL (1u << 13)
 
 /** A command's words after its name. Every option value points into the process's own arguments. */
 typedef struct cli_arguments {
@@ -62,6 +63,7 @@ typedef struct cli_arguments {
     int offline;
     int dry_run;
     int private_repo;
+    int all;
 } cli_arguments;
 
 /** 0 after printing why the words are not a use of the command; `allowed` holds the CLI_ALLOW_ options it takes. */
@@ -332,5 +334,6 @@ int cli_command_retire(int count, char **values);
 int cli_command_repos(int count, char **values);
 int cli_command_org(int count, char **values);
 int cli_command_stamp(int count, char **values);
+int cli_command_status(int count, char **values);
 
 #endif

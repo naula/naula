@@ -7,7 +7,8 @@
 const char *status_code_text(status_code code) {
     static const char *const texts[] = {
         "unreadable", "no-remote", "unpushed",        "in-progress", "changed",      "untracked", "stashed",
-        "diverged",   "behind",    "submodule-moved", "no-upstream", "cloned-twice", "tag-only",  "already-there",
+        "diverged",   "behind",    "deleted",         "submodule-moved", "no-upstream", "cloned-twice", "tag-only",
+        "already-there",
     };
     return texts[code];
 }
@@ -23,6 +24,7 @@ static status_section section_of(status_code code) {
             return STATUS_ONLY_HERE;
         case STATUS_DIVERGED:
         case STATUS_BEHIND:
+        case STATUS_DELETED:
         case STATUS_SUBMODULE_MOVED:
             return STATUS_OUT_OF_DATE;
         case STATUS_UNREADABLE:
@@ -65,6 +67,7 @@ static naula_status judge_tree(status_row *row, const status_tree *tree, const c
         {STATUS_UNTRACKED, tree->untracked, 0, NULL, worktree, 0},
         {STATUS_DIVERGED, diverged ? tree->ahead : 0, tree->behind, tree->branch, worktree, 0},
         {STATUS_BEHIND, diverged ? 0 : tree->behind, tree->behind, tree->branch, worktree, 0},
+        {STATUS_DELETED, tree->deleted, 0, NULL, worktree, 0},
         {STATUS_SUBMODULE_MOVED, tree->submodules_moved, 0, tree->first_moved_submodule, worktree, 0},
     };
     naula_status status = NAULA_OK;
@@ -222,6 +225,8 @@ static void count_fold(status_fold_count *count, const status_row *row) {
 }
 
 static void count_unlisted(status_answer *answer, const status_row *row, int all) {
+    int has_tag_only = has_finding(row, STATUS_TAG_ONLY);
+    answer->tag_only += has_tag_only && !all && row->repo->fold == STATUS_NOT_FOLDED;
     if (!row->repo->read) {
         answer->not_read++;
     } else if (row->listed) {
@@ -232,9 +237,7 @@ static void count_unlisted(status_answer *answer, const status_row *row, int all
         count_fold(&answer->archived, row);
     } else if (row->repo->fold == STATUS_NESTED && !all) {
         count_fold(&answer->nested, row);
-    } else if (has_finding(row, STATUS_TAG_ONLY)) {
-        answer->tag_only++;
-    } else if (row->clone_group == 0) {
+    } else if (row->clone_group == 0 && !has_tag_only) {
         answer->nothing++;
     }
 }

@@ -90,6 +90,12 @@ static char *next_line(char **cursor) {
     return line;
 }
 
+/** git's own words for it name the folders above, which hold no answer either and are not what is wrong. */
+static naula_status say_broken(char **reason) {
+    return *reason != NULL && strncmp(*reason, "not a git repository", 20) == 0 ? keep_text(reason, BROKEN_GIT)
+                                                                                : NAULA_OK;
+}
+
 static int holds(const char *folder, const char *name) {
     char *path = cli_join(folder, name);
     int found = path != NULL && cli_exists(path);
@@ -97,16 +103,64 @@ static int holds(const char *folder, const char *name) {
     return found;
 }
 
+/** The file `name` in `folder` as text, NULL when there is none or it cannot be read. */
+static char *read_file(const char *folder, const char *name) {
+    char *path = cli_join(folder, name);
+    uint8_t *bytes = NULL;
+    size_t length = 0;
+    naula_refusal ignored = cli_fresh_refusal();
+    naula_status status = path == NULL ? NAULA_OUT_OF_MEMORY : cli_read_file(path, &bytes, &length, &ignored);
+    naula_memory_release(path);
+    return status == NAULA_OK ? (char *)bytes : NULL;
+}
+
+/** Whether a line of a git config names a url off this disk, or another file that might. */
+static int may_lead_off_this_disk(char *line) {
+    line += strspn(line, " \t");
+    if (starts_with_ignoring_case(line, "[include") || strchr(line, '\\') != NULL) {
+        return 1;
+    }
+    char *value = starts_with_ignoring_case(line, "url") || strchr(line, ']') != NULL ? strchr(line, '=') : NULL;
+    if (value == NULL) {
+        return 0;
+    }
+    value += 1 + strspn(value + 1, " \t\"");
+    return !status_url_is_local(value);
+}
+
+int status_is_surely_local(const char *path) {
+    char *directory = cli_join(path, ".git");
+    char *config = directory != NULL && cli_is_folder(directory) && !holds(directory, "worktrees") &&
+                           !holds(directory, "commondir") && !holds(directory, "config.worktree")
+                       ? read_file(directory, "config")
+                       : NULL;
+    int is_local = config != NULL;
+    char *cursor = config;
+    for (char *line = next_line(&cursor); is_local && line != NULL; line = next_line(&cursor)) {
+        is_local = !may_lead_off_this_disk(line);
+    }
+    naula_memory_release(config);
+    naula_memory_release(directory);
+    return is_local;
+}
+
+/** An ordinary `.git` folder is the git directory itself, so git is asked only where the rest could not tell. */
+static naula_status open_ordinary(status_tree *tree, const char *directory) {
+    tree->is_main = 1;
+    naula_status status = keep_text(&tree->git_directory, directory);
+    return status == NAULA_OK ? keep_text(&tree->common_directory, directory) : status;
+}
+
 /**
  * @implNote Where a `.git` is broken git goes on to the folders above, and answers for the repo around it as if it had
  * been asked for that one. Only the prefix, which is empty at the top of a working tree alone, tells the two apart.
  */
-naula_status status_open_tree(status_tree *tree) {
+static naula_status ask_directories(status_tree *tree) {
     const char *arguments[] = {"rev-parse", "--show-prefix", "--absolute-git-dir", "--git-common-dir", NULL};
     naula_run_result result;
     naula_status status = status_git(tree->path, arguments, &result, &tree->unreadable);
     if (status != NAULA_OK || tree->unreadable != NULL) {
-        return status;
+        return status == NAULA_OK ? say_broken(&tree->unreadable) : status;
     }
     char *cursor = result.output;
     char *prefix = next_line(&cursor);
@@ -126,6 +180,17 @@ naula_status status_open_tree(status_tree *tree) {
         }
     }
     naula_run_result_release(&result);
+    return status;
+}
+
+naula_status status_open_tree(status_tree *tree) {
+    char *directory = cli_join(tree->path, ".git");
+    if (directory == NULL) {
+        return NAULA_OUT_OF_MEMORY;
+    }
+    int is_ordinary = cli_is_folder(directory) && !holds(directory, "commondir") && status_git_can_stay(tree->path);
+    naula_status status = is_ordinary ? open_ordinary(tree, directory) : ask_directories(tree);
+    naula_memory_release(directory);
     return status;
 }
 
@@ -163,7 +228,9 @@ static const char *skip_fields(const char *entry, unsigned count) {
 static naula_status read_ordinary_entry(status_tree *tree, const char *entry) {
     int moved = strlen(entry) > 8 && entry[2] == '.' && entry[5] == 'S' && entry[6] == 'C';
     if (!moved) {
-        tree->changed++;
+        int is_deleted = strlen(entry) > 3 && entry[2] == '.' && entry[3] == 'D';
+        tree->deleted += is_deleted;
+        tree->changed += !is_deleted;
         return NAULA_OK;
     }
     tree->submodules_moved++;
@@ -218,7 +285,7 @@ naula_status status_read_tree(status_tree *tree) {
     naula_run_result result;
     naula_status status = status_git(tree->path, arguments, &result, &tree->unreadable);
     if (status != NAULA_OK || tree->unreadable != NULL) {
-        return status;
+        return status == NAULA_OK ? say_broken(&tree->unreadable) : status;
     }
     status = read_entries(tree, &result);
     naula_run_result_release(&result);
@@ -267,7 +334,7 @@ naula_status status_read_remotes(status_repo *repo) {
     naula_run_result result;
     naula_status status = status_git_with_input(repo->trees[0].path, arguments, NULL, 0, 1, &result, &repo->unreadable);
     if (status != NAULA_OK || repo->unreadable != NULL) {
-        return status;
+        return status == NAULA_OK ? say_broken(&repo->unreadable) : status;
     }
     shown_remote shown = {NULL, 0, NULL, 0};
     for (size_t at = 0; status == NAULA_OK && at < result.output_length; at += strlen(result.output + at) + 1) {
@@ -433,7 +500,26 @@ static size_t count_lines(const naula_run_result *result) {
     return lines;
 }
 
+/** Whether the repo may have a stash, told from its files where they can: only a newer format hides it in a table. */
+static int may_hold_a_stash(const status_repo *repo) {
+    for (size_t index = 0; index < repo->tree_count; index++) {
+        const char *common = repo->trees[index].common_directory;
+        if (common == NULL) {
+            continue;
+        }
+        char *packed = read_file(common, "packed-refs");
+        int found = holds(common, "refs/stash") || holds(common, "reftable") ||
+                    (packed != NULL && strstr(packed, " refs/stash") != NULL);
+        naula_memory_release(packed);
+        return found;
+    }
+    return 1;
+}
+
 static naula_status count_stashes(status_repo *repo) {
+    if (!may_hold_a_stash(repo)) {
+        return NAULA_OK;
+    }
     const char *arguments[] = {"stash", "list", "--format=%H", NULL};
     naula_run_result result;
     naula_status status = status_git(folder_of(repo), arguments, &result, &repo->unreadable);
@@ -615,8 +701,9 @@ static naula_status read_email(const status_repo *repo, char **email) {
     return status;
 }
 
-static naula_status count_unpushed(status_repo *repo, size_t *count) {
-    argument_list list = {{"rev-list", "--count", "--branches", NULL}, 3, {NULL}, 0};
+/** The commits a branch, a tag or a detached HEAD holds and no far remote does: at 0, every one is safe. */
+static naula_status count_not_far(status_repo *repo, size_t *count) {
+    argument_list list = {{"rev-list", "--count", "--branches", "--tags", NULL}, 4, {NULL}, 0};
     for (size_t index = 0; index < repo->tree_count; index++) {
         if (is_detached(&repo->trees[index])) {
             add_argument(&list, repo->trees[index].head);
@@ -636,14 +723,9 @@ static naula_status count_unpushed(status_repo *repo, size_t *count) {
 }
 
 static naula_status read_unpushed(status_repo *repo) {
-    size_t count = 0;
-    naula_status status = count_unpushed(repo, &count);
-    if (status != NAULA_OK || count == 0) {
-        return status;
-    }
     char *email = NULL;
     char *default_branch = NULL;
-    status = read_email(repo, &email);
+    naula_status status = read_email(repo, &email);
     if (status == NAULA_OK && repo->far_remote_count > 0) {
         default_branch = cli_format("refs/remotes/%s/HEAD", repo->far_remotes[0]);
         status = default_branch == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
@@ -683,11 +765,15 @@ naula_status status_read_repo(status_repo *repo) {
             take_later(&repo->fetched, repo->trees[index].common_directory);
         }
     }
+    size_t not_far = 0;
     naula_status status = count_stashes(repo);
     if (status == NAULA_OK && repo->unreadable == NULL) {
+        status = count_not_far(repo, &not_far);
+    }
+    if (status == NAULA_OK && repo->unreadable == NULL && not_far > 0) {
         status = count_tag_only(repo);
     }
-    if (status == NAULA_OK && repo->unreadable == NULL) {
+    if (status == NAULA_OK && repo->unreadable == NULL && not_far > repo->tag_only) {
         status = read_unpushed(repo);
     }
     return status;
