@@ -5,12 +5,11 @@
 
 /** Refuses a folder that is already a root; the folder itself is made only once the first plan is accepted. */
 static naula_status refuse_existing_root(const char *root, naula_refusal *refusal) {
-    char *file = cli_join(root, ".naula.json");
-    if (file == NULL) {
-        return NAULA_OUT_OF_MEMORY;
+    int exists = 0;
+    naula_status status = sync_holds_root(root, &exists);
+    if (status != NAULA_OK) {
+        return status;
     }
-    int exists = cli_exists(file);
-    naula_memory_release(file);
     if (exists) {
         naula_refuse(refusal, "root-exists", "run naula sync there instead", "%s is already a root", root);
         return NAULA_REFUSED;
@@ -29,6 +28,9 @@ int cli_command_init(int count, char **values) {
     naula_refusal refusal = cli_fresh_refusal();
     request.root = cli_absolute_path(arguments.positional[0]);
     naula_status status = request.root == NULL ? NAULA_OUT_OF_MEMORY : refuse_existing_root(request.root, &refusal);
+    if (status == NAULA_OK && cli_exists(request.root)) {
+        status = naula_root_quiet_read(request.root, &request.root_file.quiet, &request.root_file.quiet_count, &refusal);
+    }
     cli_context context;
     memset(&context, 0, sizeof context);
     if (status == NAULA_OK) {

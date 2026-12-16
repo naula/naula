@@ -26,6 +26,7 @@ if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
 endif()
 
 foreach(name IN ITEMS clone_by_id_reaches_the_true_tip fetch_relinks_after_a_rename
+        a_quiet_list_alone_is_no_root_to_the_helper
         push_of_a_feature_branch_never_reconciles push_refuses_a_rebase_across_the_root
         helper_push_succeeds_once_one_admitted_home_has_it helper_never_commits
         the_helper_writes_nothing_when_the_gate_cannot_judge

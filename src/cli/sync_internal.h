@@ -207,8 +207,14 @@ naula_status sync_clear_left_org_folders(const sync_request *request, const naul
 /** The root a command acts on: `--root`, or the nearest folder above the working one holding `.naula.json`. */
 naula_status sync_find_root(const cli_arguments *arguments, char **root, naula_refusal *refusal);
 
-/** The nearest folder at or above the absolute `start` holding `.naula.json`; NAULA_NOT_FOUND when there is none. */
+/** Whether `folder` holds a `.naula.json`, not counting one that lists `quiet` folders and names no top org. */
+naula_status sync_holds_root(const char *folder, int *found);
+
+/** The nearest folder at or above the absolute `start` that is a root; NAULA_NOT_FOUND when there is none. */
 naula_status sync_find_root_above(const char *start, char **root);
+
+/** The nearest folder at or above the absolute `start` holding any `.naula.json`; NAULA_NOT_FOUND when there is none. */
+naula_status sync_find_root_file_above(const char *start, char **root);
 
 void sync_request_release(sync_request *request);
 

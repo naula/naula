@@ -164,6 +164,7 @@ void naula_layout_links_release(naula_layout_links *links);
 /**
  * `<root>/.naula.json`: the top org, the orgs added and dropped against its `org.hold`, and `extra`, the single repos
  * kept from accounts no held org owns, `extra_orgs[i]` naming the org `extra[i]` is kept in, NULL for the top org.
+ * `quiet` lists folders relative to the root that `naula status` folds away.
  * First shape ends at `extra_count`.
  */
 typedef struct naula_root_file {
@@ -176,6 +177,8 @@ typedef struct naula_root_file {
     naula_reference *extra;
     size_t extra_count;
     char **extra_orgs;
+    char **quiet;
+    size_t quiet_count;
 } naula_root_file;
 
 /**
@@ -189,7 +192,8 @@ naula_status naula_root_hold(const char *root, naula_refusal *refusal);
 void naula_root_unhold(void);
 
 /**
- * NAULA_NOT_FOUND when the root has no `.naula.json`. The caller sets `size`, and a struct smaller than its first
+ * NAULA_NOT_FOUND when the root has no `.naula.json`, and the refusal `no-top-org` when the file holds `quiet` and no
+ * `top`, as a folder `naula init` has not made a root yet may. The caller sets `size`, and a struct smaller than its first
  * shape is refused. Release with naula_root_file_release.
  */
 naula_status naula_root_file_read(const char *root, naula_root_file *file, naula_refusal *refusal);
@@ -199,6 +203,10 @@ naula_status naula_root_file_read(const char *root, naula_root_file *file, naula
  */
 naula_status naula_root_file_write(const char *root, const naula_root_file *file, naula_refusal *refusal);
 void naula_root_file_release(naula_root_file *file);
+
+/** The file's `quiet` list alone, whether or not it names a top org; an empty one when there is no file. */
+naula_status naula_root_quiet_read(const char *root, char ***quiet, size_t *count, naula_refusal *refusal);
+void naula_root_quiet_release(char **quiet, size_t count);
 
 #ifdef __cplusplus
 }

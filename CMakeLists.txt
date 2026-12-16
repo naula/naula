@@ -74,17 +74,22 @@ set(NAULA_CLI_SOURCES src/cli/cli_common.c src/cli/cli_platform.c src/cli/cli_co
     src/cli/command_sync.c src/cli/command_clone.c src/cli/sync_gather.c src/cli/sync_run.c src/cli/sync_push.c src/cli/sync_org_move.c
     src/cli/sync_org_folder.c
     src/cli/cli_repo.c src/cli/command_new.c src/cli/command_adopt.c src/cli/command_add.c src/cli/command_retire.c
-    src/cli/command_repos.c src/cli/command_org.c src/cli/sync_gate.c src/cli/command_stamp.c)
+    src/cli/command_repos.c src/cli/command_org.c src/cli/sync_gate.c src/cli/command_stamp.c
+    src/cli/parallel.c src/cli/commit_index.c src/cli/status_git.c src/cli/status_find.c
+    src/cli/status_read.c src/cli/status_scan.c src/cli/status_judge.c src/cli/status_print.c
+    src/cli/command_status.c)
 list(TRANSFORM NAULA_CLI_SOURCES PREPEND ${CMAKE_CURRENT_SOURCE_DIR}/)
 set(NAULA_HELPER_SOURCES src/helper/git_remote_naula.c src/helper/helper_protocol.c src/helper/helper_resolve.c
     src/helper/helper_transfer.c src/helper/helper_push.c src/helper/helper_after.c src/helper/helper_refs.c
     src/helper/helper_homes.c)
 list(TRANSFORM NAULA_HELPER_SOURCES PREPEND ${CMAKE_CURRENT_SOURCE_DIR}/)
 
+find_package(Threads REQUIRED)
+
 # The commands, shared by the naula program and git-remote-naula; each program links exactly one allocator itself.
 function(naula_command_library name)
     target_include_directories(${name} PUBLIC ${PROJECT_SOURCE_DIR}/src ${PROJECT_SOURCE_DIR}/src/cli)
-    target_link_libraries(${name} PUBLIC naula_git naula)
+    target_link_libraries(${name} PUBLIC naula_git naula Threads::Threads)
     set_target_properties(${name} PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
     naula_strict_warnings(${name})
 endfunction()

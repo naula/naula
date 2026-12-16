@@ -603,6 +603,49 @@ typedef struct proxy_entry {
     const char *path;
 } proxy_entry;
 
+/** Writes the file at `path` into `repository` as an object of `type`, however malformed. */
+static void hash_into(const char *repository, const char *type, const char *path, char id[65]) {
+    const char *arguments[] = {"git", "hash-object", "-t", type, "-w", "--literally", path, NULL};
+    naula_run_result result;
+    id[0] = '\0';
+    if (run_in(repository, arguments, NULL, &result)) {
+        CHECK(result.exit_code == 0);
+        snprintf(id, 65, "%.40s", result.output);
+        naula_run_result_release(&result);
+    }
+}
+
+/** A tree of one entry, naming `id` whatever kind of object that is. */
+static void write_tree_naming(const char *path, const char *mode_and_name, const char *id) {
+    FILE *file = fopen(path, "wb");
+    CHECK(file != NULL);
+    if (file == NULL) {
+        return;
+    }
+    fputs(mode_and_name, file);
+    fputc('\0', file);
+    for (size_t byte = 0; byte < 20; byte++) {
+        unsigned value = 0;
+        sscanf(id + byte * 2, "%2x", &value);
+        fputc((int)value, file);
+    }
+    fclose(file);
+}
+
+static size_t count_git_starts(const char *trace) {
+    size_t count = 0;
+    char line[4096];
+    FILE *file = fopen(trace, "rb");
+    CHECK(file != NULL);
+    while (file != NULL && fgets(line, sizeof line, file) != NULL) {
+        count += strstr(line, "\"event\":\"start\"") != NULL;
+    }
+    if (file != NULL) {
+        fclose(file);
+    }
+    return count;
+}
+
 static void siblings_clones_nested_paths(void) {
     start_case();
     static const char *const names[] = {"typescript", "core", "standard", "conformance", "forebay-library", "library",
@@ -681,6 +724,53 @@ static void siblings_clones_nested_paths(void) {
     }
     expect_exit(naula("siblings", "--repo", proxy, NULL), 0, "a second run keeps them");
     expect_output("kept siblings/library/siblings/c", 1, "kept on a second run");
+}
+
+/**
+ * A copy holding, on a branch of its own, a tag named as repo.json whose message reads like git's answer for the true
+ * repo's file and states the copy as its home. Nothing a stranger writes may answer for a commit of the true repo.
+ */
+static void a_copy_never_rewrites_the_true_repos_file(void) {
+    start_case();
+    char file[TEXT_SIZE];
+    char forged[TEXT_SIZE];
+    char lib[1024];
+    char copy[1024];
+    char object[1024];
+    char root[65];
+    char head[65];
+    char blob[65];
+    char tag[65];
+    char id[80];
+    static char text[TEXT_SIZE * 2];
+    app_file(file, "lib", "alpha", NULL);
+    app_file(forged, "lib", "mallory", NULL);
+    const char *files[] = {"repo.json", file, NULL};
+    make_repo("lib", files);
+    serve(301, "alpha", "lib", "lib", NULL);
+    path_in(lib, "lib");
+    root_commit(lib, root);
+    revision(lib, "HEAD", head);
+    revision(lib, "HEAD:repo.json", blob);
+    bare_clone("lib", "copy.git");
+    path_in(copy, "copy.git");
+    path_in(object, "object");
+    snprintf(text, sizeof text, "object %s\ntype blob\ntag z\ntagger A <a@b> 1700000000 +0000\n\n%s blob %zu\n%s\n", blob, blob,
+             strlen(forged), forged);
+    write_text(object, text);
+    hash_into(copy, "tag", object, tag);
+    write_tree_naming(object, "100644 repo.json", tag);
+    hash_into(copy, "tree", object, tag);
+    snprintf(text, sizeof text, "tree %s\nparent %s\nauthor A <a@b> 2000000000 +0000\ncommitter A <a@b> 2000000000 +0000\n\nx\n",
+             tag, head);
+    write_text(object, text);
+    hash_into(copy, "commit", object, tag);
+    git(copy, "update-ref", "refs/heads/x", tag, NULL);
+    serve(302, "mallory", "lib", "copy.git", NULL);
+    snprintf(id, sizeof id, "git:%s", root);
+    naula("resolve", id, "--at", "forge:302", NULL);
+    expect_output("home forge:301", 1, "the true home is found from the copy");
+    expect_output("verdict forge:302 copy-of", 1, "the copy is named as one");
 }
 
 static void siblings_refuses_a_copy(void) {
@@ -796,6 +886,26 @@ static void hold_adds_an_org_and_lays_it_out(void) {
     expect_path(root, "beta/app", 1, "beta's app link");
     expect_path(root, "beta/docs", 1, "beta's docs link");
     expect_path(root, "beta/CLAUDE.md", 0, "beta's rules import");
+}
+
+static void init_keeps_the_quiet_list_of_a_root_not_yet_made(void) {
+    start_case();
+    char roots[3][65];
+    char root[1024];
+    char file[1100];
+    char text[TEXT_SIZE];
+    make_orgs(roots[0], roots[1], roots[2]);
+    path_in(root, "root");
+    snprintf(file, sizeof file, "%s/.naula.json", root);
+    write_text(file, "{\"quiet\":[\"old\"]}");
+    expect_exit(naula("sync", "--root", root, NULL), 1, "a sync where only quiet is named");
+    expect_output("naula init", 1, "the refusal names naula init");
+    expect_exit(naula("init", root, "forge:101", NULL), 0, "init over a quiet list alone");
+    read_text(file, text, sizeof text);
+    expect_text(text, "\"top\"", 1, "the root file names its top org");
+    expect_text(text, "\"old\"", 1, "the root file keeps its quiet folders");
+    expect_exit(naula("init", root, "forge:101", NULL), 1, "init over a root");
+    expect_output("root-exists", 1, "a root is not made twice");
 }
 
 static void release_removes_an_orgs_links_but_never_a_dirty_clone(void) {
@@ -924,6 +1034,33 @@ static void make_app_with_lib_holding(unsigned number, const char *dependency_ex
 
 static void make_app_with_lib(unsigned number, const char *dependency_extra, char *app) {
     make_app_with_lib_holding(number, dependency_extra, 0, app);
+}
+
+/**
+ * A git started for each commit made a first check take half an hour over a few thousand of them. Custody walks them all
+ * where the dependency's file states no home.
+ */
+static void a_first_check_never_starts_git_for_each_commit(void) {
+    start_case();
+    char app[1024];
+    char lib[1024];
+    char trace[1024];
+    char variable[1100];
+    make_app_with_lib(1, "", app);
+    path_in(lib, "lib");
+    commit_file("lib", "repo.json", "{\"format\":3,\"name\":\"lib\",\"importName\":\"lib\"}\n");
+    for (unsigned index = 0; index < 150; index++) {
+        git(lib, "commit", "--quiet", "--allow-empty", "-m", "another commit", NULL);
+    }
+    path_in(trace, "trace.json");
+    snprintf(variable, sizeof variable, "GIT_TRACE2_EVENT=%s", trace);
+    here.environment[0] = variable;
+    naula("check", "--repo", app, NULL);
+    size_t started = count_git_starts(trace);
+    if (started == 0 || started > 60) {
+        fprintf(stderr, "a first check over 152 commits started git %zu times\n", started);
+        check_failures++;
+    }
 }
 
 static void siblings_refuses_a_link_in_its_own_siblings_folder(void) {
@@ -9395,9 +9532,12 @@ static const test_entry tests[] = {
     {"the_clone_decides_the_working_branch_without_a_place",
      the_clone_decides_the_working_branch_without_a_place},
     {"siblings_clones_nested_paths", siblings_clones_nested_paths},
+    {"a_first_check_never_starts_git_for_each_commit", a_first_check_never_starts_git_for_each_commit},
     {"siblings_refuses_a_copy", siblings_refuses_a_copy},
+    {"a_copy_never_rewrites_the_true_repos_file", a_copy_never_rewrites_the_true_repos_file},
     {"sync_is_a_no_op_on_a_laid_out_root", sync_is_a_no_op_on_a_laid_out_root},
     {"hold_adds_an_org_and_lays_it_out", hold_adds_an_org_and_lays_it_out},
+    {"init_keeps_the_quiet_list_of_a_root_not_yet_made", init_keeps_the_quiet_list_of_a_root_not_yet_made},
     {"release_removes_an_orgs_links_but_never_a_dirty_clone", release_removes_an_orgs_links_but_never_a_dirty_clone},
     {"clone_names_the_folder_by_twelve_hex", clone_names_the_folder_by_twelve_hex},
     {"siblings_refuses_a_link_in_its_own_siblings_folder", siblings_refuses_a_link_in_its_own_siblings_folder},

@@ -221,6 +221,20 @@ static void fetch_relinks_after_a_rename(void) {
                          "the fetch reached the home");
 }
 
+static void a_quiet_list_alone_is_no_root_to_the_helper(void) {
+    start_case();
+    char root[1024];
+    char checkout[1200];
+    char hex[65];
+    char file[1100];
+    make_app_root(NULL, 0, root, checkout, hex);
+    snprintf(file, sizeof file, "%s/.naula.json", root);
+    write_text(file, "{\"quiet\":[\"old\"]}");
+    commit_file("app", "news.txt", "new upstream");
+    expect_git(git_through_helper(checkout, "fetch", "--quiet", "origin", NULL), 1, "a fetch below a quiet list");
+    expect_text(here.last.error, "warning", 0, "a fetch below a quiet list");
+}
+
 static void push_of_a_feature_branch_never_reconciles(void) {
     start_case();
     char root[1024];
@@ -1158,6 +1172,7 @@ typedef struct test_entry {
 static const test_entry tests[] = {
     {"clone_by_id_reaches_the_true_tip", clone_by_id_reaches_the_true_tip},
     {"fetch_relinks_after_a_rename", fetch_relinks_after_a_rename},
+    {"a_quiet_list_alone_is_no_root_to_the_helper", a_quiet_list_alone_is_no_root_to_the_helper},
     {"push_of_a_feature_branch_never_reconciles", push_of_a_feature_branch_never_reconciles},
     {"push_refuses_a_rebase_across_the_root", push_refuses_a_rebase_across_the_root},
     {"helper_push_succeeds_once_one_admitted_home_has_it", helper_push_succeeds_once_one_admitted_home_has_it},

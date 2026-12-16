@@ -40,8 +40,8 @@ set(NAULA_CLI_ENVIRONMENT "NAULA_SECRETS=${CMAKE_CURRENT_BINARY_DIR}/secrets;HOM
 
 foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_and_prints_the_line
         check_warns_on_a_url_dependency check_refuses_an_owner_repo_literal_outside_exempt_places
-        siblings_clones_nested_paths siblings_refuses_a_copy sync_is_a_no_op_on_a_laid_out_root
-        hold_adds_an_org_and_lays_it_out release_removes_an_orgs_links_but_never_a_dirty_clone
+        siblings_clones_nested_paths a_first_check_never_starts_git_for_each_commit siblings_refuses_a_copy a_copy_never_rewrites_the_true_repos_file sync_is_a_no_op_on_a_laid_out_root
+        hold_adds_an_org_and_lays_it_out init_keeps_the_quiet_list_of_a_root_not_yet_made release_removes_an_orgs_links_but_never_a_dirty_clone
         clone_names_the_folder_by_twelve_hex siblings_refuses_a_link_in_its_own_siblings_folder
         siblings_refuses_a_link_a_dependency_tracks siblings_compares_paths_ignoring_case
         siblings_checks_every_commit_on_its_own_home_before_cloning siblings_stops_a_fetch_past_its_byte_limit
@@ -317,6 +317,52 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
     set_tests_properties(cli/${name} PROPERTIES TIMEOUT 300 ENVIRONMENT "${NAULA_CLI_ENVIRONMENT}")
 endforeach()
 
+# naula status, by its functions and as the program, in case folders of its own.
+set(NAULA_STATUS_SCRATCH "${CMAKE_CURRENT_BINARY_DIR}/status")
+file(MAKE_DIRECTORY "${NAULA_STATUS_SCRATCH}")
+add_executable(status_command_test status_command_test.c cli_fixture.c)
+add_dependencies(status_command_test naula_cli_test)
+target_include_directories(status_command_test PRIVATE ${PROJECT_SOURCE_DIR}/test)
+target_link_libraries(status_command_test PRIVATE naula_cli_testing naula_allocator)
+target_compile_definitions(status_command_test PRIVATE NAULA_PROGRAM="$<TARGET_FILE:naula_cli_test>"
+    NAULA_TEST_SCRATCH="${NAULA_STATUS_SCRATCH}" NAULA_CMAKE="${CMAKE_COMMAND}")
+naula_strict_warnings(status_command_test)
+if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
+    target_compile_options(status_command_test PRIVATE -Wno-format-truncation -Wno-restrict)
+endif()
+
+# The commit index against plain git, in a case folder of its own.
+set(NAULA_INDEX_SCRATCH "${CMAKE_CURRENT_BINARY_DIR}/index")
+file(MAKE_DIRECTORY "${NAULA_INDEX_SCRATCH}")
+add_executable(commit_index_test commit_index_test.c cli_fixture.c)
+add_dependencies(commit_index_test naula_cli_test)
+target_include_directories(commit_index_test PRIVATE ${PROJECT_SOURCE_DIR}/test)
+target_link_libraries(commit_index_test PRIVATE naula_cli_testing naula_allocator)
+target_compile_definitions(commit_index_test PRIVATE NAULA_PROGRAM="$<TARGET_FILE:naula_cli_test>"
+    NAULA_TEST_SCRATCH="${NAULA_INDEX_SCRATCH}" NAULA_CMAKE="${CMAKE_COMMAND}")
+naula_strict_warnings(commit_index_test)
+if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
+    target_compile_options(commit_index_test PRIVATE -Wno-format-truncation -Wno-restrict)
+endif()
+add_test(NAME commit_index_test COMMAND commit_index_test)
+set_tests_properties(commit_index_test PROPERTIES TIMEOUT 300 ENVIRONMENT "${NAULA_CLI_ENVIRONMENT}")
+
+add_executable(status_judge_test status_judge_test.c)
+target_include_directories(status_judge_test PRIVATE ${PROJECT_SOURCE_DIR}/test)
+target_link_libraries(status_judge_test PRIVATE naula_cli_testing naula_allocator)
+naula_strict_warnings(status_judge_test)
+add_test(NAME status_judge_test COMMAND status_judge_test)
+set_tests_properties(status_judge_test PROPERTIES TIMEOUT 60)
+
+# Every case of the driver, read from its own table so none is left out.
+file(STRINGS status_command_test.c status_cases REGEX "^    CASE\\(")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS status_command_test.c)
+foreach(line IN LISTS status_cases)
+    string(REGEX REPLACE "^    CASE\\((.*)\\).*$" "\\1" name "${line}")
+    add_test(NAME status/${name} COMMAND status_command_test ${name})
+    set_tests_properties(status/${name} PROPERTIES TIMEOUT 300 ENVIRONMENT "${NAULA_CLI_ENVIRONMENT}")
+endforeach()
+
 add_executable(fake_old_git fake_old_git.c)
 set_target_properties(fake_old_git PROPERTIES OUTPUT_NAME git RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/old-git)
 naula_strict_warnings(fake_old_git)
@@ -338,6 +384,7 @@ naula_expect_exit(check_takes_no_at 2 ARGUMENTS check --at forge:1 --repo ${CMAK
     HAS "--at")
 naula_expect_exit(an_old_git_is_refused_with_the_fix 1 ARGUMENTS check --repo ${CMAKE_CURRENT_BINARY_DIR}
     SEARCH_PATH $<TARGET_FILE_DIR:fake_old_git> HAS "git-too-old" HAS_ALSO "fix: install git 2.24 or newer")
+naula_expect_exit(status_takes_no_fetch_yet 2 ARGUMENTS status --fetch HAS "does not take --fetch")
 naula_expect_exit(no_command_is_a_usage_error 2)
 naula_expect_exit(an_unknown_command_is_a_usage_error 2 ARGUMENTS rename HAS "is not a naula command")
 naula_expect_exit(an_unknown_option_is_a_usage_error 2 ARGUMENTS check --no-such-option)

@@ -118,7 +118,8 @@ A C library and command line that lays out, identifies and renames git repos fro
   with (`org-commit-unsignable`, found by signing an object no ref names).
 - **The command line** (`naula`, `src/cli`): `init`, `hold`, `release`, `sync` and `clone` lay a root out from the
   orgs it holds; `resolve` prints the homes that speak for an id; `repos` lists an org's repos; `stamp` prints what a
-  release is published under; `check` is the gate a repo passes before a push;
+  release is published under; `status` shows every checkout beneath a root with work only on this disk or out of date,
+  whether or not naula laid it out, asking no host and writing nothing (its JSON codes are `status_code_text`'s); `check` is the gate a repo passes before a push;
   `siblings` checks every dependency out at its commit; `new`, `adopt`, `add` and `retire` are the writing half,
   below. It reads history with the `git` it runs under (2.24 or newer,
   refused below with the fix), fetching each home's history once a run into `<cache>/history`, and takes a host's token
