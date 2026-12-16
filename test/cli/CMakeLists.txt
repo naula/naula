@@ -50,7 +50,13 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         a_copied_entry_deeper_down_is_named_whole
         update_moves_every_dependency_to_the_tip_of_its_branch update_never_moves_a_pin_back_or_aside
         update_leaves_a_pin_its_task_holds update_moves_a_repo_not_on_naula_only_when_named
-        update_turns_copied_entries_into_nested update_names_every_home_in_at sync_is_a_no_op_on_a_laid_out_root
+        update_turns_copied_entries_into_nested update_names_every_home_in_at
+        update_folds_no_copy_that_says_more_than_its_place
+        update_keeps_a_home_that_is_only_down
+        update_leaves_a_pin_whose_new_commit_drops_a_nested_name
+        update_goes_on_past_a_home_that_is_down
+        update_keeps_the_folder_of_a_dependency_that_changed_its_name
+        update_says_why_a_copy_stays sync_is_a_no_op_on_a_laid_out_root
         hold_adds_an_org_and_lays_it_out init_keeps_the_quiet_list_of_a_root_not_yet_made release_removes_an_orgs_links_but_never_a_dirty_clone
         clone_names_the_folder_by_twelve_hex siblings_refuses_a_link_in_its_own_siblings_folder
         siblings_refuses_a_link_a_dependency_tracks siblings_compares_paths_ignoring_case

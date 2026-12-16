@@ -244,6 +244,9 @@ naula_status cli_reference_from_arguments(cli_context *context, const char *text
                                           size_t at_count, naula_reference *reference, naula_refusal *refusal);
 void cli_reference_release(naula_reference *reference);
 
+/** Whether `at` names `home`, however either writes it. */
+int cli_reference_names(const naula_reference *reference, const naula_place *home);
+
 /** The id of the repo at a provider place: its history's first-parent root, or the fork id its repo.json states. */
 naula_status cli_derive_id(cli_context *context, const naula_place *place, char **id_text, naula_refusal *refusal);
 naula_status cli_reference_copy(const naula_reference *from, naula_reference *to);

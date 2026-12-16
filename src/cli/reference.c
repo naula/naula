@@ -174,3 +174,15 @@ naula_status cli_reference_from_arguments(cli_context *context, const char *text
     }
     return status;
 }
+
+int cli_reference_names(const naula_reference *reference, const naula_place *home) {
+    char *wanted = naula_place_text(home);
+    int is_there = 0;
+    for (size_t index = 0; wanted != NULL && !is_there && index < reference->at_count; index++) {
+        char *each = naula_place_text(&reference->at[index]);
+        is_there = each != NULL && strcmp(each, wanted) == 0;
+        naula_memory_release(each);
+    }
+    naula_memory_release(wanted);
+    return is_there;
+}
