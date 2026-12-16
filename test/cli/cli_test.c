@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "check.h"
 #include "cli_fixture.h"
@@ -6147,7 +6148,7 @@ static void sync_never_gives_a_hand_made_clone_of_an_archived_repo_to_a_live_for
     expect_archived_checkout_kept("alpha", "git@forge.example:alpha/tool.git");
 }
 
-typedef enum unpushed_work { WORK_NONE, WORK_STASHED, WORK_DETACHED, WORK_TAGGED, WORK_IGNORED } unpushed_work;
+typedef enum unpushed_work { WORK_NONE, WORK_STASHED, WORK_DETACHED, WORK_TAGGED, WORK_IGNORED, WORK_LOOPED } unpushed_work;
 
 /** Leaves in the checkout at `path` work that no branch holds and `git status` alone does not show. */
 static void leave_work(const char *path, unpushed_work work) {
@@ -6169,6 +6170,13 @@ static void leave_work(const char *path, unpushed_work work) {
         write_text(file, "secrets.env\n");
         snprintf(file, sizeof file, "%s/secrets.env", path);
         write_text(file, "a key only this folder holds\n");
+    } else if (work == WORK_LOOPED) {
+        char siblings[1300];
+        snprintf(siblings, sizeof siblings, "%s/siblings", path);
+        make_folder(siblings);
+        make_link(siblings, "first", path);
+        make_link(siblings, "second", path);
+        make_link(siblings, "third", path);
     }
 }
 
@@ -6211,6 +6219,13 @@ static void sync_keeps_an_archived_checkout_holding_a_commit_only_a_tag_names(vo
 
 static void sync_keeps_an_archived_checkout_holding_an_ignored_file(void) {
     expect_archived_checkout(WORK_IGNORED, 1);
+}
+
+/** Siblings linked back to their own checkout double every walk that follows a link, so one never ends. */
+static void sync_never_walks_through_a_checkouts_links_to_itself(void) {
+    time_t started = time(NULL);
+    expect_archived_checkout(WORK_LOOPED, 1);
+    CHECK(difftime(time(NULL), started) < 300);
 }
 
 /** alpha's tool moves to another repo number of alpha: the old one is archived, and the clean checkout moves with it. */
@@ -9510,6 +9525,7 @@ static const test_entry tests[] = {
      sync_keeps_an_archived_checkout_holding_a_commit_only_a_tag_names},
     {"sync_keeps_an_archived_checkout_holding_an_ignored_file",
      sync_keeps_an_archived_checkout_holding_an_ignored_file},
+    {"sync_never_walks_through_a_checkouts_links_to_itself", sync_never_walks_through_a_checkouts_links_to_itself},
     {"sync_never_gives_a_hand_made_clone_of_an_archived_repo_to_a_live_fork",
      sync_never_gives_a_hand_made_clone_of_an_archived_repo_to_a_live_fork},
     {"sync_gives_a_clean_checkout_of_an_archived_repo_to_the_repo_it_moved_to",

@@ -980,10 +980,37 @@ naula_status sync_gather_extra(cli_context *context, sync_model *model, const na
     return status;
 }
 
+#define CLEAN_CHECK_LIMIT_MILLISECONDS (60u * 1000u)
+
+/** Whether git answers `arguments` in the checkout at `path` with exactly `wanted`; not, when it fails or takes long. */
+static int git_answers(const char *path, const char *const *arguments, const char *wanted) {
+    naula_run_limits limits = {sizeof limits, CLEAN_CHECK_LIMIT_MILLISECONDS, NULL, NULL};
+    naula_run_result result;
+    if (naula_git_run_limited(path, arguments, NULL, 0, &limits, &result, NULL) != NAULA_OK) {
+        return 0;
+    }
+    size_t length = strlen(wanted);
+    int same = result.exit_code == 0 && result.output_length >= length &&
+               (length == 0 || strncmp(result.output, wanted, length) == 0) &&
+               (result.output_length == length || (length > 0 && (result.output[length] == '\n' || result.output[length] == '\r')));
+    naula_run_result_release(&result);
+    return same;
+}
+
 /**
- * Adds the checkout at `path`. It is clean and pushed, which lets sync remove an archived repo's, only when the folder
- * holds nothing a clone would not bring back: no ignored file, stash, detached commit or tag of its own either.
+ * Whether the folder at `path` holds nothing a clone would not bring back, which lets sync remove an archived repo's: no
+ * change, untracked or ignored file, and no commit only a branch, stash, tag or detached HEAD of its own holds.
+ *
+ * @implNote Never `git status --ignored`: it walks into untracked and ignored folders through every link, so a folder
+ * linking back to its own checkout keeps it running for hours.
  */
+static int is_clean_and_pushed(const char *path) {
+    const char *changes[] = {"status", "--porcelain", "--untracked-files=normal", NULL};
+    const char *ignored[] = {"ls-files", "--others", "--ignored", "--exclude-standard", "--directory", NULL};
+    const char *unpushed[] = {"rev-list", "--count", "--all", "--not", "--remotes", NULL};
+    return git_answers(path, changes, "") && git_answers(path, ignored, "") && git_answers(path, unpushed, "0");
+}
+
 static naula_status add_checkout(sync_model *model, const char *path) {
     naula_refusal refusal = cli_fresh_refusal();
     sync_checkout found;
@@ -1009,20 +1036,7 @@ static naula_status add_checkout(sync_model *model, const char *path) {
     if (status != NAULA_OK) {
         return status == NAULA_OUT_OF_MEMORY ? status : NAULA_OK;
     }
-    const char *changes[] = {"status", "--porcelain", "--ignored", NULL};
-    const char *unpushed[] = {"rev-list", "--count", "--all", "--not", "--remotes", NULL};
-    naula_run_result result;
-    int clean = 0;
-    if (cli_git(path, changes, &result, &refusal) == NAULA_OK) {
-        clean = result.output_length == 0;
-        naula_run_result_release(&result);
-    }
-    if (clean && cli_git(path, unpushed, &result, &refusal) == NAULA_OK) {
-        clean = strncmp(result.output, "0", 1) == 0 && (result.output[1] == '\n' || result.output[1] == '\r' ||
-                                                         result.output[1] == '\0');
-        naula_run_result_release(&result);
-    }
-    found.clean_and_pushed = clean;
+    found.clean_and_pushed = is_clean_and_pushed(path);
     found.path = copy_text(path);
     if (found.path == NULL || model->checkout_count == model->checkout_capacity) {
         size_t capacity = model->checkout_capacity == 0 ? 16 : model->checkout_capacity * 2;
