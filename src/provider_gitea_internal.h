@@ -45,6 +45,12 @@ naula_status naula_gitea_settle_read(const gitea_target *at, const naula_reposit
 /** Refuses a host older than Gitea 1.20, `unsupported_operation`. */
 naula_status naula_gitea_require_version(const gitea_target *at, naula_refusal *refusal);
 
+extern const missing_answer naula_gitea_missing_commit_or_ref;
+
+/** Reads the commit `ref` names by the repository's names; the caller settles the status with naula_gitea_settle_read. */
+naula_status naula_gitea_read_commit(const gitea_target *at, const char *prefix, const char *ref, naula_commit *out,
+                                     naula_refusal *refusal);
+
 naula_status naula_gitea_create(void *context, const char *host, const char *account, const char *name,
                                 const naula_metadata *metadata, const char *token, uint64_t *number,
                                 naula_refusal *refusal);
@@ -66,5 +72,10 @@ naula_status naula_gitea_create_account(void *context, const char *host, const c
                                         naula_refusal *refusal);
 naula_status naula_gitea_rename_account(void *context, const char *host, const char *account, const char *name,
                                         const char *token, naula_refusal *refusal);
+
+naula_status naula_gitea_read_checks(void *context, const char *host, uint64_t number, const char *commit,
+                                     const char *token, naula_check **out, size_t *count, naula_refusal *refusal);
+naula_status naula_gitea_rerun(void *context, const char *host, uint64_t number, uint64_t check, const char *token,
+                               naula_refusal *refusal);
 
 #endif

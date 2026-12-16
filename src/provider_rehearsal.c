@@ -433,6 +433,38 @@ static naula_status rehearse_rename_account(void *context, const char *host, con
     return keep_account(context, host, account, name);
 }
 
+/** Always the host's own answer: no rehearsed write changes what ran on a commit. */
+static naula_status rehearse_read_checks(void *context, const char *host, uint64_t number, const char *commit,
+                                         const char *token, naula_check **out, size_t *count, naula_refusal *refusal) {
+    rehearsal *subject = context;
+    const rehearsed_repo *repo = find_number(subject, host, number);
+    if (repo != NULL && repo->created) {
+        *out = NULL;
+        *count = 0;
+        return refuse_made(refusal);
+    }
+    return subject->real.read_checks(subject->real.context, host, number, commit, token, out, count, refusal);
+}
+
+/** Refuses where the host offers no rerun, since a dry run must not say a check was started that nothing can start. */
+static naula_status rehearse_rerun(void *context, const char *host, uint64_t number, uint64_t check, const char *token,
+                                   naula_refusal *refusal) {
+    (void)host;
+    (void)number;
+    (void)check;
+    (void)token;
+    rehearsal *subject = context;
+    uint32_t supported = 0;
+    int anonymous = 0;
+    naula_status status = subject->real.describe(subject->real.context, &supported, &anonymous);
+    if (status == NAULA_OK && !(supported & NAULA_OP_RERUN)) {
+        naula_refuse(refusal, "unsupported_operation", "run the workflow again on the host's website",
+                     "the %s provider cannot run a check again", subject->real.word);
+        return NAULA_REFUSED;
+    }
+    return status;
+}
+
 void naula_rehearsal_release(void *owned) {
     rehearsal *subject = owned;
     if (subject == NULL) {
@@ -487,6 +519,10 @@ naula_status naula_rehearsal_wrap(naula_provider *entry, void **owned) {
         entry->account_role = rehearse_account_role;
         entry->create_account = rehearse_create_account;
         entry->rename_account = rehearse_rename_account;
+    }
+    if (naula_provider_offers_checks(entry)) {
+        entry->read_checks = rehearse_read_checks;
+        entry->rerun = rehearse_rerun;
     }
     *owned = subject;
     return NAULA_OK;

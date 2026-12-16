@@ -214,6 +214,18 @@ static naula_status unused_write_metadata(void *context, const char *where, uint
     return refuse(refusal, "unused");
 }
 
+static naula_status unused_read_checks(void *context, const char *where, uint64_t number, const char *commit,
+                                       const char *token, naula_check **out, size_t *count, naula_refusal *refusal) {
+    (void)context, (void)where, (void)number, (void)commit, (void)token, (void)out, (void)count;
+    return refuse(refusal, "unused");
+}
+
+static naula_status unused_rerun(void *context, const char *where, uint64_t number, uint64_t check, const char *token,
+                                 naula_refusal *refusal) {
+    (void)context, (void)where, (void)number, (void)check, (void)token;
+    return refuse(refusal, "unused");
+}
+
 static naula_status forge_account_role(void *context, const char *where, const char *account, const char *token,
                                        uint32_t *role, naula_refusal *refusal) {
     (void)context;
@@ -267,7 +279,7 @@ static const naula_provider forge = {
     sizeof(naula_provider), "forge",          NULL,           forge_describe, forge_lookup,         forge_find,
     unused_read,            unused_contains,  unused_commit,  unused_list,    unused_index,         unused_create,
     unused_rename,          forge_transfer,   unused_archive, unused_read_metadata, unused_write_metadata,
-    forge_account_role,     forge_create_account, forge_rename_account,
+    forge_account_role,     forge_create_account, forge_rename_account, unused_read_checks, unused_rerun,
 };
 
 static const char *token_for(void *context, const char *provider, const char *where) {

@@ -18,11 +18,15 @@ A C library and command line that lays out, identifies and renames git repos fro
   GitHub's own host left out.
 - **Providers** (`naula/provider.h`): GitHub, Gitea and Forgejo are built in, and a plugin adds a word. Each reads a
   repository by its number, including `release_index`, the named asset of its latest or tagged release with the address
-  that release offers it at. What each host was measured to answer is in `docs/providers.md`.
+  that release offers it at. `read_checks` answers what CI says of a whole commit id: each workflow run at its latest
+  attempt on GitHub, each status context on Gitea and Forgejo, and what any other reporter said, told apart as running,
+  passed, failed, skipped and, on GitHub, unclaimed (no machine took the job). `rerun` starts a run's failed jobs again,
+  on GitHub alone. What each host was measured to answer is in `docs/providers.md`.
   A host's spent request budget is `rate_limited`, naming when it resets: naula asks its transport, `intisy/download`,
   for `X-RateLimit-Remaining`, `X-RateLimit-Reset` and `Retry-After` by name, so a 403 with no budget left is told from one
   refusing the token (`forbidden`). The command line remembers, for one run, every lookup, find, account role and file
-  read at a full commit id a host answered (a listing is asked again, so an org move's preflight sees the account fresh), forgets every answer at any write through a provider, and
+  read at a full commit id a host answered (a listing is asked again, so an org move's preflight sees the account
+  fresh, and so are a commit's checks), forgets every answer at any write through a provider, and
   asks a host that answered `rate_limited` nothing more in that run (a settled sync of a two-repo org asked 77
   questions before and 14 after). A declaring repo whose file could not be read is `home-unheard`, never `not-an-org`.
 - **The resolver** (`naula/resolve.h`, `naula/session.h`, `naula/history.h`): from a dependency's `{ id, at }` to the
