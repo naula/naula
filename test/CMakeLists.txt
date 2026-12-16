@@ -130,6 +130,8 @@ target_compile_definitions(layout_apply_test PRIVATE NAULA_TEST_HOOKS NAULA_TEST
 
 if(NAULA_COMMAND_LINE)
     add_subdirectory(cli)
+    naula_test(parallel_test)
+    target_link_libraries(parallel_test PRIVATE naula_cli_testing naula_allocator)
 endif()
 
 naula_test(custody_attack_test fake_forge.c fake_cache.c)
