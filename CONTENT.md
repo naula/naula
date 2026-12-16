@@ -21,6 +21,8 @@ A C library and command line that lays out, identifies and renames git repos fro
   that release offers it at. What each host was measured to answer is in `docs/providers.md`.
   `list_repos` with a credential for the listed account itself answers every repo it owns, the private ones of a personal
   account included, or refuses; with another's credential or none, what the host shows them.
+  So `check` run with a person's own token reads the private repos of his account too, and its findings can name them: in
+  a public CI log, run it with the job's token, which sees public ones only.
   A host's spent request budget is `rate_limited`, naming when it resets: naula asks its transport, `intisy/download`,
   for `X-RateLimit-Remaining`, `X-RateLimit-Reset` and `Retry-After` by name, so a 403 with no budget left is told from one
   refusing the token (`forbidden`). The command line remembers, for one run, every lookup, find, account role and file
@@ -73,17 +75,33 @@ A C library and command line that lays out, identifies and renames git repos fro
   in between records nothing; it holds that account for that sub-org alone, never for another org or sub-org naming it,
   and it is dropped once an applied state no longer places that sub-org there. The repos a toggle moved so stay held
   with no `memberOf` written by hand. Owning an account never holds it for a sub-org entry.
-- **Which accounts an org holds** (`naula/layout.h`, `src/cli/sync_owned.c`): of the accounts its file lists, the one
-  its declaring repo is an admitted home in at its true tip, and an extra one on either of two grounds: a repo homed
-  there names the org with `memberOf`, or the credential in use is an owner (`account_role`) of that account and of
-  the account of every admitted home of the declaring repo. The second is for an account whose repos are all archived,
-  since an archived repo can be given no `memberOf`. The file's word alone holds nothing (`account-not-owned`), so a
-  stranger's org listing an account of the person's captures none of it. Ownership is the weakest ground: an org whose
-  declaring repo is homed there, or that a `memberOf` there names, wins over it whether or not the root holds that
-  org, and two held orgs owning one account hold neither (`member-of-contested`). A provider without `account_role`,
-  or one that does not answer, confirms nothing. Ownership decides the layout (`init`, `hold`, `sync`, the helper) and
-  `repos`, never what `sync` may write to on a host, and never `check`, which asks for no role since a CI job's token
-  is no owner's.
+- **Which accounts an org holds** (`naula/layout.h`, `src/cli/owned_account.c`): of the accounts its file lists, the
+  one its declaring repo is an admitted home in at its true tip, and an extra one on either of two grounds: a repo
+  homed there names the org with `memberOf`, or the credential in use is an owner (`account_role`) of that account and
+  of the account of every home the declaring file states or custody admits. The second is for an account whose repos
+  are all archived, since an archived repo can be given no `memberOf`. The file's word alone holds nothing
+  (`account-not-owned`), so a stranger's org listing an account of the person's captures none of it. Ownership is the
+  weakest ground: an org whose declaring repo is homed there, or that an unarchived repo there names, wins over it
+  whether or not the root holds that org (a copy names none), and two held orgs owning one account hold neither
+  (`member-of-contested`). An account one of the org's own `suborgs` entries lists too is held for neither by
+  ownership, since the entry waits for its acceptance. A provider without `account_role`, or a credential that may not
+  say, confirms nothing. Ownership decides the layout (`init`, `hold`, `sync`, the helper) and `repos`, never `check`,
+  which asks for no role since a CI job's token is no owner's.
+- **An answer that did not come changes nothing laid out.** An owner the run needs and cannot hear, or a silent home
+  of the declaring repo, refuses the run `repos-unread` (`owner-unheard`, naming the account) before any link, clone
+  or file is touched. A listing made with a credential that does not say it sees every repo of its account (a
+  fine-grained GitHub token states no scopes) may hide repos: `sync`, `init` and `hold` say so once
+  (`listing-may-hide`), unlink nothing the plan no longer knows, call no checkout `orphaned-checkout`, hold no account
+  by ownership, and find no org move done from it.
+- **An account held by ownership is laid out and never written to**: `sync` names it once as `account-layout-only`,
+  with how many of its repos keep what their host shows, brings every other repo on, and exits 1. `--accept-home` with
+  that account lets it write there; a repo whose file states no homes needs them stated, or a `memberOf` in a repo
+  there.
+- **Who else this trusts** (a limit of the ownership ground): whoever can push to an org's declaring repo can list an
+  account of the person who owns that org. A root that applied the org before waits for his acceptance of the new
+  account, but a first `init` or `hold` trusts the tip it finds, and `repos` has no gate, so that account's repos, the
+  names of private ones included, can then be laid out or listed under that org. Hold only an org whose pushers he
+  trusts.
 - **Updating** (`update`): every dependency, or those named, moves to the true tip of its development branch, its `at` names
   every admitted home, and an entry copied from a dependency's own file becomes a name in that one's `nested`. It writes
   `repo.json` and commits nothing. Left as they are, each with its reason: one `pinned` by a task, one named by url, one whose
@@ -276,11 +294,12 @@ A C library and command line that lays out, identifies and renames git repos fro
   the anonymous listing shows it, and an account with no token is listed anonymously, which the output says, and holds
   no repo the host hides from strangers. An account counts only when the org holds it by the grounds above, seen from
   this org alone: that another org lists the account too is not read. Any other is named `account-not-owned` and its
-  repos are left out; where its owner, or what a repo there names, could not be read, the answer is incomplete. Each
-  listed repo's id is read from its history as `sync` reads it (the fork exception its `repo.json` states included),
-  and repos of one id are one entry: its id, its name (the file's, else the host's), `archived` when every home is,
-  `visible` when any home is, and each home. A repo whose history cannot be read is listed with no id and why; with
-  it, or an account that could not be listed, the answer says `"complete": false` and exits 1.
+  repos are left out; where its owner, or what a repo there names, could not be read, or the credential may hide repos
+  of an account (`listing-may-hide`), the answer is incomplete. Each listed repo's id is read from its history as
+  `sync` reads it (the fork exception its `repo.json` states included), and repos of one id are one entry: its id, its
+  name (the file's, else the host's), `archived` when every home is, `visible` when any home is, and each home. A repo
+  whose history cannot be read is listed with no id and why; with it, or an account that could not be listed, the
+  answer says `"complete": false` and exits 1.
 - **`stamp [<checkout>] [--json] [--offline]`** prints the coordinates a release of the checkout (the working folder
   when none is named) is published under, writing nothing but naula's cache, for a publish workflow to pass on: `id`
   (the id its `repo.json` states, else the first-parent root of HEAD, as `check` derives it), `name`, `importName`

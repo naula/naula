@@ -257,6 +257,16 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         a_repo_naming_another_org_wins_over_owning_its_account
         an_owner_the_host_does_not_name_confirms_nothing_and_is_no_complete_list
         two_held_orgs_listing_one_owned_account_hold_neither check_never_counts_an_owner_as_a_confirmation
+        an_unheard_owner_changes_nothing_laid_out
+        an_unheard_owner_gives_a_contested_account_to_no_org
+        a_stated_home_that_stays_silent_is_still_counted
+        a_listing_that_may_hide_repos_removes_nothing
+        repos_never_calls_a_listing_that_may_hide_repos_complete
+        owning_an_account_whose_listing_may_hide_repos_confirms_nothing
+        a_copy_in_an_owned_account_names_no_org
+        repos_finds_its_accounts_whatever_their_case
+        owning_an_account_a_suborg_entry_lists_holds_it_for_nobody
+        an_account_held_for_the_layout_alone_is_said_once
         repos_lists_a_private_repo_only_with_a_credential_and_marks_it_not_visible
         repos_finds_an_org_by_name_in_the_root
         init_records_the_laid_out_tip_as_applied_and_prints_it

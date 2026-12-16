@@ -637,7 +637,14 @@ static naula_status make_plan(const sync_request *request, sync_model *model, na
     memset(plan, 0, sizeof *plan);
     plan->size = sizeof *plan;
     naula_status status = sync_input(request, model, &input);
-    return status == NAULA_OK ? naula_layout_plan_make(&input, plan, refusal) : status;
+    if (status == NAULA_OK) {
+        status = naula_layout_plan_make(&input, plan, refusal);
+    }
+    while (status == NAULA_OK && sync_keep_hidden_links(request, model, plan) > 0) {
+        naula_layout_plan_release(plan);
+        status = naula_layout_plan_make(&input, plan, refusal);
+    }
+    return status;
 }
 
 /** A repo `naula clone` names is kept in the top org unless an account the root already holds has it. */

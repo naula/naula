@@ -113,7 +113,8 @@ static int same_word(const char *left, const char *right) {
 static int account_is_owned(void *opaque, const naula_home *account) {
     host_question *question = opaque;
     cli_ownership ownership = CLI_OWNERSHIP_NONE;
-    return cli_account_ownership(question->context, account, &ownership) == NAULA_OK &&
+    naula_refusal ignored = cli_fresh_refusal();
+    return cli_account_ownership(question->context, account, &ownership, &ignored) == NAULA_OK &&
            ownership == CLI_OWNERSHIP_HELD;
 }
 

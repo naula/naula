@@ -16,6 +16,7 @@
  */
 struct sync_held {
     naula_resolution resolutions[HELD_ORG_LIMIT];
+    const char *declaring_ids[HELD_ORG_LIMIT];
     size_t resolution_count;
     naula_home homes[HELD_ACCOUNT_LIMIT];
     size_t count;
@@ -274,7 +275,7 @@ static naula_resolution *hold(cli_context *context, sync_held *held, const naula
         naula_resolution_release(resolution);
         return NULL;
     }
-    held->resolution_count++;
+    held->declaring_ids[held->resolution_count++] = reference->id;
     return resolution;
 }
 
@@ -382,7 +383,7 @@ static size_t accounts_on_host(const naula_repo_file *file, const naula_home *he
     return count;
 }
 
-/** Whether `account` was listed with a credential and does not hold `number`; 0 for any listing that failed. */
+/** Whether `account` was listed with a credential that sees every repo and does not hold `number`; 0 otherwise. */
 static int confirms_gone(cli_context *context, const naula_provider *provider, const naula_place *place,
                          const naula_home *account) {
     const char *token = cli_credentials_token(context->credentials, place->provider, place->host);
@@ -395,6 +396,9 @@ static int confirms_gone(cli_context *context, const naula_provider *provider, c
         return 0;
     }
     int holds = 0;
+    if (cli_listing_may_hide(context, account, &holds) != NAULA_OK) {
+        holds = 1;
+    }
     for (size_t index = 0; index < count; index++) {
         holds |= listed[index].number == place->number;
     }
@@ -461,6 +465,73 @@ static int is_orphaned(cli_context *context, const char *path, const naula_home 
     return confirmed && !refuted;
 }
 
+/** The accounts laid out because their owner owns the org, where no run may write: each is refused once a run. */
+typedef struct layout_only_accounts {
+    char names[HELD_ACCOUNT_LIMIT][300];
+    size_t counts[HELD_ACCOUNT_LIMIT];
+    size_t count;
+} layout_only_accounts;
+
+/** Whether an org of the root holds `name` for the layout alone, through its owner. */
+static naula_status is_layout_only(cli_context *context, const sync_held *held, const sync_request *request,
+                                   const char *name, int *layout_only) {
+    *layout_only = 0;
+    for (size_t index = 0; index < held->resolution_count; index++) {
+        const naula_resolution *declaring = &held->resolutions[index];
+        const naula_org_declaration *org =
+            sync_gate_declaration(request->gate, held->declaring_ids[index], declaring->file.org);
+        for (size_t account = 0; org != NULL && account < org->account_count; account++) {
+            char *text = org->accounts[account].kind == NAULA_HOME_PROVIDER && org->accounts[account].account != NULL
+                             ? cli_account_text(&org->accounts[account])
+                             : NULL;
+            int named = text != NULL && same_text(text, name);
+            naula_memory_release(text);
+            if (!named) {
+                continue;
+            }
+            cli_ownership ownership = CLI_OWNERSHIP_NONE;
+            naula_refusal ignored = cli_fresh_refusal();
+            naula_status status =
+                cli_extra_account_ownership(context, org, account, declaring, &ownership, &ignored);
+            if (status != NAULA_OK) {
+                return status;
+            }
+            if (ownership == CLI_OWNERSHIP_HELD) {
+                *layout_only = 1;
+                return NAULA_OK;
+            }
+        }
+    }
+    return NAULA_OK;
+}
+
+/** Counts a repo refused for `name` there; 0 when the account is none of them, or no more can be kept. */
+static int count_layout_only(layout_only_accounts *accounts, const char *name) {
+    size_t index = 0;
+    while (index < accounts->count && !same_text(accounts->names[index], name)) {
+        index++;
+    }
+    if (index == HELD_ACCOUNT_LIMIT) {
+        return 0;
+    }
+    if (index == accounts->count) {
+        snprintf(accounts->names[accounts->count++], sizeof accounts->names[0], "%s", name);
+    }
+    accounts->counts[index]++;
+    return 1;
+}
+
+static void say_layout_only(const layout_only_accounts *accounts) {
+    for (size_t index = 0; index < accounts->count; index++) {
+        fprintf(stderr,
+                "naula: account-layout-only: %s: its owner owns the org that lists it, which lays its repos out and "
+                "lets no run write there, so %zu of them keep what their host shows\n"
+                "  fix: run again with --accept-home %s to write there; a repo whose repo.json states no homes needs "
+                "them stated too, or a repo there that names the org with memberOf\n",
+                accounts->names[index], accounts->counts[index], accounts->names[index]);
+    }
+}
+
 naula_status sync_push_half(cli_context *context, const sync_request *request, int *incomplete) {
     *incomplete = 0;
     sync_held *held = sync_held_gather(context, request);
@@ -472,6 +543,15 @@ naula_status sync_push_half(cli_context *context, const sync_request *request, i
     const char *top_name = held->resolution_count > 0 && held->resolutions[0].file.org != NULL
                                ? held->resolutions[0].file.org->name
                                : NULL;
+    layout_only_accounts *layout_only = naula_memory_allocate(sizeof *layout_only);
+    if (layout_only == NULL) {
+        sync_held_release(held);
+        context->gate = NULL;
+        context->org_change_pending = 0;
+        return NAULA_OUT_OF_MEMORY;
+    }
+    layout_only->count = 0;
+    memset(layout_only->counts, 0, sizeof layout_only->counts);
     sync_model model;
     memset(&model, 0, sizeof model);
     naula_status status = sync_scan_checkouts(&model, request->root);
@@ -496,12 +576,21 @@ naula_status sync_push_half(cli_context *context, const sync_request *request, i
                    path);
         } else if (reconciled != NAULA_OK && strcmp(refusal.code, "unadopted") != 0) {
             *incomplete = 1;
+            int one_of_them = 0;
+            if (report.unheld_account[0] != '\0') {
+                status = is_layout_only(context, held, request, report.unheld_account, &one_of_them);
+            }
+            if (one_of_them && count_layout_only(layout_only, report.unheld_account)) {
+                continue;
+            }
             fprintf(stderr, "naula: %s: %s: %s\n", path, refusal.code, refusal.detail);
             if (refusal.fix != NULL) {
                 fprintf(stderr, "  fix: %s\n", refusal.fix);
             }
         }
     }
+    say_layout_only(layout_only);
+    naula_memory_release(layout_only);
     sync_model_release(&model);
     sync_held_release(held);
     context->gate = NULL;

@@ -78,6 +78,8 @@ typedef struct naula_reconcile_options {
  * What a run did: `changed` counts the writes the hosts took, `failed` the writes a host refused, and `first_failure`
  * says why the first of them failed. The caller sets `size`. First shape ends at `first_failure`; `moves_waiting`,
  * appended, counts the org moves naula_reconcile_org left unfinished, so the change is not yet applied.
+ * `unheld_account`, appended, is the account, as `<provider>[@<host>]:<account>`, that refused the run because no org of
+ * the root holds it for writing (`home-unaccepted`, `homes-underivable`); empty otherwise.
  */
 typedef struct naula_reconcile_report {
     uint32_t size;
@@ -85,6 +87,7 @@ typedef struct naula_reconcile_report {
     size_t failed;
     naula_refusal first_failure;
     size_t moves_waiting;
+    char unheld_account[300];
 } naula_reconcile_report;
 
 /**

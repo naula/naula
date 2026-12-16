@@ -1185,6 +1185,14 @@ static naula_status resolve_true_tip(reconciler *subject, naula_refusal *refusal
     return status == NAULA_OK ? serve_from_the_true_tip(subject, refusal) : status;
 }
 
+/** Names the account whose want of a holding org refused the run, for a caller whose report has room for it. */
+static void report_unheld(reconciler *subject, const char *account) {
+    naula_reconcile_report *report = subject->report;
+    if (report->size >= offsetof(naula_reconcile_report, unheld_account) + sizeof report->unheld_account) {
+        snprintf(report->unheld_account, sizeof report->unheld_account, "%s", account);
+    }
+}
+
 /** The homes a true file that states none has in its org, from the account serving it (spec 8.2.1). */
 static naula_status derive_wanted_homes(reconciler *subject, naula_refusal *refusal) {
     const naula_reconcile_options *options = subject->options;
@@ -1199,6 +1207,10 @@ static naula_status derive_wanted_homes(reconciler *subject, naula_refusal *refu
     if (status == NAULA_OK) {
         subject->file.homes = homes;
         subject->file.home_count = count;
+    } else if (status == NAULA_REFUSED && refusal != NULL && strcmp(refusal->code, "homes-underivable") == 0) {
+        char text[300];
+        account_text(text, served.provider, served.host, served.account);
+        report_unheld(subject, text);
     }
     return status;
 }
@@ -1981,6 +1993,7 @@ static naula_status check_targets(reconciler *subject, naula_refusal *refusal) {
                               : home->writes.transfer ? "transfer the repo into"
                                                       : "write to the home in";
             account_text(text, target->provider, target->host, target->account);
+            report_unheld(subject, text);
             naula_refuse(refusal, "home-unaccepted",
                          "if that account is meant to hold the repo, run again with --accept-home <the home named>",
                          "the file asks to %s %s, an account no org of this root holds and no run accepted; nothing "

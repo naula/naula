@@ -222,6 +222,27 @@ static int source_is_gone(const naula_provider *provider, const naula_org_move *
            role == NAULA_ACCOUNT_ABSENT;
 }
 
+/** A move is never found done from a listing that may lack repos: the ones it hides would stay behind. */
+static naula_status refuse_hiding_source(cli_context *context, const naula_org_move *move, naula_refusal *refusal) {
+    naula_home source;
+    memset(&source, 0, sizeof source);
+    source.size = sizeof source;
+    source.kind = NAULA_HOME_PROVIDER;
+    source.provider = (char *)move->provider;
+    source.host = (char *)move->host;
+    source.account = (char *)move->from_account;
+    int may_hide = 0;
+    naula_status status = cli_listing_may_hide(context, &source, &may_hide);
+    if (status == NAULA_OK && may_hide) {
+        naula_refuse(refusal, "listing-may-hide", "run it with a credential that sees every repo of the account",
+                     "the credential in use does not say it sees every repo of %s, so the move to %s could leave some "
+                     "behind",
+                     move->from_account, move->to_account);
+        return NAULA_REFUSED;
+    }
+    return status;
+}
+
 /**
  * Every repo the move's source account lists. A source account that no longer exists lists none, and the move is then
  * found done by number; one the host does not answer for refuses `home-unheard`, so a move is never found done from a
@@ -239,8 +260,11 @@ static naula_status list_source(cli_context *context, const naula_org_move *move
     naula_refusal heard = cli_fresh_refusal();
     naula_status status =
         provider->list_repos(provider->context, move->host, move->from_account, token, listed, count, &heard);
-    if (status == NAULA_OK || status == NAULA_OUT_OF_MEMORY) {
+    if (status == NAULA_OUT_OF_MEMORY) {
         return status;
+    }
+    if (status == NAULA_OK) {
+        return refuse_hiding_source(context, move, refusal);
     }
     *listed = NULL;
     *count = 0;
