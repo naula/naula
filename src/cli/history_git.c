@@ -21,7 +21,8 @@ typedef enum object_format { FORMAT_SHA1 = 0, FORMAT_SHA256 = 1 } object_format;
 /**
  * One home's branches as fetched into a scratch repo, under `refs/naula/<space>/`. `commits` is the scratch repo of this
  * home alone that holds its commits and nothing else, NULL for a whole history in the scratch repo homes share. `index`
- * is made once a commit is asked for, and holds only what this home's own branches reach.
+ * is made once a commit is asked for, and holds only what this home's own branches reach, as of this run's fetch: what
+ * another run fetches into the scratch repo since takes nothing out of it.
  */
 typedef struct fetched_home {
     char *url;

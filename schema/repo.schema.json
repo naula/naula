@@ -63,6 +63,13 @@
           "at": { "$ref": "#/definitions/at" },
           "commit": { "$ref": "#/definitions/commit" },
           "path": { "$ref": "#/definitions/relativePath" },
+          "nested": {
+            "description": "The dependency's own dependencies this repo's build needs beside it, each by the folder its entry there is checked out in, at the commit written there.",
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": { "$ref": "#/definitions/relativePath" }
+          },
           "pinned": { "$ref": "#/definitions/taskId" }
         },
         "allOf": [{ "$ref": "#/definitions/idOrUrl" }]

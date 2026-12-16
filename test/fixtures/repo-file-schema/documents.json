@@ -4681,5 +4681,129 @@
         }
       ]
     }
+  },
+  {
+    "name": "a dependency with nested ones",
+    "accepted": true,
+    "document": {
+      "format": 3,
+      "name": "a",
+      "importName": "a",
+      "dependencies": [
+        {
+          "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
+          "at": [
+            "github:1"
+          ],
+          "commit": "32866ac44fbf250f2509e42687d61db489e9da8e",
+          "nested": [
+            "core",
+            "library/core"
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "a dependency with an empty list of nested ones",
+    "accepted": false,
+    "document": {
+      "format": 3,
+      "name": "a",
+      "importName": "a",
+      "dependencies": [
+        {
+          "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
+          "at": [
+            "github:1"
+          ],
+          "commit": "32866ac44fbf250f2509e42687d61db489e9da8e",
+          "nested": []
+        }
+      ]
+    }
+  },
+  {
+    "name": "a dependency with a nested one twice",
+    "accepted": false,
+    "document": {
+      "format": 3,
+      "name": "a",
+      "importName": "a",
+      "dependencies": [
+        {
+          "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
+          "at": [
+            "github:1"
+          ],
+          "commit": "32866ac44fbf250f2509e42687d61db489e9da8e",
+          "nested": [
+            "core",
+            "core"
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "a dependency with a nested one above it",
+    "accepted": false,
+    "document": {
+      "format": 3,
+      "name": "a",
+      "importName": "a",
+      "dependencies": [
+        {
+          "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
+          "at": [
+            "github:1"
+          ],
+          "commit": "32866ac44fbf250f2509e42687d61db489e9da8e",
+          "nested": [
+            "../core"
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "a dependency with a nested one that is no text",
+    "accepted": false,
+    "document": {
+      "format": 3,
+      "name": "a",
+      "importName": "a",
+      "dependencies": [
+        {
+          "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
+          "at": [
+            "github:1"
+          ],
+          "commit": "32866ac44fbf250f2509e42687d61db489e9da8e",
+          "nested": [
+            1
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "a dependency with nested ones that are no list",
+    "accepted": false,
+    "document": {
+      "format": 3,
+      "name": "a",
+      "importName": "a",
+      "dependencies": [
+        {
+          "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
+          "at": [
+            "github:1"
+          ],
+          "commit": "32866ac44fbf250f2509e42687d61db489e9da8e",
+          "nested": "core"
+        }
+      ]
+    }
   }
 ]

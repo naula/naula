@@ -722,10 +722,22 @@ static int same_member_of(const naula_reference *left, const naula_reference *ri
     return same_reference(left, right);
 }
 
+static int same_nested(const naula_dependency *left, const naula_dependency *right) {
+    size_t left_count = 0;
+    size_t right_count = 0;
+    char *const *left_names = naula_dependency_nested(left, &left_count);
+    char *const *right_names = naula_dependency_nested(right, &right_count);
+    int same = left_count == right_count;
+    for (size_t index = 0; same && index < left_count; index++) {
+        same = same_text(left_names[index], right_names[index]);
+    }
+    return same;
+}
+
 static int same_dependency(const naula_dependency *left, const naula_dependency *right) {
     return same_reference(&left->reference, &right->reference) && same_text(left->commit, right->commit) &&
            same_text(left->path, right->path) &&
-           same_text(naula_dependency_pinned(left), naula_dependency_pinned(right));
+           same_text(naula_dependency_pinned(left), naula_dependency_pinned(right)) && same_nested(left, right);
 }
 
 static int same_standards(const naula_repo_file *left, const naula_repo_file *right) {

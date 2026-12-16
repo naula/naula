@@ -199,11 +199,11 @@ static void fill_question(const commit_index *index, size_t position, file_quest
     question->length = 0;
     question->count = 0;
     for (; position < index->count; position++) {
-        char line[ID_SIZE + 16];
-        int length = snprintf(line, sizeof line, "%s:repo.json\n", index->commits[position].id);
         if (index->commits[position].state != FILE_UNASKED) {
             continue;
         }
+        char line[ID_SIZE + 16];
+        int length = snprintf(line, sizeof line, "%s:repo.json\n", index->commits[position].id);
         if (question->length + (size_t)length > sizeof question->text) {
             return;
         }

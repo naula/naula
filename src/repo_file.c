@@ -35,6 +35,9 @@ static const char *const IMPLEMENTED_FIX =
     "write { \"name\": \"<a standard the repo owns>\", \"version\": <the version implemented> }, or \"waived\": "
     "\"<why it does not fit, one line of at most 160 characters>\" in place of the version";
 static const char *const FORMAT_THREE_FIX = "set \"format\" to 3 and write \"standards\" as a list";
+static const char *const NESTED_FIX =
+    "list once each the folder below the dependency's siblings that this build needs too, for example [ \"core\" ], or "
+    "leave nested out";
 static const char *const TASK_ID_FIX = "name the task that ends the pin as its queue writes it, for example \"S-155\"";
 
 int repo_file_is_task_id(const char *text) {
@@ -182,6 +185,46 @@ static naula_status read_registries(const cJSON *object, naula_repo_file *file, 
     return status;
 }
 
+static int repeats_one_before(const cJSON *list, const cJSON *item) {
+    for (const cJSON *earlier = list->child; earlier != item; earlier = earlier->next) {
+        if (cJSON_IsString(earlier) && strcmp(earlier->valuestring, item->valuestring) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static naula_status read_nested(const cJSON *json, const member_path *path, naula_dependency *dependency,
+                                naula_refusal *refusal) {
+    const cJSON *list = cJSON_GetObjectItemCaseSensitive(json, "nested");
+    if (list == NULL) {
+        return NAULA_OK;
+    }
+    member_path list_path = member_path_child(path, "nested");
+    if (!cJSON_IsArray(list) || list->child == NULL) {
+        return repo_file_refuse(refusal, &list_path, NESTED_FIX, "is not a list of at least one name");
+    }
+    dependency->nested = repo_file_allocate_array((size_t)cJSON_GetArraySize(list), sizeof *dependency->nested);
+    if (dependency->nested == NULL) {
+        return NAULA_OUT_OF_MEMORY;
+    }
+    for (const cJSON *item = list->child; item != NULL; item = item->next) {
+        member_path item_path = member_path_index(&list_path, dependency->nested_count);
+        if (!cJSON_IsString(item) || item->valuestring == NULL || !repo_file_is_relative_path(item->valuestring)) {
+            return repo_file_refuse(refusal, &item_path, NESTED_FIX, "is not the name of a folder");
+        }
+        if (repeats_one_before(list, item)) {
+            return repo_file_refuse(refusal, &item_path, NESTED_FIX, "repeats a name listed before it");
+        }
+        dependency->nested[dependency->nested_count] = naula_memory_duplicate_text(item->valuestring);
+        if (dependency->nested[dependency->nested_count] == NULL) {
+            return NAULA_OUT_OF_MEMORY;
+        }
+        dependency->nested_count++;
+    }
+    return NAULA_OK;
+}
+
 static naula_status read_dependency(const cJSON *json, const member_path *path, naula_dependency *dependency,
                                     naula_refusal *refusal) {
     dependency->size = sizeof *dependency;
@@ -210,6 +253,9 @@ static naula_status read_dependency(const cJSON *json, const member_path *path, 
     if (status == NAULA_OK) {
         status = repo_file_read_text(json, path, "pinned", repo_file_is_task_id, TASK_ID_FIX, &dependency->pinned,
                                      refusal);
+    }
+    if (status == NAULA_OK) {
+        status = read_nested(json, path, dependency, refusal);
     }
     return status;
 }
