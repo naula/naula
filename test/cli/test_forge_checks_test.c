@@ -105,6 +105,8 @@ static void what_cannot_be_read_is_never_an_empty_answer(void) {
     CHECK(read_at(5, WHOLE, &checks, &count, &refusal) == NAULA_REFUSED && count == 0);
     check_text(refusal.code, "forbidden", "checks_forbidden");
     CHECK(read_at(6, WHOLE, &checks, &count, &refusal) == NAULA_MALFORMED && count == 0);
+    CHECK(read_at(3, "1111111", &checks, &count, &refusal) == NAULA_REFUSED && count == 0);
+    check_text(refusal.code, "invalid_request", "a shortened commit, which every real host is spared");
     CHECK(read_at(99, WHOLE, &checks, &count, &refusal) == NAULA_NOT_FOUND && count == 0);
 }
 

@@ -20,8 +20,8 @@
  * "timed_out"?, "forbidden"?, "contents_forbidden"?, "refuse_rename"?, "refuse_transfer"?, "topics_shown_for_reads"?,
  * "private"?, "checks"?, "checks_forbidden"? } ], "log"?: [] }`, each served from the local git repository at `path`.
  * Every write it takes is applied to the file and appended to `log`, and a repo it creates is a bare repository beside
- * the file. A run's listing numbered `NAULA_TEST_LIST_FAILS_AT` (from 1) times out, and so does every find of the `<account>/<name>`
- * `NAULA_TEST_FIND_TIMES_OUT_FOR` names. Every read it answers appends one line `<operation> <subject>`
+ * the file. A run's listing numbered `NAULA_TEST_LIST_FAILS_AT` (from 1) times out, and so does every find of the
+ * `<account>/<name>` `NAULA_TEST_FIND_TIMES_OUT_FOR` names. Every read it answers appends one line `<operation> <subject>`
  * to the file `NAULA_TEST_FORGE_READS` when that is set, so a test counts what a run asks a host, and while
  * `NAULA_TEST_FORGE_RATE_LIMITED` is set every read past the number it names is refused `rate_limited`, as a host whose
  * budget ran out answers; while `NAULA_TEST_FORGE_SPENT_AT` names a number, the first read of that number is refused so.
@@ -789,6 +789,9 @@ static naula_status forge_read_checks(void *context, const char *host, uint64_t 
     const cJSON *repo = status == NAULA_OK ? by_number(number, refusal, &status) : NULL;
     if (repo == NULL) {
         return status;
+    }
+    if (!naula_forge_is_whole_commit(commit)) {
+        return refuse(refusal, NAULA_REFUSED, "invalid_request", "that the commit is no whole id");
     }
     if (flag_of(repo, "checks_forbidden")) {
         return refuse(refusal, NAULA_REFUSED, "forbidden", "that the token may not read checks");

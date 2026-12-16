@@ -446,14 +446,11 @@ static naula_status rehearse_read_checks(void *context, const char *host, uint64
     return subject->real.read_checks(subject->real.context, host, number, commit, token, out, count, refusal);
 }
 
-/** Refuses where the host offers no rerun, since a dry run must not say a check was started that nothing can start. */
+/** Refuses what the host would refuse before any request: a dry run must not say a check was started that cannot be. */
 static naula_status rehearse_rerun(void *context, const char *host, uint64_t number, uint64_t check, const char *token,
                                    naula_refusal *refusal) {
-    (void)host;
-    (void)number;
-    (void)check;
-    (void)token;
     rehearsal *subject = context;
+    const rehearsed_repo *repo = find_number(subject, host, number);
     uint32_t supported = 0;
     int anonymous = 0;
     naula_status status = subject->real.describe(subject->real.context, &supported, &anonymous);
@@ -462,7 +459,17 @@ static naula_status rehearse_rerun(void *context, const char *host, uint64_t num
                      "the %s provider cannot run a check again", subject->real.word);
         return NAULA_REFUSED;
     }
-    return status;
+    if (status == NAULA_OK && (number == 0 || check == 0)) {
+        naula_refuse(refusal, "invalid_request", "pass a check that has a number",
+                     "the repository number or the check number is not usable");
+        return NAULA_REFUSED;
+    }
+    if (status == NAULA_OK && token == NULL) {
+        naula_refuse(refusal, "token_needed", "give a token that may write to the repository",
+                     "a check is run again only with a token");
+        return NAULA_REFUSED;
+    }
+    return status == NAULA_OK && repo != NULL && repo->created ? refuse_made(refusal) : status;
 }
 
 void naula_rehearsal_release(void *owned) {

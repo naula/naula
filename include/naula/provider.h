@@ -101,8 +101,12 @@ typedef enum naula_check_state {
 
 /**
  * One check of a commit at its latest attempt. `workflow` is the file of the workflow it ran
- * (`.github/workflows/test.yml`), or the name another reporter gave it when `number` is 0. NAULA_CHECK_UNCLAIMED: it
- * failed only because no machine took a job. `is_push` says it speaks for the commit a push brought, which a check of
+ * (`.github/workflows/test.yml`), or the name another reporter gave it when `number` is 0: on GitHub
+ * `app/<slug>/<name>` for a check run, the slug empty where the host names no app, and `status/<context>` for a commit
+ * status; on Gitea and Forgejo, which hold statuses alone, the context itself without its `(push)`. Two checks may still
+ * carry one name, when an app gives it twice or a context differs only in that ending; a judge must take the worst of
+ * them, since neither replaces the other. NAULA_CHECK_UNCLAIMED: it failed only because no machine took a job; a run that
+ * was cancelled or ran out of time failed. `is_push` says it speaks for the commit a push brought, which a check of
  * another reporter on GitHub always does; `branch` and `url` are NULL where the host names none. First shape ends at
  * `url`.
  */
@@ -154,9 +158,11 @@ void naula_check_list_release(naula_check *checks, size_t count);
  * `read_checks` and `rerun` were appended after the account calls and are offered only when `size` covers `rerun`
  * (naula_provider_offers_checks). `read_checks` answers every check the host holds for the whole commit id `commit`,
  * none for a commit without any, and refuses `missing_commit_or_ref` for one the repository does not hold. It is never
- * answered in part: one list it may not read refuses the whole. On GitHub, runs that test a merge are left out. The list
- * is released with naula_check_list_release. `rerun` starts the failed jobs of the check numbered `check` again as its
- * next attempt and needs a token; a check whose number is 0 cannot be run again.
+ * answered in part: one list it may not read refuses the whole, and one that did not come out whole is refused
+ * `checks-incomplete`. On GitHub, runs that test a merge are left out, and of a commit with more than 1000 runs, of which
+ * GitHub answers no more, the push runs alone are read. The list is released with naula_check_list_release. `rerun`
+ * starts the failed jobs of the check numbered `check` again as its next attempt and needs a token; a check whose number
+ * is 0 cannot be run again.
  */
 typedef struct naula_provider {
     uint32_t size;

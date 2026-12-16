@@ -240,15 +240,12 @@ static void a_rehearsed_rerun_is_unsupported_too(void) {
     naula_providers_close(providers);
 }
 
-static void out_of_memory_at_any_allocation_leaves_nothing(void) {
-    http_route routes[4] = {route(REPOSITORY_ROUTE, 200, LIVE), route("/version", 200, VERSION),
-                            route(STATUSES_PAGE("1"), 200,
-                                  "{\"statuses\":[" STATUS("a (push)", "success", "/runs/1") "]}"),
-                            route(STATUSES_PAGE("2"), 200, NOTHING)};
-    http_fixture *server = serve(routes, 4);
+/** Fails every allocation of one read in turn; `count` is how many checks the read answers when none fails. */
+static void fail_every_allocation(const http_route *routes, size_t route_count, size_t count) {
+    http_fixture *server = serve(routes, route_count);
     naula_memory_fail_at(0);
     checks_answer answer = ask(naula_provider_forgejo(), COMMIT);
-    CHECK(answer.status == NAULA_OK && answer.count == 1);
+    CHECK(answer.status == NAULA_OK && answer.count == count);
     release(&answer);
     uint64_t attempts = naula_memory_attempts();
     CHECK(attempts > 0);
@@ -265,6 +262,16 @@ static void out_of_memory_at_any_allocation_leaves_nothing(void) {
         release(&answer);
     }
     naula_memory_release(finish(server));
+}
+
+static void out_of_memory_at_any_allocation_leaves_nothing(void) {
+    http_route routes[5] = {route(REPOSITORY_ROUTE, 200, LIVE), route("/version", 200, VERSION),
+                            route(STATUSES_PAGE("1"), 200,
+                                  "{\"statuses\":[" STATUS("a (push)", "success", "/runs/1") "]}"),
+                            route(STATUSES_PAGE("2"), 200, NOTHING), route(COMMIT_ROUTE, 200, FOUND_COMMIT)};
+    fail_every_allocation(routes, 5, 1);
+    routes[2] = route(STATUSES_PAGE("1"), 200, NOTHING);
+    fail_every_allocation(routes, 5, 0);
 }
 
 int main(void) {
