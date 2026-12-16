@@ -117,6 +117,8 @@ typedef struct layout_tree {
     size_t confirmation_count;
     const naula_layout_accepted *accepted_accounts;
     size_t accepted_account_count;
+    const naula_layout_owned *owned_accounts;
+    size_t owned_account_count;
     layout_left_out *left_out;
     size_t left_out_count;
     unsigned char *removable_links;

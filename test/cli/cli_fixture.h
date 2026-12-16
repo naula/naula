@@ -36,11 +36,19 @@ typedef struct forge_repo {
     int is_private;
 } forge_repo;
 
+/** What the forge answers `account_role` for an account: owner, member, none, absent or timed_out. */
+typedef struct forge_role {
+    char account[32];
+    char role[16];
+} forge_role;
+
 /** Everything one case builds under its own folder, and the fake forge it serves to the naula program. */
 typedef struct test_case {
     char folder[1024];
     forge_repo repos[FORGE_LIMIT];
     size_t repo_count;
+    forge_role roles[8];
+    size_t role_count;
     unsigned clock;
     naula_run_result last;
     const char *environment[4];
@@ -66,6 +74,8 @@ void make_repo(const char *folder, const char *const *files);
 void commit_file(const char *folder, const char *name, const char *text);
 void serve(unsigned number, const char *account, const char *name, const char *folder, const char *topics);
 void write_forge(void);
+/** Sets what the forge answers for `account`, over an earlier answer; one never set is owned where it holds a repo. */
+void set_role(const char *account, const char *role);
 forge_repo *find_served(unsigned number);
 forge_repo *served(unsigned number);
 void read_forge(void);

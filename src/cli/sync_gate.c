@@ -109,23 +109,12 @@ static int same_word(const char *left, const char *right) {
     return *left == *right;
 }
 
-/** Whether `account_role` answers owner for his credential (spec 7.6 step 2); a host that cannot say answers no. */
+/** Whether his credential owns the account (spec 7.6 step 2); a host that cannot say answers no. */
 static int account_is_owned(void *opaque, const naula_home *account) {
     host_question *question = opaque;
-    const naula_provider *provider =
-        account->provider == NULL ? NULL : naula_providers_find(question->context->providers, account->provider, NULL);
-    uint32_t supported = 0;
-    int anonymous = 0;
-    if (provider == NULL || !naula_provider_offers_accounts(provider) ||
-        provider->describe(provider->context, &supported, &anonymous) != NAULA_OK ||
-        (supported & NAULA_OP_ACCOUNT_ROLE) == 0) {
-        return 0;
-    }
-    uint32_t role = NAULA_ACCOUNT_ABSENT;
-    const char *token = cli_credentials_token(question->context->credentials, account->provider, account->host);
-    return provider->account_role(provider->context, account->host, account->account, token, &role, NULL) ==
-               NAULA_OK &&
-           role == NAULA_ACCOUNT_OWNER;
+    cli_ownership ownership = CLI_OWNERSHIP_NONE;
+    return cli_account_ownership(question->context, account, &ownership) == NAULA_OK &&
+           ownership == CLI_OWNERSHIP_HELD;
 }
 
 /**

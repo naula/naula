@@ -6544,7 +6544,8 @@ static size_t output_count(const char *text) {
 
 /**
  * delta declares three accounts: its own, where its docs repo lives; delta-mirror, which a repo there confirms with
- * memberOf, and which serves a second home of delta's tool; and gamma, which nothing there confirms.
+ * memberOf, and which serves a second home of delta's tool; and gamma, which nothing there confirms and the person
+ * running naula does not own.
  */
 static void make_delta(char tool_root[65]) {
     const char *docs[] = {
@@ -6580,6 +6581,7 @@ static void make_delta(char tool_root[65]) {
     serve(403, "delta-mirror", "tool", "delta-tool", NULL);
     serve(404, "delta-mirror", "extra", "delta-extra", NULL);
     serve(405, "gamma", "thing", "gamma-thing", NULL);
+    set_role("gamma", "none");
 }
 
 /** delta's tool states both of its accounts as homes, so each serves it as an admitted home of the one repo. */
@@ -7237,6 +7239,149 @@ static void repos_leaves_out_an_account_the_org_does_not_hold(void) {
                   "\"code\":\"account-not-owned\"",
                   1, "gamma is named and not held");
     expect_output("forge:405", 0, "gamma's repo is not delta's");
+}
+
+/** Every repo of gamma is archived, so none can be given a memberOf, and the person owns delta and gamma both. */
+static void repos_holds_an_archive_account_its_owner_vouches_for(void) {
+    start_case();
+    char tool[65];
+    make_delta(tool);
+    served(405)->archived = 1;
+    set_role("gamma", "owner");
+    expect_exit(naula("repos", "forge:401", "--json", NULL), 0, "repos of delta with its archive");
+    expect_output("\"account\":\"gamma\",\"listed\":true,\"anonymous\":true,\"held\":true", 1, "gamma is held");
+    expect_output("\"home\":\"forge:405\"", 1, "gamma's archived repo is delta's");
+    expect_output("account-not-owned", 0, "no claim is refused");
+    char root[1024];
+    path_in(root, "root");
+    expect_exit(naula("init", root, "forge:401", NULL), 0, "init delta");
+    expect_output("account-not-owned", 0, "the layout holds gamma too");
+}
+
+/**
+ * The file of an org a stranger keeps lists an account of the person running naula: owning that account alone, or the
+ * org's account alone, confirms nothing.
+ */
+static void owning_one_of_the_two_accounts_confirms_nothing(void) {
+    static const char *const roles[][2] = {
+        {"none", "owner"}, {"member", "owner"}, {"owner", "member"}, {"owner", "absent"}};
+    start_case();
+    char tool[65];
+    make_delta(tool);
+    for (size_t index = 0; index < sizeof roles / sizeof roles[0]; index++) {
+        set_role("delta", roles[index][0]);
+        set_role("gamma", roles[index][1]);
+        expect_exit(naula("repos", "forge:401", "--json", NULL), 0, "repos of a stranger's org");
+        expect_output("\"code\":\"account-not-owned\"", 1, "gamma is not the org's");
+        expect_output("forge:405", 0, "gamma's repo is not listed");
+    }
+    set_role("delta", "none");
+    set_role("gamma", "owner");
+    char root[1024];
+    path_in(root, "root");
+    expect_exit(naula("init", root, "forge:401", NULL), 0, "init a stranger's org");
+    expect_output("account-not-owned", 1, "the layout ignores the claim");
+    expect_absent(root, "thing", "gamma's repo gets no link");
+}
+
+/** Every home the declaring repo admits must be the person's: a stranger serving the org file beside him is enough. */
+static void an_org_also_served_by_a_stranger_captures_no_owned_account(void) {
+    start_case();
+    char tool[65];
+    make_delta(tool);
+    commit_file("delta-docs", "repo.json",
+                "{\"format\":2,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
+                "\"delta\"},{\"provider\":\"forge\",\"account\":\"stranger\"}],\"org\":{\"name\":\"delta\",\"accounts\":["
+                "{\"provider\":\"forge\",\"account\":\"delta\"},{\"provider\":\"forge\",\"account\":\"gamma\"}]}}\n");
+    serve(406, "stranger", "docs", "delta-docs", NULL);
+    set_role("gamma", "owner");
+    set_role("stranger", "none");
+    expect_exit(naula("repos", "forge:401", "--json", NULL), 0, "an org a stranger serves too");
+    expect_output("\"code\":\"account-not-owned\"", 1, "gamma is not the org's");
+    set_role("stranger", "owner");
+    expect_exit(naula("repos", "forge:401", "--json", NULL), 0, "an org whose every home is his");
+    expect_output("\"home\":\"forge:405\"", 1, "gamma's repo is the org's");
+}
+
+/** A repo of the owned account that declares another org, or names one with memberOf, wins over owning it. */
+static void a_repo_naming_another_org_wins_over_owning_its_account(void) {
+    static const char *const named[] = {
+        "{\"format\":2,\"name\":\"thing\",\"importName\":\"thing\",\"homes\":[{\"provider\":\"forge\",\"account\":"
+        "\"gamma\"}],\"org\":{\"memberOf\":{\"id\":\"git:6666666666666666666666666666666666666666\",\"at\":["
+        "\"forge:999\"]}}}\n",
+        "{\"format\":2,\"name\":\"thing\",\"importName\":\"thing\",\"homes\":[{\"provider\":\"forge\",\"account\":"
+        "\"gamma\"}],\"org\":{\"name\":\"other\",\"accounts\":[{\"provider\":\"forge\",\"account\":\"other\"}]}}\n"};
+    for (size_t index = 0; index < 2; index++) {
+        start_case();
+        char tool[65];
+        make_delta(tool);
+        set_role("gamma", "owner");
+        commit_file("gamma-thing", "repo.json", named[index]);
+        expect_exit(naula("repos", "forge:401", "--json", NULL), 0, "repos beside another org's repo");
+        expect_output("\"code\":\"account-not-owned\"", 1, "gamma is not delta's");
+        char root[1024];
+        path_in(root, "root");
+        expect_exit(naula("init", root, "forge:401", NULL), 0, "init beside another org's repo");
+        expect_output("account-not-owned", 1, "the layout leaves gamma to it");
+    }
+}
+
+static void an_owner_the_host_does_not_name_confirms_nothing_and_is_no_complete_list(void) {
+    start_case();
+    char tool[65];
+    make_delta(tool);
+    set_role("gamma", "timed_out");
+    expect_exit(naula("repos", "forge:401", "--json", NULL), 1, "repos with an unheard owner");
+    expect_output("\"complete\":false", 1, "the list never looks complete");
+    expect_output("forge:405", 0, "gamma's repo is left out");
+    set_role("gamma", "owner");
+    commit_file("gamma-thing", "repo.json", "{ broken\n");
+    expect_exit(naula("repos", "forge:401", "--json", NULL), 1, "repos with an unread file in the owned account");
+    expect_output("\"complete\":false", 1, "what that file names is unknown");
+}
+
+static void two_held_orgs_listing_one_owned_account_hold_neither(void) {
+    start_case();
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    char root[1024];
+    make_orgs(alpha, beta_app, gamma);
+    commit_file("alpha-docs", "repo.json",
+                "{\"format\":2,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
+                "\"alpha\"}],\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\",\"account\":\"alpha\"},"
+                "{\"provider\":\"forge\",\"account\":\"gamma\"}]}}\n");
+    commit_file("beta-docs", "repo.json",
+                "{\"format\":2,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
+                "\"beta\"}],\"org\":{\"name\":\"beta\",\"accounts\":[{\"provider\":\"forge\",\"account\":\"beta\"},"
+                "{\"provider\":\"forge\",\"account\":\"gamma\"}]}}\n");
+    init_root(root);
+    expect_path(root, "thing", 1, "the one org listing gamma holds it");
+    expect_exit(naula("hold", "forge:201", "--root", root, NULL), 0, "hold a second org listing it");
+    expect_output("member-of-contested", 1, "the account is contested");
+    expect_absent(root, "thing", "alpha holds it no more");
+    expect_absent(root, "beta/thing", "nor does beta");
+}
+
+/** check runs in CI, where no owner's credential is: it never asks for a role and judges as before. */
+static void check_never_counts_an_owner_as_a_confirmation(void) {
+    start_case();
+    char tool[65];
+    make_delta(tool);
+    set_role("gamma", "owner");
+    char reads[1100];
+    char reads_variable[1200];
+    path_in(reads, "reads.txt");
+    snprintf(reads_variable, sizeof reads_variable, "NAULA_TEST_FORGE_READS=%s", reads);
+    here.environment[0] = reads_variable;
+    char repo[1024];
+    path_in(repo, "gamma-thing");
+    naula("check", "--repo", repo, "--home", "forge:405", NULL);
+    expect_output("org-unheld", 1, "no org holds gamma");
+    char asked[TEXT_SIZE];
+    read_text(reads, asked, sizeof asked);
+    expect_text(asked, "list_repos gamma", 1, "check read the account");
+    expect_text(asked, "account_role", 0, "and asked nobody's role");
 }
 
 static void repos_lists_a_private_repo_only_with_a_credential_and_marks_it_not_visible(void) {
@@ -10485,6 +10630,15 @@ static const test_entry tests[] = {
      init_refuses_one_unadopted_id_in_two_accounts_of_its_org},
     {"repos_lists_a_copy_in_another_account_with_its_verdict", repos_lists_a_copy_in_another_account_with_its_verdict},
     {"repos_leaves_out_an_account_the_org_does_not_hold", repos_leaves_out_an_account_the_org_does_not_hold},
+    {"repos_holds_an_archive_account_its_owner_vouches_for", repos_holds_an_archive_account_its_owner_vouches_for},
+    {"owning_one_of_the_two_accounts_confirms_nothing", owning_one_of_the_two_accounts_confirms_nothing},
+    {"an_org_also_served_by_a_stranger_captures_no_owned_account",
+     an_org_also_served_by_a_stranger_captures_no_owned_account},
+    {"a_repo_naming_another_org_wins_over_owning_its_account", a_repo_naming_another_org_wins_over_owning_its_account},
+    {"an_owner_the_host_does_not_name_confirms_nothing_and_is_no_complete_list",
+     an_owner_the_host_does_not_name_confirms_nothing_and_is_no_complete_list},
+    {"two_held_orgs_listing_one_owned_account_hold_neither", two_held_orgs_listing_one_owned_account_hold_neither},
+    {"check_never_counts_an_owner_as_a_confirmation", check_never_counts_an_owner_as_a_confirmation},
     {"repos_lists_a_private_repo_only_with_a_credential_and_marks_it_not_visible", repos_lists_a_private_repo_only_with_a_credential_and_marks_it_not_visible},
     {"repos_finds_an_org_by_name_in_the_root", repos_finds_an_org_by_name_in_the_root},
     {"stamp_prints_the_coordinates_a_release_takes", stamp_prints_the_coordinates_a_release_takes},

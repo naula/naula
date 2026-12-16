@@ -74,26 +74,28 @@ typedef struct naula_layout_repo {
  * appended and read only when `size` covers `accepted_account_count`, are the sub-org accounts the root accepted, or
  * found a listed key signed: the sub-org entry `suborg` of the org `declaring` declares holds `account` when it places
  * its repos there by its own placement, never `"in": "parent"` and never in one its parent names, with no `memberOf`
- * written (spec 8.2.1 rule 6). No other org or sub-org naming that account holds it by the entry.
+ * written (spec 8.2.1 rule 6). No other org or sub-org naming that account holds it by the entry. `owned_accounts`,
+ * appended and read only when `size` covers `owned_account_count`, are the accounts an org declared by its own repo
+ * holds because their owner is that repo's owner too; never one a sub-org entry names.
  *
  * An org holds an account it names when any repo with its declaring repo's id is homed there (for a sub-org entry, the
- * repo that lists it), or when a repo homed there names that declaring repo in `member_of`; any other account it names
- * is reported `account-not-owned` and ignored. A `member_of` naming no repo that declares a held org is reported
- * `member-of-unknown`, one whose org does not name its account `member-of-unlisted`, and one naming an org left out
- * `org-name-taken`; none confirms anything.
- * When two orgs claim one account, a declaring repo homed there beats a confirmation, which is reported
- * `member-of-contested`; two confirmations hold neither, both reported; a sub-org entry naming the account of the repo
- * that declares it gives way, reported `suborg-lists-parent-account`; two declaring repos refuse the plan. An org nests
- * under its `parent` only when its declaring repo is homed in an account the parent's own declaring repo is homed in
- * (a confirmation never counts here), or the parent lists its name and that repo is homed in an account the entry
- * names; otherwise it is laid out under the root and reported `parent-not-listing`, and the parent's entry stays. An
- * org at the root by default or refused by its parent never takes the folder of an entry or an accepted org, a project
- * of its parent or a folder naula keeps: it is left out and reported `org-name-taken`; two orgs of equal standing
- * refuse the plan as `name-collides`. An org folder always takes a repo's link path, whatever the org's standing, since
- * a repo's name never decides the tree: the repo gets no link, reported `name-collides`. Two `orgs` from one declaring
- * repo with different declarations refuse the input as `layout-input-invalid`; an identical one is kept once. A listed
- * sub-org whose declaration the entry accepts is nested by the entry and takes its members from its own declaration,
- * reported `suborg-declares-itself`.
+ * repo that lists it), when a repo homed there names that declaring repo in `member_of`, or when `owned_accounts` says
+ * so; any other account it names is reported `account-not-owned` and ignored. A `member_of` naming no repo that
+ * declares a held org is reported `member-of-unknown`, one whose org does not name its account `member-of-unlisted`,
+ * and one naming an org left out `org-name-taken`; none confirms anything. When two orgs claim one account, a declaring
+ * repo homed there beats a confirmation, which is reported `member-of-contested`; two confirmations hold neither, both
+ * reported; an owned account gives way to either and two orgs owning one hold neither, reported the same; a sub-org
+ * entry naming the account of the repo that declares it gives way, reported `suborg-lists-parent-account`; two
+ * declaring repos refuse the plan. An org nests under its `parent` only when its declaring repo is homed in an account
+ * the parent's own declaring repo is homed in (a confirmation never counts here), or the parent lists its name and that
+ * repo is homed in an account the entry names; otherwise it is laid out under the root and reported
+ * `parent-not-listing`, and the parent's entry stays. An org at the root by default or refused by its parent never
+ * takes the folder of an entry or an accepted org, a project of its parent or a folder naula keeps: it is left out and
+ * reported `org-name-taken`; two orgs of equal standing refuse the plan as `name-collides`. An org folder always takes
+ * a repo's link path, whatever the org's standing, since a repo's name never decides the tree: the repo gets no link,
+ * reported `name-collides`. Two `orgs` from one declaring repo with different declarations refuse the input as
+ * `layout-input-invalid`; an identical one is kept once. A listed sub-org whose declaration the entry accepts is nested
+ * by the entry and takes its members from its own declaration, reported `suborg-declares-itself`.
  */
 /**
  * A link found under the root. `made_by_naula` is set only from naula's own record of the links it made (task 14's
@@ -115,6 +117,16 @@ typedef struct naula_layout_accepted {
     const naula_home *account;
 } naula_layout_accepted;
 
+/**
+ * One account the credential in use owns together with the account the org `declaring` declares is served from, as the
+ * caller asked the hosts; no repo it read there may declare or name another org. First shape ends at `account`.
+ */
+typedef struct naula_layout_owned {
+    uint32_t size;
+    const naula_id *declaring;
+    const naula_home *account;
+} naula_layout_owned;
+
 typedef struct naula_layout_input {
     uint32_t size;
     const char *root;
@@ -134,6 +146,8 @@ typedef struct naula_layout_input {
     size_t existing_link_count;
     const naula_layout_accepted *accepted_accounts;
     size_t accepted_account_count;
+    const naula_layout_owned *owned_accounts;
+    size_t owned_account_count;
 } naula_layout_input;
 
 /** Enums append only. */

@@ -288,6 +288,27 @@ naula_status cli_reconcile(cli_context *context, const char *repository, const n
                            const naula_home *named, size_t named_count, naula_reconcile_report *report,
                            naula_refusal *refusal);
 
+/** Whether the credential in use owns an account; ordered, so the least of several answers is what holds for all. */
+typedef enum cli_ownership {
+    CLI_OWNERSHIP_NONE = 0,
+    CLI_OWNERSHIP_UNHEARD = 1,
+    CLI_OWNERSHIP_HELD = 2
+} cli_ownership;
+
+/**
+ * Asks the account's provider for `account_role`. UNHEARD is a host that gave no answer; one refusing the credential,
+ * and a provider that cannot say, answer NONE. Anything but NAULA_OK is NAULA_OUT_OF_MEMORY.
+ */
+naula_status cli_account_ownership(cli_context *context, const naula_home *account, cli_ownership *ownership);
+
+/**
+ * Whether ownership confirms `org->accounts[account]`, one the repo declaring `org` is not homed in: the credential
+ * must own it and the account of every home `declaring` admits, so the org file's word alone never confirms one. The
+ * caller has seen that no other org claims the account.
+ */
+naula_status cli_extra_account_ownership(cli_context *context, const naula_org_declaration *org, size_t account,
+                                         const naula_resolution *declaring, cli_ownership *ownership);
+
 /** Whether `home` is one of `held`, or one the run accepted with `--accept-home <provider>[@<host>]:<account>`. */
 int cli_home_is_allowed(const cli_context *context, const naula_home *home, const naula_home *held, size_t held_count);
 

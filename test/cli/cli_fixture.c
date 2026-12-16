@@ -170,6 +170,21 @@ void serve(unsigned number, const char *account, const char *name, const char *f
     snprintf(repo->topics, sizeof repo->topics, "%s", topics == NULL ? "" : topics);
 }
 
+void set_role(const char *account, const char *role) {
+    size_t index = 0;
+    while (index < here.role_count && strcmp(here.roles[index].account, account) != 0) {
+        index++;
+    }
+    if (index == sizeof here.roles / sizeof here.roles[0]) {
+        fprintf(stderr, "no room for the role of %s\n", account);
+        check_failures++;
+        return;
+    }
+    here.role_count += index == here.role_count;
+    snprintf(here.roles[index].account, sizeof here.roles[index].account, "%s", account);
+    snprintf(here.roles[index].role, sizeof here.roles[index].role, "%s", role);
+}
+
 void write_forge(void) {
     static char text[TEXT_SIZE * 4];
     size_t length = (size_t)snprintf(text, sizeof text, "{\"repos\":[");
@@ -186,6 +201,11 @@ void write_forge(void) {
                                    repo->topics_shown_for_reads, repo->fork_parent,
                                    repo->is_private ? "true" : "false", repo->refuse_transfer ? "true" : "false",
                                    repo->topics);
+    }
+    length += (size_t)snprintf(text + length, sizeof text - length, "],\"accounts\":[");
+    for (size_t index = 0; index < here.role_count; index++) {
+        length += (size_t)snprintf(text + length, sizeof text - length, "%s{\"account\":\"%s\",\"role\":\"%s\"}",
+                                   index == 0 ? "" : ",", here.roles[index].account, here.roles[index].role);
     }
     snprintf(text + length, sizeof text - length, "],\"log\":%s}", here.log[0] == '\0' ? "[]" : here.log);
     char path[1024];

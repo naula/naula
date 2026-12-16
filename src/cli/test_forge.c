@@ -607,7 +607,10 @@ static int account_holds_a_repo(const char *account) {
     return 0;
 }
 
-/** An account the forge's `accounts` lists answers its `role`; any other is owned where it holds a repo, else absent. */
+/**
+ * An account the forge's `accounts` lists answers its `role`, where `timed_out` is no answer; any other is owned where
+ * it holds a repo, else absent.
+ */
 static naula_status forge_account_role(void *context, const char *host, const char *account, const char *token,
                                        uint32_t *role, naula_refusal *refusal) {
     naula_status budget = take_read("account_role", account, 0, refusal);
@@ -619,6 +622,9 @@ static naula_status forge_account_role(void *context, const char *host, const ch
     (void)token;
     const cJSON *entry = account_entry(account);
     const char *answered = entry == NULL ? NULL : text_of(entry, "role");
+    if (answered != NULL && strcmp(answered, "timed_out") == 0) {
+        return refuse(refusal, NAULA_TIMED_OUT, "timed_out", "the role too slowly");
+    }
     if (entry == NULL) {
         *role = account_holds_a_repo(account) ? NAULA_ACCOUNT_OWNER : NAULA_ACCOUNT_ABSENT;
     } else if (answered == NULL || strcmp(answered, "absent") == 0) {

@@ -24,6 +24,8 @@ typedef struct scenario {
     size_t extra_count;
     naula_layout_link links[16];
     size_t link_count;
+    naula_layout_owned owned[4];
+    size_t owned_count;
 } scenario;
 
 static naula_home intisy_accounts[] = {{sizeof(naula_home), NAULA_HOME_PROVIDER, "github", NULL, "intisy", NULL, NULL}};
@@ -193,6 +195,8 @@ static naula_layout_input input_of(const scenario *world) {
     input.extra_count = world->extra_count;
     input.existing_links = world->links;
     input.existing_link_count = world->link_count;
+    input.owned_accounts = world->owned;
+    input.owned_account_count = world->owned_count;
     return input;
 }
 
@@ -335,6 +339,103 @@ static void an_org_holds_an_extra_account_through_a_confirming_repo(void) {
     naula_layout_plan_release(&plan);
 }
 
+static void own_account(scenario *world, const naula_id *declaring, const naula_home *account) {
+    world->owned[world->owned_count++] = (naula_layout_owned){sizeof(naula_layout_owned), declaring, account};
+}
+
+static void an_org_holds_an_extra_account_its_owner_vouches_for(void) {
+    scenario world;
+    start_world_holding_the_archive(&world);
+    own_account(&world, &world.top_repository, &intisy_and_archive_accounts[1]);
+    naula_layout_plan plan;
+    naula_refusal refusal;
+    CHECK(plan_world(&world, &plan, &refusal) == NAULA_OK);
+    CHECK(find_report(&plan, "account-not-owned", ROOT) == NULL);
+    CHECK(links_to(&plan, ROOT "/old-tool", ROOT "/repos/111111111111"));
+    naula_layout_plan_release(&plan);
+}
+
+/** Owning an account holds it for the org the answer names alone, and only where that org lists it. */
+static void an_owned_account_holds_for_no_other_org(void) {
+    scenario world;
+    start_world_holding_the_archive(&world);
+    own_account(&world, &world.org_repositories[1], &intisy_and_archive_accounts[1]);
+    naula_layout_plan plan;
+    naula_refusal refusal;
+    CHECK(plan_world(&world, &plan, &refusal) == NAULA_OK);
+    CHECK(find_report(&plan, "account-not-owned", ROOT) != NULL);
+    CHECK(find_step(&plan, NAULA_MAKE_LINK, ROOT "/old-tool") == NULL);
+    CHECK(find_step(&plan, NAULA_MAKE_LINK, ROOT "/weivel/old-tool") == NULL);
+    naula_layout_plan_release(&plan);
+}
+
+static naula_home weivel_and_spisor_accounts[] = {
+    {sizeof(naula_home), NAULA_HOME_PROVIDER, "github", NULL, "weivel", NULL, NULL},
+    {sizeof(naula_home), NAULA_HOME_PROVIDER, "github", NULL, "spisor", NULL, NULL}};
+
+static naula_home weivel_and_archive_accounts[] = {
+    {sizeof(naula_home), NAULA_HOME_PROVIDER, "github", NULL, "weivel", NULL, NULL},
+    {sizeof(naula_home), NAULA_HOME_PROVIDER, "github", NULL, "intisy-archive", NULL, NULL}};
+
+static void two_orgs_listing_one_owned_account_hold_neither(void) {
+    scenario world;
+    start_world_holding_the_archive(&world);
+    world.orgs[1].accounts = weivel_and_archive_accounts;
+    world.orgs[1].account_count = 2;
+    own_account(&world, &world.top_repository, &intisy_and_archive_accounts[1]);
+    naula_layout_plan plan;
+    naula_refusal refusal;
+    CHECK(plan_world(&world, &plan, &refusal) == NAULA_OK);
+    CHECK(links_to(&plan, ROOT "/old-tool", ROOT "/repos/111111111111"));
+    CHECK(find_report(&plan, "account-not-owned", ROOT "/weivel") != NULL);
+    naula_layout_plan_release(&plan);
+
+    own_account(&world, &world.org_repositories[1], &weivel_and_archive_accounts[1]);
+    CHECK(plan_world(&world, &plan, &refusal) == NAULA_OK);
+    CHECK(find_report(&plan, "member-of-contested", ROOT) != NULL);
+    CHECK(find_report(&plan, "member-of-contested", ROOT "/weivel") != NULL);
+    CHECK(find_step(&plan, NAULA_MAKE_LINK, ROOT "/old-tool") == NULL);
+    CHECK(find_step(&plan, NAULA_MAKE_LINK, ROOT "/weivel/old-tool") == NULL);
+    naula_layout_plan_release(&plan);
+}
+
+static void a_member_of_or_a_declaring_repo_wins_over_an_owned_account(void) {
+    scenario world;
+    start_world_holding_the_archive(&world);
+    world.orgs[1].accounts = weivel_and_archive_accounts;
+    world.orgs[1].account_count = 2;
+    own_account(&world, &world.top_repository, &intisy_and_archive_accounts[1]);
+    add_repo(&world, repo_at(hex_of('2'), "older-tool", "intisy-archive", NULL))->member_of = &weivel_records_reference;
+    naula_layout_plan plan;
+    naula_refusal refusal;
+    CHECK(plan_world(&world, &plan, &refusal) == NAULA_OK);
+    CHECK(find_report(&plan, "member-of-contested", ROOT) != NULL);
+    CHECK(find_report(&plan, "member-of-contested", ROOT "/weivel") == NULL);
+    CHECK(links_to(&plan, ROOT "/weivel/old-tool", ROOT "/weivel/repos/111111111111"));
+    naula_layout_plan_release(&plan);
+
+    start_world(&world);
+    world.orgs[1].accounts = weivel_and_spisor_accounts;
+    world.orgs[1].account_count = 2;
+    own_account(&world, &world.org_repositories[1], &weivel_and_spisor_accounts[1]);
+    CHECK(plan_world(&world, &plan, &refusal) == NAULA_OK);
+    CHECK(find_report(&plan, "member-of-contested", ROOT "/weivel") != NULL);
+    CHECK(links_to(&plan, ROOT "/spisor/shared/library", ROOT "/spisor/repos/eeeeeeeeeeee"));
+    naula_layout_plan_release(&plan);
+}
+
+/** A sub-org entry's account waits for its acceptance, whoever owns it (spec 8.2.1). */
+static void owning_an_account_never_holds_it_for_a_suborg_entry(void) {
+    scenario world;
+    start_world(&world);
+    own_account(&world, &world.org_repositories[0], &forebay_accounts[0]);
+    naula_layout_plan plan;
+    naula_refusal refusal;
+    CHECK(plan_world(&world, &plan, &refusal) == NAULA_OK);
+    CHECK(find_report(&plan, "account-not-owned", ROOT "/spisor/forebay") != NULL);
+    naula_layout_plan_release(&plan);
+}
+
 static void a_strangers_member_of_confirms_nothing(void) {
     scenario world;
     start_world_holding_the_archive(&world);
@@ -402,10 +503,6 @@ static void two_confirmation_only_claims_hold_neither(void) {
     CHECK(find_report(&plan, "member-of-unlisted", NULL) == NULL);
     naula_layout_plan_release(&plan);
 }
-
-static naula_home weivel_and_spisor_accounts[] = {
-    {sizeof(naula_home), NAULA_HOME_PROVIDER, "github", NULL, "weivel", NULL, NULL},
-    {sizeof(naula_home), NAULA_HOME_PROVIDER, "github", NULL, "spisor", NULL, NULL}};
 
 static void a_declaring_repo_wins_over_a_confirmation_only_claim(void) {
     scenario world;
@@ -2439,6 +2536,11 @@ int main(void) {
     plan_never_makes_the_root_folder();
     a_suborg_holds_its_account_once_a_repo_there_confirms_it();
     an_org_holds_an_extra_account_through_a_confirming_repo();
+    an_org_holds_an_extra_account_its_owner_vouches_for();
+    an_owned_account_holds_for_no_other_org();
+    two_orgs_listing_one_owned_account_hold_neither();
+    a_member_of_or_a_declaring_repo_wins_over_an_owned_account();
+    owning_an_account_never_holds_it_for_a_suborg_entry();
     a_strangers_member_of_confirms_nothing();
     a_member_of_naming_an_org_nobody_holds_is_reported();
     two_confirmation_only_claims_hold_neither();

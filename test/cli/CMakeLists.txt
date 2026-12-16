@@ -252,6 +252,11 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         init_skips_an_unadopted_fork_whose_account_is_listed_first
         init_refuses_one_unadopted_id_in_two_accounts_of_its_org
         repos_lists_a_copy_in_another_account_with_its_verdict repos_leaves_out_an_account_the_org_does_not_hold
+        repos_holds_an_archive_account_its_owner_vouches_for owning_one_of_the_two_accounts_confirms_nothing
+        an_org_also_served_by_a_stranger_captures_no_owned_account
+        a_repo_naming_another_org_wins_over_owning_its_account
+        an_owner_the_host_does_not_name_confirms_nothing_and_is_no_complete_list
+        two_held_orgs_listing_one_owned_account_hold_neither check_never_counts_an_owner_as_a_confirmation
         repos_lists_a_private_repo_only_with_a_credential_and_marks_it_not_visible
         repos_finds_an_org_by_name_in_the_root
         init_records_the_laid_out_tip_as_applied_and_prints_it

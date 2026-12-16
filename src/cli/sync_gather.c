@@ -135,6 +135,7 @@ void sync_model_release(sync_model *model) {
     naula_memory_release(model->org_ids);
     naula_memory_release(model->layout_repos);
     naula_memory_release(model->accepted);
+    naula_memory_release(model->owned);
     for (size_t index = 0; index < model->copy_count; index++) {
         naula_id_release(&model->copies[index].id);
         naula_memory_release(model->copies[index].place);
@@ -1477,6 +1478,9 @@ naula_status sync_gather(cli_context *context, const sync_request *request, sync
             *refusal = kept;
         }
     }
+    if (status == NAULA_OK) {
+        status = sync_gather_owned(context, model);
+    }
     if (status == NAULA_OK && cli_is_folder(request->root)) {
         status = scan_checkouts(model, request->root, 0);
         if (status == NAULA_OK) {
@@ -1544,6 +1548,8 @@ naula_status sync_input(const sync_request *request, sync_model *model, naula_la
     input->extra_orgs = (const char *const *)request->root_file.extra_orgs;
     input->existing_links = model->links.links;
     input->existing_link_count = model->links.count;
+    input->owned_accounts = model->owned;
+    input->owned_account_count = model->owned_count;
     naula_memory_release(model->accepted);
     return sync_gate_accepted_list(request->gate, &model->accepted, &input->accepted_account_count) == NAULA_OK
                ? (input->accepted_accounts = model->accepted, NAULA_OK)

@@ -128,6 +128,8 @@ typedef struct sync_model {
     size_t held_id_count;
     naula_refusal first_held;
     naula_layout_accepted *accepted;
+    naula_layout_owned *owned;
+    size_t owned_count;
 } sync_model;
 
 /**
@@ -143,6 +145,12 @@ typedef struct sync_model {
  */
 naula_status sync_gather(cli_context *context, const sync_request *request, sync_model *model,
                          naula_refusal *refusal);
+
+/**
+ * Asks the hosts which extra accounts of the model's orgs their owner vouches for (naula_layout_input's
+ * `owned_accounts`), once every repo is read. Anything but NAULA_OK is NAULA_OUT_OF_MEMORY.
+ */
+naula_status sync_gather_owned(cli_context *context, sync_model *model);
 
 /** Adds one kept repo to the model from its reference; one its homes refuse is refused, never left out silently. */
 naula_status sync_gather_extra(cli_context *context, sync_model *model, const naula_reference *reference,

@@ -9,13 +9,20 @@
 
 #define VISIBLE_UNKNOWN (-1)
 
-/** One declared account: how it was listed, whether the org holds it, and why not where it was not listed. */
+/**
+ * One declared account: how it was listed, whether the org holds it, and why not where it was not listed. `own` says
+ * the repo declaring the org lists it as the org's own, `own_index` among them, and not for a `suborgs` entry;
+ * `undecided` says no answer told whether the org holds it.
+ */
 typedef struct repos_account {
     const naula_home *declared;
     int anonymous;
     int listed;
     int held;
     int visibility_unknown;
+    int own;
+    size_t own_index;
+    int undecided;
     char code[64];
     char detail[1024];
 } repos_account;
@@ -23,6 +30,8 @@ typedef struct repos_account {
 /**
  * One repo one account listed, before repos are merged by id; `id` is NULL for one whose history was not read. A
  * `copy` is a listing of an id another account of the org serves as the admitted home, with the verdict that says so.
+ * `names_another_org` says its file declares an org or names one other than this with `memberOf`, and `file_unread`
+ * that what it names is unknown.
  */
 typedef struct repos_listing {
     size_t account;
@@ -32,6 +41,8 @@ typedef struct repos_listing {
     char *name;
     char *host_name;
     char *member_of;
+    int names_another_org;
+    int file_unread;
     char unread[64];
     int archived;
     int visible;
@@ -78,6 +89,22 @@ static naula_status add_account(repos_run *run, const naula_home *declared) {
     memset(&grown[run->account_count], 0, sizeof *grown);
     grown[run->account_count++].declared = declared;
     return NAULA_OK;
+}
+
+/** Marks the accounts the org lists as its own, which only an org declared by its own repo has (spec 8.2.1 rule 6). */
+static void mark_own_accounts(repos_run *run) {
+    if (run->org != run->declaring->file.org) {
+        return;
+    }
+    for (size_t listed = run->org->account_count; listed > 0; listed--) {
+        const naula_home *each = &run->org->accounts[listed - 1];
+        for (size_t index = 0; index < run->account_count; index++) {
+            if (same_account(run->accounts[index].declared, each->provider, each->host, each->account)) {
+                run->accounts[index].own = 1;
+                run->accounts[index].own_index = listed - 1;
+            }
+        }
+    }
 }
 
 static naula_status add_declared_accounts(repos_run *run, const naula_org_declaration *org) {
@@ -132,6 +159,10 @@ static void release_listing(repos_listing *listing) {
     naula_memory_release(listing->member_of);
 }
 
+static int names_another_org(const repos_run *run, const naula_repo_file *file) {
+    return file->org != NULL || (file->member_of != NULL && !same_text(file->member_of->id, run->declaring_id));
+}
+
 /** The repo.json the listed repo serves on `branch`: its stated name, id and memberOf; nothing for an unadopted one. */
 static naula_status read_listed_file(repos_run *run, const naula_place *place, const char *branch,
                                      repos_listing *listing, char **stated_id) {
@@ -140,6 +171,7 @@ static naula_status read_listed_file(repos_run *run, const naula_place *place, c
     naula_refusal refusal = cli_fresh_refusal();
     naula_status status = cli_read_home_file(run->context, place, branch, &bytes, &length, &refusal);
     if (status != NAULA_OK) {
+        listing->file_unread = status != NAULA_NOT_FOUND;
         return status == NAULA_NOT_FOUND ? NAULA_OK : status;
     }
     naula_repo_file file;
@@ -151,12 +183,14 @@ static naula_status read_listed_file(repos_run *run, const naula_place *place, c
         listing->name = file.name == NULL ? NULL : naula_memory_duplicate_text(file.name);
         *stated_id = file.id == NULL ? NULL : naula_memory_duplicate_text(file.id);
         const naula_reference *member_of = file.member_of;
+        listing->names_another_org = names_another_org(run, &file);
         listing->member_of = member_of == NULL || member_of->id == NULL ? NULL
                                                                         : naula_memory_duplicate_text(member_of->id);
         status = (file.name != NULL && listing->name == NULL) || (file.id != NULL && *stated_id == NULL)
                      ? NAULA_OUT_OF_MEMORY
                      : NAULA_OK;
     } else if (status != NAULA_OUT_OF_MEMORY) {
+        listing->file_unread = strcmp(refusal.code, "repo-file-format-one") != 0;
         status = NAULA_OK;
     }
     naula_repo_file_release(&file);
@@ -189,6 +223,7 @@ static naula_status read_listed_id(repos_run *run, const naula_place *place, con
         naula_id_release(&id);
         status = listing->id == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
     } else if (status != NAULA_OUT_OF_MEMORY) {
+        listing->file_unread = status != NAULA_NOT_FOUND;
         snprintf(listing->unread, sizeof listing->unread, "%s",
                  status == NAULA_NOT_FOUND ? "repo-empty" : refusal.code[0] == '\0' ? "unreadable" : refusal.code);
         status = NAULA_OK;
@@ -271,23 +306,66 @@ static naula_status list_account(repos_run *run, size_t which) {
     return status;
 }
 
-/** An account other than the declaring repo's is held once a repo listed there confirms the org with memberOf. */
-static void judge_held(repos_run *run) {
+/** Whether a repo listed in the account confirms the org with memberOf. */
+static int is_confirmed(const repos_run *run, size_t which) {
+    for (size_t index = 0; index < run->listing_count; index++) {
+        const repos_listing *each = &run->listings[index];
+        if (each->account == which && same_text(each->member_of, run->declaring_id)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/**
+ * Holds one of the org's own accounts whose owner also owns the account its declaring repo is served from, unless an
+ * unarchived repo there names another org. An unarchived repo that could not be read may name one, so it leaves the
+ * account undecided, as an unheard owner does.
+ */
+static naula_status judge_ownership(repos_run *run, size_t which) {
+    repos_account *account = &run->accounts[which];
+    int unread = 0;
+    for (size_t index = 0; index < run->listing_count; index++) {
+        const repos_listing *each = &run->listings[index];
+        if (each->account == which && !each->archived && each->names_another_org) {
+            return NAULA_OK;
+        }
+        unread |= each->account == which && !each->archived && each->file_unread;
+    }
+    cli_ownership ownership = CLI_OWNERSHIP_NONE;
+    naula_status status =
+        cli_extra_account_ownership(run->context, run->org, account->own_index, run->declaring, &ownership);
+    account->held = ownership == CLI_OWNERSHIP_HELD && !unread;
+    account->undecided = ownership != CLI_OWNERSHIP_NONE && !account->held;
+    return status;
+}
+
+/** An account other than the declaring repo's is held once a repo listed there, or its owner, confirms the org. */
+static naula_status judge_held(repos_run *run) {
     for (size_t index = 0; index < run->account_count; index++) {
         repos_account *account = &run->accounts[index];
-        account->held = declares_in(run, account->declared);
-        for (size_t listing = 0; !account->held && listing < run->listing_count; listing++) {
-            const repos_listing *each = &run->listings[listing];
-            account->held = each->account == index && same_text(each->member_of, run->declaring_id);
+        account->held = declares_in(run, account->declared) || is_confirmed(run, index);
+        if (!account->listed || account->held) {
+            continue;
         }
-        if (account->listed && !account->held) {
+        naula_status status = account->own ? judge_ownership(run, index) : NAULA_OK;
+        if (status != NAULA_OK) {
+            return status;
+        }
+        if (!account->held) {
             snprintf(account->code, sizeof account->code, "account-not-owned");
             snprintf(account->detail, sizeof account->detail,
-                     "the repo declaring %s is not under this account and no repo of it confirms the org with "
-                     "memberOf, so its repos are not the org's",
+                     account->undecided
+                         ? "the repo declaring %s is not under this account and no repo of it confirms the org with "
+                           "memberOf, and who owns it or what a repo of it names could not be read, so its repos are "
+                           "left out"
+                         : "the repo declaring %s is not under this account, no repo of it confirms the org with "
+                           "memberOf, and the credential in use is not shown to own both accounts, so its repos are "
+                           "not the org's",
                      run->org->name == NULL ? "the org" : run->org->name);
         }
     }
+    return NAULA_OK;
 }
 
 static int counts(const repos_run *run, const repos_listing *listing) {
@@ -296,7 +374,8 @@ static int counts(const repos_run *run, const repos_listing *listing) {
 
 static int is_complete(const repos_run *run) {
     for (size_t index = 0; index < run->account_count; index++) {
-        if (!run->accounts[index].listed || run->accounts[index].visibility_unknown) {
+        if (!run->accounts[index].listed || run->accounts[index].visibility_unknown ||
+            run->accounts[index].undecided) {
             return 0;
         }
     }
@@ -770,11 +849,14 @@ static void release_run(repos_run *run) {
 
 static naula_status gather(repos_run *run) {
     naula_status status = add_declared_accounts(run, run->org);
+    mark_own_accounts(run);
     for (size_t index = 0; status == NAULA_OK && index < run->account_count; index++) {
         status = list_account(run, index);
     }
     if (status == NAULA_OK) {
-        judge_held(run);
+        status = judge_held(run);
+    }
+    if (status == NAULA_OK) {
         status = judge_copies(run);
     }
     return status;
