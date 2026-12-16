@@ -331,6 +331,13 @@ if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
     target_compile_options(status_command_test PRIVATE -Wno-format-truncation -Wno-restrict)
 endif()
 
+add_executable(status_judge_test status_judge_test.c)
+target_include_directories(status_judge_test PRIVATE ${PROJECT_SOURCE_DIR}/test)
+target_link_libraries(status_judge_test PRIVATE naula_cli_testing naula_allocator)
+naula_strict_warnings(status_judge_test)
+add_test(NAME status_judge_test COMMAND status_judge_test)
+set_tests_properties(status_judge_test PROPERTIES TIMEOUT 60)
+
 # Every case of the driver, read from its own table so none is left out.
 file(STRINGS status_command_test.c status_cases REGEX "^    CASE\\(")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS status_command_test.c)
