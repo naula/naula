@@ -1229,8 +1229,8 @@ static void update_folds_no_copy_that_says_more_than_its_place(void) {
     static const char *const more[] = {",\"pinned\":\"S-9\"", ",\"nested\":[\"deep\"]", ""};
     static const char *const why[] = {"pinned by S-9", "nested of its own", "does not hold the commit pinned here"};
     for (size_t index = 0; index < 3; index++) {
-        start_case();
         naula_run_result_release(&here.last);
+        start_case();
         char app[1024];
         char first[65];
         char head[65];
