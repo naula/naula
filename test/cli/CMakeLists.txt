@@ -41,7 +41,7 @@ set(NAULA_CLI_ENVIRONMENT "NAULA_SECRETS=${CMAKE_CURRENT_BINARY_DIR}/secrets;HOM
 foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_and_prints_the_line
         check_warns_on_a_url_dependency check_refuses_an_owner_repo_literal_outside_exempt_places
         siblings_clones_nested_paths siblings_refuses_a_copy sync_is_a_no_op_on_a_laid_out_root
-        hold_adds_an_org_and_lays_it_out release_removes_an_orgs_links_but_never_a_dirty_clone
+        hold_adds_an_org_and_lays_it_out init_keeps_the_quiet_list_of_a_root_not_yet_made release_removes_an_orgs_links_but_never_a_dirty_clone
         clone_names_the_folder_by_twelve_hex siblings_refuses_a_link_in_its_own_siblings_folder
         siblings_refuses_a_link_a_dependency_tracks siblings_compares_paths_ignoring_case
         siblings_checks_every_commit_on_its_own_home_before_cloning siblings_stops_a_fetch_past_its_byte_limit

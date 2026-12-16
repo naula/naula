@@ -798,6 +798,26 @@ static void hold_adds_an_org_and_lays_it_out(void) {
     expect_path(root, "beta/CLAUDE.md", 0, "beta's rules import");
 }
 
+static void init_keeps_the_quiet_list_of_a_root_not_yet_made(void) {
+    start_case();
+    char roots[3][65];
+    char root[1024];
+    char file[1100];
+    char text[TEXT_SIZE];
+    make_orgs(roots[0], roots[1], roots[2]);
+    path_in(root, "root");
+    snprintf(file, sizeof file, "%s/.naula.json", root);
+    write_text(file, "{\"quiet\":[\"old\"]}");
+    expect_exit(naula("sync", "--root", root, NULL), 1, "a sync where only quiet is named");
+    expect_output("naula init", 1, "the refusal names naula init");
+    expect_exit(naula("init", root, "forge:101", NULL), 0, "init over a quiet list alone");
+    read_text(file, text, sizeof text);
+    expect_text(text, "\"top\"", 1, "the root file names its top org");
+    expect_text(text, "\"old\"", 1, "the root file keeps its quiet folders");
+    expect_exit(naula("init", root, "forge:101", NULL), 1, "init over a root");
+    expect_output("root-exists", 1, "a root is not made twice");
+}
+
 static void release_removes_an_orgs_links_but_never_a_dirty_clone(void) {
     start_case();
     char alpha[65];
@@ -9398,6 +9418,7 @@ static const test_entry tests[] = {
     {"siblings_refuses_a_copy", siblings_refuses_a_copy},
     {"sync_is_a_no_op_on_a_laid_out_root", sync_is_a_no_op_on_a_laid_out_root},
     {"hold_adds_an_org_and_lays_it_out", hold_adds_an_org_and_lays_it_out},
+    {"init_keeps_the_quiet_list_of_a_root_not_yet_made", init_keeps_the_quiet_list_of_a_root_not_yet_made},
     {"release_removes_an_orgs_links_but_never_a_dirty_clone", release_removes_an_orgs_links_but_never_a_dirty_clone},
     {"clone_names_the_folder_by_twelve_hex", clone_names_the_folder_by_twelve_hex},
     {"siblings_refuses_a_link_in_its_own_siblings_folder", siblings_refuses_a_link_in_its_own_siblings_folder},

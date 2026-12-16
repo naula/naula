@@ -12,13 +12,17 @@
 #define ROOT_FILE_NAME ".naula.json"
 
 static const char *const ROOT_FILE_FIX = "write .naula.json as naula hold and naula release do: an object with top, "
-                                         "and optionally added, dropped and extra";
-static const char *const ROOT_MEMBERS[] = {"top", "added", "dropped", "extra", NULL};
+                                         "and optionally added, dropped, extra and quiet";
+static const char *const ROOT_MEMBERS[] = {"top", "added", "dropped", "extra", "quiet", NULL};
 static const char *const REFERENCE_MEMBERS[] = {"id", "url", "at", NULL};
 static const char *const EXTRA_MEMBERS[] = {"repo", "org", NULL};
 
 static int covers_extra_orgs(const naula_root_file *file) {
     return file->size >= offsetof(naula_root_file, extra_orgs) + sizeof file->extra_orgs;
+}
+
+static int covers_quiet(const naula_root_file *file) {
+    return file->size >= offsetof(naula_root_file, quiet_count) + sizeof file->quiet_count;
 }
 
 static int covers_first_shape(const naula_root_file *file) {
@@ -28,6 +32,13 @@ static int covers_first_shape(const naula_root_file *file) {
 static void start(naula_root_file *file) {
     naula_shape_clear(file, sizeof *file);
     file->top.size = sizeof file->top;
+}
+
+void naula_root_quiet_release(char **quiet, size_t count) {
+    for (size_t index = 0; index < count; index++) {
+        naula_memory_release(quiet[index]);
+    }
+    naula_memory_release(quiet);
 }
 
 void naula_root_file_release(naula_root_file *file) {
@@ -50,6 +61,9 @@ void naula_root_file_release(naula_root_file *file) {
     }
     naula_memory_release(file->extra);
     naula_memory_release(orgs);
+    if (covers_quiet(file)) {
+        naula_root_quiet_release(file->quiet, file->quiet_count);
+    }
     start(file);
 }
 
@@ -178,9 +192,67 @@ static naula_status read_extra(const cJSON *json, const member_path *path, naula
     return NAULA_OK;
 }
 
+static int is_quiet_folder(const char *text) {
+    for (const char *segment = text;; segment++) {
+        size_t length = strcspn(segment, "/");
+        int climbs = (length == 1 && segment[0] == '.') || (length == 2 && segment[0] == '.' && segment[1] == '.');
+        if (length == 0 || climbs || strcspn(segment, "\\:") < length) {
+            return 0;
+        }
+        segment += length;
+        if (*segment == '\0') {
+            return 1;
+        }
+    }
+}
+
+static naula_status read_quiet(const cJSON *json, const member_path *path, char ***quiet, size_t *read,
+                               naula_refusal *refusal) {
+    size_t count = 0;
+    *quiet = NULL;
+    *read = 0;
+    naula_status status = require_array(json, path, "quiet", &count, refusal);
+    if (status != NAULA_OK || count == 0) {
+        return status;
+    }
+    *quiet = repo_file_allocate_array(count, sizeof **quiet);
+    if (*quiet == NULL) {
+        return NAULA_OUT_OF_MEMORY;
+    }
+    member_path list = member_path_child(path, "quiet");
+    const cJSON *item = NULL;
+    cJSON_ArrayForEach(item, cJSON_GetObjectItemCaseSensitive(json, "quiet")) {
+        member_path child = member_path_index(&list, *read);
+        if (!cJSON_IsString(item) || !is_quiet_folder(item->valuestring)) {
+            return repo_file_refuse(refusal, &child, "name a folder below the root, relative to it and with /, as in "
+                                                     "\"org/archived\"",
+                                    "is not a folder below the root");
+        }
+        (*quiet)[*read] = naula_memory_duplicate_text(item->valuestring);
+        if ((*quiet)[*read] == NULL) {
+            return NAULA_OUT_OF_MEMORY;
+        }
+        ++*read;
+    }
+    return NAULA_OK;
+}
+
+static int names_quiet_alone(const cJSON *json) {
+    return cJSON_GetObjectItemCaseSensitive(json, "top") == NULL &&
+           cJSON_GetObjectItemCaseSensitive(json, "quiet") != NULL;
+}
+
 static naula_status read_root_file(const cJSON *json, naula_root_file *file, naula_refusal *refusal) {
     member_path path = member_path_root();
     naula_status status = repo_file_check_members(json, &path, ROOT_MEMBERS, refusal);
+    if (status == NAULA_OK && names_quiet_alone(json)) {
+        naula_refuse(refusal, "no-top-org", "run naula init <folder> <top org home>, which keeps the quiet list",
+                     "the .naula.json here lists quiet folders and names no top org");
+        return NAULA_REFUSED;
+    }
+    if (status == NAULA_OK && covers_quiet(file)) {
+        status = read_quiet(json, &path, &file->quiet, &file->quiet_count, refusal);
+    }
     if (status == NAULA_OK) {
         status = repo_file_require(json, &path, "top", ROOT_FILE_FIX, refusal);
     }
@@ -225,13 +297,9 @@ static naula_status root_file_path(const char *root, char **path, naula_refusal 
     return status == NAULA_OK && kind == DISK_MISSING ? NAULA_NOT_FOUND : status;
 }
 
-naula_status naula_root_file_read(const char *root, naula_root_file *file, naula_refusal *refusal) {
-    if (file == NULL || !covers_first_shape(file)) {
-        naula_refuse(refusal, "root-file-invalid", "set size to sizeof(naula_root_file)",
-                     "the root file struct is smaller than its first shape");
-        return NAULA_REFUSED;
-    }
-    start(file);
+/** The root's `.naula.json` as JSON, NAULA_NOT_FOUND when there is none. Release with cJSON_Delete. */
+static naula_status load_root_json(const char *root, cJSON **json, naula_refusal *refusal) {
+    *json = NULL;
     char *path = NULL;
     naula_status status = root_file_path(root, &path, refusal);
     uint8_t *bytes = NULL;
@@ -243,28 +311,64 @@ naula_status naula_root_file_read(const char *root, naula_root_file *file, naula
             status = apply_refuse_disk(refusal, "root-unreadable", ROOT_FILE_FIX, "cannot read", path, error);
         }
     }
-    cJSON *json = NULL;
     if (status == NAULA_OK) {
         const char *reason = NULL;
-        status = naula_json_parse(bytes, length, &json, &reason);
+        status = naula_json_parse(bytes, length, json, &reason);
         if (status == NAULA_MALFORMED) {
             naula_refuse(refusal, "root-file-invalid", ROOT_FILE_FIX, "%s %s", path, reason);
             status = NAULA_REFUSED;
         }
     }
-    if (status == NAULA_OK) {
-        status = read_root_file(json, file, refusal);
-        if (status == NAULA_MALFORMED) {
-            status = NAULA_REFUSED;
-        }
-    }
-    cJSON_Delete(json);
     naula_memory_release(bytes);
     naula_memory_release(path);
+    return status;
+}
+
+naula_status naula_root_file_read(const char *root, naula_root_file *file, naula_refusal *refusal) {
+    if (file == NULL || !covers_first_shape(file)) {
+        naula_refuse(refusal, "root-file-invalid", "set size to sizeof(naula_root_file)",
+                     "the root file struct is smaller than its first shape");
+        return NAULA_REFUSED;
+    }
+    start(file);
+    cJSON *json = NULL;
+    naula_status status = load_root_json(root, &json, refusal);
+    if (status == NAULA_OK) {
+        status = read_root_file(json, file, refusal);
+        status = status == NAULA_MALFORMED ? NAULA_REFUSED : status;
+    }
+    cJSON_Delete(json);
     if (status != NAULA_OK) {
         naula_root_file_release(file);
     }
     return status;
+}
+
+naula_status naula_root_quiet_read(const char *root, char ***quiet, size_t *count, naula_refusal *refusal) {
+    *quiet = NULL;
+    *count = 0;
+    cJSON *json = NULL;
+    naula_status status = load_root_json(root, &json, refusal);
+    if (status == NAULA_NOT_FOUND) {
+        return NAULA_OK;
+    }
+    member_path path = member_path_root();
+    if (status == NAULA_OK) {
+        status = repo_file_check_members(json, &path, ROOT_MEMBERS, refusal);
+    }
+    if (status == NAULA_OK && !names_quiet_alone(json)) {
+        status = repo_file_require(json, &path, "top", ROOT_FILE_FIX, refusal);
+    }
+    if (status == NAULA_OK) {
+        status = read_quiet(json, &path, quiet, count, refusal);
+    }
+    cJSON_Delete(json);
+    if (status != NAULA_OK) {
+        naula_root_quiet_release(*quiet, *count);
+        *quiet = NULL;
+        *count = 0;
+    }
+    return status == NAULA_MALFORMED ? NAULA_REFUSED : status;
 }
 
 static cJSON *reference_json(const naula_reference *reference) {
@@ -350,6 +454,13 @@ static cJSON *root_file_json(const naula_root_file *file) {
         built = name != NULL && cJSON_AddItemToArray(dropped, name);
     }
     built = built && add_extra(json, file);
+    size_t quiet_count = covers_quiet(file) ? file->quiet_count : 0;
+    cJSON *quiet = built && quiet_count > 0 ? cJSON_AddArrayToObject(json, "quiet") : NULL;
+    built = built && (quiet_count == 0 || quiet != NULL);
+    for (size_t index = 0; built && index < quiet_count; index++) {
+        cJSON *folder = cJSON_CreateString(file->quiet[index]);
+        built = folder != NULL && cJSON_AddItemToArray(quiet, folder);
+    }
     if (!built) {
         cJSON_Delete(json);
         return NULL;

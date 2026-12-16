@@ -1404,6 +1404,71 @@ static void root_file_round_trips(void) {
     finish("root-file");
 }
 
+static void root_file_keeps_quiet(void) {
+    fresh("root-file-quiet");
+    write_text(at(".naula.json"), "{\"top\":{\"id\":\"git:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"at\":[\"github:1\"]},\"quiet\":[\"intisy/archived\",\".backup\",\"old things\"]}");
+    naula_root_file read;
+    memset(&read, 0, sizeof read);
+    read.size = sizeof read;
+    CHECK(naula_root_file_read(root, &read, &refusal) == NAULA_OK);
+    CHECK(read.quiet_count == 3);
+    CHECK(naula_root_file_write(root, &read, &refusal) == NAULA_OK);
+    naula_root_file_release(&read);
+    CHECK(naula_root_file_read(root, &read, &refusal) == NAULA_OK);
+    CHECK(read.quiet_count == 3);
+    if (read.quiet_count == 3) {
+        check_text(read.quiet[0], "intisy/archived", "the first quiet folder");
+        check_text(read.quiet[1], ".backup", "the second quiet folder");
+        check_text(read.quiet[2], "old things", "a quiet folder with a space");
+    }
+    naula_root_file_release(&read);
+    read.size = (uint32_t)(offsetof(naula_root_file, extra_orgs) + sizeof read.extra_orgs);
+    CHECK(naula_root_file_read(root, &read, &refusal) == NAULA_OK);
+    CHECK(read.quiet == NULL && read.quiet_count == 0);
+    naula_root_file_release(&read);
+    finish("root-file-quiet");
+}
+
+static void root_file_refuses_a_quiet_outside_the_root(void) {
+    fresh("root-file-quiet-refused");
+    const char *refused[] = {"\"\"",        "\"/a\"",   "\"C:/a\"", "\"../a\"", "\"a/../b\"",
+                             "\"a//b\"", "\"a\\\\b\"", "\"a/\"",   "\".\"",    "1"};
+    for (size_t index = 0; index < sizeof refused / sizeof refused[0]; index++) {
+        char text[256];
+        snprintf(text, sizeof text, "{\"quiet\":[%s]}", refused[index]);
+        write_text(at(".naula.json"), text);
+        char **quiet = NULL;
+        size_t count = 0;
+        if (!refused_with(naula_root_quiet_read(root, &quiet, &count, &refusal), "repo-file-invalid")) {
+            fprintf(stderr, "quiet %s was not refused as repo-file-invalid\n", refused[index]);
+            check_failures++;
+        }
+        naula_root_quiet_release(quiet, count);
+    }
+    finish("root-file-quiet-refused");
+}
+
+static void quiet_alone_is_read_only_as_quiet(void) {
+    fresh("root-file-quiet-alone");
+    char **quiet = NULL;
+    size_t count = 7;
+    CHECK(naula_root_quiet_read(root, &quiet, &count, &refusal) == NAULA_OK);
+    CHECK(quiet == NULL && count == 0);
+    write_text(at(".naula.json"), "{\"quiet\":[\"a\"]}");
+    CHECK(naula_root_quiet_read(root, &quiet, &count, &refusal) == NAULA_OK);
+    CHECK(count == 1 && quiet != NULL && strcmp(quiet[0], "a") == 0);
+    naula_root_quiet_release(quiet, count);
+    naula_root_file read;
+    memset(&read, 0, sizeof read);
+    read.size = sizeof read;
+    CHECK(refused_with(naula_root_file_read(root, &read, &refusal), "no-top-org"));
+    CHECK(refusal.fix != NULL && strstr(refusal.fix, "naula init") != NULL);
+    write_text(at(".naula.json"), "{}");
+    CHECK(refused_with(naula_root_file_read(root, &read, &refusal), "repo-file-invalid"));
+    CHECK(refused_with(naula_root_quiet_read(root, &quiet, &count, &refusal), "repo-file-invalid"));
+    finish("root-file-quiet-alone");
+}
+
 /** Everything a resumed run must converge on: a link removed, a clone removed, a move with its bank, a file, links. */
 static void lay_out_the_crash_scene(void) {
     fresh("crash");
@@ -3524,6 +3589,9 @@ static const named_test TESTS[] = {
     {"a_step_outside_the_root_or_on_naulas_files_is_refused", a_step_outside_the_root_or_on_naulas_files_is_refused},
     {"dry_run_changes_nothing", dry_run_changes_nothing},
     {"root_file_round_trips", root_file_round_trips},
+    {"root_file_keeps_quiet", root_file_keeps_quiet},
+    {"root_file_refuses_a_quiet_outside_the_root", root_file_refuses_a_quiet_outside_the_root},
+    {"quiet_alone_is_read_only_as_quiet", quiet_alone_is_read_only_as_quiet},
     {"a_resume_after_a_crash_at_every_boundary_converges", a_resume_after_a_crash_at_every_boundary_converges},
     {"a_journal_elsewhere_or_for_another_root_is_refused", a_journal_elsewhere_or_for_another_root_is_refused},
     {"survives_every_allocation_failure", survives_every_allocation_failure},

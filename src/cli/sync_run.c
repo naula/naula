@@ -58,14 +58,29 @@ static naula_status collect_rules_files(sync_request *request, const naula_layou
     return NAULA_OK;
 }
 
-static naula_status holds_root_file(const char *folder, int *found) {
+/** A file naming no top org lists folders for naula status alone, so its folder is no root to any other command. */
+static naula_status names_no_top_org(const char *folder, int *none) {
+    naula_root_file file;
+    memset(&file, 0, sizeof file);
+    file.size = sizeof file;
+    naula_refusal refusal = cli_fresh_refusal();
+    naula_status status = naula_root_file_read(folder, &file, &refusal);
+    naula_root_file_release(&file);
+    *none = status == NAULA_REFUSED && strcmp(refusal.code, "no-top-org") == 0;
+    return status == NAULA_OUT_OF_MEMORY ? status : NAULA_OK;
+}
+
+naula_status sync_holds_root(const char *folder, int *found) {
     char *file = cli_join(folder, ".naula.json");
     if (file == NULL) {
         return NAULA_OUT_OF_MEMORY;
     }
     *found = cli_exists(file);
     naula_memory_release(file);
-    return NAULA_OK;
+    int none = 0;
+    naula_status status = *found ? names_no_top_org(folder, &none) : NAULA_OK;
+    *found = *found && !none;
+    return status;
 }
 
 /** Cuts the last segment off `path` in place; 0 when it is a root already. */
@@ -86,7 +101,7 @@ naula_status sync_find_root_above(const char *start, char **root) {
     int found = 0;
     naula_status status = NAULA_OK;
     do {
-        status = holds_root_file(*root, &found);
+        status = sync_holds_root(*root, &found);
     } while (status == NAULA_OK && !found && climb(*root));
     if (status != NAULA_OK || !found) {
         naula_memory_release(*root);
@@ -103,7 +118,7 @@ naula_status sync_find_root(const cli_arguments *arguments, char **root, naula_r
     naula_status status = NAULA_OK;
     if (arguments->root != NULL) {
         int found = 0;
-        status = holds_root_file(start, &found);
+        status = sync_holds_root(start, &found);
         *root = status == NAULA_OK && found ? start : NULL;
         status = status != NAULA_OK ? status : (found ? NAULA_OK : NAULA_NOT_FOUND);
     } else {
@@ -111,7 +126,7 @@ naula_status sync_find_root(const cli_arguments *arguments, char **root, naula_r
     }
     if (status == NAULA_NOT_FOUND) {
         naula_refuse(refusal, "not-a-root", "run naula init <folder> <top org home> first, or pass --root",
-                     "no .naula.json was found at %s or above it", start);
+                     "no .naula.json naming a top org was found at %s or above it", start);
         status = NAULA_REFUSED;
     }
     if (*root != start) {
