@@ -542,7 +542,7 @@ static naula_status take_status(const checks_read *at, const cJSON *item, void *
 
 /**
  * @implNote GitHub answers the newest 1000 runs of a commit and no more, and an hourly schedule passes that in six weeks.
- * The push runs are then read alone: a dispatched run left out can lose the commit a green answer and never hide a red one.
+ * The push runs are then read alone, which are all a verdict counts.
  */
 static naula_status take_runs(const checks_read *at, naula_refusal *refusal) {
     char query[FORGE_ROUTE_SIZE / 2];

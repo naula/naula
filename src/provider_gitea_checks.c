@@ -65,6 +65,18 @@ static int is_listed(const forge_check_list *list, const naula_check *check) {
     return 0;
 }
 
+/**
+ * @implNote Gitea before 1.25 and Forgejo to 11.0 post a skipped job as `success` and say otherwise in the description
+ * alone, `Has been skipped`; Gitea's main branch writes `Skipped` (read in `services/actions/commit_status.go` at v1.20.0
+ * to v1.25.0 and on both main branches, 2026-12-17).
+ */
+static naula_check_state state_of_status(const char *state, const char *description) {
+    naula_check_state stated = naula_forge_status_state(state);
+    int says_skipped = description != NULL &&
+                       (strcmp(description, "Has been skipped") == 0 || strcmp(description, "Skipped") == 0);
+    return stated == NAULA_CHECK_PASSED && says_skipped ? NAULA_CHECK_SKIPPED : stated;
+}
+
 static naula_status add_status(const gitea_target *at, const cJSON *item, status_reading *reading,
                                naula_refusal *refusal) {
     const char *context = naula_forge_text_member(item, "context");
@@ -75,7 +87,7 @@ static naula_status add_status(const gitea_target *at, const cJSON *item, status
     }
     memset(&check, 0, sizeof check);
     check.attempt = 1;
-    check.state = naula_forge_status_state(state);
+    check.state = state_of_status(state, naula_forge_text_member(item, "description"));
     naula_status status = whole_address(at, naula_forge_text_member(item, "target_url"), &check.url);
     check.workflow = status == NAULA_OK ? naula_memory_duplicate_text(context) : NULL;
     if (check.workflow == NULL) {

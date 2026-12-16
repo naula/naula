@@ -15,7 +15,7 @@ typedef struct verdict_weights {
     int of[COMMIT_WITHOUT_CI];
 } verdict_weights;
 
-/** Of one workflow's runs a green one counts, then one that may still turn green, then one a machine never took. */
+/** Of one workflow's push runs a green one counts, then one that may still turn green, then one a machine never took. */
 static const verdict_weights best_of_runs = {{4, 3, 1, 2, 0}};
 /** Of one run's jobs the worst counts, and a skipped one is fine beside a green one. */
 static const verdict_weights worst_of_jobs = {{1, 2, 4, 3, 0}};
@@ -50,8 +50,9 @@ static commit_verdict verdict_of(const naula_check *check) {
     }
 }
 
+/** Whether a push ran the workflow: a run of another event may skip the jobs a push tests, so its green proves nothing. */
 static int is_run_of(const naula_check *check, const char *path) {
-    return check->number != 0 && strcmp(check->workflow, path) == 0;
+    return check->number != 0 && check->is_push && strcmp(check->workflow, path) == 0;
 }
 
 static int is_job_of(const naula_check *check, const char *name) {
@@ -73,12 +74,19 @@ static judgement judge_workflow(const char *workflow, belongs_to belongs, const 
     return standing;
 }
 
-static void judge_listed(char *const *names, size_t name_count, int are_named, const naula_check *checks, size_t count,
-                         judgement *commit) {
+static judgement judge_one(const commit_workflows *workflows, const char *name, const naula_check *checks, size_t count) {
+    return workflows->are_named ? judge_workflow(name, is_job_of, &worst_of_jobs, checks, count)
+                                : judge_workflow(name, is_run_of, &best_of_runs, checks, count);
+}
+
+/** Weighs each workflow of the list; without a run one is untested where `must_run`, else passed over. */
+static void judge_listed(const commit_workflows *workflows, char *const *names, size_t name_count, int must_run,
+                         const naula_check *checks, size_t count, judgement *commit) {
     for (size_t index = 0; index < name_count; index++) {
-        judgement found = judge_workflow(names[index], are_named ? is_job_of : is_run_of,
-                                         are_named ? &worst_of_jobs : &best_of_runs, checks, count);
-        weigh(commit, &worst_of_workflows, found.verdict, found.decisive);
+        judgement found = judge_one(workflows, names[index], checks, count);
+        if (found.is_made || must_run) {
+            weigh(commit, &worst_of_workflows, found.verdict, found.decisive);
+        }
     }
 }
 
@@ -94,7 +102,8 @@ static int is_in(char *const *names, size_t name_count, belongs_to belongs, cons
 static int is_judged_already(const commit_workflows *workflows, const naula_check *check) {
     belongs_to belongs = workflows->are_named ? is_job_of : is_run_of;
     return is_in(workflows->starting, workflows->starting_count, belongs, check) ||
-           is_in(workflows->unreadable, workflows->unreadable_count, belongs, check);
+           is_in(workflows->unreadable, workflows->unreadable_count, belongs, check) ||
+           is_in(workflows->others, workflows->others_count, belongs, check);
 }
 
 static int ends_in(const char *text, const char *ending) {
@@ -108,8 +117,10 @@ static int ends_in(const char *text, const char *ending) {
  * a reporter of its own names none there, and may say something of the commit.
  */
 static int is_job_of_another_event(const naula_check *check) {
-    static const char *const events[] = {" (pull_request)", " (pull_request_target)", " (release)", " (schedule)",
-                                         " (workflow_dispatch)"};
+    static const char *const events[] = {" (merge_group)",         " (pull_request)",
+                                         " (pull_request_review)", " (pull_request_review_comment)",
+                                         " (pull_request_target)", " (release)",
+                                         " (schedule)",            " (workflow_dispatch)"};
     if (check->is_push || strstr(check->workflow, JOB_SEPARATOR) == NULL) {
         return 0;
     }
@@ -119,6 +130,15 @@ static int is_job_of_another_event(const naula_check *check) {
         }
     }
     return 0;
+}
+
+/**
+ * Whether the check is another reporter's that has nothing to say of the commit, neutral or skipped. A push's job of a
+ * workflow naula could not name is none: skipped, it may be all that workflow did.
+ */
+static int is_silent_reporter(const commit_workflows *workflows, const naula_check *check) {
+    int is_push_job = workflows->are_named && check->is_push;
+    return check->number == 0 && check->state == NAULA_CHECK_SKIPPED && !is_push_job && !is_job_of_another_event(check);
 }
 
 static void judge_unlisted(const naula_check *check, const naula_check *checks, size_t count, judgement *commit) {
@@ -139,18 +159,23 @@ static int has_no_workflow(const commit_workflows *workflows) {
 commit_verdict commit_judge(const commit_workflows *workflows, const naula_check *checks, size_t count,
                             const naula_check **decisive) {
     judgement commit = {COMMIT_UNTESTED, NULL, 0};
-    judge_listed(workflows->starting, workflows->starting_count, workflows->are_named, checks, count, &commit);
-    judge_listed(workflows->unreadable, workflows->unreadable_count, workflows->are_named, checks, count, &commit);
+    int has_silent_reporter = 0;
+    judge_listed(workflows, workflows->starting, workflows->starting_count, 1, checks, count, &commit);
+    judge_listed(workflows, workflows->unreadable, workflows->unreadable_count, 1, checks, count, &commit);
+    judge_listed(workflows, workflows->others, workflows->others_count, 0, checks, count, &commit);
     if (workflows->untold_count > 0) {
         weigh(&commit, &worst_of_workflows, COMMIT_UNTESTED, NULL);
     }
     for (size_t index = 0; index < count; index++) {
-        if (!is_judged_already(workflows, &checks[index])) {
+        if (is_silent_reporter(workflows, &checks[index])) {
+            has_silent_reporter = 1;
+        } else if (!is_judged_already(workflows, &checks[index])) {
             judge_unlisted(&checks[index], checks, count, &commit);
         }
     }
     *decisive = commit.decisive;
-    return count == 0 && has_no_workflow(workflows) ? COMMIT_WITHOUT_CI : commit.verdict;
+    int is_without_ci = !commit.is_made && !has_silent_reporter && has_no_workflow(workflows);
+    return is_without_ci ? COMMIT_WITHOUT_CI : commit.verdict;
 }
 
 /** One file of the workflow folder. `name` is what its checks are called by, NULL where that could not be read. */
@@ -322,12 +347,15 @@ static int continues(const char *longer, const char *name) {
            (longer[length] == '\0' || strncmp(longer + length, JOB_SEPARATOR, strlen(JOB_SEPARATOR)) == 0);
 }
 
-/** Whether a check of the file could as well be another file's: `a / b / job` is of `a` and of `a / b`. */
+/**
+ * Whether a check of the file could as well be another file's: `a / b / job` is of `a` and of `a / b`, and a name that
+ * could not be read may be any.
+ */
 static int shares_its_checks(const workflow_folder *folder, size_t which) {
     const char *name = folder->files[which].name;
     for (size_t index = 0; index < folder->count; index++) {
         const char *other = folder->files[index].name;
-        if (index != which && other != NULL && (continues(name, other) || continues(other, name))) {
+        if (index != which && (other == NULL || continues(name, other) || continues(other, name))) {
             return 1;
         }
     }
@@ -350,14 +378,13 @@ static naula_status add_name(char ***names, size_t *count, const char *name) {
 
 static naula_status sort_file(const workflow_folder *folder, size_t which, commit_workflows *workflows) {
     const workflow_file *file = &folder->files[which];
-    if (file->start == WORKFLOW_STARTS_NOT) {
-        return NAULA_OK;
+    int is_told = file->name != NULL && !(workflows->are_named && shares_its_checks(folder, which));
+    workflows->may_start_count += file->start == WORKFLOW_MAY_START;
+    if (file->start == WORKFLOW_STARTS_NOT || file->start == WORKFLOW_MAY_START) {
+        return workflows->are_named && is_told ? add_name(&workflows->others, &workflows->others_count, file->name)
+                                               : NAULA_OK;
     }
-    if (file->start == WORKFLOW_MAY_START) {
-        workflows->may_start_count++;
-        return NAULA_OK;
-    }
-    if (file->name == NULL || (workflows->are_named && shares_its_checks(folder, which))) {
+    if (!is_told) {
         workflows->untold_count++;
         return NAULA_OK;
     }
@@ -398,6 +425,7 @@ static void release_names(char **names, size_t count) {
 void commit_workflows_release(commit_workflows *workflows) {
     release_names(workflows->starting, workflows->starting_count);
     release_names(workflows->unreadable, workflows->unreadable_count);
+    release_names(workflows->others, workflows->others_count);
     memset(workflows, 0, sizeof *workflows);
 }
 

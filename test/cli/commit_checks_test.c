@@ -32,6 +32,7 @@ typedef struct judge_case {
     const char *label;
     const char *starting[3];
     const char *unreadable[2];
+    const char *others[2];
     size_t may_start;
     size_t untold;
     int are_named;
@@ -41,65 +42,111 @@ typedef struct judge_case {
 } judge_case;
 
 static const judge_case judge_cases[] = {
-    {"one green workflow", {TEST}, {0}, 0, 0, 0, {run(TEST, PASSED)}, COMMIT_PASSED, 0},
-    {"a green run beside a red one", {TEST}, {0}, 0, 0, 0, {run(TEST, FAILED), run(TEST, PASSED)}, COMMIT_PASSED, 1},
-    {"a green run beside one still going", {TEST}, {0}, 0, 0, 0, {run(TEST, RUNNING), run(TEST, PASSED)},
+    {"one green workflow", {TEST}, {0}, {0}, 0, 0, 0, {run(TEST, PASSED)}, COMMIT_PASSED, 0},
+    {"a green run beside a red one", {TEST}, {0}, {0}, 0, 0, 0, {run(TEST, FAILED), run(TEST, PASSED)}, COMMIT_PASSED, 1},
+    {"a green run beside one still going", {TEST}, {0}, {0}, 0, 0, 0, {run(TEST, RUNNING), run(TEST, PASSED)},
      COMMIT_PASSED, 1},
-    {"a dispatched green run of a starting workflow", {TEST}, {0}, 0, 0, 0, {run(TEST, FAILED), other(TEST, PASSED)},
-     COMMIT_PASSED, 1},
-    {"running beats unclaimed and failed", {TEST}, {0}, 0, 0, 0,
-     {run(TEST, FAILED), run(TEST, UNCLAIMED), run(TEST, RUNNING)}, COMMIT_RUNNING, 2},
-    {"unclaimed beats failed", {TEST}, {0}, 0, 0, 0, {run(TEST, FAILED), run(TEST, UNCLAIMED)}, COMMIT_UNCLAIMED, 1},
-    {"a red run alone", {TEST}, {0}, 0, 0, 0, {run(TEST, FAILED)}, COMMIT_FAILED, 0},
-    {"a red run beside a skipped one", {TEST}, {0}, 0, 0, 0, {run(TEST, SKIPPED), run(TEST, FAILED)}, COMMIT_FAILED, 1},
-    {"a run skipped whole", {TEST}, {0}, 0, 0, 0, {run(TEST, SKIPPED)}, COMMIT_UNTESTED, 0},
-    {"no run in the middle of a push", {TEST}, {0}, 0, 0, 0, {{0}}, COMMIT_UNTESTED, NO_CHECK},
-    {"a workflow not started yet", {TEST, LINT}, {0}, 0, 0, 0, {run(LINT, PASSED)}, COMMIT_UNTESTED, NO_CHECK},
-    {"one still running beside a green one", {TEST, LINT}, {0}, 0, 0, 0, {run(LINT, PASSED), run(TEST, RUNNING)},
-     COMMIT_RUNNING, 1},
-    {"the worst is failed", {TEST, LINT, RELEASE}, {0}, 0, 0, 0,
-     {run(TEST, RUNNING), run(LINT, UNCLAIMED), run(RELEASE, FAILED)}, COMMIT_FAILED, 2},
-    {"then unclaimed", {TEST, LINT, RELEASE}, {0}, 0, 0, 0, {run(TEST, RUNNING), run(LINT, UNCLAIMED)},
-     COMMIT_UNCLAIMED, 1},
-    {"then running, though one is untested", {TEST, LINT}, {0}, 0, 0, 0, {run(TEST, RUNNING)}, COMMIT_RUNNING, 0},
-    {"a push run of a workflow not listed", {TEST}, {0}, 0, 0, 0, {run(TEST, PASSED), run(RELEASE, FAILED)}, COMMIT_FAILED,
-     1},
-    {"and its green run redeems it", {TEST}, {0}, 0, 0, 0, {run(TEST, PASSED), run(RELEASE, FAILED), run(RELEASE, PASSED)},
-     COMMIT_PASSED, 0},
-    {"a schedule's red run is not judged", {TEST}, {0}, 0, 0, 0, {run(TEST, PASSED), other(RELEASE, FAILED)}, COMMIT_PASSED,
-     0},
-    {"a schedule's green run alone proves nothing", {0}, {0}, 0, 0, 0, {other(RELEASE, PASSED)}, COMMIT_UNTESTED, NO_CHECK},
-    {"an unreadable workflow without a run", {TEST}, {LINT}, 0, 0, 0, {run(TEST, PASSED)}, COMMIT_UNTESTED, NO_CHECK},
-    {"an unreadable workflow with a green run", {0}, {LINT}, 0, 0, 0, {run(LINT, PASSED)}, COMMIT_PASSED, 0},
-    {"only some paths start it and none did", {TEST}, {0}, 1, 0, 0, {run(TEST, PASSED)}, COMMIT_PASSED, 0},
-    {"only some paths start it and it is red", {TEST}, {0}, 1, 0, 0, {run(TEST, PASSED), run(LINT, FAILED)}, COMMIT_FAILED,
-     1},
-    {"only some paths start anything and none did", {0}, {0}, 1, 0, 0, {{0}}, COMMIT_UNTESTED, NO_CHECK},
-    {"no workflow and no check", {0}, {0}, 0, 0, 0, {{0}}, COMMIT_WITHOUT_CI, NO_CHECK},
-    {"another reporter alone", {0}, {0}, 0, 0, 0, {report("status/ci", PASSED)}, COMMIT_PASSED, 0},
-    {"another reporter's red beside its green", {0}, {0}, 0, 0, 0, {report("app/x/a", PASSED), report("app/x/a", FAILED)},
-     COMMIT_FAILED, 1},
-    {"another reporter's red beside a green workflow", {TEST}, {0}, 0, 0, 0,
-     {run(TEST, PASSED), report("status/ci", FAILED)}, COMMIT_FAILED, 1},
-    {"a report named as a workflow file is no run of it", {TEST}, {0}, 0, 0, 0, {report(TEST, PASSED)}, COMMIT_UNTESTED,
-     NO_CHECK},
-    {"named: every job green", {"CI"}, {0}, 0, 0, 1, {report("CI / a", PASSED), report("CI / b", PASSED)},
-     COMMIT_PASSED, 0},
-    {"named: one job red", {"CI"}, {0}, 0, 0, 1, {report("CI / a", PASSED), report("CI / b", FAILED)}, COMMIT_FAILED, 1},
-    {"named: one job waits", {"CI"}, {0}, 0, 0, 1, {report("CI / a", PASSED), report("CI / b", RUNNING)},
-     COMMIT_RUNNING, 1},
-    {"named: a skipped job beside a green one", {"CI"}, {0}, 0, 0, 1, {report("CI / a", SKIPPED), report("CI / b", PASSED)},
-     COMMIT_PASSED, 1},
-    {"named: every job skipped", {"CI"}, {0}, 0, 0, 1, {report("CI / a", SKIPPED)}, COMMIT_UNTESTED, 0},
-    {"named: another workflow whose name starts alike", {"CI"}, {0}, 0, 0, 1, {report("CI2 / a", PASSED)}, COMMIT_UNTESTED,
-     NO_CHECK},
-    {"named: a job of another event is no run", {"CI"}, {0}, 0, 0, 1, {event_report("CI / a (workflow_dispatch)", PASSED)},
+    {"a green run of another event beside a red push run", {TEST}, {0}, {0}, 0, 0, 0,
+     {run(TEST, FAILED), other(TEST, PASSED)}, COMMIT_FAILED, 0},
+    {"a green run of another event beside a push run still going", {TEST}, {0}, {0}, 0, 0, 0,
+     {other(TEST, PASSED), run(TEST, RUNNING)}, COMMIT_RUNNING, 1},
+    {"a green run of another event before the push run started", {TEST}, {0}, {0}, 0, 0, 0, {other(TEST, PASSED)},
      COMMIT_UNTESTED, NO_CHECK},
-    {"named: a red schedule is not judged", {"CI"}, {0}, 0, 0, 1,
+    {"a red run of another event beside a green push run", {TEST}, {0}, {0}, 0, 0, 0,
+     {run(TEST, PASSED), other(TEST, FAILED)}, COMMIT_PASSED, 0},
+    {"running beats unclaimed and failed", {TEST}, {0}, {0}, 0, 0, 0,
+     {run(TEST, FAILED), run(TEST, UNCLAIMED), run(TEST, RUNNING)}, COMMIT_RUNNING, 2},
+    {"unclaimed beats failed", {TEST}, {0}, {0}, 0, 0, 0, {run(TEST, FAILED), run(TEST, UNCLAIMED)}, COMMIT_UNCLAIMED, 1},
+    {"a red run alone", {TEST}, {0}, {0}, 0, 0, 0, {run(TEST, FAILED)}, COMMIT_FAILED, 0},
+    {"a red run beside a skipped one", {TEST}, {0}, {0}, 0, 0, 0,
+     {run(TEST, SKIPPED), run(TEST, FAILED)}, COMMIT_FAILED, 1},
+    {"a run skipped whole", {TEST}, {0}, {0}, 0, 0, 0, {run(TEST, SKIPPED)}, COMMIT_UNTESTED, 0},
+    {"no run in the middle of a push", {TEST}, {0}, {0}, 0, 0, 0, {{0}}, COMMIT_UNTESTED, NO_CHECK},
+    {"a workflow not started yet", {TEST, LINT}, {0}, {0}, 0, 0, 0, {run(LINT, PASSED)}, COMMIT_UNTESTED, NO_CHECK},
+    {"one still running beside a green one", {TEST, LINT}, {0}, {0}, 0, 0, 0, {run(LINT, PASSED), run(TEST, RUNNING)},
+     COMMIT_RUNNING, 1},
+    {"the worst is failed", {TEST, LINT, RELEASE}, {0}, {0}, 0, 0, 0,
+     {run(TEST, RUNNING), run(LINT, UNCLAIMED), run(RELEASE, FAILED)}, COMMIT_FAILED, 2},
+    {"then unclaimed", {TEST, LINT, RELEASE}, {0}, {0}, 0, 0, 0, {run(TEST, RUNNING), run(LINT, UNCLAIMED)},
+     COMMIT_UNCLAIMED, 1},
+    {"then running, though one is untested", {TEST, LINT}, {0}, {0}, 0, 0, 0, {run(TEST, RUNNING)}, COMMIT_RUNNING, 0},
+    {"a push run of a workflow not listed", {TEST}, {0}, {0}, 0, 0, 0,
+     {run(TEST, PASSED), run(RELEASE, FAILED)}, COMMIT_FAILED, 1},
+    {"and its green run redeems it", {TEST}, {0}, {0}, 0, 0, 0,
+     {run(TEST, PASSED), run(RELEASE, FAILED), run(RELEASE, PASSED)}, COMMIT_PASSED, 0},
+    {"a schedule's red run is not judged", {TEST}, {0}, {0}, 0, 0, 0,
+     {run(TEST, PASSED), other(RELEASE, FAILED)}, COMMIT_PASSED, 0},
+    {"a scheduled run where no push starts anything", {0}, {0}, {0}, 0, 0, 0, {other(RELEASE, FAILED)}, COMMIT_WITHOUT_CI,
+     NO_CHECK},
+    {"a scheduled run where some paths start something", {0}, {0}, {0}, 1, 0, 0, {other(RELEASE, PASSED)}, COMMIT_UNTESTED,
+     NO_CHECK},
+    {"another reporter's red beside a scheduled run", {0}, {0}, {0}, 0, 0, 0,
+     {other(RELEASE, PASSED), report("status/ci", FAILED)}, COMMIT_FAILED, 1},
+    {"another reporter still running where no push starts anything", {0}, {0}, {0}, 0, 0, 0, {report("status/ci", RUNNING)},
+     COMMIT_RUNNING, 0},
+    {"a neutral reporter beside a green workflow", {TEST}, {0}, {0}, 0, 0, 0,
+     {report("app/x/a", SKIPPED), run(TEST, PASSED)}, COMMIT_PASSED, 1},
+    {"a neutral reporter beside a green one", {0}, {0}, {0}, 0, 0, 0,
+     {report("app/x/a", SKIPPED), report("app/y/a", PASSED)}, COMMIT_PASSED, 1},
+    {"a neutral reporter beside a red one", {0}, {0}, {0}, 0, 0, 0,
+     {report("app/x/a", SKIPPED), report("app/y/a", FAILED)}, COMMIT_FAILED, 1},
+    {"a neutral reporter alone", {0}, {0}, {0}, 0, 0, 0, {report("app/x/a", SKIPPED)}, COMMIT_UNTESTED, NO_CHECK},
+    {"a neutral reporter beside a green scheduled run", {0}, {0}, {0}, 0, 0, 0,
+     {report("app/x/a", SKIPPED), other(RELEASE, PASSED)}, COMMIT_UNTESTED, NO_CHECK},
+    {"a neutral reporter beside a workflow without a run", {TEST}, {0}, {0}, 0, 0, 0, {report("app/x/a", SKIPPED)},
+     COMMIT_UNTESTED, NO_CHECK},
+    {"a push run skipped whole of a workflow not listed", {TEST}, {0}, {0}, 0, 0, 0,
+     {run(TEST, PASSED), run(RELEASE, SKIPPED)}, COMMIT_UNTESTED, 1},
+    {"an unreadable workflow without a run", {TEST}, {LINT}, {0}, 0, 0, 0, {run(TEST, PASSED)}, COMMIT_UNTESTED, NO_CHECK},
+    {"an unreadable workflow with a green run", {0}, {LINT}, {0}, 0, 0, 0, {run(LINT, PASSED)}, COMMIT_PASSED, 0},
+    {"only some paths start it and none did", {TEST}, {0}, {0}, 1, 0, 0, {run(TEST, PASSED)}, COMMIT_PASSED, 0},
+    {"only some paths start it and it is red", {TEST}, {0}, {0}, 1, 0, 0,
+     {run(TEST, PASSED), run(LINT, FAILED)}, COMMIT_FAILED, 1},
+    {"only some paths start anything and none did", {0}, {0}, {0}, 1, 0, 0, {{0}}, COMMIT_UNTESTED, NO_CHECK},
+    {"no workflow and no check", {0}, {0}, {0}, 0, 0, 0, {{0}}, COMMIT_WITHOUT_CI, NO_CHECK},
+    {"another reporter alone", {0}, {0}, {0}, 0, 0, 0, {report("status/ci", PASSED)}, COMMIT_PASSED, 0},
+    {"another reporter's red beside its green", {0}, {0}, {0}, 0, 0, 0,
+     {report("app/x/a", PASSED), report("app/x/a", FAILED)}, COMMIT_FAILED, 1},
+    {"another reporter's red beside a green workflow", {TEST}, {0}, {0}, 0, 0, 0,
+     {run(TEST, PASSED), report("status/ci", FAILED)}, COMMIT_FAILED, 1},
+    {"a report named as a workflow file is no run of it", {TEST}, {0}, {0}, 0, 0, 0,
+     {report(TEST, PASSED)}, COMMIT_UNTESTED, NO_CHECK},
+    {"named: every job green", {"CI"}, {0}, {0}, 0, 0, 1, {report("CI / a", PASSED), report("CI / b", PASSED)},
+     COMMIT_PASSED, 0},
+    {"named: one job red", {"CI"}, {0}, {0}, 0, 0, 1,
+     {report("CI / a", PASSED), report("CI / b", FAILED)}, COMMIT_FAILED, 1},
+    {"named: one job waits", {"CI"}, {0}, {0}, 0, 0, 1, {report("CI / a", PASSED), report("CI / b", RUNNING)},
+     COMMIT_RUNNING, 1},
+    {"named: a skipped job beside a green one", {"CI"}, {0}, {0}, 0, 0, 1,
+     {report("CI / a", SKIPPED), report("CI / b", PASSED)}, COMMIT_PASSED, 1},
+    {"named: every job skipped", {"CI"}, {0}, {0}, 0, 0, 1, {report("CI / a", SKIPPED)}, COMMIT_UNTESTED, 0},
+    {"named: another workflow whose name starts alike", {"CI"}, {0}, {0}, 0, 0, 1,
+     {report("CI2 / a", PASSED)}, COMMIT_UNTESTED, NO_CHECK},
+    {"named: a job of another event is no run", {"CI"}, {0}, {0}, 0, 0, 1,
+     {event_report("CI / a (workflow_dispatch)", PASSED)}, COMMIT_UNTESTED, NO_CHECK},
+    {"named: a red schedule is not judged", {"CI"}, {0}, {0}, 0, 0, 1,
      {report("CI / a", PASSED), event_report("Nightly / a (schedule)", FAILED)}, COMMIT_PASSED, 0},
-    {"named: a red reporter that names no event", {"CI"}, {0}, 0, 0, 1,
+    {"named: a red reporter that names no event", {"CI"}, {0}, {0}, 0, 0, 1,
      {report("CI / a", PASSED), event_report("ci/woodpecker/push/test", FAILED)}, COMMIT_FAILED, 1},
-    {"a workflow whose checks cannot be told", {0}, {0}, 0, 1, 1, {report("CI / a", PASSED)}, COMMIT_UNTESTED, NO_CHECK},
+    {"named: a red review is not judged", {"CI"}, {0}, {0}, 0, 0, 1,
+     {report("CI / a", PASSED), event_report("Review / a (pull_request_review)", FAILED),
+      event_report("Queue / a (merge_group)", FAILED), event_report("Review / a (pull_request_review_comment)", FAILED)},
+     COMMIT_PASSED, 0},
+    {"named: a scheduled job where no push starts anything", {0}, {0}, {"Nightly"}, 0, 0, 1,
+     {event_report("Nightly / a (schedule)", PASSED)}, COMMIT_WITHOUT_CI, NO_CHECK},
+    {"named: one that may start has a skipped job beside a green one", {"CI"}, {0}, {"Docs"}, 1, 0, 1,
+     {report("CI / a", PASSED), report("Docs / a", SKIPPED), report("Docs / b", PASSED)}, COMMIT_PASSED, 0},
+    {"named: one that may start was skipped whole", {"CI"}, {0}, {"Docs"}, 1, 0, 1,
+     {report("CI / a", PASSED), report("Docs / a", SKIPPED)}, COMMIT_UNTESTED, 1},
+    {"named: one that may start did not", {"CI"}, {0}, {"Docs"}, 1, 0, 1, {report("CI / a", PASSED)}, COMMIT_PASSED, 0},
+    {"named: one that may start is red", {"CI"}, {0}, {"Docs"}, 1, 0, 1,
+     {report("CI / a", PASSED), report("Docs / a", FAILED)}, COMMIT_FAILED, 1},
+    {"named: a skipped job of no workflow known", {"CI"}, {0}, {0}, 0, 0, 1,
+     {report("CI / a", PASSED), report("Else / a", SKIPPED)}, COMMIT_UNTESTED, 1},
+    {"named: a neutral reporter that names no event", {"CI"}, {0}, {0}, 0, 0, 1,
+     {report("CI / a", PASSED), event_report("ci/woodpecker", SKIPPED)}, COMMIT_PASSED, 0},
+    {"a workflow whose checks cannot be told", {0}, {0}, {0}, 0, 1, 1,
+     {report("CI / a", PASSED)}, COMMIT_UNTESTED, NO_CHECK},
 };
 
 static size_t texts_in(const char *const *texts, size_t limit) {
@@ -115,6 +162,8 @@ static void judge_one(const judge_case *item) {
                                   texts_in(item->starting, 3),
                                   (char **)item->unreadable,
                                   texts_in(item->unreadable, 2),
+                                  (char **)item->others,
+                                  texts_in(item->others, 2),
                                   item->may_start,
                                   item->untold,
                                   item->are_named};
@@ -142,7 +191,7 @@ static void expect_texts(char *const *texts, size_t count, const char *expected,
 }
 
 static void expect_workflows(const char *folder, const char *provider, const char *starting, const char *unreadable,
-                             size_t may_start, size_t untold) {
+                             const char *others, size_t may_start, size_t untold) {
     char repository[1024];
     char tip[65];
     path_in(repository, folder);
@@ -158,6 +207,7 @@ static void expect_workflows(const char *folder, const char *provider, const cha
     }
     expect_texts(workflows.starting, workflows.starting_count, starting, folder);
     expect_texts(workflows.unreadable, workflows.unreadable_count, unreadable, folder);
+    expect_texts(workflows.others, workflows.others_count, others, folder);
     if (workflows.may_start_count != may_start || workflows.untold_count != untold) {
         fprintf(stderr, "%s: expected %zu that may start and %zu untold, got %zu and %zu\n", folder, may_start, untold,
                 workflows.may_start_count, workflows.untold_count);
@@ -173,14 +223,14 @@ static void workflow_files_are_read_from_githubs_folder(void) {
                                  "on:\n  push:\n    branches: [main]\n", ".github/workflows/below/inner.yml", ON_PUSH,
                                  ".github/workflows/README.md", ON_PUSH, ".gitea/workflows/ours.yml", ON_PUSH, NULL};
     make_repo("github", files);
-    expect_workflows("github", "github", TEST, ".github/workflows/odd.yml", 1, 0);
+    expect_workflows("github", "github", TEST, ".github/workflows/odd.yml", "", 1, 0);
 }
 
 static void a_folder_that_is_not_there_holds_no_workflow(void) {
     const char *const files[] = {"a.txt", "a", ".github/dependabot.yml", "version: 2\n", NULL};
     make_repo("without", files);
-    expect_workflows("without", "github", "", "", 0, 0);
-    expect_workflows("without", "forgejo", "", "", 0, 0);
+    expect_workflows("without", "github", "", "", "", 0, 0);
+    expect_workflows("without", "forgejo", "", "", "", 0, 0);
 }
 
 /** Gitea and Forgejo read the first folder that exists and no other, with every folder below it. */
@@ -189,12 +239,12 @@ static void gitea_and_forgejo_read_their_own_folder_first(void) {
                                  "name: Gitea\n" ON_PUSH, ".gitea/workflows/deep/unnamed.yaml", ON_PUSH, TEST,
                                  "name: GitHub\n" ON_PUSH, NULL};
     make_repo("folders", files);
-    expect_workflows("folders", "gitea", "Gitea;unnamed.yaml", "", 0, 0);
-    expect_workflows("folders", "forgejo", "", "", 0, 1);
-    expect_workflows("folders", "github", TEST, "", 0, 0);
+    expect_workflows("folders", "gitea", "Gitea;unnamed.yaml", "", "", 0, 0);
+    expect_workflows("folders", "forgejo", "", "", "", 0, 1);
+    expect_workflows("folders", "github", TEST, "", "", 0, 0);
     const char *const shared[] = {TEST, "name: GitHub\n" ON_PUSH, NULL};
     make_repo("shared", shared);
-    expect_workflows("shared", "forgejo", "GitHub", "", 0, 0);
+    expect_workflows("shared", "forgejo", "GitHub", "", "", 0, 0);
 }
 
 /** One context may then be either's, so a green one proves neither. */
@@ -204,7 +254,27 @@ static void workflows_one_context_may_belong_to_are_not_told_apart(void) {
                                  ".gitea/workflows/d.yml", "name: Deploy / web\n" ON_PUSH, ".gitea/workflows/e.yml",
                                  "name: Alone\non: *events\n", NULL};
     make_repo("alike", files);
-    expect_workflows("alike", "gitea", "", "Alone", 0, 3);
+    expect_workflows("alike", "gitea", "", "Alone", "", 0, 3);
+}
+
+/** Their jobs are judged together once a push ran them, which takes their name. */
+static void workflows_a_push_need_not_start_are_named_too(void) {
+    const char *const files[] = {".gitea/workflows/a.yml", "name: CI\n" ON_PUSH, ".gitea/workflows/b.yml",
+                                 "name: Docs\non:\n  push:\n    paths: [docs/**]\n", ".gitea/workflows/c.yml",
+                                 "name: Release\non:\n  push:\n    tags: [v1]\n", NULL};
+    make_repo("optional", files);
+    expect_workflows("optional", "gitea", "CI", "", "Docs;Release", 1, 0);
+}
+
+static void a_name_that_cannot_be_read_may_be_any_other(void) {
+    const char *const folded[] = {".gitea/workflows/a.yml", "name: CI\n" ON_PUSH, ".gitea/workflows/b.yml",
+                                  "name: >-\n  CI\non:\n  push:\n    paths: [docs/**]\n", NULL};
+    const char *const escaped[] = {".gitea/workflows/a.yml", "name: CI\n" ON_PUSH, ".gitea/workflows/b.yml",
+                                   "name: \"C\\u0049\"\non:\n  push:\n    branches: [main]\n", NULL};
+    make_repo("folded", folded);
+    expect_workflows("folded", "gitea", "", "", "", 1, 1);
+    make_repo("escaped", escaped);
+    expect_workflows("escaped", "gitea", "", "", "", 0, 1);
 }
 
 static void a_folder_that_is_a_link_is_never_taken_for_none(void) {
@@ -218,7 +288,7 @@ static void a_folder_that_is_a_link_is_never_taken_for_none(void) {
     snprintf(entry, sizeof entry, "120000,%s,.github/workflows", blob);
     git(repository, "update-index", "--add", "--cacheinfo", entry, NULL);
     git(repository, "commit", "--quiet", "-m", "a link", NULL);
-    expect_workflows("linked", "github", "", "", 0, 1);
+    expect_workflows("linked", "github", "", "", "", 0, 1);
 }
 
 /** Takes the object out of the repository, as a host that handed over a partial history leaves it. */
@@ -352,6 +422,40 @@ static void serve_every_repo(void) {
     write_forge();
 }
 
+/** The red commit's verdict with each allocation failed in turn: the right one or an error, never another verdict. */
+static void no_failed_allocation_changes_a_verdict(cli_context *context) {
+    char tip[65];
+    commit_verdict verdict = COMMIT_PASSED;
+    char *url = NULL;
+    naula_refusal refusal;
+    revision(served(3)->path, "main", tip);
+    naula_memory_fail_at(0);
+    CHECK(read_verdict(context, 3, tip, &verdict, &url, &refusal) == NAULA_OK && verdict == COMMIT_FAILED);
+    naula_memory_release(url);
+    uint64_t attempts = naula_memory_attempts();
+    naula_place place;
+    memset(&place, 0, sizeof place);
+    place.size = sizeof place;
+    CHECK(attempts > 0 && naula_place_parse("forge:3", &place, &refusal) == NAULA_OK);
+    for (uint64_t attempt = 1; attempt <= attempts; attempt++) {
+        uint64_t live = naula_memory_live_blocks();
+        verdict = COMMIT_PASSED;
+        naula_memory_fail_at(attempt);
+        naula_status status = commit_verdict_read(context, &place, tip, BRANCH, &verdict, &url, &refusal);
+        naula_memory_fail_at(0);
+        int is_right = status == NAULA_OK ? verdict == COMMIT_FAILED && url != NULL
+                                          : verdict == COMMIT_UNTESTED && url == NULL;
+        naula_memory_release(url);
+        if (!is_right || naula_memory_live_blocks() != live) {
+            fprintf(stderr, "failing allocation %llu answered status %d, verdict %d and left %lld blocks\n",
+                    (unsigned long long)attempt, (int)status, (int)verdict,
+                    (long long)naula_memory_live_blocks() - (long long)live);
+            check_failures++;
+        }
+    }
+    naula_place_release(&place);
+}
+
 static void a_verdict_is_read_from_a_home(void) {
     static cli_arguments arguments;
     static cli_context context;
@@ -370,6 +474,7 @@ static void a_verdict_is_read_from_a_home(void) {
     expect_unread(&context, 1, "1111111111111111111111111111111111111111", NAULA_REFUSED, "missing_commit_or_ref");
     expect_unread(&context, 1, "main", NAULA_REFUSED, "missing_commit_or_ref");
     expect_unread(&context, 7, tip, NAULA_NOT_FOUND, "not_found");
+    no_failed_allocation_changes_a_verdict(&context);
     cli_context_close(&context);
 }
 
@@ -383,6 +488,8 @@ int main(void) {
     a_folder_that_is_not_there_holds_no_workflow();
     gitea_and_forgejo_read_their_own_folder_first();
     workflows_one_context_may_belong_to_are_not_told_apart();
+    workflows_a_push_need_not_start_are_named_too();
+    a_name_that_cannot_be_read_may_be_any_other();
     a_folder_that_is_a_link_is_never_taken_for_none();
     what_cannot_be_read_is_an_error();
     out_of_memory_at_any_allocation_is_an_error_and_leaves_nothing();
