@@ -62,7 +62,9 @@ typedef struct chain_repo {
     size_t passed_count;
 } chain_repo;
 
-/** A repo no one is to touch, in `left_out`; in `held`, one that lands and keeps the pins its task holds. */
+/**
+ * A repo no one is to touch, in `left_out`; in `held`, one that lands or would fail, and keeps the pins its task holds.
+ */
 typedef struct chain_left_out {
     size_t repo;
     char *reason;
@@ -150,6 +152,11 @@ naula_status chain_sort(void *items, size_t count, size_t size, int (*compare)(c
 
 /** The repo of that id, `repo_count` for none. */
 size_t chain_find(const chain *chain, const char *id);
+/**
+ * The repo the dependency is of, `repo_count` for none: the one of its id, else one that could not be read and whose
+ * checkout leads to a place the dependency's `at` names, or to a home of which nobody can say that it is another.
+ */
+size_t chain_find_target(const chain *chain, const naula_dependency *dependency);
 /** The part of `<account>/<name>` a person calls the repo by. */
 const char *chain_short_name(const char *name);
 /** The repo's short name, or its whole one where another repo the plan knows shares it. */
@@ -174,7 +181,12 @@ naula_status chain_plan(chain *chain, naula_refusal *refusal);
 naula_status chain_move_pins(chain *chain, size_t repo);
 /** Names the pins a task holds which the chain would move: as held in a repo that lands, else as left out. */
 naula_status chain_leave_pinned(chain *chain);
-/** Lists every dependency named by url, of repos outside the chain too, since none can tell whether it leads to it. */
+#define CHAIN_NAMED_BY_URL "named by url, so naula cannot tell whether it is behind"
+
+/**
+ * Lists every dependency named by url that has no line yet, of repos outside the chain too, since none can tell whether it
+ * leads to it.
+ */
 naula_status chain_list_urls(chain *chain);
 /** Lists a dependency of which `reason` says what is not known, and the plan as incomplete. */
 naula_status chain_list_unproven(chain *chain, size_t repo, const naula_dependency *dependency, const char *reason);

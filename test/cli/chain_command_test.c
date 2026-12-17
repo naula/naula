@@ -312,7 +312,18 @@ static void without_a_repo_named_all_are_planned(void) {
     expect_step(whole, "org/top", 2);
 }
 
-static void a_repo_is_named_by_folder_name_or_id(void) {
+static void expect_base_named_by(const char *word) {
+    expect_exit(plan(word, NULL, NULL), 0, word);
+    expect_output("chain from org/base, 3 repos in 2 steps", 1, word);
+}
+
+static void a_repo_is_named_by_its_name(void) {
+    make_diamond();
+    expect_base_named_by("base");
+    expect_base_named_by("Org/Base");
+}
+
+static void a_repo_is_named_by_its_folder_or_id(void) {
     char base[1024];
     char root[65];
     char id[80];
@@ -322,11 +333,12 @@ static void a_repo_is_named_by_folder_name_or_id(void) {
     root_commit(base, root);
     snprintf(id, sizeof id, "git:%s", root);
     path_in(path, "root/org/base");
-    const char *const names[] = {"base", "org/base", "Org/Base", id, path};
-    for (size_t index = 0; index < sizeof names / sizeof names[0]; index++) {
-        expect_exit(plan(names[index], NULL, NULL), 0, names[index]);
-        expect_output("chain from org/base, 3 repos in 2 steps", 1, names[index]);
-    }
+    expect_base_named_by(id);
+    expect_base_named_by(path);
+}
+
+static void two_repos_start_one_chain(void) {
+    make_diamond();
     expect_exit(plan("left", "right", NULL), 0, "two repos");
     expect_output("chain from org/left and org/right, nothing to move; 3 already current", 1, "two repos");
     expect_exit(plan("nobody", NULL, NULL), 1, "a name no repo has");
@@ -573,9 +585,13 @@ static void a_dependency_named_by_url_is_listed(void) {
            "{\"url\":\"https://host.invalid/a.git\",\"commit\":\"1111111111111111111111111111111111111111\","
            "\"path\":\"siblings/a\"}");
     publish(402, "left", list);
-    expect_exit(plan("base", NULL, NULL), 0, "a dependency named by url");
-    expect_output("https://host.invalid/a.git  named by url, so naula cannot tell whether it is behind; in org/left", 1,
+    advance("base");
+    expect_exit(plan("base", NULL, NULL), 1, "a dependency named by url, whose standard nobody can tell");
+    expect_output("https://host.invalid/a.git  named by url, so naula cannot tell whether it is behind; ", 1,
                   "why it is left");
+    expect_output("; in org/left\n", 1, "where it is");
+    const char *line = strstr(here.last.output, "https://host.invalid/a.git  ");
+    CHECK(line != NULL && strstr(line + 1, "https://host.invalid/a.git  ") == NULL);
 }
 
 static void answer_for(unsigned number, const char *commit, const char *state) {
@@ -1256,29 +1272,37 @@ static void the_plan_is_sorted_by_name(void) {
     check_text(text_at(cJSON_GetArrayItem(member(whole, "left_out"), 1), "name"), "org/d", "the second left out");
 }
 
+static void expect_left_passed_over(const char *file) {
+    make_diamond();
+    if (file != NULL) {
+        commit_file("forge/left", "repo.json", file);
+    }
+    clone_into_root("left", "again/left");
+    served(402)->archived = 1;
+    expect_exit(plan("base", NULL, NULL), 0, "an archived repo");
+    expect_output("\npassed over: 1 archived repo\n", 1, "one line says so, however often it is checked out");
+    expect_output("left out", 0, "nothing waits for it");
+    const cJSON *whole = json_plan("base", 0, "the same as JSON");
+    expect_complete(whole, 1);
+    expect_step(whole, "org/left", 0);
+    expect_step(whole, "org/right", 1);
+    expect_step(whole, "org/top", 2);
+    CHECK(cJSON_GetNumberValue(member(whole, "archived")) == 1.0);
+}
+
 /** An archived repo takes no push and no commit, so whatever its file is like, nobody waits for it. */
 static void an_archived_repo_is_passed_over(void) {
-    static const char *const files[] = {"{\"format\":1,\"importName\":\"left\"}\n", "{ broken", NULL};
-    for (size_t index = 0; index < sizeof files / sizeof files[0]; index++) {
-        naula_run_result_release(&here.last);
-        make_diamond();
-        if (files[index] != NULL) {
-            commit_file("forge/left", "repo.json", files[index]);
-        }
-        clone_into_root("left", "again/left");
-        served(402)->archived = 1;
-        expect_exit(plan("base", NULL, NULL), 0, "an archived repo");
-        expect_output("\npassed over: 1 archived repo\n", 1, "one line says so, however often it is checked out");
-        expect_output("left out", 0, "nothing waits for it");
-        const cJSON *whole = json_plan("base", 0, "the same as JSON");
-        expect_complete(whole, 1);
-        expect_step(whole, "org/left", 0);
-        expect_step(whole, "org/right", 1);
-        expect_step(whole, "org/top", 2);
-        CHECK(cJSON_GetNumberValue(member(whole, "archived")) == 1.0);
-    }
+    expect_left_passed_over(NULL);
     expect_exit(plan("left", NULL, NULL), 1, "a chain from an archived repo");
     expect_output("repo-archived", 1, "a chain from an archived repo");
+}
+
+static void an_archived_repo_of_format_one_is_passed_over(void) {
+    expect_left_passed_over("{\"format\":1,\"importName\":\"left\"}\n");
+}
+
+static void an_archived_repo_with_a_broken_file_is_passed_over(void) {
+    expect_left_passed_over("{ broken");
 }
 
 /** left moved to another account and its old home was archived, as `naula retire` leaves it; the clone is of that one. */
@@ -1342,6 +1366,108 @@ static void a_folder_git_cannot_read_is_a_warning(void) {
     CHECK(said != NULL && strncmp(said, "broken: ", 8) == 0);
 }
 
+/** Gives the checkout of `name` the remote `remote` to the forge's repo `to`. */
+static void add_remote(const char *name, const char *remote, const char *to) {
+    char path[1100];
+    char url[1100];
+    char relative[256];
+    in_root(name, path);
+    snprintf(relative, sizeof relative, "forge/%s", to);
+    forge_url(relative, url);
+    git(path, "remote", "add", remote, url, NULL);
+}
+
+/** Makes `second` the origin of the checkout of `name`, its own origin becoming `upstream`. */
+static void put_origin_second(const char *name, const char *second) {
+    char path[1100];
+    in_root(name, path);
+    git(path, "remote", "rename", "origin", "upstream", NULL);
+    git(path, "remote", "rename", second, "origin", NULL);
+}
+
+static void serve_foreign(void) {
+    const char *files[] = {"code.c", "int a;\n", NULL};
+    make_repo("forge/foreign", files);
+    serve(430, "strangers", "foreign", "forge/foreign", NULL);
+}
+
+/** As a fork made before its upstream joined naula is the origin, with the upstream beside it. */
+static void a_repo_behind_a_remote_without_a_file_is_planned(void) {
+    make_diamond();
+    serve_foreign();
+    add_remote("left", "mine", "foreign");
+    expect_the_whole_diamond("a second remote without a file");
+    put_origin_second("left", "mine");
+    expect_the_whole_diamond("an origin without a file");
+}
+
+/** One checkout that leads to two repos on naula is a checkout of both, and either starts a chain. */
+static void each_repo_a_remote_serves_is_an_entry(void) {
+    char right[1100];
+    make_diamond();
+    add_remote("left", "mine", "right");
+    put_origin_second("left", "mine");
+    in_root("right", right);
+    remove_folder(right);
+    expect_the_whole_diamond("two repos behind one checkout");
+    expect_exit(plan("org/left", NULL, NULL), 1, "the folder of both");
+    expect_output("repo-ambiguous", 1, "the folder of both");
+}
+
+static void a_silent_remote_is_never_lost_beside_another(void) {
+    make_diamond();
+    serve_foreign();
+    add_remote("left", "mine", "foreign");
+    served(402)->timed_out = 1;
+    expect_top_waits_for_left("base", "a silent origin beside a remote without a file");
+}
+
+/** A shallow clone cannot say its id, and its home is silent; what pins a commit of that home waits all the same. */
+static void an_unread_repo_without_an_id_holds_back_by_its_home(void) {
+    char left[1100];
+    char url[1100];
+    make_diamond();
+    advance("left");
+    in_root("left", left);
+    remove_folder(left);
+    forge_url("forge/left", url);
+    git(NULL, "clone", "--quiet", "--depth", "1", url, left, NULL);
+    served(402)->timed_out = 1;
+    expect_top_waits_for_left("base", "a silent shallow clone");
+    served(402)->timed_out = 0;
+    served(402)->forbidden = 1;
+    expect_top_waits_for_left("base", "a shallow clone of a forbidden home");
+}
+
+/** What stops it is what check would refuse, so it stands there alone, and the pins its task keeps are held. */
+static void a_repo_that_would_fail_is_listed_there_alone(void) {
+    char base[512];
+    char held[512];
+    char kit[512];
+    char list[2400];
+    char path[1024];
+    char root[65];
+    start_case();
+    publish(401, "base", NULL);
+    publish(406, "kit", ",\"standards\":[{\"name\":\"kit\",\"version\":3,\"oldest\":3}]");
+    folder_of("kit", path);
+    root_commit(path, root);
+    snprintf(kit, sizeof kit,
+             ",\"implements\":[{\"id\":\"git:%s\",\"at\":[\"forge:406\"],"
+             "\"standards\":[{\"name\":\"kit\",\"version\":1}]}]",
+             root);
+    pin(base, sizeof base, "base", 401, ",\"path\":\"siblings/a\"");
+    pin(held, sizeof held, "base", 401, ",\"path\":\"siblings/b\",\"pinned\":\"S-47\"");
+    snprintf(list, sizeof list, "%s,\"dependencies\":[%s,%s]", kit, base, held);
+    publish(402, "left", list);
+    advance("base");
+    const cJSON *whole = json_plan("base", 0, "a repo that would fail and has a held pin");
+    expect_count(whole, "steps", 0);
+    expect_count(whole, "left_out", 0);
+    expect_entry(whole, "would_fail", "org/left", "code", "standard-unsupported");
+    expect_entry(whole, "held", "org/left", "reason", "base, pinned by S-47");
+}
+
 #define CASE(name) {#name, name}
 
 static const struct {
@@ -1352,7 +1478,9 @@ static const struct {
     CASE(the_plan_as_json_holds_the_same),
     CASE(the_plan_changes_nothing),
     CASE(without_a_repo_named_all_are_planned),
-    CASE(a_repo_is_named_by_folder_name_or_id),
+    CASE(a_repo_is_named_by_its_name),
+    CASE(a_repo_is_named_by_its_folder_or_id),
+    CASE(two_repos_start_one_chain),
     CASE(a_name_two_repos_share_is_ambiguous),
     CASE(words_that_make_no_plan),
     CASE(clones_and_forks_of_one_repo_are_one),
@@ -1395,9 +1523,16 @@ static const struct {
     CASE(ci_at_another_home_lands_nothing),
     CASE(the_plan_is_sorted_by_name),
     CASE(an_archived_repo_is_passed_over),
+    CASE(an_archived_repo_of_format_one_is_passed_over),
+    CASE(an_archived_repo_with_a_broken_file_is_passed_over),
     CASE(a_repo_whose_old_home_is_archived_is_planned),
     CASE(a_clone_made_over_ssh_is_planned),
     CASE(a_folder_git_cannot_read_is_a_warning),
+    CASE(a_repo_behind_a_remote_without_a_file_is_planned),
+    CASE(each_repo_a_remote_serves_is_an_entry),
+    CASE(a_silent_remote_is_never_lost_beside_another),
+    CASE(an_unread_repo_without_an_id_holds_back_by_its_home),
+    CASE(a_repo_that_would_fail_is_listed_there_alone),
 };
 
 int main(int count, char **values) {

@@ -64,7 +64,7 @@ static naula_status link_member(const chain *chain, chain_graph *graph, size_t i
         if (is_settled) {
             link_need(chain, graph, node, repo->needs[each]);
         } else if (is_edge(&file->dependencies[each])) {
-            link_need(chain, graph, node, chain_find(chain, file->dependencies[each].reference.id));
+            link_need(chain, graph, node, chain_find_target(chain, &file->dependencies[each]));
         }
     }
     return NAULA_OK;
@@ -299,9 +299,13 @@ static naula_status list_unverified(chain *chain, size_t repo, const naula_depen
     for (size_t index = first; status == NAULA_OK && index < findings->count; index++) {
         const check_finding *finding = &findings->items[index];
         if (finding->level != CHECK_ERROR && is_unproven(finding->code)) {
-            char *words = name_ids(chain, without_label(finding->detail));
+            char *detail = name_ids(chain, without_label(finding->detail));
+            char *words = detail == NULL                     ? NULL
+                          : dependency->reference.id != NULL ? cli_format("%s", detail)
+                                                             : cli_format("%s; %s", CHAIN_NAMED_BY_URL, detail);
             status = words == NULL ? NAULA_OUT_OF_MEMORY : chain_list_unproven(chain, repo, dependency, words);
             naula_memory_release(words);
+            naula_memory_release(detail);
         }
     }
     return status;

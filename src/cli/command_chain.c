@@ -5,6 +5,7 @@
 #include "chain.h"
 #include "layout_apply_internal.h"
 #include "naula/memory.h"
+#include "resolve_internal.h"
 #include "status_internal.h"
 
 int chain_is_asked(int count, char **values) {
@@ -49,6 +50,49 @@ size_t chain_find(const chain *chain, const char *id) {
         index++;
     }
     return index;
+}
+
+/** Whether the place may be the home known by account and name alone; a host that does not say leaves it open. */
+static int may_be(const chain *chain, const checkout_places *origin, const naula_place *place) {
+    const naula_home *home = &origin->unheard_home;
+    naula_repository repository;
+    naula_refusal refusal = cli_fresh_refusal();
+    if (place->kind != NAULA_HOME_PROVIDER || strcmp(home->provider, place->provider) != 0 ||
+        !naula_resolver_same_host(home->provider, home->host, place->host)) {
+        return 0;
+    }
+    naula_status status = cli_history_lookup(chain->context->history, place, &repository, &refusal);
+    if (status != NAULA_OK) {
+        return status != NAULA_NOT_FOUND;
+    }
+    int is_same = naula_resolver_equals_ignoring_case(repository.account, home->account) &&
+                  naula_resolver_equals_ignoring_case(repository.name, origin->unheard_name);
+    naula_repository_release(&repository);
+    return is_same;
+}
+
+static int leads_to(const chain *chain, const chain_repo *repo, const naula_reference *reference) {
+    for (size_t index = 0; index < repo->origin_count; index++) {
+        const checkout_places *origin = &repo->origins[index];
+        for (size_t place = 0; place < reference->at_count; place++) {
+            if (checkout_places_hold(origin, &reference->at[place]) ||
+                (origin->unheard_name != NULL && may_be(chain, origin, &reference->at[place]))) {
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
+size_t chain_find_target(const chain *chain, const naula_dependency *dependency) {
+    size_t found = chain_find(chain, dependency->reference.id);
+    for (size_t index = 0; found == chain->repo_count && index < chain->repo_count; index++) {
+        const chain_repo *repo = &chain->repos[index];
+        if (repo->unread != NULL && leads_to(chain, repo, &dependency->reference)) {
+            return index;
+        }
+    }
+    return found;
 }
 
 const char *chain_short_name(const char *name) {

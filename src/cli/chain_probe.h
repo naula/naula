@@ -13,10 +13,10 @@ typedef struct chain_probe {
 } chain_probe;
 
 /**
- * Tells the checkouts whose home holds no repo.json for certain: the host names the newest commit of the branch custody
- * reads, and the checkout holds that commit, without the file. Most clones of others' repos are told so with one question
- * each, many at once, and none of a host's request budget. Whatever is not certain is left to custody. Nothing is fetched
- * into a checkout, and what is checked out there is not looked at.
+ * Tells the checkouts none of whose remotes leads to a repo.json for certain: its host names the newest commit of the
+ * branch custody reads, and the checkout holds that commit, without the file. Most clones of others' repos are told so with
+ * one question a remote, many at once, and none of a host's request budget. Whatever is not certain is left to custody.
+ * Nothing is fetched into a checkout, and what is checked out there is not looked at.
  */
 naula_status chain_probe_all(chain_probe *probes, size_t count);
 
