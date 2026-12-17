@@ -1,5 +1,6 @@
 #include <string.h>
 
+#include "forge_common.h"
 #include "naula/memory.h"
 #include "provider_memo_internal.h"
 #include "resolve_internal.h"
@@ -227,12 +228,7 @@ static naula_status memo_find(void *context, const char *host, const char *accou
     return status;
 }
 
-/** Whether `ref` names one commit by its full id, whose files no push can change. */
-static int names_a_commit(const char *ref) {
-    size_t length = ref == NULL ? 0 : strlen(ref);
-    return (length == 40 || length == 64) && strspn(ref, "0123456789abcdef") == length;
-}
-
+/** @implNote Only a file at a whole commit id is kept, since no push can change it. */
 static naula_status memo_read_file(void *context, const char *host, uint64_t number, const char *ref,
                                    const char *path, const char *token, uint8_t **bytes, size_t *length,
                                    naula_refusal *refusal) {
@@ -241,7 +237,7 @@ static naula_status memo_read_file(void *context, const char *host, uint64_t num
     if (refuse_spent(subject, host, &status, refusal)) {
         return status;
     }
-    int keeps = names_a_commit(ref);
+    int keeps = naula_forge_is_whole_commit(ref);
     const memo_entry *kept = keeps ? find_entry(subject, MEMO_FILE, host, token, number, ref, path) : NULL;
     if (kept != NULL) {
         *bytes = naula_memory_allocate(kept->length + 1);
@@ -420,6 +416,28 @@ static naula_status memo_rename_account(void *context, const char *host, const c
     return subject->real.rename_account(subject->real.context, host, account, name, token, refusal);
 }
 
+/** @implNote Never kept: the checks of a commit go on while a run waits for them, and an old answer would end the wait. */
+static naula_status memo_read_checks(void *context, const char *host, uint64_t number, const char *commit,
+                                     const char *token, naula_check **out, size_t *count, naula_refusal *refusal) {
+    memo *subject = context;
+    naula_status status = NAULA_OK;
+    *out = NULL;
+    *count = 0;
+    if (refuse_spent(subject, host, &status, refusal)) {
+        return status;
+    }
+    return heard(subject, host,
+                 subject->real.read_checks(subject->real.context, host, number, commit, token, out, count, refusal),
+                 refusal);
+}
+
+static naula_status memo_rerun(void *context, const char *host, uint64_t number, uint64_t check, const char *token,
+                               naula_refusal *refusal) {
+    memo *subject = context;
+    forget_all(subject);
+    return subject->real.rerun(subject->real.context, host, number, check, token, refusal);
+}
+
 void naula_memo_release(void *owned) {
     memo *subject = owned;
     if (subject == NULL) {
@@ -464,6 +482,10 @@ naula_status naula_memo_wrap(naula_provider *entry, void **owned) {
         entry->account_role = memo_account_role;
         entry->create_account = memo_create_account;
         entry->rename_account = memo_rename_account;
+    }
+    if (naula_provider_offers_checks(entry)) {
+        entry->read_checks = memo_read_checks;
+        entry->rerun = memo_rerun;
     }
     if (naula_provider_tells_hiding(entry)) {
         entry->listing_may_hide = memo_listing_may_hide;

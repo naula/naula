@@ -18,7 +18,10 @@ A C library and command line that lays out, identifies and renames git repos fro
   GitHub's own host left out.
 - **Providers** (`naula/provider.h`): GitHub, Gitea and Forgejo are built in, and a plugin adds a word. Each reads a
   repository by its number, including `release_index`, the named asset of its latest or tagged release with the address
-  that release offers it at. What each host was measured to answer is in `docs/providers.md`.
+  that release offers it at. `read_checks` answers what CI says of a whole commit id: each workflow run at its latest
+  attempt on GitHub, each status context on Gitea and Forgejo, and what any other reporter said, told apart as running,
+  passed, failed, skipped and, on GitHub, unclaimed (no machine took the job). `rerun` starts a run's failed jobs again,
+  on GitHub alone. What each host was measured to answer is in `docs/providers.md`.
   `list_repos` with a credential for the listed account itself answers every repo it owns, the private ones of a personal
   account included, or refuses; with another's credential or none, what the host shows them.
   So `check` run with a person's own token reads the private repos of his account too, and its findings can name them: in
@@ -26,10 +29,11 @@ A C library and command line that lays out, identifies and renames git repos fro
   A host's spent request budget is `rate_limited`, naming when it resets: naula asks its transport, `intisy/download`,
   for `X-RateLimit-Remaining`, `X-RateLimit-Reset` and `Retry-After` by name and reads what a 403 says, so one with no
   budget left, or of GitHub's secondary limit, is told from one refusing the token (`forbidden`).
-  The command line remembers, for one run, every lookup, find, account role and file
-  read at a full commit id a host answered (a listing is asked again, so an org move's preflight sees the account fresh), forgets every answer at any write through a provider, and
-  asks a host that answered `rate_limited` nothing more in that run (a settled sync of a two-repo org asked 77
-  questions before and 14 after). A declaring repo whose file could not be read is `home-unheard`, never `not-an-org`.
+  The command line remembers, for one run, every lookup, find, account role and file read at a full commit id a host
+  answered (a listing is asked again, so an org move's preflight sees the account fresh, and so are a commit's checks),
+  forgets every answer at any write through a provider, and asks a host that answered `rate_limited` nothing more in
+  that run (a settled sync of a two-repo org asks 15 questions). A declaring repo whose file could not be read is
+  `home-unheard`, never `not-an-org`.
 - **The resolver** (`naula/resolve.h`, `naula/session.h`, `naula/history.h`): from a dependency's `{ id, at }` to the
   homes that speak for that id. Trust starts at the numbers `at` holds, never at a name, and the answer is the homes
   custody admits at the true tip. An id is the first-parent root of the tip a home serves, at first contact too: a
@@ -115,10 +119,26 @@ A C library and command line that lays out, identifies and renames git repos fro
   account, but a first `init` or `hold` trusts the tip it finds, and `repos` has no gate, so that account's repos, the
   names of private ones included, can then be laid out or listed under that org. Hold only an org whose pushers he
   trusts.
-- **Updating** (`update`): every dependency, or those named, moves to the true tip of its development branch, its `at` names
-  every admitted home, and an entry copied from a dependency's own file becomes a name in that one's `nested`. It writes
-  `repo.json` and commits nothing. Left as they are, each with its reason: one `pinned` by a task, one named by url, one whose
-  branch does not hold the commit pinned now, and one that is not on naula unless it is named.
+- **Updating** (`update`): every dependency, or those named, moves to the newest commit of its development branch that
+  passed its CI, its `at` names every admitted home, and an entry copied from a dependency's own file becomes a name in
+  that one's `nested`. It looks from the true tip back along first parents, at 50 commits at most and at none that does
+  not hold the commit pinned now. Every home that serves the true tip may answer, each on its own development branch, and
+  one that says passed is enough, though the line then names where another says failed. It counts the commits of the
+  branch's own line, a merge as one, and says how many newer ones did not pass and, by the gravest answer, why the newest
+  did not. It takes a true tip without CI only where the commit pinned now has none either, and one no home's host says
+  anything of, and says so. It writes `repo.json` and commits nothing. Left as they are, each with its reason: one
+  `pinned` by a task, one named by url, one whose branch does not hold the commit pinned now, one of which nothing newer
+  passed, one whose `nested` the commit that passed does not list, and one that is not on naula unless it is named. Left
+  too, and the run ends red: one that passed at no home while a home could not be read or was not heard at all (one that
+  is gone does not count), and one whose passing commit holds a `repo.json` naula cannot read though it reads the pinned
+  commit's. A host whose request budget is spent is asked once, and what no other home answers for is left with that
+  reason.
+- **Whether a commit passed** (`src/cli/commit_checks.h`): each workflow a push to the development branch starts is judged
+  by itself, from the files at that commit in the history already fetched, and a green run of a push of it on that commit
+  counts, on whatever branch; a run of another event does not. A commit passed when every such workflow did and no other
+  reporter speaks against it; else it is running, failed, unclaimed (no machine took a job) or untested. One where no push
+  may start a workflow and no reporter spoke but neutral ones is without CI. What cannot be read is an error and never a
+  verdict.
 - **Nested dependencies**: a dependency's `nested` names the folders below its own `siblings` a build needs too, and `siblings`
   checks each out there at the commit the dependency's own repo.json pins, so no consumer copies a commit. A dependency only
   passed through, as `tool` in `tool/core`, is checked out nowhere, so its home is asked every time. A name not listed

@@ -60,6 +60,33 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         update_leaves_a_pin_whose_new_commit_drops_a_nested_name
         update_goes_on_past_a_home_that_is_down
         update_keeps_the_folder_of_a_dependency_that_changed_its_name
+        update_takes_the_newest_commit_that_passed
+        update_leaves_a_pin_where_nothing_newer_passed
+        update_takes_the_tip_of_a_repo_without_ci
+        update_never_goes_back_to_an_older_passed_commit
+        update_never_goes_aside_to_a_passed_commit_without_the_pin
+        update_says_when_checks_cannot_be_read
+        update_counts_a_green_run_on_another_branch
+        update_judges_a_repo_not_on_naula_by_the_same_rule
+        update_goes_by_the_file_of_the_commit_it_takes
+        update_keeps_the_folder_by_the_name_of_the_commit_it_takes
+        update_looks_at_no_more_than_fifty_commits
+        update_takes_a_commit_that_passed_at_one_home
+        update_takes_the_tip_where_no_home_has_ci
+        update_names_the_gravest_answer_of_its_homes
+        update_leaves_a_pin_where_a_home_cannot_be_read
+        update_leaves_a_pin_where_a_home_was_not_heard
+        update_judges_each_home_on_its_own_development_branch
+        update_moves_by_another_host_where_one_is_spent
+        update_leaves_a_pin_where_a_spent_host_may_know_more
+        update_names_a_host_that_is_spent_after_the_checks
+        update_moves_a_repo_whose_file_was_never_naulas
+        update_counts_the_commits_of_the_branchs_own_line
+        update_names_the_commit_whose_nested_names_fail
+        update_never_takes_a_tip_that_dropped_its_ci
+        update_never_takes_a_commit_whose_file_cannot_be_read
+        update_asks_a_home_that_is_gone_no_more_than_resolving_does
+        update_asks_a_spent_host_once_and_leaves_the_rest
         update_says_why_a_copy_stays sync_is_a_no_op_on_a_laid_out_root
         hold_adds_an_org_and_lays_it_out init_keeps_the_quiet_list_of_a_root_not_yet_made release_removes_an_orgs_links_but_never_a_dirty_clone
         clone_names_the_folder_by_twelve_hex siblings_refuses_a_link_in_its_own_siblings_folder
@@ -402,6 +429,15 @@ endif()
 add_test(NAME commit_index_test COMMAND commit_index_test)
 set_tests_properties(commit_index_test PROPERTIES TIMEOUT 300 ENVIRONMENT "${NAULA_CLI_ENVIRONMENT}")
 
+add_executable(test_forge_checks_test test_forge_checks_test.c)
+target_include_directories(test_forge_checks_test PRIVATE ${PROJECT_SOURCE_DIR}/test)
+target_link_libraries(test_forge_checks_test PRIVATE naula_cli_testing naula_allocator)
+target_compile_definitions(test_forge_checks_test PRIVATE NAULA_TEST_SCRATCH="${CMAKE_CURRENT_BINARY_DIR}")
+naula_strict_warnings(test_forge_checks_test)
+add_test(NAME test_forge_checks_test COMMAND test_forge_checks_test)
+set_tests_properties(test_forge_checks_test PROPERTIES TIMEOUT 60
+    ENVIRONMENT "NAULA_TEST_FORGE=${CMAKE_CURRENT_BINARY_DIR}/checks_forge.json")
+
 add_executable(status_judge_test status_judge_test.c)
 target_include_directories(status_judge_test PRIVATE ${PROJECT_SOURCE_DIR}/test)
 target_link_libraries(status_judge_test PRIVATE naula_cli_testing naula_allocator)
@@ -456,3 +492,34 @@ target_compile_definitions(check_working_branch_test PRIVATE NAULA_TEST_SCRATCH=
 naula_strict_warnings(check_working_branch_test)
 add_test(NAME check_working_branch_test COMMAND check_working_branch_test)
 set_tests_properties(check_working_branch_test PROPERTIES TIMEOUT 120 ENVIRONMENT "${NAULA_CLI_ENVIRONMENT}")
+
+add_executable(workflow_triggers_test workflow_triggers_test.c)
+target_include_directories(workflow_triggers_test PRIVATE ${PROJECT_SOURCE_DIR}/test)
+target_link_libraries(workflow_triggers_test PRIVATE naula_cli_testing naula_allocator)
+naula_strict_warnings(workflow_triggers_test)
+add_test(NAME workflow_triggers_test COMMAND workflow_triggers_test)
+set_tests_properties(workflow_triggers_test PROPERTIES TIMEOUT 60)
+
+add_executable(workflow_pattern_test workflow_pattern_test.c)
+target_include_directories(workflow_pattern_test PRIVATE ${PROJECT_SOURCE_DIR}/test)
+target_link_libraries(workflow_pattern_test PRIVATE naula_cli_testing naula_allocator)
+naula_strict_warnings(workflow_pattern_test)
+add_test(NAME workflow_pattern_test COMMAND workflow_pattern_test)
+set_tests_properties(workflow_pattern_test PROPERTIES TIMEOUT 60)
+
+# The verdicts are read in the test's own process, so the forge and the cache sit where ctest can name them.
+set(NAULA_VERDICT_SCRATCH "${CMAKE_CURRENT_BINARY_DIR}/verdict")
+file(MAKE_DIRECTORY "${NAULA_VERDICT_SCRATCH}")
+add_executable(commit_checks_test commit_checks_test.c cli_fixture.c)
+add_dependencies(commit_checks_test naula_cli_test)
+target_include_directories(commit_checks_test PRIVATE ${PROJECT_SOURCE_DIR}/test)
+target_link_libraries(commit_checks_test PRIVATE naula_cli_testing naula_allocator_counting)
+target_compile_definitions(commit_checks_test PRIVATE NAULA_PROGRAM="$<TARGET_FILE:naula_cli_test>"
+    NAULA_TEST_SCRATCH="${NAULA_VERDICT_SCRATCH}" NAULA_CMAKE="${CMAKE_COMMAND}")
+naula_strict_warnings(commit_checks_test)
+if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
+    target_compile_options(commit_checks_test PRIVATE -Wno-format-truncation -Wno-restrict)
+endif()
+add_test(NAME commit_checks_test COMMAND commit_checks_test)
+set_tests_properties(commit_checks_test PROPERTIES TIMEOUT 600
+    ENVIRONMENT "${NAULA_CLI_ENVIRONMENT};NAULA_TEST_FORGE=${NAULA_VERDICT_SCRATCH}/c0/forge.json;NAULA_CACHE=${NAULA_VERDICT_SCRATCH}/c0/cache")

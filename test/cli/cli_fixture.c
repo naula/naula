@@ -186,21 +186,23 @@ void set_role(const char *account, const char *role) {
 }
 
 void write_forge(void) {
-    static char text[TEXT_SIZE * 4];
+    static char text[TEXT_SIZE * 4 + FORGE_LIMIT * CHECKS_SIZE];
     size_t length = (size_t)snprintf(text, sizeof text, "{\"repos\":[");
     for (size_t index = 0; index < here.repo_count; index++) {
         const forge_repo *repo = &here.repos[index];
         length += (size_t)snprintf(text + length, sizeof text - length,
                                    "%s{\"number\":%u,\"account\":\"%s\",\"name\":\"%s\",\"path\":\"%s\",\"archived\":%s,"
                                    "\"timed_out\":%s,\"gone\":%s,\"forbidden\":%s,\"contents_forbidden\":%s,\"refuse_rename\":%s,\"topics_shown_for_reads\":%u,"
-                                   "\"fork_parent\":%u,\"private\":%s,\"refuse_transfer\":%s,\"topics\":[%s]}",
+                                   "\"fork_parent\":%u,\"private\":%s,\"refuse_transfer\":%s,\"topics\":[%s],"
+                                   "\"checks_forbidden\":%s,\"checks\":%s}",
                                    index == 0 ? "" : ",", repo->number, repo->account, repo->name, repo->path,
                                    repo->archived ? "true" : "false", repo->timed_out ? "true" : "false",
                                    repo->gone ? "true" : "false", repo->forbidden ? "true" : "false",
                                    repo->contents_forbidden ? "true" : "false", repo->refuse_rename ? "true" : "false",
                                    repo->topics_shown_for_reads, repo->fork_parent,
                                    repo->is_private ? "true" : "false", repo->refuse_transfer ? "true" : "false",
-                                   repo->topics);
+                                   repo->topics, repo->checks_forbidden ? "true" : "false",
+                                   repo->checks[0] == '\0' ? "{}" : repo->checks);
     }
     length += (size_t)snprintf(text + length, sizeof text - length, "],\"accounts\":[");
     for (size_t index = 0; index < here.role_count; index++) {

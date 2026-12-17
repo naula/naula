@@ -48,7 +48,7 @@ else()
     set(naula_disk_platform_sources src/disk_posix.c src/link_posix.c)
     set(naula_platform_libraries m)
 endif()
-set(naula_sources src/status.c src/id.c src/home.c src/provider_registry.c src/provider_rehearsal.c src/provider_memo.c src/forge_common.c src/forge_write.c src/forge_create.c src/provider_github.c src/provider_github_write.c src/provider_github_account.c src/provider_gitea.c src/provider_gitea_write.c src/provider_gitea_account.c src/provider_web.c src/json.c src/json_grammar.c src/metadata.c src/repo_file.c src/repo_file_common.c src/repo_file_org.c src/repo_file_write.c src/repo_file_format_one.c src/repo_file_rules.c src/repo_file_naming.c src/org/org_chain.c src/org/placement.c src/windows_name.c src/session.c src/history_provider.c src/custody_homes.c src/custody.c src/custody_walk.c src/custody_contest.c src/resolve.c src/cache.c ${naula_cache_platform_source} src/layout_path.c src/layout_tree.c src/layout_place.c src/layout_plan.c src/layout_apply.c src/journal.c src/link_record.c src/memory_bank.c src/root_file.c src/root_lock.c ${naula_disk_platform_sources})
+set(naula_sources src/status.c src/id.c src/home.c src/provider_registry.c src/provider_rehearsal.c src/provider_memo.c src/forge_common.c src/forge_write.c src/forge_create.c src/checks.c src/provider_github.c src/provider_github_write.c src/provider_github_account.c src/provider_github_checks.c src/provider_gitea.c src/provider_gitea_write.c src/provider_gitea_account.c src/provider_gitea_checks.c src/provider_web.c src/json.c src/json_grammar.c src/metadata.c src/repo_file.c src/repo_file_common.c src/repo_file_org.c src/repo_file_write.c src/repo_file_format_one.c src/repo_file_rules.c src/repo_file_naming.c src/org/org_chain.c src/org/placement.c src/windows_name.c src/session.c src/history_provider.c src/custody_homes.c src/custody.c src/custody_walk.c src/custody_contest.c src/resolve.c src/cache.c ${naula_cache_platform_source} src/layout_path.c src/layout_tree.c src/layout_place.c src/layout_plan.c src/layout_apply.c src/journal.c src/link_record.c src/memory_bank.c src/root_file.c src/root_lock.c ${naula_disk_platform_sources})
 
 add_library(naula STATIC ${naula_sources})
 target_include_directories(naula PUBLIC include)
@@ -77,7 +77,8 @@ set(NAULA_CLI_SOURCES src/cli/cli_common.c src/cli/cli_platform.c src/cli/cli_co
     src/cli/command_repos.c src/cli/command_org.c src/cli/sync_gate.c src/cli/command_stamp.c
     src/cli/nested.c src/cli/parallel.c src/cli/commit_index.c src/cli/status_git.c src/cli/status_find.c
     src/cli/status_read.c src/cli/status_scan.c src/cli/status_judge.c src/cli/status_print.c
-    src/cli/command_status.c src/cli/command_update.c)
+    src/cli/command_status.c src/cli/command_update.c src/cli/workflow_triggers.c src/cli/workflow_reader.c
+    src/cli/workflow_pattern.c src/cli/commit_checks.c src/cli/passed_commit.c)
 list(TRANSFORM NAULA_CLI_SOURCES PREPEND ${CMAKE_CURRENT_SOURCE_DIR}/)
 set(NAULA_HELPER_SOURCES src/helper/git_remote_naula.c src/helper/helper_protocol.c src/helper/helper_resolve.c
     src/helper/helper_transfer.c src/helper/helper_push.c src/helper/helper_after.c src/helper/helper_refs.c

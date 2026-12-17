@@ -289,13 +289,36 @@ static naula_status web_rename_account(void *context, const char *host, const ch
     return unsupported("rename_account", refusal);
 }
 
+static naula_status web_read_checks(void *context, const char *host, uint64_t number, const char *commit,
+                                    const char *token, naula_check **out, size_t *count, naula_refusal *refusal) {
+    (void)context;
+    (void)host;
+    (void)number;
+    (void)commit;
+    (void)token;
+    *out = NULL;
+    *count = 0;
+    return unsupported("read_checks", refusal);
+}
+
+static naula_status web_rerun(void *context, const char *host, uint64_t number, uint64_t check, const char *token,
+                              naula_refusal *refusal) {
+    (void)context;
+    (void)host;
+    (void)number;
+    (void)check;
+    (void)token;
+    return unsupported("rerun", refusal);
+}
+
 static const naula_provider web_provider = {sizeof(naula_provider), "web",           NULL,
                                             web_describe,           web_lookup,      web_find,
                                             web_read_file,          web_contains,    web_commit,
                                             web_list_repos,         web_release_index, web_create,
                                             web_rename,             web_transfer,    web_archive,
                                             web_read_metadata,      web_write_metadata, web_account_role,
-                                            web_create_account,     web_rename_account, NULL};
+                                            web_create_account,     web_rename_account, web_read_checks,
+                                            web_rerun,              NULL};
 
 const naula_provider *naula_provider_web(void) {
     return &web_provider;

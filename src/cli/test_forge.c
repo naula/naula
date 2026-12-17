@@ -8,6 +8,7 @@
 #include "resolve_internal.h"
 #include "cli.h"
 #include "disk.h"
+#include "forge_common.h"
 #include "naula/git.h"
 #include "naula/json.h"
 #include "naula/memory.h"
@@ -17,15 +18,22 @@
  * A provider named `forge` whose repositories a test describes in the JSON file `NAULA_TEST_FORGE`: `{ "repos": [
  * { "number", "account", "name", "path", "default_branch"?, "archived"?, "fork_parent"?, "gone"?, "topics"?,
  * "timed_out"?, "forbidden"?, "contents_forbidden"?, "refuse_rename"?, "refuse_transfer"?, "topics_shown_for_reads"?,
- * "private"? } ], "log"?: [] }`, each served from the local git repository at `path`. Every write it takes is applied
- * to the file and appended to `log`, and a repo it creates is a bare repository beside the file. A run's listing
- * numbered `NAULA_TEST_LIST_FAILS_AT` (from 1) times out, and so does every find of the `<account>/<name>`
- * `NAULA_TEST_FIND_TIMES_OUT_FOR` names. Every read it answers appends one line `<operation> <subject>`
+ * "private"?, "checks"?, "checks_forbidden"? } ], "log"?: [] }`, each served from the local git repository at `path`.
+ * Every write it takes is applied to the file and appended to `log`, and a repo it creates is a bare repository beside
+ * the file. A run's listing numbered `NAULA_TEST_LIST_FAILS_AT` (from 1) times out, and so does every find of the
+ * `<account>/<name>` `NAULA_TEST_FIND_TIMES_OUT_FOR` names. Every read it answers appends one line `<operation> <subject>`
  * to the file `NAULA_TEST_FORGE_READS` when that is set, so a test counts what a run asks a host, and while
  * `NAULA_TEST_FORGE_RATE_LIMITED` is set every read past the number it names is refused `rate_limited`, as a host whose
  * budget ran out answers; while `NAULA_TEST_FORGE_SPENT_AT` names a number, the first read of that number is refused so.
  * While `NAULA_TEST_FORGE_TOKEN_HIDES` is set the credential says it may not see every repo, and while
- * `NAULA_TEST_FORGE_NO_ROLES` is set the forge tells no account's role.
+ * `NAULA_TEST_FORGE_NO_ROLES` is set the forge tells no account's role. `NAULA_TEST_FORGE_WITHOUT_CHECKS` makes it a
+ * provider built before a commit's checks could be read, and so before it could say what a credential hides.
+ * `checks` is `{ "<whole commit or *>": [ [ { "workflow", "branch"?, "event", "state", "number"? } ], ... ] }`, `state`
+ * one of `running`, `passed`, `failed`, `skipped` and `unclaimed`. A commit's reads answer its lists one after the other,
+ * the last repeating; under `*` every commit has reads of its own. A rerun passes one list over, so a test sees that it
+ * happened. What was read and rerun is kept in `<forge>.checks`, a line each, so each program a test starts goes on where
+ * the last one stopped. A check without a `number` gets one from its place, so one keeps its number by keeping its place
+ * from list to list; `number` 0 is another reporter's.
  * It lets a test drive the naula program end to end with no host, and exists only in a test build.
  */
 static cJSON *forge;
@@ -125,7 +133,7 @@ static naula_status forge_describe(void *context, uint32_t *supported, int *anon
     (void)context;
     *supported = NAULA_OP_LOOKUP | NAULA_OP_FIND | NAULA_OP_READ_FILE | NAULA_OP_LIST_REPOS | NAULA_OP_READ_METADATA |
                  NAULA_OP_CREATE | NAULA_OP_RENAME | NAULA_OP_TRANSFER | NAULA_OP_ARCHIVE | NAULA_OP_WRITE_METADATA |
-                 NAULA_OP_ACCOUNT_ROLE;
+                 NAULA_OP_ACCOUNT_ROLE | NAULA_OP_READ_CHECKS | NAULA_OP_RERUN;
     char *no_roles = cli_environment("NAULA_TEST_FORGE_NO_ROLES");
     if (no_roles != NULL) {
         *supported &= ~(uint32_t)NAULA_OP_ACCOUNT_ROLE;
@@ -716,12 +724,174 @@ static naula_status forge_rename_account(void *context, const char *host, const 
     return status == NAULA_OK ? keep("rename-account %s %s", account, name) : status;
 }
 
+/** The checks `repo` gives a commit, under its whole id or else under `*`: one list for each read; NULL for none. */
+static const cJSON *checks_for(const cJSON *repo, const char *commit) {
+    const cJSON *checks = cJSON_GetObjectItemCaseSensitive(repo, "checks");
+    const cJSON *own = cJSON_GetObjectItemCaseSensitive(checks, commit);
+    return own != NULL ? own : cJSON_GetObjectItemCaseSensitive(checks, "*");
+}
+
+static FILE *open_checks_log(const char *mode) {
+    char *path = cli_format("%s.checks", forge_path);
+    FILE *file = path == NULL ? NULL : fopen(path, mode);
+    naula_memory_release(path);
+    return file;
+}
+
+static unsigned times_noted(const char *line) {
+    char each[256];
+    unsigned times = 0;
+    FILE *file = open_checks_log("rb");
+    while (file != NULL && fgets(each, sizeof each, file) != NULL) {
+        each[strcspn(each, "\n")] = '\0';
+        times += strcmp(each, line) == 0;
+    }
+    if (file != NULL) {
+        fclose(file);
+    }
+    return times;
+}
+
+static naula_status note(const char *line, naula_refusal *refusal) {
+    FILE *file = open_checks_log("ab");
+    if (file == NULL) {
+        return refuse(refusal, NAULA_REFUSED, "test-forge-unwritable", "no place for the checks it has answered");
+    }
+    int written = fprintf(file, "%s\n", line) > 0;
+    return fclose(file) == 0 && written
+               ? NAULA_OK
+               : refuse(refusal, NAULA_REFUSED, "test-forge-unwritable", "no place for the checks it has answered");
+}
+
+static int state_of_word(const char *word, naula_check_state *state) {
+    static const char *const words[] = {"running", "passed", "failed", "skipped", "unclaimed"};
+    for (size_t index = 0; word != NULL && index < sizeof words / sizeof words[0]; index++) {
+        if (strcmp(words[index], word) == 0) {
+            *state = (naula_check_state)index;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/** A check's `number`, or one made of where its commit stands in `checks` and where it stands in its list. */
+static uint64_t check_number(const cJSON *repo, const cJSON *answers, const cJSON *described, size_t index) {
+    if (cJSON_GetObjectItemCaseSensitive(described, "number") != NULL) {
+        return number_of(described, "number");
+    }
+    uint64_t key = 1;
+    const cJSON *each = cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(repo, "checks"), 0);
+    for (; each != NULL && each != answers; each = each->next) {
+        key++;
+    }
+    return key * 1000 + index + 1;
+}
+
+static naula_status add_described(const cJSON *repo, const cJSON *answers, const cJSON *described, unsigned attempt,
+                                  forge_check_list *list, naula_refusal *refusal) {
+    const char *event = text_of(described, "event");
+    naula_check check;
+    memset(&check, 0, sizeof check);
+    check.workflow = (char *)text_of(described, "workflow");
+    check.branch = (char *)text_of(described, "branch");
+    check.is_push = event != NULL && strcmp(event, "push") == 0;
+    check.attempt = attempt;
+    if (check.workflow == NULL || event == NULL || !state_of_word(text_of(described, "state"), &check.state)) {
+        return refuse(refusal, NAULA_MALFORMED, "malformed_answer", "a check with no workflow, event or known state");
+    }
+    check.number = check_number(repo, answers, described, list->count);
+    check.url = cli_format("https://forge.example/%llu/checks/%llu", (unsigned long long)number_of(repo, "number"),
+                           (unsigned long long)check.number);
+    naula_status status = check.url == NULL ? NAULA_OUT_OF_MEMORY : naula_forge_add_check(list, &check);
+    naula_memory_release(check.url);
+    return status;
+}
+
+static naula_status forge_read_checks(void *context, const char *host, uint64_t number, const char *commit,
+                                      const char *token, naula_check **out, size_t *count, naula_refusal *refusal) {
+    (void)context;
+    (void)host;
+    (void)token;
+    *out = NULL;
+    *count = 0;
+    naula_status status = take_read("read_checks", commit, number, refusal);
+    const cJSON *repo = status == NAULA_OK ? by_number(number, refusal, &status) : NULL;
+    if (repo == NULL) {
+        return status;
+    }
+    if (!naula_forge_is_whole_commit(commit)) {
+        return refuse(refusal, NAULA_REFUSED, "invalid_request", "that the commit is no whole id");
+    }
+    if (flag_of(repo, "checks_forbidden")) {
+        return refuse(refusal, NAULA_REFUSED, "forbidden", "that the token may not read checks");
+    }
+    const cJSON *answers = checks_for(repo, commit);
+    int last = cJSON_GetArraySize(answers) - 1;
+    if (last < 0) {
+        return NAULA_OK;
+    }
+    char read[160];
+    char rerun[160];
+    snprintf(read, sizeof read, "read %llu %s", (unsigned long long)number, commit);
+    snprintf(rerun, sizeof rerun, "rerun %llu %s", (unsigned long long)number, answers->string);
+    unsigned reruns = times_noted(rerun);
+    unsigned position = times_noted(read) + reruns;
+    const cJSON *answer = cJSON_GetArrayItem(answers, position < (unsigned)last ? (int)position : last);
+    forge_check_list list = {NULL, 0, 0};
+    status = note(read, refusal);
+    const cJSON *described = NULL;
+    cJSON_ArrayForEach(described, answer) {
+        if (status == NAULA_OK) {
+            status = add_described(repo, answers, described, reruns + 1, &list, refusal);
+        }
+    }
+    return naula_forge_hand_over_checks(status, &list, out, count);
+}
+
+/** The answers of the commit that hold the check `wanted`, or NULL. */
+static const cJSON *answers_holding(const cJSON *repo, uint64_t wanted) {
+    const cJSON *answers = NULL;
+    cJSON_ArrayForEach(answers, cJSON_GetObjectItemCaseSensitive(repo, "checks")) {
+        const cJSON *answer = NULL;
+        cJSON_ArrayForEach(answer, answers) {
+            const cJSON *described = NULL;
+            size_t index = 0;
+            cJSON_ArrayForEach(described, answer) {
+                if (check_number(repo, answers, described, index++) == wanted) {
+                    return answers;
+                }
+            }
+        }
+    }
+    return NULL;
+}
+
+static naula_status forge_rerun(void *context, const char *host, uint64_t number, uint64_t check, const char *token,
+                                naula_refusal *refusal) {
+    (void)context;
+    (void)host;
+    (void)token;
+    naula_status status = NAULA_OK;
+    const cJSON *repo = by_number(number, refusal, &status);
+    if (repo == NULL) {
+        return status;
+    }
+    const cJSON *answers = check == 0 ? NULL : answers_holding(repo, check);
+    if (answers == NULL) {
+        return refuse(refusal, NAULA_REFUSED, "not_permitted", "no such check");
+    }
+    char rerun[160];
+    snprintf(rerun, sizeof rerun, "rerun %llu %s", (unsigned long long)number, answers->string);
+    status = note(rerun, refusal);
+    return status == NAULA_OK ? keep("rerun %llu %llu", (unsigned long long)number, (unsigned long long)check) : status;
+}
+
 static const naula_provider forge_provider = {
     sizeof(naula_provider), "forge",          NULL,           forge_describe,      forge_lookup,
     forge_find,             forge_read_file,  forge_contains, forge_commit,  forge_list_repos,
     forge_release_index,    forge_create,     forge_rename,   forge_transfer,      forge_archive,
     forge_read_metadata,    forge_write_metadata, forge_account_role, forge_create_account, forge_rename_account,
-    forge_listing_may_hide,
+    forge_read_checks,      forge_rerun,      forge_listing_may_hide,
 };
 
 naula_status cli_test_forge_register(naula_providers *providers, naula_refusal *refusal) {
@@ -746,7 +916,13 @@ naula_status cli_test_forge_register(naula_providers *providers, naula_refusal *
         }
     }
     naula_memory_release(bytes);
-    return status == NAULA_OK ? naula_providers_register(providers, &forge_provider, refusal) : status;
+    naula_provider registered = forge_provider;
+    char *without_checks = cli_environment("NAULA_TEST_FORGE_WITHOUT_CHECKS");
+    if (without_checks != NULL) {
+        registered.size = (uint32_t)offsetof(naula_provider, read_checks);
+    }
+    naula_memory_release(without_checks);
+    return status == NAULA_OK ? naula_providers_register(providers, &registered, refusal) : status;
 }
 
 

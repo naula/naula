@@ -34,6 +34,8 @@ extern "C" {
 #define NAULA_OP_ACCOUNT_ROLE (1u << 13)
 #define NAULA_OP_CREATE_ACCOUNT (1u << 14)
 #define NAULA_OP_RENAME_ACCOUNT (1u << 15)
+#define NAULA_OP_READ_CHECKS (1u << 16)
+#define NAULA_OP_RERUN (1u << 17)
 
 #define NAULA_UNKNOWN_PROVIDER_FIX "install a plugin that provides a resolver"
 
@@ -89,6 +91,38 @@ typedef struct naula_commit {
     size_t parent_count;
 } naula_commit;
 
+typedef enum naula_check_state {
+    NAULA_CHECK_RUNNING = 0,
+    NAULA_CHECK_PASSED = 1,
+    NAULA_CHECK_FAILED = 2,
+    NAULA_CHECK_SKIPPED = 3,
+    NAULA_CHECK_UNCLAIMED = 4
+} naula_check_state;
+
+/**
+ * One check of a commit at its latest attempt. `workflow` is the file of the workflow it ran
+ * (`.github/workflows/test.yml`), or the name another reporter gave it when `number` is 0: on GitHub
+ * `app/<slug>/<name>` for a check run, the slug empty where the host names no app, and `status/<context>` for a commit
+ * status; on Gitea and Forgejo, which hold statuses alone, the context itself without its `(push)`. Two checks may still
+ * carry one name, when an app gives it twice or a context differs only in that ending; a judge must take the worst of
+ * them, since neither replaces the other. NAULA_CHECK_UNCLAIMED: it failed only because no machine took a job; a run that
+ * was cancelled or ran out of time failed. `is_push` says it speaks for the commit a push brought, which a check of
+ * another reporter on GitHub always does; `branch` and `url` are NULL where the host names none. First shape ends at
+ * `url`.
+ */
+typedef struct naula_check {
+    uint32_t size;
+    uint64_t number;
+    char *workflow;
+    char *branch;
+    int is_push;
+    unsigned attempt;
+    naula_check_state state;
+    char *url;
+} naula_check;
+
+void naula_check_list_release(naula_check *checks, size_t count);
+
 /**
  * `describe` answers the NAULA_OP_ bits this provider supports; a call to an operation it lacks is refused. `word` and
  * `context` outlive the registration. Bytes answered by read_file are released with naula_memory_release. First
@@ -121,7 +155,16 @@ typedef struct naula_commit {
  * `rename_account` renames one, keeping every repository's number; a name another account holds is refused
  * `name_taken`.
  *
- * `listing_may_hide`, appended after them, answers whether a listing with `token` may lack repositories without a word:
+ * `read_checks` and `rerun` were appended after the account calls and are offered only when `size` covers `rerun`
+ * (naula_provider_offers_checks). `read_checks` answers every check the host holds for the whole commit id `commit`,
+ * none for a commit without any, and refuses `missing_commit_or_ref` for one the repository does not hold. It is never
+ * answered in part: one list it may not read refuses the whole, and one that did not come out whole is refused
+ * `checks-incomplete`. On GitHub, runs that test a merge are left out, and of a commit with more than 1000 runs, of which
+ * GitHub answers no more, the push runs alone are read. The list is released with naula_check_list_release. `rerun`
+ * starts the failed jobs of the check numbered `check` again as its next attempt and needs a token; a check whose number
+ * is 0 cannot be run again.
+ *
+ * `listing_may_hide`, appended after those, answers whether a listing with `token` may lack repositories without a word:
  * 1 for a token that does not say it sees every one its person does, such as a fine-grained token or a CI job's, 0 for
  * one that does and for none, which has nothing to say: that an anonymous listing lacks every private repository, and
  * one by no owner of the account may lack some, is the caller's to know, on every provider. A provider that cannot say
@@ -166,6 +209,10 @@ typedef struct naula_provider {
                                    naula_refusal *refusal);
     naula_status (*rename_account)(void *context, const char *host, const char *account, const char *name,
                                    const char *token, naula_refusal *refusal);
+    naula_status (*read_checks)(void *context, const char *host, uint64_t number, const char *commit, const char *token,
+                                naula_check **out, size_t *count, naula_refusal *refusal);
+    naula_status (*rerun)(void *context, const char *host, uint64_t number, uint64_t check, const char *token,
+                          naula_refusal *refusal);
     naula_status (*listing_may_hide)(void *context, const char *host, const char *token, int *may_hide,
                                      naula_refusal *refusal);
 } naula_provider;
@@ -175,6 +222,9 @@ int naula_provider_offers_writes(const naula_provider *provider);
 
 /** Whether provider's size covers the account calls, so they may be read. */
 int naula_provider_offers_accounts(const naula_provider *provider);
+
+/** Whether provider's size covers `read_checks` and `rerun`; `describe` says which of them the host offers. */
+int naula_provider_offers_checks(const naula_provider *provider);
 
 /** Whether provider says if a listing may hide repositories, so `listing_may_hide` may be called. */
 int naula_provider_tells_hiding(const naula_provider *provider);
@@ -187,7 +237,8 @@ naula_status naula_providers_open(naula_providers **providers);
 /**
  * Refuses a provider whose size does not cover its first shape, one whose size covers the writes with a write left
  * NULL, and a second provider for a word. The registry keeps the provider's own size, so a provider of the first
- * shape offers no writes.
+ * shape offers no writes. On a registered provider whose size does not cover them, `read_checks` and `rerun` refuse
+ * `unsupported_operation`.
  */
 naula_status naula_providers_register(naula_providers *providers, const naula_provider *provider,
                                       naula_refusal *refusal);
@@ -203,6 +254,7 @@ void naula_providers_close(naula_providers *providers);
  * Each write answers as the host would and is kept, and every later read answers as the host would after it: a
  * transferred repo is looked up and listed under its new account, a renamed one under its new name, a created one
  * under a number far above any a host gives, with nothing in it to read, and written metadata is taken as kept.
+ * A commit's checks are always the host's own answer, also after a rehearsed `rerun`.
  * A provider registered afterwards is refused, `providers-rehearsed`.
  */
 naula_status naula_providers_rehearse(naula_providers *providers);
@@ -210,7 +262,7 @@ naula_status naula_providers_rehearse(naula_providers *providers);
 /**
  * Makes every registered provider remember, for the life of the registry, what its host answered: a lookup, a find,
  * an account's role and a file read at a full commit id are answered again from memory (a listing is always asked
- * again, so an org move's preflight sees the account as it stands), and any write through
+ * again, so an org move's preflight sees the account as it stands, and so are a commit's checks), and any write through
  * any provider forgets every answer it remembered. A host that answers `rate_limited` is asked nothing more, and every
  * later read there is given that refusal. Call it after naula_providers_rehearse, so a rehearsed write forgets too. A
  * provider registered afterwards is refused, `providers-rehearsed`.

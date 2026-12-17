@@ -23,6 +23,7 @@
 
 #define TEXT_SIZE 4096
 #define FORGE_LIMIT 32
+#define CHECKS_SIZE 2048
 
 typedef struct forge_repo {
     unsigned number;
@@ -40,6 +41,9 @@ typedef struct forge_repo {
     unsigned topics_shown_for_reads;
     unsigned fork_parent;
     int is_private;
+    /** The repo's `checks` object as test_forge.c describes it, empty for a repo without any. */
+    char checks[CHECKS_SIZE];
+    int checks_forbidden;
 } forge_repo;
 
 /** What the forge answers `account_role` for an account: owner, member, none, absent, timed_out, rate_limited or forbidden. */

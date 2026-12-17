@@ -40,12 +40,50 @@ static int has_every_account_call(const naula_provider *provider) {
     return provider->account_role != NULL && provider->create_account != NULL && provider->rename_account != NULL;
 }
 
+int naula_provider_offers_checks(const naula_provider *provider) {
+    return provider->size >= offsetof(naula_provider, rerun) + sizeof provider->rerun;
+}
+
+static int has_every_check_call(const naula_provider *provider) {
+    return provider->read_checks != NULL && provider->rerun != NULL;
+}
+
+static naula_status refuse_older_provider(naula_refusal *refusal) {
+    naula_refuse(refusal, "unsupported_operation", "install a newer version of the provider's plugin",
+                 "the provider was built before naula could read a commit's checks");
+    return NAULA_REFUSED;
+}
+
+static naula_status older_provider_read_checks(void *context, const char *host, uint64_t number, const char *commit,
+                                               const char *token, naula_check **out, size_t *count,
+                                               naula_refusal *refusal) {
+    (void)context;
+    (void)host;
+    (void)number;
+    (void)commit;
+    (void)token;
+    *out = NULL;
+    *count = 0;
+    return refuse_older_provider(refusal);
+}
+
+static naula_status older_provider_rerun(void *context, const char *host, uint64_t number, uint64_t check,
+                                         const char *token, naula_refusal *refusal) {
+    (void)context;
+    (void)host;
+    (void)number;
+    (void)check;
+    (void)token;
+    return refuse_older_provider(refusal);
+}
+
 static int has_every_function(const naula_provider *provider) {
     return provider->describe != NULL && provider->lookup != NULL && provider->find != NULL &&
            provider->read_file != NULL && provider->contains != NULL && provider->commit != NULL &&
            provider->list_repos != NULL && provider->release_index != NULL &&
            (!naula_provider_offers_writes(provider) || has_every_write(provider)) &&
-           (!naula_provider_offers_accounts(provider) || has_every_account_call(provider));
+           (!naula_provider_offers_accounts(provider) || has_every_account_call(provider)) &&
+           (!naula_provider_offers_checks(provider) || has_every_check_call(provider));
 }
 
 static const naula_provider *entry_for(const naula_providers *providers, const char *word) {
@@ -98,6 +136,10 @@ naula_status naula_providers_register(naula_providers *providers, const naula_pr
     uint32_t kept = provider->size < sizeof *copy ? provider->size : (uint32_t)sizeof *copy;
     memcpy(copy, provider, kept);
     copy->size = kept;
+    if (!naula_provider_offers_checks(copy)) {
+        copy->read_checks = older_provider_read_checks;
+        copy->rerun = older_provider_rerun;
+    }
     providers->entries[providers->count++] = copy;
     return NAULA_OK;
 }

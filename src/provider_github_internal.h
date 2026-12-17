@@ -13,6 +13,10 @@ naula_status naula_github_request(const char *host, const char *method, const ch
 naula_status naula_github_still_the_same_number(const char *host, uint64_t number, const char *token,
                                                naula_refusal *refusal);
 
+/** A 404 on a file or a commit reads the same as a repository that is gone, so the repository decides which. */
+naula_status naula_github_settle_missing(const char *host, uint64_t number, const char *token, const char *code,
+                                         const char *what, const char *fix, naula_refusal *refusal);
+
 naula_status naula_github_create(void *context, const char *host, const char *account, const char *name,
                                  const naula_metadata *metadata, const char *token, uint64_t *number,
                                  naula_refusal *refusal);
@@ -55,5 +59,10 @@ naula_status naula_github_create_account(void *context, const char *host, const 
                                          naula_refusal *refusal);
 naula_status naula_github_rename_account(void *context, const char *host, const char *account, const char *name,
                                          const char *token, naula_refusal *refusal);
+
+naula_status naula_github_read_checks(void *context, const char *host, uint64_t number, const char *commit,
+                                      const char *token, naula_check **out, size_t *count, naula_refusal *refusal);
+naula_status naula_github_rerun(void *context, const char *host, uint64_t number, uint64_t check, const char *token,
+                                naula_refusal *refusal);
 
 #endif

@@ -255,9 +255,8 @@ naula_status naula_github_still_the_same_number(const char *host, uint64_t numbe
     return status;
 }
 
-/** A 404 on a file or a commit reads the same as a repository that is gone, so the repository decides which. */
-static naula_status settle_missing(const char *host, uint64_t number, const char *token, const char *code,
-                                   const char *what, const char *fix, naula_refusal *refusal) {
+naula_status naula_github_settle_missing(const char *host, uint64_t number, const char *token, const char *code,
+                                         const char *what, const char *fix, naula_refusal *refusal) {
     naula_status status = naula_github_still_the_same_number(host, number, token, refusal);
     if (status != NAULA_OK) {
         return status;
@@ -280,8 +279,8 @@ static naula_status github_read_file(void *context, const char *host, uint64_t n
     }
     status = github_get(host, route, token, FILE_BODY_CAPACITY, &reply, refusal);
     if (status == NAULA_NOT_FOUND) {
-        return settle_missing(host, number, token, "missing_file_or_ref", "file or ref",
-                              "check the path and the ref exist in the repository", refusal);
+        return naula_github_settle_missing(host, number, token, "missing_file_or_ref", "file or ref",
+                                           "check the path and the ref exist in the repository", refusal);
     }
     if (status != NAULA_OK) {
         return status;
@@ -324,8 +323,8 @@ static naula_status github_contains(void *context, const char *host, uint64_t nu
              encoded_ref);
     naula_status status = github_get(host, route, token, HISTORY_BODY_CAPACITY, &reply, refusal);
     if (status == NAULA_NOT_FOUND) {
-        return settle_missing(host, number, token, "missing_commit_or_ref", "commit or ref",
-                              "check the commit and the branch exist in the repository", refusal);
+        return naula_github_settle_missing(host, number, token, "missing_commit_or_ref", "commit or ref",
+                                           "check the commit and the branch exist in the repository", refusal);
     }
     if (status != NAULA_OK) {
         return status;
@@ -355,8 +354,8 @@ static naula_status github_commit(void *context, const char *host, uint64_t numb
     snprintf(route, sizeof route, "repositories/%llu/commits/%s", (unsigned long long)number, encoded_ref);
     naula_status status = github_get(host, route, token, HISTORY_BODY_CAPACITY, &reply, refusal);
     if (status == NAULA_NOT_FOUND || (status == NAULA_REFUSED && strcmp(refusal->code, "refused_by_validation") == 0)) {
-        return settle_missing(host, number, token, "missing_commit_or_ref", "commit or ref",
-                              "check the commit or the branch exists in the repository", refusal);
+        return naula_github_settle_missing(host, number, token, "missing_commit_or_ref", "commit or ref",
+                                           "check the commit or the branch exists in the repository", refusal);
     }
     if (status != NAULA_OK) {
         return status;
@@ -505,8 +504,8 @@ static naula_status read_release(const char *host, uint64_t number, const char *
     snprintf(route, sizeof route, "repositories/%llu/%s", (unsigned long long)number, suffix);
     naula_status status = github_get(host, route, token, SMALL_BODY_CAPACITY, &reply, refusal);
     if (status == NAULA_NOT_FOUND) {
-        return settle_missing(host, number, token, "missing_release", "release",
-                              "publish a release, or name a tag the repository has", refusal);
+        return naula_github_settle_missing(host, number, token, "missing_release", "release",
+                                           "publish a release, or name a tag the repository has", refusal);
     }
     if (status == NAULA_OK) {
         *release = naula_forge_parse_release(&flavor, &reply, &status, refusal);
@@ -529,8 +528,8 @@ static naula_status read_asset(const char *host, uint64_t number, const cJSON *a
     naula_status status = github_send(&asset_flavor, host, NULL, route, token, NULL, FORGE_INDEX_BODY_CAPACITY, &reply,
                                       refusal);
     if (status == NAULA_NOT_FOUND) {
-        return settle_missing(host, number, token, "missing_index", "index asset",
-                              "publish the index with the release again", refusal);
+        return naula_github_settle_missing(host, number, token, "missing_index", "index asset",
+                                           "publish the index with the release again", refusal);
     }
     if (status == NAULA_OK) {
         status = naula_forge_keep_release_index(&flavor, &reply, asset, out, refusal);
@@ -561,7 +560,8 @@ static naula_status github_describe(void *context, uint32_t *supported, int *ano
     (void)context;
     *supported = NAULA_OP_LOOKUP | NAULA_OP_FIND | NAULA_OP_READ_FILE | NAULA_OP_CONTAINS | NAULA_OP_COMMIT |
                  NAULA_OP_LIST_REPOS | NAULA_OP_RELEASE_INDEX | NAULA_OP_CREATE | NAULA_OP_RENAME | NAULA_OP_TRANSFER |
-                 NAULA_OP_ARCHIVE | NAULA_OP_READ_METADATA | NAULA_OP_WRITE_METADATA | NAULA_OP_ACCOUNT_ROLE;
+                 NAULA_OP_ARCHIVE | NAULA_OP_READ_METADATA | NAULA_OP_WRITE_METADATA | NAULA_OP_ACCOUNT_ROLE |
+                 NAULA_OP_READ_CHECKS | NAULA_OP_RERUN;
     *anonymous_lookup = 1;
     return NAULA_OK;
 }
@@ -578,6 +578,8 @@ static const naula_provider github_provider = {sizeof(naula_provider), "github",
                                                naula_github_account_role,
                                                naula_github_create_account,
                                                naula_github_rename_account,
+                                               naula_github_read_checks,
+                                               naula_github_rerun,
                                                naula_github_listing_may_hide};
 
 const naula_provider *naula_provider_github(void) {

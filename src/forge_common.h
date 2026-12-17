@@ -53,11 +53,33 @@ typedef struct forge_repository_list {
     size_t capacity;
 } forge_repository_list;
 
+typedef struct forge_check_list {
+    naula_check *items;
+    size_t count;
+    size_t capacity;
+} forge_check_list;
+
+/** Appends a check with copies of the texts `described` points at, which stay the caller's. */
+naula_status naula_forge_add_check(forge_check_list *list, const naula_check *described);
+
+/**
+ * What the state of a commit status on GitHub, Gitea or Forgejo means. A state none of them is known to send counts as
+ * failed, and so does Gitea's `warning`, as Gitea itself combines it.
+ */
+naula_check_state naula_forge_status_state(const char *state);
+
+/** Gives the caller the list when `status` is NAULA_OK and releases it otherwise; answers `status`. */
+naula_status naula_forge_hand_over_checks(naula_status status, forge_check_list *list, naula_check **out,
+                                          size_t *count);
+
 void naula_forge_reply_release(forge_reply *reply);
 
 int naula_forge_is_host_text(const char *host);
 int naula_forge_is_name_segment(const char *text);
 int naula_forge_is_commit_text(const char *text);
+
+/** Whether `text` (NULL is not) names one commit by its whole lowercase id, so no host can take it for a branch. */
+int naula_forge_is_whole_commit(const char *text);
 int naula_forge_equals_ignoring_case(const char *left, const char *right);
 size_t naula_forge_encode_text(const char *text, int keep_slash, char *out, size_t capacity);
 
