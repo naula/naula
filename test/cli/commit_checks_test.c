@@ -480,6 +480,21 @@ static void expect_unread(cli_context *context, unsigned number, const char *com
     check_text(refusal.code, code, "why it cannot be read");
 }
 
+/** From the lightest to the gravest, and a pass over them all. */
+static void an_unread_answer_is_the_gravest(void) {
+    static const commit_verdict order[] = {COMMIT_WITHOUT_CI, COMMIT_UNTESTED, COMMIT_RUNNING, COMMIT_UNCLAIMED,
+                                           COMMIT_FAILED,     COMMIT_UNREAD,   COMMIT_PASSED};
+    size_t count = sizeof order / sizeof order[0];
+    for (size_t said = 0; said < count; said++) {
+        for (size_t standing = 0; standing < count; standing++) {
+            if (commit_verdict_outweighs(order[said], order[standing]) != (said > standing)) {
+                fprintf(stderr, "verdict %d against %d\n", (int)order[said], (int)order[standing]);
+                check_failures++;
+            }
+        }
+    }
+}
+
 /** An answer nobody gave, as one left cleared, is told apart from every verdict. */
 static void an_unread_workflow_has_no_verdict(cli_context *context) {
     char *names[] = {TEST, LINT};
@@ -569,6 +584,7 @@ static void a_verdict_is_read_from_a_home(void) {
     expect_unread(&context, 1, "1111111111111111111111111111111111111111", NAULA_REFUSED, "missing_commit_or_ref");
     expect_unread(&context, 1, "main", NAULA_REFUSED, "missing_commit_or_ref");
     expect_unread(&context, 7, tip, NAULA_NOT_FOUND, "not_found");
+    an_unread_answer_is_the_gravest();
     an_unread_workflow_has_no_verdict(&context);
     no_failed_allocation_changes_a_verdict(&context);
     cli_context_close(&context);

@@ -25,6 +25,12 @@ typedef enum commit_verdict {
 } commit_verdict;
 
 /**
+ * Whether what one home says of a commit stands in place of what another said: a pass ends the question, else the gravest
+ * stands, and gravest of all is an answer nobody read.
+ */
+int commit_verdict_outweighs(commit_verdict said, commit_verdict standing);
+
+/**
  * The workflow files a push to one branch starts at a commit, and those whose `on` could not be read. Each is named as the
  * host's checks name it: by its path, or where `are_named` is set, as on Gitea and Forgejo, by the name in front of
  * ` / <job>`, and `others` then names the files this push need not start, whose jobs are judged together where a push ran

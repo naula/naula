@@ -27,10 +27,6 @@ typedef struct answer {
     char *failed_at;
 } answer;
 
-/** How much a verdict says against the commit; one that says passed ends the question. */
-static const int gravity[] = {[COMMIT_FAILED] = 5,   [COMMIT_UNCLAIMED] = 4,  [COMMIT_RUNNING] = 3,
-                              [COMMIT_UNTESTED] = 2, [COMMIT_WITHOUT_CI] = 1, [COMMIT_PASSED] = 0};
-
 naula_status passed_commit_host_tells(const cli_context *context, const naula_place *home, int *tells,
                                       naula_refusal *refusal) {
     const naula_provider *provider = naula_providers_find(context->providers, home->provider, refusal);
@@ -161,8 +157,7 @@ static naula_status weigh_answer(answer *standing, const naula_place *home, comm
             return NAULA_OUT_OF_MEMORY;
         }
     }
-    int is_decided = standing->verdict == COMMIT_PASSED;
-    if (!is_decided && (said == COMMIT_PASSED || gravity[said] > gravity[standing->verdict])) {
+    if (commit_verdict_outweighs(said, standing->verdict)) {
         naula_memory_release(standing->url);
         standing->url = url;
         standing->verdict = said;

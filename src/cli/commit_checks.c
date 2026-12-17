@@ -24,6 +24,12 @@ static const verdict_weights worst_of_jobs = {{[COMMIT_FAILED] = 4, [COMMIT_UNCL
 static const verdict_weights worst_of_workflows = {{[COMMIT_FAILED] = 4, [COMMIT_UNCLAIMED] = 3, [COMMIT_RUNNING] = 2,
                                                     [COMMIT_UNTESTED] = 1}};
 
+int commit_verdict_outweighs(commit_verdict said, commit_verdict standing) {
+    static const int gravity[] = {[COMMIT_UNREAD] = 6,   [COMMIT_FAILED] = 5,     [COMMIT_UNCLAIMED] = 4, [COMMIT_RUNNING] = 3,
+                                  [COMMIT_UNTESTED] = 2, [COMMIT_WITHOUT_CI] = 1, [COMMIT_PASSED] = 0};
+    return standing != COMMIT_PASSED && (said == COMMIT_PASSED || gravity[said] > gravity[standing]);
+}
+
 typedef struct judgement {
     commit_verdict verdict;
     const naula_check *decisive;
