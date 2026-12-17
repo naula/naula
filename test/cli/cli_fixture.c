@@ -509,3 +509,15 @@ void expect_same_branch(const char *left, const char *right, int same, const cha
     }
 }
 
+void configure_git(const char *text) {
+    static char home[1100];
+    static char profile[1100];
+    char path[1024];
+    path_in(path, "home/.gitconfig");
+    write_text(path, text);
+    path_in(path, "home");
+    snprintf(home, sizeof home, "HOME=%s", path);
+    snprintf(profile, sizeof profile, "USERPROFILE=%s", path);
+    here.environment[0] = home;
+    here.environment[1] = profile;
+}

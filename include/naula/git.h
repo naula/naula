@@ -54,6 +54,18 @@ naula_status naula_git_run_without_lazy_fetch(const char *repository, const char
                                               size_t input_length, const naula_run_limits *limits,
                                               naula_run_result *result, naula_refusal *refusal);
 
+/** Cuts the `<user>:<password>@` out of every address in `text`, which a host's or git's own words may hold. */
+void naula_git_hide_credentials(char *text);
+
+/**
+ * Runs `arguments`, a whole `push` to `url`, as every push of naula's does: a host that answers with a redirect is refused
+ * and not followed, whatever the user's configuration says, since it would choose where the write goes with a credential
+ * of its choice. Where git failed, `result`'s error starts with the address the push was sent to, as the configuration
+ * rewrote it, and holds no credential. `arguments` are 30 at most.
+ */
+naula_status naula_git_push(const char *repository, const char *url, const char *const *arguments,
+                            const naula_run_limits *limits, naula_run_result *result, naula_refusal *refusal);
+
 /**
  * Refuses with `git-missing` when no `git` runs, and with `git-too-old` below 2.24, the first release that takes
  * `--end-of-options` (2.20 already had `fetch --filter=tree:0` leaving out every tree). The other calls here need

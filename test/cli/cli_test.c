@@ -10,6 +10,7 @@
 
 #include "check.h"
 #include "cli_fixture.h"
+#include "redirecting_home.h"
 #include "disk.h"
 #include "download/sha256.h"
 #include "naula/json.h"
@@ -3986,6 +3987,27 @@ static void planned_move_creates_the_new_home_and_pushes_every_ref(void) {
     }
     naula("sync", "--root", root, "--accept-home", "forge:fresh", NULL);
     CHECK(log_holds("create 900 fresh/app") == 1);
+}
+
+static void new_and_sync_push_to_no_address_a_host_redirects_to(void) {
+    start_case();
+    char root[1024];
+    char file[TEXT_SIZE];
+    make_alpha_docs(NULL);
+    homes_file(file, "app", "alpha", NULL, NULL);
+    const char *files[] = {"repo.json", file, NULL};
+    make_repo("app", files);
+    serve(501, "alpha", "app", "app", NULL);
+    init_root(root);
+    redirecting_home_start("created-900.git");
+    naula("new", "alpha", "widget", "--root", root, NULL);
+    redirecting_home_stop("new");
+    homes_file(file, "app", "fresh", "alpha", NULL);
+    commit_file("app", "repo.json", file);
+    redirecting_home_start("created-901.git");
+    naula("sync", "--root", root, "--accept-home", "forge:fresh", NULL);
+    redirecting_home_stop("sync");
+    expect_output("push-failed", 1, "the code sync gives");
 }
 
 /** `lib` moved from account old (601, a bare clone) to account new (602); `pushed` 0 leaves old on the first file. */
@@ -11174,6 +11196,7 @@ static const test_entry tests[] = {
     {"transfer_moves_the_checkout_only_across_orgs", transfer_moves_the_checkout_only_across_orgs},
     {"sync_dry_run_writes_nothing_and_says_what_the_real_run_does", sync_dry_run_writes_nothing_and_says_what_the_real_run_does},
     {"sync_says_the_metadata_members_the_host_took", sync_says_the_metadata_members_the_host_took},
+    {"new_and_sync_push_to_no_address_a_host_redirects_to", new_and_sync_push_to_no_address_a_host_redirects_to},
     {"planned_move_creates_the_new_home_and_pushes_every_ref", planned_move_creates_the_new_home_and_pushes_every_ref},
     {"retire_refuses_while_a_dependent_lacks_the_new_home", retire_refuses_while_a_dependent_lacks_the_new_home},
     {"retire_refuses_while_the_old_home_times_out", retire_refuses_while_the_old_home_times_out},

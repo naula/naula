@@ -13,6 +13,7 @@
 
 #include "check.h"
 #include "cli_fixture.h"
+#include "redirecting_home.h"
 #include "disk.h"
 #include "download/sha256.h"
 #include "naula/json.h"
@@ -247,6 +248,19 @@ static void push_of_a_feature_branch_never_reconciles(void) {
     expect_same_revision(checkout, "refs/heads/feature", served(501)->path, "refs/heads/feature", 1,
                          "the home has the feature branch");
     CHECK(log_holds("topics 501 1") == 0);
+}
+
+static void helper_pushes_to_no_address_a_host_redirects_to(void) {
+    start_case();
+    char root[1024];
+    char checkout[1200];
+    char hex[65];
+    make_app_root(NULL, 0, root, checkout, hex);
+    git(checkout, "checkout", "--quiet", "-b", "feature", NULL);
+    commit_in(checkout, "feature.txt", "a feature\n");
+    redirecting_home_start("app");
+    expect_git(git_through_helper(checkout, "push", "origin", "feature", NULL), 0, "a redirected push");
+    redirecting_home_stop("the helper");
 }
 
 static void push_refuses_a_rebase_across_the_root(void) {
@@ -1173,6 +1187,7 @@ static const test_entry tests[] = {
     {"clone_by_id_reaches_the_true_tip", clone_by_id_reaches_the_true_tip},
     {"fetch_relinks_after_a_rename", fetch_relinks_after_a_rename},
     {"a_quiet_list_alone_is_no_root_to_the_helper", a_quiet_list_alone_is_no_root_to_the_helper},
+    {"helper_pushes_to_no_address_a_host_redirects_to", helper_pushes_to_no_address_a_host_redirects_to},
     {"push_of_a_feature_branch_never_reconciles", push_of_a_feature_branch_never_reconciles},
     {"push_refuses_a_rebase_across_the_root", push_refuses_a_rebase_across_the_root},
     {"helper_push_succeeds_once_one_admitted_home_has_it", helper_push_succeeds_once_one_admitted_home_has_it},

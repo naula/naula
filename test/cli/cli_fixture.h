@@ -93,6 +93,11 @@ void read_text(const char *path, char *out, size_t capacity);
 void expect_text(const char *text, const char *wanted, int present, const char *label);
 void homes_file(char *out, const char *name, const char *first, const char *second, const char *extra);
 void make_alpha_docs(const char *mirror_account);
+/**
+ * Gives the case a git configuration of its own in place of the one all cases share, in the first two entries of
+ * `here.environment`.
+ */
+void configure_git(const char *text);
 void expect_same_branch(const char *left, const char *right, int same, const char *label);
 
 /** The checks that failed inside the fixture, which counts them apart from the driver; add them before the summary. */

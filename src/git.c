@@ -38,7 +38,7 @@ static void refuse_git_failed(naula_refusal *refusal, const char *what, const na
                  result->exit_code, result->error);
 }
 
-#define GIT_ARGUMENT_LIMIT 32
+#define GIT_ARGUMENT_LIMIT 64
 
 naula_status naula_git_run(const char *repository, const char *const *arguments, const char *input,
                            size_t input_length, naula_run_result *result, naula_refusal *refusal) {
@@ -53,8 +53,8 @@ static naula_status run_git_with(const naula_git_environment_entries *environmen
     command[count++] = git_program;
     for (size_t index = 0; arguments[index] != NULL; index++) {
         if (count > GIT_ARGUMENT_LIMIT) {
-            naula_refuse(refusal, "git-arguments-too-many", "pass at most 32 arguments to git",
-                         "the git command has more than 32 arguments");
+            naula_refuse(refusal, "git-arguments-too-many", "pass at most 64 arguments to git",
+                         "the git command has more than 64 arguments");
             return NAULA_MALFORMED;
         }
         command[count++] = arguments[index];
@@ -104,6 +104,162 @@ naula_status naula_git_run_without_lazy_fetch(const char *repository, const char
                                               naula_run_result *result, naula_refusal *refusal) {
     const char *variables[] = {"GIT_NO_LAZY_FETCH=1", NULL};
     return naula_git_run_with_variables(repository, arguments, variables, input, input_length, limits, result, refusal);
+}
+
+void naula_git_hide_credentials(char *text) {
+    for (char *at = strstr(text, "://"); at != NULL; at = strstr(at + 3, "://")) {
+        char *start = at + 3;
+        char *end = start + strcspn(start, " \t\r\n/'\"<>");
+        char *host = NULL;
+        for (char *each = start; each < end; each++) {
+            host = *each == '@' ? each + 1 : host;
+        }
+        if (host != NULL) {
+            memmove(start, host, strlen(host) + 1);
+        }
+    }
+}
+
+/** The text of `first`, `second` and `third` in one, NULL when memory ran out. */
+static char *join(const char *first, const char *second, const char *third) {
+    size_t length = strlen(first) + strlen(second) + strlen(third) + 1;
+    char *text = naula_memory_allocate(length);
+    if (text != NULL) {
+        snprintf(text, length, "%s%s%s", first, second, third);
+    }
+    return text;
+}
+
+#define REDIRECT_SETTING_LIMIT 16
+
+/** What the user's configuration does to a push: the addresses it rewrites, and what it says of redirects at some. */
+typedef struct push_configuration {
+    naula_run_result listed;
+    char *settings[REDIRECT_SETTING_LIMIT];
+    size_t setting_count;
+} push_configuration;
+
+static void release_push_configuration(push_configuration *configuration) {
+    for (size_t index = 0; index < configuration->setting_count; index++) {
+        naula_memory_release(configuration->settings[index]);
+    }
+    naula_run_result_release(&configuration->listed);
+}
+
+static int ends_with(const char *text, size_t length, const char *ending) {
+    size_t ending_length = strlen(ending);
+    return length >= ending_length && memcmp(text + length - ending_length, ending, ending_length) == 0;
+}
+
+/** Turns redirects off under the key `key`, which beats the general setting at the address it names. */
+static naula_status overrule(push_configuration *configuration, const char *key, size_t length, naula_refusal *refusal) {
+    if (configuration->setting_count == REDIRECT_SETTING_LIMIT || memchr(key, '=', length) != NULL) {
+        naula_refuse(refusal, "redirects-configured", "remove http.<address>.followRedirects from git's configuration",
+                     "git's configuration lets redirects be followed at addresses where naula cannot overrule it");
+        return NAULA_REFUSED;
+    }
+    char *setting = naula_memory_allocate(length + sizeof "=false");
+    if (setting == NULL) {
+        return NAULA_OUT_OF_MEMORY;
+    }
+    memcpy(setting, key, length);
+    memcpy(setting + length, "=false", sizeof "=false");
+    configuration->settings[configuration->setting_count++] = setting;
+    return NAULA_OK;
+}
+
+static naula_status read_push_configuration(const char *repository, push_configuration *configuration,
+                                            naula_refusal *refusal) {
+    const char *arguments[] = {"config", "--null", "--get-regexp",
+                               "^(url[.].*[.](push)?insteadof|http[.].*[.]followredirects)$", NULL};
+    naula_run_result *listed = &configuration->listed;
+    memset(configuration, 0, sizeof *configuration);
+    naula_status status = naula_git_run(repository, arguments, NULL, 0, listed, refusal);
+    for (size_t at = 0; status == NAULA_OK && at < listed->output_length; at += strlen(listed->output + at) + 1) {
+        const char *key = listed->output + at;
+        size_t length = strcspn(key, "\n");
+        if (ends_with(key, length, ".followredirects")) {
+            status = overrule(configuration, key, length, refusal);
+        }
+    }
+    return status;
+}
+
+/** The longest rewrite of `url` by the keys that end in `ending`, NULL in `*base` for none, as git chooses it. */
+static size_t find_rewrite(const push_configuration *configuration, const char *url, const char *ending, const char **base,
+                           size_t *base_length) {
+    const naula_run_result *listed = &configuration->listed;
+    size_t longest = 0;
+    *base = NULL;
+    for (size_t at = 0; at < listed->output_length; at += strlen(listed->output + at) + 1) {
+        const char *key = listed->output + at;
+        size_t length = strcspn(key, "\n");
+        const char *prefix = key[length] == '\n' ? key + length + 1 : "";
+        size_t prefix_length = strlen(prefix);
+        if (ends_with(key, length, ending) && prefix_length > longest && strncmp(url, prefix, prefix_length) == 0) {
+            longest = prefix_length;
+            *base = key + strlen("url.");
+            *base_length = length - strlen("url.") - strlen(ending);
+        }
+    }
+    return longest;
+}
+
+/** Where git sends a push to `url` with that configuration, without a credential; NULL when memory ran out. */
+static char *push_address(const push_configuration *configuration, const char *url) {
+    const char *base = NULL;
+    size_t length = 0;
+    size_t replaced = find_rewrite(configuration, url, ".pushinsteadof", &base, &length);
+    if (base == NULL) {
+        replaced = find_rewrite(configuration, url, ".insteadof", &base, &length);
+    }
+    size_t capacity = length + strlen(url) + 1;
+    char *address = naula_memory_allocate(capacity);
+    if (address != NULL) {
+        snprintf(address, capacity, "%.*s%s", (int)length, base == NULL ? "" : base, url + replaced);
+        naula_git_hide_credentials(address);
+    }
+    return address;
+}
+
+static naula_status name_address(const char *address, naula_run_result *result) {
+    char *sent = address == NULL ? NULL : join("pushing to ", address, ": ");
+    char *error = sent == NULL ? NULL : join(sent, result->error, "");
+    naula_memory_release(sent);
+    if (error == NULL) {
+        naula_run_result_release(result);
+        return NAULA_OUT_OF_MEMORY;
+    }
+    naula_git_hide_credentials(error);
+    naula_memory_release(result->error);
+    result->error = error;
+    return NAULA_OK;
+}
+
+naula_status naula_git_push(const char *repository, const char *url, const char *const *arguments,
+                            const naula_run_limits *limits, naula_run_result *result, naula_refusal *refusal) {
+    const char *command[GIT_ARGUMENT_LIMIT + 2] = {"-c", "http.followRedirects=false"};
+    size_t count = 2;
+    push_configuration configuration;
+    naula_status status = read_push_configuration(repository, &configuration, refusal);
+    for (size_t index = 0; index < configuration.setting_count; index++) {
+        command[count++] = "-c";
+        command[count++] = configuration.settings[index];
+    }
+    for (size_t index = 0; arguments[index] != NULL && count <= GIT_ARGUMENT_LIMIT; index++) {
+        command[count++] = arguments[index];
+    }
+    command[count] = NULL;
+    if (status == NAULA_OK) {
+        status = naula_git_run_limited(repository, command, NULL, 0, limits, result, refusal);
+    }
+    if (status == NAULA_OK && result->exit_code != 0) {
+        char *address = push_address(&configuration, url);
+        status = name_address(address, result);
+        naula_memory_release(address);
+    }
+    release_push_configuration(&configuration);
+    return status;
 }
 
 static naula_status run_git(const char *repository, const char *const *arguments, naula_run_result *result,

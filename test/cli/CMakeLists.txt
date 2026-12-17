@@ -15,10 +15,13 @@ target_compile_definitions(stopped_move PRIVATE NAULA_TEST_HOOKS)
 target_link_libraries(stopped_move PRIVATE naula_test_hooks naula_allocator)
 naula_strict_warnings(stopped_move)
 
-add_executable(cli_test cli_test.c cli_fixture.c)
+add_executable(cli_test cli_test.c cli_fixture.c redirecting_home.c ${PROJECT_SOURCE_DIR}/test/http_fixture.c)
 add_dependencies(cli_test naula_cli_test stopped_move)
 target_include_directories(cli_test PRIVATE ${PROJECT_SOURCE_DIR}/src ${PROJECT_SOURCE_DIR}/test)
-target_link_libraries(cli_test PRIVATE naula_git naula naula_allocator)
+target_link_libraries(cli_test PRIVATE naula_git naula naula_allocator Threads::Threads)
+if(WIN32)
+    target_link_libraries(cli_test PRIVATE ws2_32)
+endif()
 target_compile_definitions(cli_test PRIVATE NAULA_PROGRAM="$<TARGET_FILE:naula_cli_test>"
     NAULA_TEST_SCRATCH="${CMAKE_CURRENT_BINARY_DIR}" NAULA_CMAKE="${CMAKE_COMMAND}"
     NAULA_STOPPED_MOVE="$<TARGET_FILE:stopped_move>")
@@ -114,6 +117,7 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         two_homes_extended_while_each_was_down_diverge_and_resolve_prints_the_merge
         rename_is_refused_before_push_when_a_home_has_the_name
         rename_is_refused_for_a_reusable_workflow_repo transfer_moves_the_checkout_only_across_orgs
+        new_and_sync_push_to_no_address_a_host_redirects_to
         planned_move_creates_the_new_home_and_pushes_every_ref retire_refuses_while_a_dependent_lacks_the_new_home
         retire_refuses_while_the_old_home_times_out retire_archives_only_after_the_listing_commit_is_pushed
         adopt_keeps_paths_and_repeats adopt_is_idempotent adopt_proposes_the_fork_exception_on_a_shared_root
@@ -425,10 +429,14 @@ file(MAKE_DIRECTORY "${NAULA_CHAIN_SCRATCH}")
 add_executable(prepared_update EXCLUDE_FROM_ALL prepared_update.c)
 target_link_libraries(prepared_update PRIVATE naula_cli_testing naula_allocator)
 naula_strict_warnings(prepared_update)
-add_executable(chain_command_test chain_command_test.c cli_fixture.c)
+add_executable(chain_command_test chain_command_test.c cli_fixture.c redirecting_home.c
+    ${PROJECT_SOURCE_DIR}/test/http_fixture.c)
 add_dependencies(chain_command_test naula_cli_test prepared_update)
 target_include_directories(chain_command_test PRIVATE ${PROJECT_SOURCE_DIR}/test)
 target_link_libraries(chain_command_test PRIVATE naula_cli_testing naula_allocator)
+if(WIN32)
+    target_link_libraries(chain_command_test PRIVATE ws2_32)
+endif()
 target_compile_definitions(chain_command_test PRIVATE NAULA_PROGRAM="$<TARGET_FILE:naula_cli_test>"
     NAULA_PREPARED_UPDATE="$<TARGET_FILE:prepared_update>"
     NAULA_TEST_SCRATCH="${NAULA_CHAIN_SCRATCH}" NAULA_CMAKE="${CMAKE_COMMAND}")

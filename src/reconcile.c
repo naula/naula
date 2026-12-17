@@ -1751,7 +1751,7 @@ static void push_home(reconciler *subject, planned_home *home) {
         const char *push[] = {"push", "--porcelain", "--end-of-options", repository.clone_url,
                               "refs/naula-reconcile/heads/*:refs/heads/*", "refs/naula-reconcile/tags/*:refs/tags/*",
                               NULL};
-        status = naula_git_run(subject->repository, push, NULL, 0, &result, &refusal);
+        status = naula_git_push(subject->repository, repository.clone_url, push, NULL, &result, &refusal);
     }
     char *text = place_text(home->wanted->provider, home->wanted->host, home->found.number);
     if (status == NAULA_OK && result.exit_code == 0) {
