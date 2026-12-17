@@ -11762,15 +11762,24 @@ static void a_worktree_that_fails_after_the_move_can_be_left_out(void) {
     git(made.checkout, "fetch", "--quiet", NULL);
 }
 
-/** git reads every record of a clone when it fetches, so one that names the old place breaks more than its worktree. */
-static void a_clone_stays_while_the_record_of_a_lost_worktree_names_its_full_path(void) {
+/** What the record of a lost worktree calls its clone, and whether another repo stands in that worktree's folder now. */
+static void expect_kept_for_its_record(const char *commondir, int is_taken) {
     start_case();
     hand_made made;
     char gone[1300];
+    char path[1500];
     make_by_hand(&made);
     name_the_clone_by_its_full_path(made.clone, "tool-fix", 1);
+    if (commondir != NULL) {
+        snprintf(path, sizeof path, "%s/.git/worktrees/tool-fix/commondir", made.clone);
+        write_text(path, commondir);
+    }
     path_in(gone, "gone");
     rename_by_hand(made.beside, gone);
+    if (is_taken) {
+        git(NULL, "init", "--quiet", "-b", "main", made.beside, NULL);
+    }
+    git(made.clone, "fetch", "--quiet", NULL);
     expect_exit(naula("init", made.root, "forge:101", NULL), 0, "init");
     expect_output("left-alone worktree-in-the-way: ", 1, "names the clone it leaves");
     expect_output("/.git/worktrees/tool-fix/commondir must hold ../.. alone", 1, "and what to do");
@@ -11779,6 +11788,19 @@ static void a_clone_stays_while_the_record_of_a_lost_worktree_names_its_full_pat
     expect_exit(naula("sync", "--root", made.root, NULL), 0, "a sync once it is written as git does");
     CHECK(exists(made.checkout) && !exists(made.clone));
     git(made.checkout, "fetch", "--quiet", NULL);
+}
+
+/** git reads every record of a clone when it fetches, so one that names the old place breaks more than its worktree. */
+static void a_clone_stays_while_the_record_of_a_lost_worktree_names_its_full_path(void) {
+    expect_kept_for_its_record(NULL, 0);
+}
+
+static void a_clone_stays_for_such_a_record_though_another_repo_took_the_folder(void) {
+    expect_kept_for_its_record(NULL, 1);
+}
+
+static void a_clone_stays_while_a_record_leaves_it_and_comes_back_by_its_name(void) {
+    expect_kept_for_its_record("../../../../zz-tool/.git\n", 0);
 }
 
 static void expect_put_back(const hand_made *made, const char *far_away) {
@@ -14321,6 +14343,10 @@ static const test_entry tests[] = {
     {"a_clone_whose_locked_worktree_is_gone_moves_once_it_is_unlocked",
      a_clone_whose_locked_worktree_is_gone_moves_once_it_is_unlocked},
     {"a_worktree_that_fails_after_the_move_can_be_left_out", a_worktree_that_fails_after_the_move_can_be_left_out},
+    {"a_clone_stays_for_such_a_record_though_another_repo_took_the_folder",
+     a_clone_stays_for_such_a_record_though_another_repo_took_the_folder},
+    {"a_clone_stays_while_a_record_leaves_it_and_comes_back_by_its_name",
+     a_clone_stays_while_a_record_leaves_it_and_comes_back_by_its_name},
     {"a_clone_stays_while_the_record_of_a_lost_worktree_names_its_full_path",
      a_clone_stays_while_the_record_of_a_lost_worktree_names_its_full_path},
     {"a_worktree_reached_by_two_paths_is_one", a_worktree_reached_by_two_paths_is_one},

@@ -536,38 +536,58 @@ static naula_status add_away(judging *judged, const char *record, const char *na
     return take_path(&judged->made->away_advice, advice);
 }
 
+/** How long the part of a record's path is that names the git folder it is in. */
+static size_t git_length_of(const char *record) {
+    return (size_t)(strrchr(record, '/') - record) - strlen("/worktrees");
+}
+
 /**
- * Whether the record names its clone by a full path, where git itself writes `../..`. Once the clone has moved such a
- * record stops every command that reads all of them, `git fetch` included, and not only those in its worktree.
+ * Whether the record, were it at `lying_at`, would name the git folder it is in, for which git itself writes `../..`. A
+ * record that names another stops every command that reads all of them, `git fetch` included, and not only those in its
+ * worktree.
  */
-static naula_status names_clone_in_full(const char *record, int *does) {
+static naula_status names_its_clone(const char *record, const char *lying_at, int *does) {
     char *line = NULL;
+    *does = 1;
     naula_status status = read_line(record, "commondir", &line);
-    *does = line != NULL && layout_filesystem_root_length(line) > 0;
+    char *named = line == NULL ? NULL : resolved(lying_at, line);
+    char *own = line == NULL ? NULL : cli_format("%.*s", (int)git_length_of(lying_at), lying_at);
+    if (line != NULL) {
+        status = named == NULL || own == NULL ? NAULA_OUT_OF_MEMORY : status;
+        *does = status == NAULA_OK && layout_path_equal(named, own);
+    }
+    naula_memory_release(own);
+    naula_memory_release(named);
     naula_memory_release(line);
     return status;
 }
 
-/** A worktree that is locked while its folder is away, or whose record would stop git in the clone, keeps the clone. */
+/** Keeps the clone for the record of a worktree nobody found, which would stop git in the clone once that moved. */
+static naula_status judge_lost_record(judging *judged, const char *record, const char *named) {
+    char *moved = carried(judged->clone, judged->target, record);
+    int survives = 1;
+    naula_status status = moved == NULL ? NAULA_OUT_OF_MEMORY : names_its_clone(record, moved, &survives);
+    naula_memory_release(moved);
+    if (status != NAULA_OK || survives) {
+        return status;
+    }
+    judged->made->why = cli_format("the linked worktree %s is away, and the clone's record of it names the clone by a path "
+                                   "the move would break, which would stop git fetch in it; %s/commondir must hold ../.. "
+                                   "alone",
+                                   named, record);
+    return judged->made->why == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+}
+
+/** A worktree that is locked while its folder is away keeps the clone. */
 static naula_status judge_away(judging *judged, const char *record, const char *named) {
-    int git_length = (int)(strrchr(record, '/') - record - strlen("/worktrees"));
     if (is_there(record, "locked")) {
         judged->made->why = cli_format("the linked worktree %s is locked and away, so it could not be mended; bring it "
                                        "back, then run again, or, where that folder is gone for good, let the clone move "
                                        "without it, its record kept: git --git-dir=\"%.*s\" worktree unlock \"%s\"",
-                                       named, git_length, record, named);
+                                       named, (int)git_length_of(record), record, named);
         return judged->made->why == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
     }
-    int is_in_full = 0;
-    naula_status status = names_clone_in_full(record, &is_in_full);
-    if (status != NAULA_OK || !is_in_full) {
-        return status == NAULA_OK ? add_away(judged, record, named) : status;
-    }
-    judged->made->why = cli_format("the linked worktree %s is away, and the clone's record of it names the clone by its "
-                                   "full path, which would stop git fetch once the clone has moved; %s/commondir must "
-                                   "hold ../.. alone",
-                                   named, record);
-    return judged->made->why == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+    return add_away(judged, record, named);
 }
 
 static naula_status judge_record(judging *judged, const char *record) {
@@ -584,8 +604,11 @@ static naula_status judge_record(judging *judged, const char *record) {
     }
     if (status == NAULA_OK && folder != NULL) {
         status = take_pair(judged, record, named, folder);
-    } else if (status == NAULA_OK && judged->made->why == NULL && named != NULL && !is_there(named, ".git")) {
-        status = judge_away(judged, record, named);
+    } else if (status == NAULA_OK && judged->made->why == NULL && named != NULL) {
+        status = judge_lost_record(judged, record, named);
+        if (status == NAULA_OK && judged->made->why == NULL && !is_there(named, ".git")) {
+            status = judge_away(judged, record, named);
+        }
     }
     naula_memory_release(folder);
     naula_memory_release(named);
@@ -847,14 +870,14 @@ typedef struct moved_folder {
 } moved_folder;
 
 static const char MEND_THE_RECORD[] = "the file commondir in the clone's record of it must hold ../.. alone, as git writes "
-                                      "it, and names the clone by its full path; the next naula sync tries again";
+                                      "it, and names the clone by a path the move breaks; the next naula sync tries again";
 static const char MEND_THE_WORKTREE[] = "look for the clone's old place by its full path, in the clone's configuration or "
                                         "the worktree's, and write it relative, or rename the .git file in that worktree, "
                                         "and the clone moves without it; the next naula sync tries again";
 
 static naula_status mend(const moved_folder *moved, const char *record, const char *folder) {
     char *why = NULL;
-    int is_in_full = 0;
+    int names_it = 1;
     naula_status status = point(folder, ".git", GITDIR, record, moved->refusal);
     if (status == NAULA_OK) {
         status = point_record(record, folder, moved->refusal);
@@ -863,10 +886,10 @@ static naula_status mend(const moved_folder *moved, const char *record, const ch
         status = ask_git(folder, &why);
     }
     if (status == NAULA_OK) {
-        status = names_clone_in_full(record, &is_in_full);
+        status = names_its_clone(record, record, &names_it);
     }
     if (status == NAULA_OK && (why != NULL || fails_for_test())) {
-        naula_refuse(moved->refusal, "worktree-not-mended", is_in_full ? MEND_THE_RECORD : MEND_THE_WORKTREE,
+        naula_refuse(moved->refusal, "worktree-not-mended", names_it ? MEND_THE_WORKTREE : MEND_THE_RECORD,
                      "once the clone is at %s, git fails in its linked worktree %s: %s", moved->to, folder,
                      why == NULL ? "(a test says so)" : why);
         status = NAULA_REFUSED;
