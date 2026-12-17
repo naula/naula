@@ -11803,6 +11803,67 @@ static void a_clone_stays_while_a_record_leaves_it_and_comes_back_by_its_name(vo
     expect_kept_for_its_record("../../../../zz-tool/.git\n", 0);
 }
 
+static void expect_git_works(const char *path) {
+    const char *status[] = {"git", "status", "--porcelain", NULL};
+    naula_run_result result;
+    if (run_in(path, status, NULL, &result)) {
+        CHECK(result.exit_code == 0);
+        naula_run_result_release(&result);
+    }
+}
+
+/** Its linked worktrees do not read the setting, so only the clone itself would show it. */
+static void expect_kept_for_its_own_path(const char *setting) {
+    start_case();
+    hand_made made;
+    char value[1500];
+    make_by_hand(&made);
+    snprintf(value, sizeof value, "%s%s", setting, setting[0] == '.' ? "" : made.clone);
+    git(made.clone, "config", "core.worktree", value, NULL);
+    expect_git_works(made.clone);
+    expect_exit(naula("init", made.root, "forge:101", NULL), 0, "init");
+    expect_output("left-alone worktree-in-the-way: ", 1, "names the clone it leaves");
+    expect_output("core.worktree", 1, "and the setting");
+    CHECK(exists(made.clone) && !exists(made.checkout));
+    expect_git_works(made.clone);
+    expect_path(made.root, "docs", 1, "everything else is laid out");
+    git(made.clone, "config", "--unset", "core.worktree", NULL);
+    expect_exit(naula("sync", "--root", made.root, NULL), 0, "a sync without the setting");
+    expect_moved_with_its_worktrees(&made);
+}
+
+static void a_clone_whose_settings_name_its_full_path_is_not_moved(void) {
+    expect_kept_for_its_own_path("");
+}
+
+static void a_clone_whose_settings_leave_it_and_come_back_is_not_moved(void) {
+    expect_kept_for_its_own_path("../../zz-tool");
+}
+
+/** The setting leads through a link beside the root, which naula cannot read from the path alone. */
+static void a_clone_that_fails_after_its_move_is_put_back(void) {
+    start_case();
+    hand_made made;
+    char alias[1024];
+    unsigned long error = 0;
+    make_by_hand(&made);
+    path_in(alias, "alias");
+    CHECK(disk_link_make(here.folder, "alias", made.clone, DISK_FOR_PLAN_STEP, &error) == NAULA_OK);
+    git(made.clone, "config", "core.worktree", alias, NULL);
+    expect_git_works(made.clone);
+    expect_exit(naula("init", made.root, "forge:101", NULL), 1, "init where git fails after the move");
+    expect_output("left-alone worktree-in-the-way: ", 1, "names the clone it leaves");
+    expect_output("git fails in it: ", 1, "with git's words");
+    expect_output("worktree-not-mended", 1, "and ends on it");
+    CHECK(exists(made.clone) && !exists(made.checkout));
+    expect_git_works(made.clone);
+    expect_worktree_usable(made.clone, made.beside, "beside");
+    expect_path(made.root, "docs", 1, "everything else is laid out");
+    git(made.clone, "config", "--unset", "core.worktree", NULL);
+    expect_exit(naula("sync", "--root", made.root, NULL), 0, "a sync without the setting");
+    expect_moved_with_its_worktrees(&made);
+}
+
 static void expect_put_back(const hand_made *made, const char *far_away) {
     expect_output("left-alone worktree-in-the-way: ", 1, "names the clone");
     expect_output("git fails in its linked worktree", 1, "with the worktree and what git says");
@@ -14347,6 +14408,12 @@ static const test_entry tests[] = {
      a_clone_stays_for_such_a_record_though_another_repo_took_the_folder},
     {"a_clone_stays_while_a_record_leaves_it_and_comes_back_by_its_name",
      a_clone_stays_while_a_record_leaves_it_and_comes_back_by_its_name},
+    {"a_clone_whose_settings_name_its_full_path_is_not_moved",
+     a_clone_whose_settings_name_its_full_path_is_not_moved},
+    {"a_clone_whose_settings_leave_it_and_come_back_is_not_moved",
+     a_clone_whose_settings_leave_it_and_come_back_is_not_moved},
+    {"a_clone_that_fails_after_its_move_is_put_back",
+     a_clone_that_fails_after_its_move_is_put_back},
     {"a_clone_stays_while_the_record_of_a_lost_worktree_names_its_full_path",
      a_clone_stays_while_the_record_of_a_lost_worktree_names_its_full_path},
     {"a_worktree_reached_by_two_paths_is_one", a_worktree_reached_by_two_paths_is_one},

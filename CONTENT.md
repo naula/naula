@@ -314,13 +314,14 @@ A C library and command line that lays out, identifies and renames git repos fro
   clone's by now is left as it is (a gone one named, `note worktree-not-found`, with what mends it at the clone's new
   path: `git worktree repair` where it can take over no other clone's worktree, else the two files and their lines).
   It writes the files itself, since `git worktree repair` came with git 2.29 and goes over every record, another
-  clone's worktree included. Then git is asked in each; where one fails the checkout, its memory bank and its link go
+  clone's worktree included. Then git is asked in each, and in the clone itself; where one fails the checkout, its memory bank and its link go
   back, that clone is left and named with git's words, the command does everything else and ends refused
   (`worktree-not-mended`), and the next run tries again. All of it is one journalled step, which a run killed in
   between leaves to the next. A clone is not moved and the worktree named (`worktree-in-the-way`) where one holds
   submodules while only one side moves, is locked and away, is lost, its folder gone or another repo's by now, while the
   clone's record of it names the clone by a path the move breaks (which would stop `git fetch`), is reached through a link, was copied, has a `.git` that is
-  read-only or that a program holds open, has a line break in its path, or fails before the move already. Two paths
+  read-only or that a program holds open, has a line break in its path, or fails before the move already; nor one
+  whose own `core.worktree` the move would break, or in which git fails already. Two paths
   to one folder are one worktree. No advice
   says to remove a folder that holds a clone or a worktree.
   A folder or file where a link goes keeps its place and only that link is left out, and an org's `CLAUDE.md` then imports

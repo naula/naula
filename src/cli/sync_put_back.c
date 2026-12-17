@@ -41,8 +41,8 @@ naula_status sync_refuse_put_back(const sync_put_back *put_back, naula_refusal *
     }
     naula_refuse(refusal, SYNC_NOT_MENDED,
                  "do what is said of each clone left alone as worktree-in-the-way, then run again",
-                 "everything else is done; git fails in a linked worktree of %zu clone%s once moved, so each was put back "
-                 "where it was, the first: %s",
+                 "everything else is done; git fails in %zu clone%s, or in a linked worktree of one, once moved, so each "
+                 "was put back where it was, the first: %s",
                  put_back->paths.count, put_back->paths.count == 1 ? "" : "s", put_back->paths.items[0]);
     return NAULA_REFUSED;
 }

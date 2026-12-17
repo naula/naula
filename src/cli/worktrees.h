@@ -35,8 +35,8 @@ naula_status cli_paths_add(cli_paths *paths, const char *path);
 
 /**
  * What moving a folder means for the linked worktrees it has to do with: those of the clone in it and of every clone and
- * submodule anywhere below it, wherever they lie, and those of other clones that lie in it. `why` is why one would break,
- * naming it and what to do, NULL where the folder can move. `stale_records[i]` is the record of a worktree moved by hand
+ * submodule anywhere below it, wherever they lie, and those of other clones that lie in it, and for the clone itself. `why`
+ * is why one would break, naming it and what to do, NULL where the folder can move. `stale_records[i]` is the record of a worktree moved by hand
  * to `true_folders[i]`, which cli_worktrees_correct sets right before the move. `away` are the folders records name where
  * nothing is and no worktree naula found leads back, and `away_advice[i]` is what to tell of `away[i]`.
  */
@@ -61,7 +61,7 @@ naula_status cli_worktrees_correct(const char *record, const char *folder, naula
 
 /**
  * Makes every worktree cli_worktrees_judge_move looked at lead to its record again, and the record to it, once the folder
- * moved from `from` to `to`, then asks git in each whether it works. Judged from git's files alone, so it may be run again
+ * moved from `from` to `to`, then asks git in each, and in the clone itself, whether it works. Judged from git's files alone, so it may be run again
  * after a kill, and run with both paths exchanged it takes back what it did.
  */
 naula_status cli_worktrees_settle(const char *from, const char *to, naula_refusal *refusal);

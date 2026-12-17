@@ -353,6 +353,9 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         a_clone_stays_while_the_record_of_a_lost_worktree_names_its_full_path
         a_clone_stays_for_such_a_record_though_another_repo_took_the_folder
         a_clone_stays_while_a_record_leaves_it_and_comes_back_by_its_name
+        a_clone_whose_settings_name_its_full_path_is_not_moved
+        a_clone_whose_settings_leave_it_and_come_back_is_not_moved
+        a_clone_that_fails_after_its_move_is_put_back
         a_worktree_reached_by_two_paths_is_one
         a_copied_worktree_is_named_and_neither_is_to_be_removed
         a_clone_put_back_stops_neither_this_run_nor_the_next

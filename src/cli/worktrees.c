@@ -326,10 +326,7 @@ static naula_status read_tree(const char *folder, git_tree *tree) {
     return status;
 }
 
-/** Asks git whether the worktree at `folder` works, changing nothing in it; NULL in `why` where it does. */
-static naula_status ask_git(const char *folder, char **why) {
-    const char *arguments[] = {"--no-optional-locks", "status", "--porcelain", "--untracked-files=no",
-                               "--ignore-submodules=all", NULL};
+static naula_status ask(const char *folder, const char *const *arguments, char **why) {
     naula_run_result result;
     naula_refusal failed = cli_fresh_refusal();
     naula_status status = cli_git(folder, arguments, &result, &failed);
@@ -340,6 +337,20 @@ static naula_status ask_git(const char *folder, char **why) {
     }
     *why = status == NAULA_OUT_OF_MEMORY ? NULL : naula_memory_duplicate_text(failed.detail);
     return *why == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+}
+
+/** Asks git whether the worktree at `folder` works, changing nothing in it; NULL in `why` where it does. */
+static naula_status ask_git(const char *folder, char **why) {
+    const char *arguments[] = {"--no-optional-locks", "status", "--porcelain", "--untracked-files=no",
+                               "--ignore-submodules=all", NULL};
+    return ask(folder, arguments, why);
+}
+
+/** ask_git of a clone, with a command that reads every record it keeps, as a fetch does. */
+static naula_status ask_git_in_clone(const char *clone, char **why) {
+    const char *list[] = {"--no-optional-locks", "worktree", "list", "--porcelain", NULL};
+    naula_status status = ask_git(clone, why);
+    return status == NAULA_OK && *why == NULL ? ask(clone, list, why) : status;
 }
 
 typedef struct judging {
@@ -709,6 +720,79 @@ static naula_status judge_tree(judging *judged) {
     return status;
 }
 
+static int file_mentions(const char *path, const char *word) {
+    uint8_t *bytes = NULL;
+    size_t length = 0;
+    naula_refusal ignored = cli_fresh_refusal();
+    int found = cli_read_file(path, &bytes, &length, &ignored) == NAULA_OK && strstr((const char *)bytes, word) != NULL;
+    naula_memory_release(bytes);
+    return found;
+}
+
+/** Blocks the move where `value`, a `core.worktree` the file at `config` sets for `git_folder`, would lead elsewhere. */
+static naula_status judge_own_folder(judging *judged, const char *git_folder, const char *config, const char *value) {
+    char *moved = carried(judged->clone, judged->target, git_folder);
+    char *now = resolved(git_folder, value);
+    char *then = moved == NULL ? NULL : resolved(moved, value);
+    char *wanted = now == NULL ? NULL : carried(judged->clone, judged->target, now);
+    naula_status status = then == NULL || wanted == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+    if (status == NAULA_OK && !layout_path_equal(then, wanted)) {
+        judged->made->why = cli_format("core.worktree in %s is %s, a path the move would break; where that is only the "
+                                       "clone's own folder, git works the same without it: git config --file \"%s\" "
+                                       "--unset core.worktree",
+                                       config, value, config);
+        status = judged->made->why == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+    }
+    naula_memory_release(wanted);
+    naula_memory_release(then);
+    naula_memory_release(now);
+    naula_memory_release(moved);
+    return status;
+}
+
+/** @implNote Most configurations say nothing of it, and git is started only for one that might. */
+static naula_status judge_configuration(judging *judged, const char *git_folder, const char *name) {
+    char *config = cli_join(git_folder, name);
+    if (config == NULL) {
+        return NAULA_OUT_OF_MEMORY;
+    }
+    const char *arguments[] = {"config", "--file", config, "--includes", "--get", "core.worktree", NULL};
+    naula_run_result result;
+    naula_refusal ignored = cli_fresh_refusal();
+    naula_status status = NAULA_OK;
+    if (file_mentions(config, "orktree") || file_mentions(config, "nclude")) {
+        status = cli_git(NULL, arguments, &result, &ignored);
+        if (status == NAULA_OK) {
+            result.output[strcspn(result.output, "\r\n")] = '\0';
+            status = judge_own_folder(judged, git_folder, config, result.output);
+            naula_run_result_release(&result);
+        }
+    }
+    naula_memory_release(config);
+    return status == NAULA_OUT_OF_MEMORY ? status : NAULA_OK;
+}
+
+/** Whether the clone works now, so a failure after the move is the move's, and no setting of it names its old place. */
+static naula_status judge_itself(judging *judged) {
+    static const char *const names[] = {"config", "config.worktree"};
+    naula_status status = NAULA_OK;
+    for (size_t index = 0; index < judged->tree->git_folders.count; index++) {
+        for (size_t name = 0; status == NAULA_OK && judged->made->why == NULL && name < 2; name++) {
+            status = judge_configuration(judged, judged->tree->git_folders.items[index], names[name]);
+        }
+    }
+    char *why = NULL;
+    if (status == NAULA_OK && judged->made->why == NULL) {
+        status = ask_git_in_clone(judged->clone, &why);
+    }
+    if (why != NULL) {
+        judged->made->why = cli_format("git already fails in it, so it stays until that is mended: %s", why);
+        status = judged->made->why == NULL ? NAULA_OUT_OF_MEMORY : status;
+        naula_memory_release(why);
+    }
+    return status;
+}
+
 /** Looks for a line break in the clone's own paths and in every `.git` file there, none of which naula could follow. */
 static naula_status judge_line_breaks(judging *judged) {
     const cli_paths *lists[] = {&judged->tree->git_folders, &judged->tree->leading};
@@ -740,6 +824,7 @@ naula_status cli_worktrees_judge_move(const char *clone, const char *target, con
         judging judged = {clone, target, &tree, known, judgement, 0};
         status = judge_line_breaks(&judged);
         status = status == NAULA_OK && judgement->why == NULL ? judge_tree(&judged) : status;
+        status = status == NAULA_OK && judgement->why == NULL ? judge_itself(&judged) : status;
     }
     release_tree(&tree);
     if (status != NAULA_OK) {
@@ -875,6 +960,9 @@ static const char MEND_THE_WORKTREE[] = "look for the clone's old place by its f
                                         "the worktree's, and write it relative, or rename the .git file in that worktree, "
                                         "and the clone moves without it; the next naula sync tries again";
 
+static const char MEND_THE_CLONE[] = "look for its old place by its full path, in its configuration, and write it relative; "
+                                     "the next naula sync tries again";
+
 static naula_status mend(const moved_folder *moved, const char *record, const char *folder) {
     char *why = NULL;
     int names_it = 1;
@@ -969,6 +1057,23 @@ static naula_status settle_foreign(const moved_folder *moved, const char *folder
     return status;
 }
 
+/** Asks git in the moved clone itself, whose worktrees may all work where it does not. */
+static naula_status check_clone(const moved_folder *moved) {
+    cli_git_kind kind = CLI_GIT_NONE;
+    char *why = NULL;
+    naula_status status = cli_git_kind_of(moved->to, &kind);
+    if (status == NAULA_OK && kind == CLI_GIT_CLONE) {
+        status = ask_git_in_clone(moved->to, &why);
+    }
+    if (status == NAULA_OK && why != NULL) {
+        naula_refuse(moved->refusal, "worktree-not-mended", MEND_THE_CLONE, "once the clone is at %s, git fails in it: %s",
+                     moved->to, why);
+        status = NAULA_REFUSED;
+    }
+    naula_memory_release(why);
+    return status;
+}
+
 naula_status cli_worktrees_settle(const char *from, const char *to, naula_refusal *refusal) {
     moved_folder moved = {from, to, refusal};
     git_tree tree;
@@ -985,5 +1090,5 @@ naula_status cli_worktrees_settle(const char *from, const char *to, naula_refusa
         status = settle_foreign(&moved, tree.leading.items[index]);
     }
     release_tree(&tree);
-    return status;
+    return status == NAULA_OK ? check_clone(&moved) : status;
 }
