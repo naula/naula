@@ -99,7 +99,8 @@ A C library and command line that lays out, identifies and renames git repos fro
   that listing, calls no checkout `orphaned-checkout`, holds no account by ownership, and carries no org move out of the
   account; the note of a waiting move lists what was seen and says that it may not be all. A move whose old account
   lists nothing to take may be made already, by the org's owner, whose account no one else lists whole: it counts as
-  made, with the warning `org-move-unproven`, unless a number this root knows still answers there or is silent. A
+  made, with the warning `org-move-unproven`, unless a number this root knows still answers there, is silent or
+  refused, or is not shown to the limited token of that account's own owner. A
   listing is asked only about the org whose folder a link or checkout is in, by the accounts that org names, so
   another person's org keeps nothing of his own. A checkout whose repo it cannot find is the note `repo-may-be-hidden`
   and fails no run. Its link stays in the way of an org folder or a new
