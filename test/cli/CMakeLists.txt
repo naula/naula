@@ -124,6 +124,7 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         adopt_drops_claims_and_place new_creates_every_home_and_the_link add_writes_id_at_and_commit
         reconcile_refuses_a_home_no_held_org_owns reconcile_creates_in_a_held_account_without_acceptance
         sync_of_an_org_reconciles_only_its_repos adopt_refuses_to_invent_an_org adopt_takes_the_home_and_the_name_from_the_remote
+        adopt_takes_the_home_from_an_ssh_remote stamp_finds_the_home_of_an_ssh_clone
         a_literal_names_a_repo_the_org_holds only_files_where_a_literal_executes_are_checked
         a_name_after_a_slash_is_a_path
         an_owner_and_name_after_a_host_stay_a_literal
@@ -422,6 +423,13 @@ foreach(line IN LISTS status_cases)
     add_test(NAME status/${name} COMMAND status_command_test ${name})
     set_tests_properties(status/${name} PROPERTIES TIMEOUT 300 ENVIRONMENT "${NAULA_CLI_ENVIRONMENT}")
 endforeach()
+
+add_executable(home_url_test home_url_test.c)
+target_include_directories(home_url_test PRIVATE ${PROJECT_SOURCE_DIR}/test)
+target_link_libraries(home_url_test PRIVATE naula_cli_testing naula_allocator)
+naula_strict_warnings(home_url_test)
+add_test(NAME home_url_test COMMAND home_url_test)
+set_tests_properties(home_url_test PROPERTIES TIMEOUT 60)
 
 # naula update --chain, as the program, in case folders of its own.
 set(NAULA_CHAIN_SCRATCH "${CMAKE_CURRENT_BINARY_DIR}/chain")

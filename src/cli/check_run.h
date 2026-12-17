@@ -74,6 +74,10 @@ int check_is_unheard(naula_status status);
 /** The number `home`'s provider answers for its account and `name`, 0 for none or no answer. */
 uint64_t check_find_number(cli_context *context, const naula_home *home, const char *name);
 
+/** check_find_number that tells no repository there, 0 with NAULA_OK, from a host that did not say. */
+naula_status check_ask_number(cli_context *context, const naula_home *home, const char *name, uint64_t *number,
+                              naula_refusal *refusal);
+
 /** Whether `account` is the account of the place the change was pushed to. */
 int check_is_home_account(const check_run *run, const check_account *account);
 
