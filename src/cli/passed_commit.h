@@ -42,6 +42,10 @@ naula_status passed_commit_find(cli_context *context, const naula_resolution *re
 naula_status passed_commit_host_tells(const cli_context *context, const naula_place *home, int *tells,
                                       naula_refusal *refusal);
 
+/** The branch the resolver read the home's tip from: `development`, or the default branch only where there is none. */
+naula_status passed_commit_branch(const cli_context *context, const naula_resolution *resolution, size_t home,
+                                  const char **branch, naula_refusal *refusal);
+
 /** Why the true tip was passed over, released with naula_memory_release; NULL when memory ran out. */
 char *passed_commit_reason(const passed_commit *found);
 

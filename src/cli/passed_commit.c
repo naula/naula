@@ -47,9 +47,8 @@ naula_status passed_commit_host_tells(const cli_context *context, const naula_pl
     return status;
 }
 
-/** The branch the resolver read the home's tip from: `development`, or the default branch only where there is none. */
-static naula_status find_branch(const cli_context *context, const naula_resolution *resolution, size_t home,
-                                const char **branch, naula_refusal *refusal) {
+naula_status passed_commit_branch(const cli_context *context, const naula_resolution *resolution, size_t home,
+                                  const char **branch, naula_refusal *refusal) {
     const naula_history *history = cli_history_reader(context->history);
     const char *fallback = resolution->repositories[home].default_branch;
     naula_commit tip;
@@ -117,7 +116,7 @@ static naula_status find_judges(const cli_context *context, const naula_resoluti
         each->refusal = cli_fresh_refusal();
         each->status = passed_commit_host_tells(context, each->home, &tells, &each->refusal);
         if (each->status == NAULA_OK && tells) {
-            each->status = find_branch(context, resolution, index, &each->branch, &each->refusal);
+            each->status = passed_commit_branch(context, resolution, index, &each->branch, &each->refusal);
         }
         if (each->status == NAULA_OUT_OF_MEMORY) {
             return each->status;

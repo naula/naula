@@ -39,6 +39,12 @@ naula_status naula_git_run_limited(const char *repository, const char *const *ar
                                    size_t input_length, const naula_run_limits *limits, naula_run_result *result,
                                    naula_refusal *refusal);
 
+/** naula_git_run_limited with `variables`, written as naula_run's `environment` is, after those every git child gets. */
+naula_status naula_git_run_with_variables(const char *repository, const char *const *arguments,
+                                          const char *const *variables, const char *input, size_t input_length,
+                                          const naula_run_limits *limits, naula_run_result *result,
+                                          naula_refusal *refusal);
+
 /**
  * naula_git_run_limited where git never asks a partial clone's host for an object the repository lacks, which each such
  * answer could make it do again: for a repository naula fills through a filter itself, never for a user's own partial

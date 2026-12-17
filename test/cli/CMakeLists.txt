@@ -422,11 +422,15 @@ endforeach()
 # naula update --chain, as the program, in case folders of its own.
 set(NAULA_CHAIN_SCRATCH "${CMAKE_CURRENT_BINARY_DIR}/chain")
 file(MAKE_DIRECTORY "${NAULA_CHAIN_SCRATCH}")
+add_executable(prepared_update EXCLUDE_FROM_ALL prepared_update.c)
+target_link_libraries(prepared_update PRIVATE naula_cli_testing naula_allocator)
+naula_strict_warnings(prepared_update)
 add_executable(chain_command_test chain_command_test.c cli_fixture.c)
-add_dependencies(chain_command_test naula_cli_test)
+add_dependencies(chain_command_test naula_cli_test prepared_update)
 target_include_directories(chain_command_test PRIVATE ${PROJECT_SOURCE_DIR}/test)
 target_link_libraries(chain_command_test PRIVATE naula_cli_testing naula_allocator)
 target_compile_definitions(chain_command_test PRIVATE NAULA_PROGRAM="$<TARGET_FILE:naula_cli_test>"
+    NAULA_PREPARED_UPDATE="$<TARGET_FILE:prepared_update>"
     NAULA_TEST_SCRATCH="${NAULA_CHAIN_SCRATCH}" NAULA_CMAKE="${CMAKE_COMMAND}")
 naula_strict_warnings(chain_command_test)
 if(CMAKE_C_COMPILER_ID STREQUAL "GNU")

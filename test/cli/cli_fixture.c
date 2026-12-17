@@ -296,6 +296,10 @@ int naula(const char *first, ...) {
     }
     va_end(more);
     arguments[count] = NULL;
+    return run_program(arguments);
+}
+
+int run_program(const char *const *arguments) {
     write_forge();
     char forge[1100];
     char cache[1100];

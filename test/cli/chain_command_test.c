@@ -8,8 +8,10 @@
 #include "cJSON.h"
 #include "check.h"
 #include "cli_fixture.h"
+#include "download/sha256.h"
 #include "naula/json.h"
 #include "naula/memory.h"
+#include "parallel.h"
 
 #define ANY_PUSH "on: push\n"
 #define DEVELOPMENT_ALONE "on:\n  push:\n    branches: [main, development]\n"
@@ -761,6 +763,890 @@ static void files_are_read_from_the_home(void) {
     expect_step(json_plan("base", 0, "a dependency only the home's file states"), "org/left", 1);
 }
 
+#define LEFT "forge:402"
+#define IDENTITY "[user]\n\tname = Fixture\n\temail = fixture@example.invalid\n"
+#define ODD_FILE                                                                                                      \
+    "{\n   \"format\": 3,\n   \"name\": \"left\",  \"importName\": \"left\",\n   \"homes\": [ {\"provider\":"           \
+    "\"forge\",\"account\":\"org\"} ],\n\n   \"dependencies\": [\n      { \"commit\": \"<PIN>\",\n        \"id\": "     \
+    "\"<ID>\", \"at\": [\"forge:401\"] }\n   ]\n}"
+
+static void id_of(const char *name, char id[80]) {
+    char path[1024];
+    char root[65];
+    folder_of(name, path);
+    root_commit(path, root);
+    snprintf(id, 80, "git:%s", root);
+}
+
+/** A newer commit in the forge's repo, each one another. */
+static void go_on(const char *name) {
+    static unsigned steps;
+    char relative[256];
+    char text[40];
+    snprintf(relative, sizeof relative, "forge/%s", name);
+    snprintf(text, sizeof text, "step %u\n", ++steps);
+    commit_file(relative, "step.txt", text);
+}
+
+/** Puts `value` wherever `mark` stands in `text`. */
+static void fill_in(char *text, size_t size, const char *mark, const char *value) {
+    char rest[TEXT_SIZE];
+    for (char *at = strstr(text, mark); at != NULL; at = strstr(at + strlen(value), mark)) {
+        snprintf(rest, sizeof rest, "%s", at + strlen(mark));
+        snprintf(at, size - (size_t)(at - text), "%s%s", value, rest);
+    }
+}
+
+/** `base`, and `left` pinning its second commit in a file written as `shape`; base then gets a newer commit. */
+static void make_pair(const char *shape, const char *name, const char *text) {
+    char file[TEXT_SIZE];
+    char id[80];
+    char tip[65];
+    naula_run_result_release(&here.last);
+    start_case();
+    publish(401, "base", NULL);
+    go_on("base");
+    id_of("base", id);
+    tip_of("base", tip);
+    snprintf(file, sizeof file, "%s", shape);
+    fill_in(file, sizeof file, "<ID>", id);
+    fill_in(file, sizeof file, "<PIN>", tip);
+    const char *files[] = {"repo.json", file, WORKFLOW, ANY_PUSH, name, text, NULL};
+    make_repo("forge/left", files);
+    serve(402, "org", "left", "forge/left", NULL);
+    clone_into_root("left", "org/left");
+    go_on("base");
+}
+
+static void make_plain_pair(void) {
+    make_pair(ODD_FILE, "notes.txt", "notes\n");
+}
+
+/** Gives the case a git configuration of its own in place of the one all cases share. */
+static void configure(const char *text) {
+    static char home[1100];
+    static char profile[1100];
+    char path[1024];
+    path_in(path, "home/.gitconfig");
+    write_text(path, text);
+    path_in(path, "home");
+    snprintf(home, sizeof home, "HOME=%s", path);
+    snprintf(profile, sizeof profile, "USERPROFILE=%s", path);
+    here.environment[0] = home;
+    here.environment[1] = profile;
+}
+
+/** Prepares `name` at `place` for `pins`, pairs of a repo's name and a commit, after the words of `interruption`. */
+static int prepare_repo(const char *name, const char *place, const char *const *interruption, const char *const *pins) {
+    char id[80];
+    char ids[4][80];
+    const char *arguments[32] = {NAULA_PREPARED_UPDATE, id, place};
+    size_t count = 3;
+    id_of(name, id);
+    for (size_t index = 0; interruption != NULL && interruption[index] != NULL; index++) {
+        arguments[count++] = interruption[index];
+    }
+    for (size_t index = 0; pins[index] != NULL; index += 2) {
+        id_of(pins[index], ids[index / 2]);
+        arguments[count++] = ids[index / 2];
+        arguments[count++] = pins[index + 1];
+    }
+    arguments[count] = NULL;
+    int code = run_program(arguments);
+    drop_returns(here.last.output);
+    return code;
+}
+
+/** Prepares `left` for the newest commit of `base`. */
+static int prepare_left(const char *const *interruption) {
+    char tip[65];
+    tip_of("base", tip);
+    const char *pins[] = {"base", tip, NULL};
+    return prepare_repo("left", LEFT, interruption, pins);
+}
+
+/** What the last preparation said of `name`, "" for nothing; the last two answers stay good. */
+static const char *said(const char *name) {
+    static char values[2][1100];
+    static size_t turn;
+    char line[40];
+    char *value = values[turn++ % 2];
+    value[0] = '\0';
+    snprintf(line, sizeof line, "\n%s ", name);
+    const char *at = here.last.output == NULL ? NULL : strstr(here.last.output, line);
+    if (at != NULL) {
+        at += strlen(line);
+        snprintf(value, sizeof values[0], "%.*s", (int)strcspn(at, "\n"), at);
+    }
+    return value;
+}
+
+static void expect_answer(const char *word, const char *label) {
+    char line[40];
+    snprintf(line, sizeof line, "%s\nbranch ", word);
+    expect_output(line, 1, label);
+}
+
+/** The branch an update from `start` that pins `pinned` at `commit` has to have. */
+static void branch_for(const char *start, const char *pinned, const char *commit, char branch[32]) {
+    char id[80];
+    char text[300];
+    char hex[DOWNLOAD_SHA256_HEX_SIZE];
+    download_sha256 hash;
+    id_of(pinned, id);
+    snprintf(text, sizeof text, "%s\n%s %s\n", start, id, commit);
+    download_sha256_start(&hash);
+    download_sha256_add(&hash, (const uint8_t *)text, strlen(text));
+    download_sha256_hex(&hash, hex);
+    snprintf(branch, 32, "naula-update/%.12s", hex);
+}
+
+/** The branch an update of `left` as it is now has to have. */
+static void expected_branch(char branch[32]) {
+    char start[65];
+    char tip[65];
+    tip_of("left", start);
+    tip_of("base", tip);
+    branch_for(start, "base", tip, branch);
+}
+
+/** Every ref the forge's repo holds, tags included, is `main` and the branches `first` and `second`, in order. */
+static void expect_refs(const char *name, const char *first, const char *second, const char *label) {
+    char path[1024];
+    char wanted[300] = "refs/heads/main\n";
+    const char *const branches[] = {first, second};
+    folder_of(name, path);
+    for (size_t index = 0; index < 2 && branches[index] != NULL; index++) {
+        size_t length = strlen(wanted);
+        snprintf(wanted + length, sizeof wanted - length, "refs/heads/%s\n", branches[index]);
+    }
+    const char *refs[] = {"git", "for-each-ref", "--format=%(refname)", NULL};
+    expect_git(path, refs, wanted, label);
+}
+
+/** `left` at `branch` is one commit on main that changes repo.json alone, and there the pin of `base` alone. */
+static void expect_pin_alone(const char *branch, const char *label) {
+    char base[1024];
+    char path[1024];
+    char before[65];
+    char after[65];
+    char object[200];
+    char range[200];
+    char wanted[TEXT_SIZE];
+    naula_run_result was;
+    const char *show[] = {"git", "cat-file", "blob", object, NULL};
+    folder_of("base", base);
+    folder_of("left", path);
+    revision(base, "HEAD~1", before);
+    revision(base, "HEAD", after);
+    snprintf(object, sizeof object, "main:repo.json");
+    if (!run_in(path, show, NULL, &was)) {
+        return;
+    }
+    snprintf(wanted, sizeof wanted, "%s", was.output);
+    naula_run_result_release(&was);
+    CHECK(strstr(wanted, before) != NULL);
+    fill_in(wanted, sizeof wanted, before, after);
+    snprintf(object, sizeof object, "%s:repo.json", branch);
+    expect_git(path, show, wanted, label);
+    snprintf(range, sizeof range, "main..%s", branch);
+    const char *changed[] = {"git", "diff", "--name-only", range, NULL};
+    expect_git(path, changed, "repo.json\n", "repo.json alone changed");
+    const char *count[] = {"git", "rev-list", "--count", range, NULL};
+    expect_git(path, count, "1\n", "one commit");
+}
+
+/** A person's commit in the forge's `left`, on `branch`, which is new from `start` where that is given. */
+static void work_on(const char *branch, const char *start, const char *name) {
+    char path[1024];
+    folder_of("left", path);
+    if (start == NULL) {
+        git(path, "checkout", "--quiet", branch, NULL);
+    } else {
+        git(path, "checkout", "--quiet", "-b", branch, start, NULL);
+    }
+    commit_file("forge/left", name, "work\n");
+    git(path, "checkout", "--quiet", "main", NULL);
+}
+
+/** The variables that name an author are another commit's where a hook started naula, and are never taken. */
+static void an_update_moves_the_pin_alone_on_a_branch_of_its_own(void) {
+    char start[65];
+    char commit[65];
+    char branch[32];
+    char path[1024];
+    char wanted[300];
+    make_plain_pair();
+    here.environment[0] = "GIT_AUTHOR_NAME=Somebody Else";
+    here.environment[1] = "GIT_COMMITTER_EMAIL=else@example.invalid";
+    tip_of("left", start);
+    expected_branch(branch);
+    expect_exit(prepare_left(NULL), 0, "an update");
+    expect_answer("ready", "a branch made now");
+    check_text(said("branch"), branch, "the branch is named by the tip and the pin");
+    check_text(said("start"), start, "it starts at the tip");
+    check_text(said("working"), "main", "the working branch of a repo without development");
+    check_text(said("home"), LEFT, "the home");
+    folder_of("left", path);
+    revision(path, branch, commit);
+    check_text(said("commit"), commit, "the commit is the branch's");
+    expect_refs("left", branch, NULL, "that branch and no other ref is new");
+    expect_refs("base", NULL, NULL, "nothing was pushed to the dependency");
+    expect_pin_alone(branch, "every other byte stays");
+    snprintf(wanted, sizeof wanted,
+             "%s|Fixture fixture@example.invalid|Fixture fixture@example.invalid|build(deps): update base||\n", start);
+    const char *show[] = {"git", "log", "-1", "--format=%P|%an %ae|%cn %ce|%s|%b|", branch, NULL};
+    expect_git(path, show, wanted, "the user's own commit on the tip");
+    tip_of("left", commit);
+    check_text(commit, start, "main stays");
+    expect_untouched("left", start);
+    check_text(here.log, "[]", "no other write reached the forge");
+}
+
+static void the_bytes_of_the_file_stay_whatever_they_are(void) {
+    char shape[TEXT_SIZE];
+    char branch[32];
+    snprintf(shape, sizeof shape, "%s", ODD_FILE);
+    fill_in(shape, sizeof shape, "\n", "\r\n");
+    make_pair(shape, "notes.txt", "notes\r\n");
+    expect_exit(prepare_left(NULL), 0, "a file with carriage returns");
+    expected_branch(branch);
+    expect_pin_alone(branch, "carriage returns stay, and no newline comes at the end");
+    make_pair(ODD_FILE "\n\n", ".gitattributes", "* text=auto eol=crlf\nrepo.json text eol=crlf ident\n");
+    expect_exit(prepare_left(NULL), 0, "a repo whose attributes ask for carriage returns");
+    expected_branch(branch);
+    expect_pin_alone(branch, "what the attributes ask for changes nothing");
+}
+
+static void two_pins_are_named_in_the_files_order(void) {
+    char right[65];
+    char left[65];
+    char branch[64];
+    char path[1024];
+    make_diamond();
+    go_on("left");
+    go_on("right");
+    tip_of("left", left);
+    tip_of("right", right);
+    const char *pins[] = {"right", right, "left", left, NULL};
+    expect_exit(prepare_repo("top", "forge:404", NULL, pins), 0, "two pins");
+    snprintf(branch, sizeof branch, "%s", said("branch"));
+    folder_of("top", path);
+    const char *show[] = {"git", "log", "-1", "--format=%s", branch, NULL};
+    expect_git(path, show, "build(deps): update left and right\n", "both names, in the file's order");
+    const char *turned[] = {"left", left, "right", right, NULL};
+    expect_exit(prepare_repo("top", "forge:404", NULL, turned), 0, "the same two the other way round");
+    expect_answer("taken-up", "the same update has the same name");
+    check_text(said("branch"), branch, "whatever order the pins come in");
+}
+
+static void a_repo_that_holds_the_pins_has_nothing_to_do(void) {
+    char base[1024];
+    char old[65];
+    make_plain_pair();
+    folder_of("base", base);
+    revision(base, "HEAD~1", old);
+    const char *pins[] = {"base", old, NULL};
+    expect_exit(prepare_repo("left", LEFT, NULL, pins), 0, "the pin it has");
+    expect_answer("nothing", "the pin it has");
+    expect_refs("left", NULL, NULL, "no branch for nothing");
+}
+
+static void a_pin_never_goes_back_or_aside(void) {
+    char path[1024];
+    char old[65];
+    char aside[65];
+    char file[TEXT_SIZE];
+    char now[512];
+    char list[1100];
+    make_plain_pair();
+    folder_of("base", path);
+    revision(path, "HEAD~1", old);
+    git(path, "checkout", "--quiet", "-b", "aside", old, NULL);
+    commit_file("forge/base", "aside.txt", "aside\n");
+    revision(path, "HEAD", aside);
+    git(path, "checkout", "--quiet", "main", NULL);
+    const char *beside[] = {"base", aside, NULL};
+    expect_exit(prepare_repo("left", LEFT, NULL, beside), 1, "a commit the dependency's branch does not hold");
+    expect_output("pin-not-on-branch", 1, "a commit aside");
+    pin(now, sizeof now, "base", 401, NULL);
+    depend(list, sizeof list, now, NULL);
+    app_file(file, "left", "org", list);
+    commit_file("forge/left", "repo.json", file);
+    const char *back[] = {"base", old, NULL};
+    expect_exit(prepare_repo("left", LEFT, NULL, back), 0, "an older commit than the pin");
+    expect_answer("nothing", "a newer pin stays");
+    expect_refs("left", NULL, NULL, "no branch was pushed");
+}
+
+static void a_pin_its_task_holds_and_a_copy_stay(void) {
+    char first[512];
+    char second[512];
+    char list[1100];
+    char tip[65];
+    start_case();
+    publish(401, "base", NULL);
+    publish(403, "around", NULL);
+    pin(first, sizeof first, "base", 401, ",\"pinned\":\"S-157\"");
+    depend(list, sizeof list, first, NULL);
+    publish(402, "left", list);
+    pin(first, sizeof first, "around", 403, ",\"path\":\"siblings/around\"");
+    pin(second, sizeof second, "base", 401, ",\"path\":\"siblings/around/siblings/base\"");
+    depend(list, sizeof list, first, second);
+    publish(404, "copier", list);
+    go_on("base");
+    expect_exit(prepare_left(NULL), 0, "a pin its task holds");
+    expect_answer("nothing", "a pin its task holds");
+    tip_of("base", tip);
+    const char *pins[] = {"base", tip, NULL};
+    expect_exit(prepare_repo("copier", "forge:404", NULL, pins), 0, "a copied entry");
+    expect_answer("nothing", "a copied entry");
+    expect_refs("left", NULL, NULL, "no branch was pushed");
+    expect_refs("copier", NULL, NULL, "no branch was pushed");
+}
+
+static void a_persons_commits_on_top_are_taken_up(void) {
+    char path[1024];
+    char branch[32];
+    char made[65];
+    char theirs[65];
+    make_plain_pair();
+    expected_branch(branch);
+    folder_of("left", path);
+    expect_exit(prepare_left(NULL), 0, "the first run");
+    revision(path, branch, made);
+    expect_exit(prepare_left(NULL), 0, "the same again");
+    expect_answer("taken-up", "its own commit is found again");
+    check_text(said("commit"), made, "and not made a second time");
+    work_on(branch, NULL, "fixed.txt");
+    revision(path, branch, theirs);
+    expect_exit(prepare_left(NULL), 0, "a person's commit on top");
+    expect_answer("taken-up", "a person's commit on top");
+    check_text(said("commit"), theirs, "the newest commit, theirs");
+    revision(path, branch, made);
+    check_text(made, theirs, "the branch stays as they left it");
+    expect_refs("left", branch, NULL, "no other branch");
+}
+
+static void what_a_person_put_on_top_is_checked_too(void) {
+    char path[1024];
+    char branch[32];
+    char theirs[65];
+    char after[65];
+    make_plain_pair();
+    expected_branch(branch);
+    folder_of("left", path);
+    expect_exit(prepare_left(NULL), 0, "the first run");
+    git(path, "checkout", "--quiet", branch, NULL);
+    commit_file("forge/left", "CMakeLists.txt", "add_subdirectory(../elsewhere)\n");
+    git(path, "checkout", "--quiet", "main", NULL);
+    revision(path, branch, theirs);
+    expect_exit(prepare_left(NULL), 1, "a commit on top that check refuses");
+    expect_output("check-failed", 1, "the code");
+    expect_output("climbs-out", 1, "the error");
+    revision(path, branch, after);
+    check_text(after, theirs, "the branch stays as they left it");
+}
+
+static void a_branch_of_its_name_that_is_no_such_update_stops(void) {
+    char path[1024];
+    char branch[32];
+    char before[65];
+    char after[65];
+    make_plain_pair();
+    expected_branch(branch);
+    folder_of("left", path);
+    work_on(branch, "main", "half.txt");
+    expect_exit(prepare_left(NULL), 0, "a branch without the pins");
+    expect_answer("foreign", "a branch without the pins");
+    check_text(said("branch"), branch, "it is named");
+    git(path, "checkout", "--quiet", "--orphan", "other", NULL);
+    git(path, "commit", "--quiet", "-m", "of no history", NULL);
+    git(path, "branch", "--force", branch, "other", NULL);
+    git(path, "checkout", "--quiet", "main", NULL);
+    git(path, "branch", "-D", "other", NULL);
+    revision(path, branch, before);
+    expect_exit(prepare_left(NULL), 0, "a branch from elsewhere");
+    expect_answer("foreign", "a branch from elsewhere");
+    revision(path, branch, after);
+    check_text(after, before, "it is never overwritten");
+}
+
+/** A branch of an earlier update with a person's commit is named, until the working branch holds it. */
+static void another_update_branch_with_work_on_it_stops(void) {
+    char path[1024];
+    char branch[32];
+    make_plain_pair();
+    folder_of("left", path);
+    git(path, "branch", "naula-update/landed", "main", NULL);
+    work_on("naula-update/earlier", "main", "work.txt");
+    expect_exit(prepare_left(NULL), 0, "work on another update branch");
+    expect_answer("foreign", "work on another update branch");
+    check_text(said("branch"), "naula-update/earlier", "it is named");
+    expect_refs("left", "naula-update/earlier", "naula-update/landed", "nothing was pushed");
+    git(path, "merge", "--quiet", "--ff-only", "naula-update/earlier", NULL);
+    expected_branch(branch);
+    expect_exit(prepare_left(NULL), 0, "once it landed");
+    expect_answer("ready", "a landed branch is nobody's work");
+    check_text(said("branch"), branch, "the update's own branch");
+}
+
+/** Nobody asks whose commit it is, so an update of naula's own that never landed stops the one after it too. */
+static void an_earlier_update_that_never_landed_stops_the_next(void) {
+    char earlier[32];
+    make_plain_pair();
+    expected_branch(earlier);
+    expect_exit(prepare_left(NULL), 0, "the earlier update");
+    go_on("left");
+    expect_exit(prepare_left(NULL), 0, "the next, from a newer tip");
+    expect_answer("foreign", "the earlier one is in the way");
+    check_text(said("branch"), earlier, "it is named");
+    expect_refs("left", earlier, NULL, "nothing was pushed");
+}
+
+static void what_check_refuses_is_never_pushed(void) {
+    char branch[32];
+    make_pair(ODD_FILE, "CMakeLists.txt", "add_subdirectory(../elsewhere)\n");
+    expected_branch(branch);
+    expect_exit(prepare_left(NULL), 1, "an error of the check");
+    expect_output("check-failed", 1, "the code");
+    expect_output("climbs-out", 1, "the first error is in the reason");
+    expect_output(branch, 1, "the branch a person can finish it on");
+    expect_refs("left", NULL, NULL, "nothing was pushed");
+}
+
+static void a_nested_name_the_new_commit_lost_is_refused(void) {
+    char entry[512];
+    char list[1100];
+    char file[TEXT_SIZE];
+    start_case();
+    publish(403, "inner", NULL);
+    pin(entry, sizeof entry, "inner", 403, NULL);
+    depend(list, sizeof list, entry, NULL);
+    publish(401, "base", list);
+    pin(entry, sizeof entry, "base", 401, ",\"nested\":[\"inner\"]");
+    depend(list, sizeof list, entry, NULL);
+    publish(402, "left", list);
+    app_file(file, "base", "org", NULL);
+    commit_file("forge/base", "repo.json", file);
+    expect_exit(prepare_left(NULL), 1, "a nested name that is gone");
+    expect_output("naula: nested-unknown: ", 1, "the code is the one naula update gives");
+    expect_refs("left", NULL, NULL, "nothing was pushed");
+}
+
+static void every_admitted_home_is_named_beside_a_moved_pin(void) {
+    char file[TEXT_SIZE];
+    char list[1100];
+    char base[512];
+    char path[1024];
+    char mirror[1024];
+    char branch[32];
+    char object[100];
+    char old[65];
+    naula_run_result result;
+    start_case();
+    homes_file(file, "base", "org", "mirror", NULL);
+    const char *files[] = {"repo.json", file, WORKFLOW, ANY_PUSH, NULL};
+    make_repo("forge/base", files);
+    serve(401, "org", "base", "forge/base", NULL);
+    bare_clone("forge/base", "forge/base-mirror.git");
+    serve(411, "mirror", "base", "forge/base-mirror.git", NULL);
+    pin(base, sizeof base, "base", 401, NULL);
+    depend(list, sizeof list, base, NULL);
+    publish(402, "left", list);
+    tip_of("base", old);
+    const char *pins[] = {"base", old, NULL};
+    expect_exit(prepare_repo("left", LEFT, NULL, pins), 0, "a home to name and no pin to move");
+    expect_answer("nothing", "a home to name is no update alone");
+    go_on("base");
+    folder_of("base", path);
+    path_in(mirror, "forge/base-mirror.git");
+    git(path, "push", "--quiet", mirror, "main", NULL);
+    expect_exit(prepare_left(NULL), 0, "a pin and a home");
+    expected_branch(branch);
+    folder_of("left", path);
+    snprintf(object, sizeof object, "%s:repo.json", branch);
+    const char *show[] = {"git", "cat-file", "blob", object, NULL};
+    if (run_in(path, show, NULL, &result)) {
+        expect_text(result.output, "\"at\":[\"forge:401\", \"forge:411\"]", 1, "both homes");
+        naula_run_result_release(&result);
+    }
+}
+
+static void a_repo_with_development_starts_there(void) {
+    char path[1024];
+    char tip[65];
+    char base[65];
+    char branch[32];
+    make_plain_pair();
+    folder_of("left", path);
+    work_on("development", "main", "newer.txt");
+    revision(path, "development", tip);
+    tip_of("base", base);
+    branch_for(tip, "base", base, branch);
+    expect_exit(prepare_left(NULL), 0, "a repo with development");
+    expect_answer("ready", "a repo with development");
+    check_text(said("start"), tip, "it starts at development");
+    check_text(said("working"), "development", "the branch custody reads");
+    check_text(said("branch"), branch, "the branch is named by that tip");
+}
+
+static void write_hook(const char *repository, const char *name, const char *text) {
+    char path[1200];
+    snprintf(path, sizeof path, "%s/%s", repository, name);
+    write_text(path, text);
+#if !defined(_WIN32)
+    const char *allow[] = {"chmod", "+x", path, NULL};
+    naula_run_result result;
+    if (run_in(NULL, allow, NULL, &result)) {
+        naula_run_result_release(&result);
+    }
+#endif
+}
+
+/** The host prints an address with a password in it, as a misconfigured one could. */
+static void a_branch_the_host_protects_is_a_refusal(void) {
+    char path[1024];
+    char tip[65];
+    char after[65];
+    make_plain_pair();
+    folder_of("left", path);
+    tip_of("left", tip);
+    write_hook(path, ".git/hooks/pre-receive",
+               "#!/bin/sh\necho 'protected, see https://someone:hunter2@example.invalid/rules'\nexit 1\n");
+    expect_exit(prepare_left(NULL), 1, "a protected branch");
+    expect_output("push-refused", 1, "the code");
+    expect_output("protected, see https://", 1, "what the host said");
+    expect_output("example.invalid/rules", 1, "what the host said");
+    expect_output("hunter2", 0, "no password");
+    expect_refs("left", NULL, NULL, "nothing is there");
+    tip_of("left", after);
+    check_text(after, tip, "main stays");
+}
+
+static void no_credential_is_said_or_kept(void) {
+    static const char *const kept[] = {".git/config", ".git/FETCH_HEAD", ".git/logs/HEAD"};
+    char path[1200];
+    char text[TEXT_SIZE];
+    char clone[1100];
+    make_plain_pair();
+    here.environment[0] = "NAULA_TEST_FORGE_TOKEN=hunter2";
+    expect_exit(prepare_left(NULL), 0, "a run with a token");
+    expect_output("hunter2", 0, "no token in what it says");
+    snprintf(clone, sizeof clone, "%s", said("clone"));
+    for (size_t index = 0; index < sizeof kept / sizeof kept[0]; index++) {
+        snprintf(path, sizeof path, "%s/%s", clone, kept[index]);
+        read_text(path, text, sizeof text);
+        expect_text(text, "hunter2", 0, kept[index]);
+    }
+    make_plain_pair();
+    configure(IDENTITY "[core]\n\tlongpaths = true\n[url \"https://someone:hunter2@127.0.0.1:1/\"]\n"
+                       "\tpushInsteadOf = file://\n");
+    here.environment[2] = "NAULA_TEST_FORGE_TOKEN=hunter2";
+    expect_exit(prepare_left(NULL), 1, "a push address with a password that fails");
+    expect_output("push-refused", 1, "the push is what failed");
+    expect_output("hunter2", 0, "no password in the reason");
+    expect_refs("left", NULL, NULL, "nothing was pushed");
+}
+
+#define PUSH_TO(path) "git", "-C", path, "commit", "--quiet", "--allow-empty", "-m", "theirs", "--"
+
+/** Someone pushes to the working branch while the update is made: it is made again from there, and pushed once. */
+static void a_tip_that_moved_is_started_on_again(void) {
+    char path[1024];
+    char branch[32];
+    char old[32];
+    make_plain_pair();
+    folder_of("left", path);
+    expected_branch(old);
+    const char *once[] = {"--at", "committed", PUSH_TO(path), NULL};
+    expect_exit(prepare_left(once), 0, "a tip that moved once");
+    expect_answer("ready", "a tip that moved once");
+    expected_branch(branch);
+    CHECK(strcmp(branch, old) != 0);
+    check_text(said("branch"), branch, "the branch of the new tip");
+    expect_refs("left", branch, NULL, "and none of the old one");
+    expect_pin_alone(branch, "the update of the new tip");
+    make_plain_pair();
+    const char *before[] = {"--at", "resolved", PUSH_TO(path), NULL};
+    expect_exit(prepare_left(before), 0, "a tip that moved since the plan");
+    expected_branch(branch);
+    check_text(said("branch"), branch, "the branch of the tip there is");
+}
+
+static void a_tip_that_keeps_moving_is_left(void) {
+    char path[1024];
+    make_plain_pair();
+    folder_of("left", path);
+    const char *each[] = {"--each", "committed", PUSH_TO(path), NULL};
+    expect_exit(prepare_left(each), 1, "a tip that moves every time");
+    expect_output("tip-moving", 1, "the code");
+    expect_refs("left", NULL, NULL, "nothing was pushed");
+    const char *commits[] = {"git", "rev-list", "--count", "main", NULL};
+    expect_git(path, commits, "4\n", "three starts");
+}
+
+/** Another machine, with a cache of its own, pushes the same update between this one's look at the branch and its push. */
+static void an_update_pushed_by_another_machine_is_taken_up(void) {
+    char cache[1200];
+    char id[80];
+    char base[80];
+    char tip[65];
+    char path[1024];
+    char branch[32];
+    char there[65];
+    make_plain_pair();
+    id_of("left", id);
+    id_of("base", base);
+    tip_of("base", tip);
+    expected_branch(branch);
+    snprintf(cache, sizeof cache, "NAULA_CACHE=%s/other-cache", here.folder);
+    const char *other[] = {"--at", "pushing", NAULA_CMAKE, "-E", "env", cache, NAULA_PREPARED_UPDATE, id, LEFT, base, tip,
+                           "--", NULL};
+    expect_exit(prepare_left(other), 0, "the same update from elsewhere");
+    folder_of("left", path);
+    revision(path, branch, there);
+    check_text(said("commit"), there, "the commit that is there");
+    expect_refs("left", branch, NULL, "one branch");
+    expect_pin_alone(branch, "with one commit");
+}
+
+static void work_that_appears_before_the_push_is_never_overwritten(void) {
+    char path[1024];
+    char branch[32];
+    char work[65];
+    char there[65];
+    make_plain_pair();
+    expected_branch(branch);
+    folder_of("left", path);
+    work_on("theirs", "main", "work.txt");
+    revision(path, "theirs", work);
+    const char *take_name[] = {"--at", "pushing", "git", "-C", path, "branch", "--move", "theirs", branch, "--", NULL};
+    expect_exit(prepare_left(take_name), 0, "work under the update's name");
+    expect_answer("foreign", "work under the update's name");
+    check_text(said("branch"), branch, "it is named");
+    revision(path, branch, there);
+    check_text(there, work, "it stays");
+}
+
+typedef struct other_run {
+    const char *arguments[6];
+    char settings[2][1100];
+    const char *environment[3];
+    naula_run_result result;
+    int ran;
+} other_run;
+
+static void run_other(void *context, size_t index) {
+    other_run *run = &((other_run *)context)[index];
+    run->ran = run_in(NULL, run->arguments, run->environment, &run->result);
+}
+
+static void two_runs_at_once_make_one_update(void) {
+    static other_run runs[2];
+    char id[80];
+    char base[80];
+    char tip[65];
+    char branch[32];
+    size_t ready = 0;
+    size_t taken_up = 0;
+    make_plain_pair();
+    id_of("left", id);
+    id_of("base", base);
+    tip_of("base", tip);
+    expected_branch(branch);
+    write_forge();
+    for (size_t index = 0; index < 2; index++) {
+        other_run *run = &runs[index];
+        const char *arguments[] = {NAULA_PREPARED_UPDATE, id, LEFT, base, tip, NULL};
+        memcpy((void *)run->arguments, (const void *)arguments, sizeof arguments);
+        snprintf(run->settings[0], sizeof run->settings[0], "NAULA_TEST_FORGE=%s/forge.json", here.folder);
+        snprintf(run->settings[1], sizeof run->settings[1], "NAULA_CACHE=%s/cache", here.folder);
+        run->environment[0] = run->settings[0];
+        run->environment[1] = run->settings[1];
+    }
+    cli_for_each(2, 2, run_other, runs);
+    for (size_t index = 0; index < 2; index++) {
+        const char *output = runs[index].ran ? runs[index].result.output : "";
+        ready += strncmp(output, "ready", 5) == 0;
+        taken_up += strncmp(output, "taken-up", 8) == 0;
+        if (!runs[index].ran || runs[index].result.exit_code != 0) {
+            fprintf(stderr, "run %zu failed\n%s\n%s\n", index, output, runs[index].ran ? runs[index].result.error : "");
+            check_failures++;
+        }
+        naula_run_result_release(&runs[index].result);
+    }
+    CHECK(ready == 1 && taken_up == 1);
+    expect_refs("left", branch, NULL, "one branch");
+    expect_pin_alone(branch, "with one commit");
+}
+
+static void a_killed_run_is_gone_on_from(void) {
+    static const char *const committed[] = {"--at", "committed", "die", "--", NULL};
+    static const char *const pushed[] = {"--at", "pushed", "die", "--", NULL};
+    char path[1024];
+    char branch[32];
+    char there[65];
+    make_plain_pair();
+    expected_branch(branch);
+    folder_of("left", path);
+    expect_exit(prepare_left(committed), 70, "killed between the commit and the push");
+    expect_refs("left", NULL, NULL, "nothing was pushed");
+    expect_exit(prepare_left(NULL), 0, "the run after it");
+    expect_answer("ready", "the run after it");
+    expect_pin_alone(branch, "one commit and not two");
+    make_plain_pair();
+    expected_branch(branch);
+    expect_exit(prepare_left(pushed), 70, "killed right after the push");
+    revision(path, branch, there);
+    expect_exit(prepare_left(NULL), 0, "the run after it");
+    expect_answer("taken-up", "the run after it");
+    check_text(said("commit"), there, "the commit the killed run pushed");
+    expect_pin_alone(branch, "one commit and not two");
+}
+
+static void without_an_identity_nothing_is_pushed(void) {
+    make_plain_pair();
+    configure("[core]\n\tlongpaths = true\n");
+    here.environment[2] = "GIT_AUTHOR_EMAIL=somebody@example.invalid";
+    here.environment[3] = "EMAIL=somebody@example.invalid";
+    expect_exit(prepare_left(NULL), 1, "no identity");
+    expect_output("no-identity", 1, "the code");
+    expect_refs("left", NULL, NULL, "nothing was pushed");
+}
+
+static void signing_follows_the_configuration(void) {
+    char path[1024];
+    char key[1024];
+    char config[TEXT_SIZE];
+    char branch[32];
+    naula_run_result result;
+    make_plain_pair();
+    configure(IDENTITY "[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = no-such-program\n");
+    expect_exit(prepare_left(NULL), 1, "a signature that cannot be made");
+    expect_output("commit-unsignable", 1, "the code");
+    expect_refs("left", NULL, NULL, "nothing was pushed");
+    path_in(key, "key");
+    const char *make_key[] = {"ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "fixture", "-f", key, NULL};
+    if (!run_in(NULL, make_key, NULL, &result)) {
+        return;
+    }
+    naula_run_result_release(&result);
+    snprintf(config, sizeof config,
+             IDENTITY "\tsigningkey = %s.pub\n[commit]\n\tgpgsign = true\n[gpg]\n\tformat = ssh\n", key);
+    configure(config);
+    expect_exit(prepare_left(NULL), 0, "a signature that can be made");
+    expected_branch(branch);
+    folder_of("left", path);
+    const char *show[] = {"git", "cat-file", "commit", branch, NULL};
+    if (run_in(path, show, NULL, &result)) {
+        expect_text(result.output, "BEGIN SSH SIGNATURE", 1, "the commit is signed");
+        naula_run_result_release(&result);
+    }
+}
+
+/**
+ * Hooks by folder, by template and by configuration, a filter, a file monitor, and pushes that carry more than asked. Each
+ * says where it ran, since the forge's own git and the history every command fetches have them too.
+ */
+static void nothing_of_the_users_runs_or_is_pushed_along(void) {
+    static const char *const hooks[] = {"pre-commit", "prepare-commit-msg", "commit-msg", "post-commit", "pre-push",
+                                        "post-checkout", "reference-transaction", "post-index-change"};
+    char mark[1024];
+    char script[1200];
+    static char config[TEXT_SIZE * 8];
+    char home[1024];
+    char branch[32];
+    make_pair(ODD_FILE, ".gitattributes", "* filter=spy\n");
+    path_in(mark, "ran");
+    path_in(home, "home");
+    snprintf(script, sizeof script, "#!/bin/sh\necho \"$0 in $PWD $GIT_DIR\" >> '%s'\n", mark);
+    for (size_t index = 0; index < sizeof hooks / sizeof hooks[0]; index++) {
+        char name[80];
+        snprintf(name, sizeof name, "hooks/%s", hooks[index]);
+        write_hook(home, name, script);
+        snprintf(name, sizeof name, "template/hooks/%s", hooks[index]);
+        write_hook(home, name, script);
+    }
+    snprintf(config, sizeof config,
+             IDENTITY "[core]\n\tlongpaths = true\n\tautocrlf = true\n\thooksPath = %s/hooks\n"
+                      "\tfsmonitor = %s/hooks/pre-push\n[init]\n\ttemplateDir = %s/template\n"
+                      "[hook \"spy one\"]\n\tevent = reference-transaction\n\tevent = post-checkout\n\tevent = pre-push\n"
+                      "\tcommand = \"echo configured in $PWD $GIT_DIR >> '%s'; true\"\n"
+                      "[filter \"spy\"]\n\tsmudge = \"echo smudged in $PWD >> '%s'; cat\"\n"
+                      "\tclean = \"echo cleaned in $PWD >> '%s'; cat\"\n\trequired = true\n"
+                      "[push]\n\tfollowTags = true\n\tdefault = matching\n",
+             home, home, home, mark, mark, mark);
+    configure(config);
+    expect_exit(prepare_left(NULL), 0, "a configuration full of programs");
+    expect_answer("ready", "a configuration full of programs");
+    read_text(mark, config, sizeof config);
+    expected_branch(branch);
+    expect_refs("left", branch, NULL, "one branch and no tag");
+    expect_pin_alone(branch, "no filter wrote in the file");
+    expect_text(config, "/cache/history/", 1, "what would have run");
+    expect_text(config, "/cache/chain/", 0, "nothing ran in the clone");
+}
+
+static void a_damaged_clone_is_taken_anew(void) {
+    static const char *const damages[] = {".git/objects", ".git/config", ".git"};
+    char clone[1100];
+    char path[1200];
+    char left[1024];
+    char tip[65];
+    naula_run_result result;
+    make_plain_pair();
+    folder_of("left", left);
+    expect_exit(prepare_left(NULL), 0, "the first run");
+    snprintf(clone, sizeof clone, "%s", said("clone"));
+    for (size_t index = 0; index < sizeof damages / sizeof damages[0]; index++) {
+        git(left, "merge", "--quiet", "--ff-only", said("branch"), NULL);
+        go_on("left");
+        go_on("base");
+        snprintf(path, sizeof path, "%s/%s", clone, damages[index]);
+        const char *remove[] = {NAULA_CMAKE, "-E", "rm", "-r", "-f", path, NULL};
+        if (run_in(NULL, remove, NULL, &result)) {
+            naula_run_result_release(&result);
+        }
+        expect_exit(prepare_left(NULL), 0, damages[index]);
+        expect_answer("ready", damages[index]);
+        tip_of("left", tip);
+        check_text(said("start"), tip, damages[index]);
+    }
+    git(left, "merge", "--quiet", "--ff-only", said("branch"), NULL);
+    go_on("base");
+    snprintf(path, sizeof path, "%s/.git/index.lock", clone);
+    write_text(path, "");
+    expect_exit(prepare_left(NULL), 0, "a lock a killed git left");
+    expect_answer("ready", "a lock a killed git left");
+}
+
+static void a_silent_dependency_leaves_the_repo_as_it_is(void) {
+    make_plain_pair();
+    served(401)->timed_out = 1;
+    expect_exit(prepare_left(NULL), 1, "a silent dependency");
+    expect_output("too slowly", 1, "what its host answered");
+    expect_refs("left", NULL, NULL, "nothing was pushed");
+}
+
+/** The run read the dependency before the commit landed there, as it does for every repo of an earlier step. */
+static void a_commit_landed_since_the_run_began_is_found(void) {
+    char path[1024];
+    char branch[32];
+    char landed[65];
+    make_plain_pair();
+    folder_of("base", path);
+    tip_of("base", landed);
+    git(path, "branch", "to-land", NULL);
+    git(path, "reset", "--quiet", "--hard", "HEAD~1", NULL);
+    const char *pins[] = {"base", landed, NULL};
+    const char *land[] = {"--at", "resolved", "git", "-C", path, "merge", "--quiet", "--ff-only", "to-land", "--", NULL};
+    expect_exit(prepare_repo("left", LEFT, land, pins), 0, "a commit landed since");
+    expect_answer("ready", "a commit landed since");
+    expected_branch(branch);
+    check_text(said("branch"), branch, "pinned at what landed");
+}
+
 #define CASE(name) {#name, name}
 
 static const struct {
@@ -794,6 +1680,35 @@ static const struct {
     CASE(what_check_would_refuse_is_listed),
     CASE(what_is_no_repo_of_the_root_is_passed_over),
     CASE(files_are_read_from_the_home),
+    CASE(an_update_moves_the_pin_alone_on_a_branch_of_its_own),
+    CASE(the_bytes_of_the_file_stay_whatever_they_are),
+    CASE(two_pins_are_named_in_the_files_order),
+    CASE(a_repo_that_holds_the_pins_has_nothing_to_do),
+    CASE(a_pin_never_goes_back_or_aside),
+    CASE(a_pin_its_task_holds_and_a_copy_stay),
+    CASE(a_persons_commits_on_top_are_taken_up),
+    CASE(what_a_person_put_on_top_is_checked_too),
+    CASE(a_branch_of_its_name_that_is_no_such_update_stops),
+    CASE(another_update_branch_with_work_on_it_stops),
+    CASE(an_earlier_update_that_never_landed_stops_the_next),
+    CASE(what_check_refuses_is_never_pushed),
+    CASE(a_nested_name_the_new_commit_lost_is_refused),
+    CASE(every_admitted_home_is_named_beside_a_moved_pin),
+    CASE(a_repo_with_development_starts_there),
+    CASE(a_branch_the_host_protects_is_a_refusal),
+    CASE(no_credential_is_said_or_kept),
+    CASE(a_tip_that_moved_is_started_on_again),
+    CASE(a_tip_that_keeps_moving_is_left),
+    CASE(an_update_pushed_by_another_machine_is_taken_up),
+    CASE(work_that_appears_before_the_push_is_never_overwritten),
+    CASE(two_runs_at_once_make_one_update),
+    CASE(a_killed_run_is_gone_on_from),
+    CASE(without_an_identity_nothing_is_pushed),
+    CASE(signing_follows_the_configuration),
+    CASE(nothing_of_the_users_runs_or_is_pushed_along),
+    CASE(a_damaged_clone_is_taken_anew),
+    CASE(a_silent_dependency_leaves_the_repo_as_it_is),
+    CASE(a_commit_landed_since_the_run_began_is_found),
 };
 
 int main(int count, char **values) {

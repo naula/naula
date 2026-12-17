@@ -77,22 +77,33 @@ naula_status naula_git_run_limited(const char *repository, const char *const *ar
     return run_git_with(&environment, repository, arguments, input, input_length, limits, result, refusal);
 }
 
-naula_status naula_git_run_without_lazy_fetch(const char *repository, const char *const *arguments, const char *input,
-                                              size_t input_length, const naula_run_limits *limits,
-                                              naula_run_result *result, naula_refusal *refusal) {
+naula_status naula_git_run_with_variables(const char *repository, const char *const *arguments,
+                                          const char *const *variables, const char *input, size_t input_length,
+                                          const naula_run_limits *limits, naula_run_result *result,
+                                          naula_refusal *refusal) {
     naula_git_environment_entries environment;
     naula_git_environment(&environment);
     size_t count = 0;
     while (environment.list[count] != NULL) {
         count++;
     }
-    if (count + 1 >= sizeof environment.list / sizeof environment.list[0]) {
-        naula_refuse(refusal, "git-environment-full", "report this naula build", "no room for GIT_NO_LAZY_FETCH");
-        return NAULA_REFUSED;
+    for (size_t index = 0; variables[index] != NULL; index++) {
+        if (count + 1 >= sizeof environment.list / sizeof environment.list[0]) {
+            naula_refuse(refusal, "git-environment-full", "report this naula build", "no room for %.32s",
+                         variables[index]);
+            return NAULA_REFUSED;
+        }
+        environment.list[count++] = variables[index];
     }
-    environment.list[count++] = "GIT_NO_LAZY_FETCH=1";
     environment.list[count] = NULL;
     return run_git_with(&environment, repository, arguments, input, input_length, limits, result, refusal);
+}
+
+naula_status naula_git_run_without_lazy_fetch(const char *repository, const char *const *arguments, const char *input,
+                                              size_t input_length, const naula_run_limits *limits,
+                                              naula_run_result *result, naula_refusal *refusal) {
+    const char *variables[] = {"GIT_NO_LAZY_FETCH=1", NULL};
+    return naula_git_run_with_variables(repository, arguments, variables, input, input_length, limits, result, refusal);
 }
 
 static naula_status run_git(const char *repository, const char *const *arguments, naula_run_result *result,

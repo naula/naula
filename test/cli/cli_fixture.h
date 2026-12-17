@@ -75,6 +75,8 @@ forge_repo *served(unsigned number);
 void read_forge(void);
 size_t log_holds(const char *entry);
 int naula(const char *first, ...);
+/** Runs `arguments[0]`, another program of naula's, with the case's forge and cache as naula() does. */
+int run_program(const char *const *arguments);
 void expect_exit(int code, int expected, const char *label);
 void expect_output(const char *text, int wanted, const char *label);
 void app_file(char *out, const char *name, const char *account, const char *extra);

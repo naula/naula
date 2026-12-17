@@ -61,6 +61,12 @@ typedef struct check_run {
     int on_working_branch;
 } check_run;
 
+/**
+ * `naula check` itself for a caller that prints nothing of it: `*is_refused` says whether it found an error, and `error`
+ * holds the first. It opens a context of its own, so every home is read as a check started by hand reads it.
+ */
+naula_status check_first_error(const cli_arguments *arguments, int *is_refused, naula_refusal *error);
+
 void check_add_refusal(check_findings *findings, naula_status status, const naula_refusal *refusal);
 void check_out_of_memory(check_findings *findings, naula_status status);
 int check_is_unheard(naula_status status);
