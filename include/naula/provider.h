@@ -123,9 +123,9 @@ typedef struct naula_commit {
  *
  * `listing_may_hide`, appended after them, answers whether a listing with `token` may lack repositories without a word:
  * 1 for a token that does not say it sees every one its person does, such as a fine-grained token or a CI job's, 0 for
- * one that does and for none, which has nothing to say: that an anonymous listing lacks every private repository is the
- * caller's to know, on every provider. A provider that cannot say leaves it NULL, or has a `size` that does not cover
- * it (naula_provider_tells_hiding).
+ * one that does and for none, which has nothing to say: that an anonymous listing lacks every private repository, and
+ * one by no owner of the account may lack some, is the caller's to know, on every provider. A provider that cannot say
+ * leaves it NULL, or has a `size` that does not cover it (naula_provider_tells_hiding).
  */
 typedef struct naula_provider {
     uint32_t size;

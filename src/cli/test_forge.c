@@ -24,7 +24,8 @@
  * to the file `NAULA_TEST_FORGE_READS` when that is set, so a test counts what a run asks a host, and while
  * `NAULA_TEST_FORGE_RATE_LIMITED` is set every read past the number it names is refused `rate_limited`, as a host whose
  * budget ran out answers; while `NAULA_TEST_FORGE_SPENT_AT` names a number, the first read of that number is refused so.
- * While `NAULA_TEST_FORGE_TOKEN_HIDES` is set the credential says it may not see every repo.
+ * While `NAULA_TEST_FORGE_TOKEN_HIDES` is set the credential says it may not see every repo, and while
+ * `NAULA_TEST_FORGE_NO_ROLES` is set the forge tells no account's role.
  * It lets a test drive the naula program end to end with no host, and exists only in a test build.
  */
 static cJSON *forge;
@@ -125,6 +126,11 @@ static naula_status forge_describe(void *context, uint32_t *supported, int *anon
     *supported = NAULA_OP_LOOKUP | NAULA_OP_FIND | NAULA_OP_READ_FILE | NAULA_OP_LIST_REPOS | NAULA_OP_READ_METADATA |
                  NAULA_OP_CREATE | NAULA_OP_RENAME | NAULA_OP_TRANSFER | NAULA_OP_ARCHIVE | NAULA_OP_WRITE_METADATA |
                  NAULA_OP_ACCOUNT_ROLE;
+    char *no_roles = cli_environment("NAULA_TEST_FORGE_NO_ROLES");
+    if (no_roles != NULL) {
+        *supported &= ~(uint32_t)NAULA_OP_ACCOUNT_ROLE;
+    }
+    naula_memory_release(no_roles);
     if (!flag_of(forge, "creates_no_account")) {
         *supported |= NAULA_OP_CREATE_ACCOUNT;
     }
@@ -608,10 +614,20 @@ static int account_holds_a_repo(const char *account) {
     return 0;
 }
 
-/**
- * An account the forge's `accounts` lists answers its `role`, where `timed_out` is no answer; any other is owned where
- * it holds a repo, else absent.
- */
+/** The role the forge's `accounts` gives the account; one it does not list is owned where it holds a repo, else absent. */
+static uint32_t role_held_in(const char *account) {
+    const cJSON *entry = account_entry(account);
+    const char *role = entry == NULL ? NULL : text_of(entry, "role");
+    if (entry == NULL) {
+        return account_holds_a_repo(account) ? NAULA_ACCOUNT_OWNER : NAULA_ACCOUNT_ABSENT;
+    }
+    return role == NULL || strcmp(role, "absent") == 0 ? NAULA_ACCOUNT_ABSENT
+           : strcmp(role, "owner") == 0                ? NAULA_ACCOUNT_OWNER
+           : strcmp(role, "member") == 0               ? NAULA_ACCOUNT_MEMBER
+                                                       : NAULA_ACCOUNT_NONE;
+}
+
+/** Answers role_held_in, but nothing without a token, and for a `role` naming how a host fails that failure. */
 static naula_status forge_account_role(void *context, const char *host, const char *account, const char *token,
                                        uint32_t *role, naula_refusal *refusal) {
     naula_status budget = take_read("account_role", account, 0, refusal);
@@ -620,21 +636,18 @@ static naula_status forge_account_role(void *context, const char *host, const ch
     }
     (void)context;
     (void)host;
-    (void)token;
+    if (token == NULL) {
+        return refuse(refusal, NAULA_REFUSED, "token_needed", "that a role needs a token");
+    }
     const cJSON *entry = account_entry(account);
     const char *answered = entry == NULL ? NULL : text_of(entry, "role");
     if (answered != NULL && strcmp(answered, "timed_out") == 0) {
-        return refuse(refusal, NAULA_TIMED_OUT, "timed_out", "the role too slowly");
+        return refuse(refusal, NAULA_TIMED_OUT, answered, "the role too slowly");
     }
-    if (entry == NULL) {
-        *role = account_holds_a_repo(account) ? NAULA_ACCOUNT_OWNER : NAULA_ACCOUNT_ABSENT;
-    } else if (answered == NULL || strcmp(answered, "absent") == 0) {
-        *role = NAULA_ACCOUNT_ABSENT;
-    } else {
-        *role = strcmp(answered, "owner") == 0    ? NAULA_ACCOUNT_OWNER
-                : strcmp(answered, "member") == 0 ? NAULA_ACCOUNT_MEMBER
-                                                  : NAULA_ACCOUNT_NONE;
+    if (answered != NULL && (strcmp(answered, "forbidden") == 0 || strcmp(answered, "rate_limited") == 0)) {
+        return refuse(refusal, NAULA_REFUSED, answered, "no role");
     }
+    *role = role_held_in(account);
     return NAULA_OK;
 }
 
@@ -671,9 +684,7 @@ static naula_status forge_create_account(void *context, const char *host, const 
     (void)context;
     (void)host;
     (void)token;
-    uint32_t role = NAULA_ACCOUNT_ABSENT;
-    forge_account_role(NULL, NULL, account, NULL, &role, NULL);
-    if (role != NAULA_ACCOUNT_ABSENT) {
+    if (role_held_in(account) != NAULA_ACCOUNT_ABSENT) {
         return refuse(refusal, NAULA_REFUSED, "name_taken", "the account exists");
     }
     naula_status status = set_account_role(account, "owner");
@@ -685,9 +696,7 @@ static naula_status forge_rename_account(void *context, const char *host, const 
     (void)context;
     (void)host;
     (void)token;
-    uint32_t role = NAULA_ACCOUNT_ABSENT;
-    forge_account_role(NULL, NULL, name, NULL, &role, NULL);
-    if (role != NAULA_ACCOUNT_ABSENT) {
+    if (role_held_in(name) != NAULA_ACCOUNT_ABSENT) {
         return refuse(refusal, NAULA_REFUSED, "name_taken", "the account exists");
     }
     cJSON *repo = NULL;

@@ -1185,7 +1185,7 @@ static naula_status resolve_true_tip(reconciler *subject, naula_refusal *refusal
     return status == NAULA_OK ? serve_from_the_true_tip(subject, refusal) : status;
 }
 
-/** Names the account whose want of a holding org refused the run, for a caller whose report has room for it. */
+/** Names the account the repo is served in already, which no org holds for writing, in a report with room for it. */
 static void report_unheld(reconciler *subject, const char *account) {
     naula_reconcile_report *report = subject->report;
     if (report->size >= offsetof(naula_reconcile_report, unheld_account) + sizeof report->unheld_account) {
@@ -1966,19 +1966,39 @@ static int is_written(const planned_writes *writes) {
     return writes->rename || writes->transfer || writes->create || writes->push || writes->metadata != 0;
 }
 
+static naula_status refuse_target(reconciler *subject, const planned_home *home, naula_refusal *refusal) {
+    const naula_home *target = home->wanted;
+    const char *act = home->writes.create     ? "create the repo in"
+                      : home->writes.transfer ? "transfer the repo into"
+                                              : "write to the home in";
+    char text[300];
+    account_text(text, target->provider, target->host, target->account);
+    if (!home->writes.create && !home->writes.transfer) {
+        report_unheld(subject, text);
+    }
+    naula_refuse(refusal, "home-unaccepted",
+                 "if that account is meant to hold the repo, run again with --accept-home <the home named>",
+                 "the file asks to %s %s, an account no org of this root holds and no run accepted; nothing was sent", act,
+                 text);
+    return NAULA_REFUSED;
+}
+
 /**
  * A home to create, write to or transfer into, or a transfer's source, under an account no run may write to refuses
  * the whole run before anything is sent: whoever can push the file could otherwise name any account, or pre-create a
  * repo there holding the id and listing the serving home, and have every branch pushed there with the user's
- * credentials for as long as the file lists it.
+ * credentials for as long as the file lists it. A repo to bring into such an account is named before a write to one it
+ * is in already, so the greater request is never passed over for the lesser.
  */
 static naula_status check_targets(reconciler *subject, naula_refusal *refusal) {
+    const planned_home *written = NULL;
+    const planned_home *entered = NULL;
     for (size_t index = 0; index < subject->planned_count; index++) {
         const planned_home *home = &subject->planned[index];
         const naula_home *target = home->wanted;
-        char text[300];
         if (home->old_account != NULL &&
             !account_is_allowed(subject, target->provider, target->host, home->old_account)) {
+            char text[300];
             account_text(text, target->provider, target->host, home->old_account);
             naula_refuse(refusal, "transfer-source-unaccepted",
                          "if the repo there is this one's to move, run again with --accept-home <the home named>",
@@ -1987,22 +2007,14 @@ static naula_status check_targets(reconciler *subject, naula_refusal *refusal) {
                          text);
             return NAULA_REFUSED;
         }
-        if (!account_is_allowed(subject, target->provider, target->host, target->account) &&
-            is_written(&home->writes)) {
-            const char *act = home->writes.create     ? "create the repo in"
-                              : home->writes.transfer ? "transfer the repo into"
-                                                      : "write to the home in";
-            account_text(text, target->provider, target->host, target->account);
-            report_unheld(subject, text);
-            naula_refuse(refusal, "home-unaccepted",
-                         "if that account is meant to hold the repo, run again with --accept-home <the home named>",
-                         "the file asks to %s %s, an account no org of this root holds and no run accepted; nothing "
-                         "was sent",
-                         act, text);
-            return NAULA_REFUSED;
+        if (is_written(&home->writes) &&
+            !account_is_allowed(subject, target->provider, target->host, target->account)) {
+            const planned_home **first = home->writes.create || home->writes.transfer ? &entered : &written;
+            *first = *first == NULL ? home : *first;
         }
     }
-    return NAULA_OK;
+    const planned_home *refused = entered != NULL ? entered : written;
+    return refused == NULL ? NAULA_OK : refuse_target(subject, refused, refusal);
 }
 
 /** Writes the members planned, never more: a host that shows other metadata by now is caught up by the next run. */

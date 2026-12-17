@@ -4,60 +4,6 @@
 #include "cli.h"
 #include "resolve_internal.h"
 
-/**
- * Whether a refused `account_role` is a definite no: the credential may not say, or none was given. A plain 403 is
- * not, since a rate limit may answer so.
- */
-static int is_definite(naula_status status, const naula_refusal *refusal) {
-    static const char *const codes[] = {"token_needed", "not_permitted", "unsupported_operation", "invalid_request"};
-    for (size_t index = 0; status == NAULA_REFUSED && index < sizeof codes / sizeof codes[0]; index++) {
-        if (strcmp(refusal->code, codes[index]) == 0) {
-            return 1;
-        }
-    }
-    return 0;
-}
-
-naula_status cli_account_ownership(cli_context *context, const naula_home *account, cli_ownership *ownership,
-                                   naula_refusal *why) {
-    *ownership = CLI_OWNERSHIP_NONE;
-    const naula_provider *provider = account->kind == NAULA_HOME_PROVIDER && account->account != NULL
-                                         ? naula_providers_find(context->providers, account->provider, NULL)
-                                         : NULL;
-    uint32_t supported = 0;
-    int anonymous = 0;
-    if (provider == NULL || !naula_provider_offers_accounts(provider) ||
-        provider->describe(provider->context, &supported, &anonymous) != NAULA_OK ||
-        (supported & NAULA_OP_ACCOUNT_ROLE) == 0) {
-        return NAULA_OK;
-    }
-    uint32_t role = NAULA_ACCOUNT_ABSENT;
-    const char *token = cli_credentials_token(context->credentials, account->provider, account->host);
-    naula_status status = provider->account_role(provider->context, account->host, account->account, token, &role, why);
-    if (status == NAULA_OUT_OF_MEMORY) {
-        return status;
-    }
-    if (status == NAULA_OK) {
-        *ownership = role == NAULA_ACCOUNT_OWNER ? CLI_OWNERSHIP_HELD : CLI_OWNERSHIP_NONE;
-    } else if (!is_definite(status, why)) {
-        *ownership = CLI_OWNERSHIP_UNHEARD;
-    }
-    return NAULA_OK;
-}
-
-naula_status cli_listing_may_hide(cli_context *context, const naula_home *account, int *may_hide) {
-    const char *token = cli_credentials_token(context->credentials, account->provider, account->host);
-    *may_hide = token == NULL;
-    const naula_provider *provider = naula_providers_find(context->providers, account->provider, NULL);
-    if (token == NULL || provider == NULL || !naula_provider_tells_hiding(provider)) {
-        return NAULA_OK;
-    }
-    naula_refusal ignored = cli_fresh_refusal();
-    naula_status status = provider->listing_may_hide(provider->context, account->host, token, may_hide, &ignored);
-    *may_hide = *may_hide || status != NAULA_OK;
-    return status == NAULA_OUT_OF_MEMORY ? status : NAULA_OK;
-}
-
 int cli_names_another_org(const naula_repo_file *file, const char *id, const char *declaring_id) {
     const char *named = file->member_of == NULL ? NULL : file->member_of->id;
     return (file->org != NULL && strcmp(id, declaring_id) != 0) ||
@@ -137,8 +83,11 @@ naula_status cli_extra_account_ownership(cli_context *context, const naula_org_d
         declaring->home_count == 0) {
         return NAULA_OK;
     }
-    *ownership = CLI_OWNERSHIP_HELD;
-    naula_status status = lower(context, &org->accounts[account], ownership, why);
+    cli_listing_doubt doubt = CLI_LISTING_NOT_OWNED;
+    naula_status status = cli_listing_doubt_of(context, &org->accounts[account], &doubt, why);
+    *ownership = doubt == CLI_LISTING_WHOLE           ? CLI_OWNERSHIP_HELD
+                 : doubt == CLI_LISTING_OWNER_UNHEARD ? CLI_OWNERSHIP_UNHEARD
+                                                      : CLI_OWNERSHIP_NONE;
     for (size_t index = 0; status == NAULA_OK && index < declaring->file.home_count; index++) {
         status = lower(context, &declaring->file.homes[index], ownership, why);
     }

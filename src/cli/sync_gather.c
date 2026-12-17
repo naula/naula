@@ -136,6 +136,7 @@ void sync_model_release(sync_model *model) {
     naula_memory_release(model->layout_repos);
     naula_memory_release(model->accepted);
     naula_memory_release(model->owned);
+    naula_memory_release(model->unheard);
     naula_memory_release(model->hiding);
     for (size_t index = 0; index < model->copy_count; index++) {
         naula_id_release(&model->copies[index].id);
@@ -152,7 +153,7 @@ void sync_model_release(sync_model *model) {
     memset(model, 0, sizeof *model);
 }
 
-static int is_dropped(const sync_request *request, const char *name) {
+int sync_is_dropped(const sync_request *request, const char *name) {
     for (size_t index = 0; name != NULL && index < request->root_file.dropped_count; index++) {
         if (same_text(request->root_file.dropped[index], name)) {
             return 1;
@@ -456,7 +457,7 @@ static naula_status fill_from_host(cli_context *context, const naula_provider *p
 static naula_status add_found_org(cli_context *context, sync_model *model, const sync_request *request,
                                   const sync_repo *repo, account_list *accounts, naula_refusal *refusal) {
     const naula_org_declaration *declaration = repo->resolution.file.org;
-    if (declaration == NULL || holds_org(model, &repo->layout.id) || is_dropped(request, declaration->name)) {
+    if (declaration == NULL || holds_org(model, &repo->layout.id) || sync_is_dropped(request, declaration->name)) {
         return NAULA_OK;
     }
     naula_id id;
@@ -1108,7 +1109,7 @@ static naula_status gather_accounts(cli_context *context, const sync_request *re
     }
     accounts->count = 0;
     for (size_t index = 0; index < model->org_count; index++) {
-        if (index == 0 || !is_dropped(request, model->orgs[index].declaration->name)) {
+        if (index == 0 || !sync_is_dropped(request, model->orgs[index].declaration->name)) {
             add_declared_accounts(accounts, model->orgs[index].declaration);
         }
     }
@@ -1117,9 +1118,6 @@ static naula_status gather_accounts(cli_context *context, const sync_request *re
         status = list_account(context, request, model, accounts, index, refusal);
     }
     naula_memory_release(accounts);
-    if (status == NAULA_OK) {
-        status = sync_warn_of_hiding(context, model);
-    }
     return status == NAULA_OK ? settle_unjudged(model) : status;
 }
 
@@ -1144,8 +1142,7 @@ static const char *last_segment(const char *path, size_t length) {
     return path + length;
 }
 
-/** Whether `target` is a checkout folder of `id`: it ends in `repos/<12 hex>`. */
-static int is_checkout_of(const char *target, const naula_id *id) {
+int sync_is_checkout_of(const char *target, const naula_id *id) {
     char folder[13];
     naula_id_folder(id, folder);
     size_t length = strlen(target);
@@ -1170,7 +1167,7 @@ static int is_named(const naula_layout_link *link, const char *name) {
 static int has_recorded_link(const sync_model *model, const naula_id *id, const char *name) {
     for (size_t index = 0; index < model->links.count; index++) {
         const naula_layout_link *link = &model->links.links[index];
-        if (link->made_by_naula && link->target != NULL && is_checkout_of(link->target, id) && is_named(link, name)) {
+        if (link->made_by_naula && link->target != NULL && sync_is_checkout_of(link->target, id) && is_named(link, name)) {
             return 1;
         }
     }
@@ -1360,7 +1357,7 @@ static void release_carriers(id_carrier *carriers, size_t count) {
 static const naula_layout_link *recorded_link_to(const sync_model *model, const naula_id *id) {
     for (size_t index = 0; index < model->links.count; index++) {
         const naula_layout_link *link = &model->links.links[index];
-        if (link->made_by_naula && link->target != NULL && is_checkout_of(link->target, id)) {
+        if (link->made_by_naula && link->target != NULL && sync_is_checkout_of(link->target, id)) {
             return link;
         }
     }
@@ -1441,7 +1438,7 @@ static void drop_held(sync_model *model) {
             id.size = sizeof id;
             id.kind = NAULA_ID_GIT;
             snprintf(id.commit, sizeof id.commit, "%s", model->held_ids[held]);
-            if (is_checkout_of(each->target, &id)) {
+            if (sync_is_checkout_of(each->target, &id)) {
                 each->made_by_naula = 0;
             }
         }
@@ -1484,14 +1481,14 @@ naula_status sync_gather(cli_context *context, const sync_request *request, sync
             *refusal = kept;
         }
     }
-    if (status == NAULA_OK) {
-        status = sync_gather_owned(context, model);
-    }
     if (status == NAULA_OK && cli_is_folder(request->root)) {
         status = scan_checkouts(model, request->root, 0);
         if (status == NAULA_OK) {
             status = naula_layout_links_scan(request->root, &model->links, refusal);
         }
+    }
+    if (status == NAULA_OK) {
+        status = sync_gather_owned(context, request, model);
     }
     if (status == NAULA_OK) {
         status = hold_checked_out_copies(model);

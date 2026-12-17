@@ -132,6 +132,8 @@ typedef struct sync_model {
     naula_layout_accepted *accepted;
     naula_layout_owned *owned;
     size_t owned_count;
+    const naula_home **unheard;
+    size_t unheard_count;
     const naula_home **hiding;
     size_t hiding_count;
 } sync_model;
@@ -153,26 +155,32 @@ naula_status sync_gather(cli_context *context, const sync_request *request, sync
 /** Names a repo or account that got no definite answer; the gather goes on, so each is named, then refuses. */
 void sync_record_unread(sync_model *model, const char *code, const char *what, const naula_refusal *refusal);
 
-/** Keeps `account` among the model's `hiding` when its listing may lack repos without a word. */
+/** Keeps `account` among the model's `hiding` when its listing may lack repos, and says so once a run, with why. */
 naula_status sync_note_hiding(cli_context *context, sync_model *model, const naula_home *account);
 
-/** Says once a run, for each account, that its listing may lack repos and why. */
-naula_status sync_warn_of_hiding(cli_context *context, const sync_model *model);
-
 /**
- * Where a listing may lack repos, counts each link the plan takes from a checkout it no longer knows as one naula
- * never made, so a plan made again keeps it, since the repo may only be hidden; answers how many. The links of an org
- * being released go.
+ * Counts each link the plan takes from a checkout it no longer knows as one naula keeps and never removes, where the
+ * repo may only be hidden by the listing of its account, so a plan made again keeps it; answers how many. The links of
+ * an org being released go.
  */
 size_t sync_keep_hidden_links(const sync_request *request, sync_model *model, const naula_layout_plan *plan);
 
 /**
- * Asks the hosts which extra accounts of the model's orgs their owner vouches for (naula_layout_input's
- * `owned_accounts`), once every repo is read. An owner that cannot be heard is recorded unread, which refuses the
- * gather; an account whose listing may lack repos is left out, since one of them may name another org. Anything but
- * NAULA_OK is NAULA_OUT_OF_MEMORY.
+ * Asks the hosts which extra accounts of the orgs this root still holds their owner vouches for (naula_layout_input's
+ * `owned_accounts`), once every repo and link is read, and only where nothing else confirms or settles the account. An
+ * owner that cannot be heard is recorded unread, which refuses the gather, where something of the account is laid out;
+ * elsewhere the account is held by nobody this run. Anything but NAULA_OK is NAULA_OUT_OF_MEMORY.
  */
-naula_status sync_gather_owned(cli_context *context, sync_model *model);
+naula_status sync_gather_owned(cli_context *context, const sync_request *request, sync_model *model);
+
+/** Whether the root released the org of this name. */
+int sync_is_dropped(const sync_request *request, const char *name);
+
+/** Whether `target` is a checkout folder of `id`: it ends in `repos/<12 hex>`. */
+int sync_is_checkout_of(const char *target, const naula_id *id);
+
+/** The repo.json in the checkout at `path`, released with naula_repo_file_release; 0 when there is none to read. */
+int sync_read_checkout_file(const char *path, naula_repo_file *file);
 
 /** Adds one kept repo to the model from its reference; one its homes refuse is refused, never left out silently. */
 naula_status sync_gather_extra(cli_context *context, sync_model *model, const naula_reference *reference,

@@ -262,6 +262,20 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         a_stated_home_that_stays_silent_is_still_counted
         a_listing_that_may_hide_repos_removes_nothing
         a_listing_made_with_no_credential_removes_nothing
+        an_account_a_repo_confirms_waits_for_no_owner
+        a_released_orgs_extra_account_waits_for_no_owner
+        an_owner_the_host_refuses_to_name_blocks_nothing
+        a_run_asks_each_accounts_role_once
+        a_listing_by_another_person_removes_nothing
+        a_listing_by_a_member_removes_nothing
+        a_listing_by_a_host_without_roles_removes_nothing
+        a_listing_whose_owner_is_refused_removes_nothing
+        a_listing_whose_owner_is_silent_removes_nothing
+        an_account_listed_whole_is_believed_beside_one_that_may_hide
+        a_link_kept_for_a_hidden_repo_says_so_where_an_org_goes
+        a_repo_named_like_a_hidden_one_is_told_why_it_gets_no_link
+        a_home_asked_for_in_an_owned_account_is_named_with_its_repo
+        an_org_move_is_never_carried_from_a_listing_that_may_hide_repos
         a_run_that_lost_its_credential_names_each_account_once
         repos_never_calls_a_listing_that_may_hide_repos_complete
         owning_an_account_whose_listing_may_hide_repos_confirms_nothing

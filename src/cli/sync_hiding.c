@@ -6,9 +6,10 @@
 #include "sync_internal.h"
 
 naula_status sync_note_hiding(cli_context *context, sync_model *model, const naula_home *account) {
-    int may_hide = 0;
-    naula_status status = cli_listing_may_hide(context, account, &may_hide);
-    if (status != NAULA_OK || !may_hide) {
+    cli_listing_doubt doubt = CLI_LISTING_WHOLE;
+    naula_refusal unheard = cli_fresh_refusal();
+    naula_status status = cli_listing_doubt_of(context, account, &doubt, &unheard);
+    if (status != NAULA_OK || doubt == CLI_LISTING_WHOLE) {
         return status;
     }
     const naula_home **grown = naula_memory_reallocate(model->hiding, (model->hiding_count + 1) * sizeof *grown);
@@ -17,29 +18,17 @@ naula_status sync_note_hiding(cli_context *context, sync_model *model, const nau
     }
     model->hiding = grown;
     model->hiding[model->hiding_count++] = account;
-    return NAULA_OK;
-}
-
-naula_status sync_warn_of_hiding(cli_context *context, const sync_model *model) {
-    for (size_t index = 0; !context->hiding_said && index < model->hiding_count; index++) {
-        const naula_home *account = model->hiding[index];
-        int anonymous = cli_credentials_token(context->credentials, account->provider, account->host) == NULL;
-        char *name = cli_account_text(account);
-        if (name == NULL) {
-            return NAULA_OUT_OF_MEMORY;
-        }
+    int is_first = 0;
+    status = cli_say_once(context, account, CLI_WARNING_HIDING, &is_first);
+    char *name = status == NAULA_OK && is_first ? cli_account_text(account) : NULL;
+    if (name != NULL) {
         printf("warning listing-may-hide: %s: %s, so nothing is unlinked or called deleted for missing from the list\n"
                "  fix: %s\n",
-               name,
-               anonymous ? "it was listed with no credential, which shows no private repo"
-                         : "the credential in use does not say it sees every repo there",
-               anonymous ? "give git a credential for the host"
-                         : "use a credential that sees every repo of the account, on GitHub a classic token with the "
-                           "repo scope");
-        naula_memory_release(name);
+               name, cli_listing_doubt_text(doubt), cli_listing_doubt_fix(doubt));
     }
-    context->hiding_said = context->hiding_said || model->hiding_count > 0;
-    return NAULA_OK;
+    int failed = is_first && name == NULL;
+    naula_memory_release(name);
+    return failed ? NAULA_OUT_OF_MEMORY : status;
 }
 
 /** Whether a folder below the root on the way to `path` is the org's a release leaves out, whose links are to go. */
@@ -84,13 +73,62 @@ static int plan_takes(const naula_layout_plan *plan, const char *link) {
     return 0;
 }
 
+static int is_hiding(const sync_model *model, const naula_home *account) {
+    for (size_t index = 0; index < model->hiding_count; index++) {
+        if (cli_same_account(model->hiding[index], account)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int names_a_hiding_account(const sync_model *model, const naula_home *homes, size_t count) {
+    for (size_t index = 0; index < count; index++) {
+        if (is_hiding(model, &homes[index])) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int names_an_account(const naula_home *homes, size_t count) {
+    for (size_t index = 0; index < count; index++) {
+        if (homes[index].kind == NAULA_HOME_PROVIDER) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/**
+ * Whether the repo a checkout is of may be in an account whose listing may hide it: by where this run found it, else by
+ * the homes its own repo.json states. A checkout stating none may be in any account.
+ */
+static int may_be_hidden(const sync_model *model, const char *checkout) {
+    for (size_t index = 0; index < model->repo_count; index++) {
+        const naula_layout_repo *repo = &model->repos[index].layout;
+        if (sync_is_checkout_of(checkout, &repo->id)) {
+            return names_a_hiding_account(model, repo->homes, repo->home_count);
+        }
+    }
+    naula_repo_file file;
+    if (!sync_read_checkout_file(checkout, &file)) {
+        return 1;
+    }
+    int hidden = !names_an_account(file.homes, file.home_count) ||
+                 names_a_hiding_account(model, file.homes, file.home_count);
+    naula_repo_file_release(&file);
+    return hidden;
+}
+
 size_t sync_keep_hidden_links(const sync_request *request, sync_model *model, const naula_layout_plan *plan) {
     size_t kept = 0;
     for (size_t index = 0; model->hiding_count > 0 && index < model->links.count; index++) {
         naula_layout_link *link = &model->links.links[index];
         if (link->made_by_naula && link->target != NULL && plan_takes(plan, link->path) &&
-            !plan_knows(plan, link->target) && !is_released(request, link->path)) {
+            !plan_knows(plan, link->target) && !is_released(request, link->path) && may_be_hidden(model, link->target)) {
             link->made_by_naula = 0;
+            link->kept_for_hidden = 1;
             kept++;
         }
     }

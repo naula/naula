@@ -150,9 +150,10 @@ which GitHub may send with budget left and no `Retry-After`. A token of the acco
 
 **What a token may hide**: `listing_may_hide` answers 1 for a token that states no scopes (a fine-grained or an
 installation token) or states them without `repo`, since GitHub lists only the repositories it may see and never says
-that others exist. `naula repos` then calls its list incomplete, and a layout removes nothing for being absent from it.
-Gitea and Forgejo tell nothing of a token's limits, so neither offers it: a token limited to public repositories, or on
-Forgejo to some, lists those as if they were all (**known limit**).
+that others exist. It says what the token hides of its own person's repositories; that only an account's owner sees all of
+it is the caller's rule, by `account_role`. Where either says no, `naula repos` calls its list incomplete, and a layout
+removes nothing for being absent from it. Gitea and Forgejo tell nothing of a token's limits, so neither offers it: an
+owner's token limited to public repositories, or on Forgejo to some, lists those as if they were all (**known limit**).
 
 **Pages are counted by place**, so a repository deleted or made while a listing is read can move another onto a page
 already read. `user/repos` is read oldest first, and once a listing of more than one page is read every page before its

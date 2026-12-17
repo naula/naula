@@ -1,0 +1,185 @@
+#include <string.h>
+
+#include "cli.h"
+#include "naula/memory.h"
+
+/**
+ * What the hosts said of one account in this run, so its role is asked once. `role_asked` says the members down to
+ * `why` are filled; the rest say which warning about the account the run has printed.
+ */
+typedef struct cli_account_answer {
+    naula_home account;
+    int role_asked;
+    cli_ownership ownership;
+    int is_absent;
+    naula_refusal why;
+    int hiding_said;
+    int unheard_said;
+} cli_account_answer;
+
+static int duplicate(const char *text, char **slot) {
+    *slot = text == NULL ? NULL : naula_memory_duplicate_text(text);
+    return text == NULL || *slot != NULL;
+}
+
+/** The entry of `account`, made when the run has none yet; NULL when memory ran out. */
+static cli_account_answer *answer_for(cli_context *context, const naula_home *account) {
+    for (size_t index = 0; index < context->answer_count; index++) {
+        if (cli_same_account(&context->answers[index].account, account)) {
+            return &context->answers[index];
+        }
+    }
+    cli_account_answer *grown =
+        naula_memory_reallocate(context->answers, (context->answer_count + 1) * sizeof *grown);
+    if (grown == NULL) {
+        return NULL;
+    }
+    context->answers = grown;
+    cli_account_answer *made = &grown[context->answer_count];
+    memset(made, 0, sizeof *made);
+    made->account.size = sizeof made->account;
+    made->account.kind = NAULA_HOME_PROVIDER;
+    if (!duplicate(account->provider, &made->account.provider) || !duplicate(account->host, &made->account.host) ||
+        !duplicate(account->account, &made->account.account)) {
+        naula_home_release(&made->account);
+        return NULL;
+    }
+    context->answer_count++;
+    return made;
+}
+
+void cli_account_answers_release(cli_context *context) {
+    for (size_t index = 0; index < context->answer_count; index++) {
+        naula_home_release(&context->answers[index].account);
+    }
+    naula_memory_release(context->answers);
+    context->answers = NULL;
+    context->answer_count = 0;
+}
+
+void cli_account_roles_forget(cli_context *context) {
+    for (size_t index = 0; index < context->answer_count; index++) {
+        context->answers[index].role_asked = 0;
+    }
+}
+
+/** A 403 is an answer: the host tells this credential of no owner, now or ever. Only silence leaves the role unknown. */
+static int is_silence(naula_status status, const naula_refusal *refusal) {
+    return status == NAULA_TIMED_OUT || status == NAULA_UNREACHABLE ||
+           (status == NAULA_REFUSED && strcmp(refusal->code, "rate_limited") == 0);
+}
+
+static naula_status ask_role(cli_context *context, cli_account_answer *answer) {
+    const naula_home *account = &answer->account;
+    const naula_provider *provider = naula_providers_find(context->providers, account->provider, NULL);
+    uint32_t supported = 0;
+    int anonymous = 0;
+    answer->ownership = CLI_OWNERSHIP_NONE;
+    answer->is_absent = 0;
+    answer->why = cli_fresh_refusal();
+    answer->role_asked = 1;
+    if (provider == NULL || !naula_provider_offers_accounts(provider) ||
+        provider->describe(provider->context, &supported, &anonymous) != NAULA_OK ||
+        (supported & NAULA_OP_ACCOUNT_ROLE) == 0) {
+        return NAULA_OK;
+    }
+    uint32_t role = NAULA_ACCOUNT_NONE;
+    const char *token = cli_credentials_token(context->credentials, account->provider, account->host);
+    naula_status status =
+        provider->account_role(provider->context, account->host, account->account, token, &role, &answer->why);
+    if (status == NAULA_OUT_OF_MEMORY) {
+        answer->role_asked = 0;
+        return status;
+    }
+    if (status == NAULA_OK) {
+        answer->ownership = role == NAULA_ACCOUNT_OWNER ? CLI_OWNERSHIP_HELD : CLI_OWNERSHIP_NONE;
+        answer->is_absent = role == NAULA_ACCOUNT_ABSENT;
+    } else if (is_silence(status, &answer->why)) {
+        answer->ownership = CLI_OWNERSHIP_UNHEARD;
+    }
+    return NAULA_OK;
+}
+
+static naula_status role_of(cli_context *context, const naula_home *account, const cli_account_answer **answer) {
+    cli_account_answer *kept = answer_for(context, account);
+    *answer = kept;
+    return kept == NULL ? NAULA_OUT_OF_MEMORY : kept->role_asked ? NAULA_OK : ask_role(context, kept);
+}
+
+naula_status cli_account_ownership(cli_context *context, const naula_home *account, cli_ownership *ownership,
+                                   naula_refusal *why) {
+    const cli_account_answer *answer = NULL;
+    *ownership = CLI_OWNERSHIP_NONE;
+    if (account->kind != NAULA_HOME_PROVIDER || account->account == NULL) {
+        return NAULA_OK;
+    }
+    naula_status status = role_of(context, account, &answer);
+    if (status == NAULA_OK) {
+        *ownership = answer->ownership;
+        *why = answer->why;
+    }
+    return status;
+}
+
+naula_status cli_account_is_absent(cli_context *context, const naula_home *account, int *is_absent) {
+    const cli_account_answer *answer = NULL;
+    naula_status status = role_of(context, account, &answer);
+    *is_absent = status == NAULA_OK && answer->is_absent;
+    return status;
+}
+
+naula_status cli_listing_doubt_of(cli_context *context, const naula_home *account, cli_listing_doubt *doubt,
+                                  naula_refusal *why) {
+    const char *token = cli_credentials_token(context->credentials, account->provider, account->host);
+    const naula_provider *provider = naula_providers_find(context->providers, account->provider, NULL);
+    *doubt = CLI_LISTING_ANONYMOUS;
+    if (token == NULL) {
+        return NAULA_OK;
+    }
+    int is_limited = 0;
+    naula_status told = provider != NULL && naula_provider_tells_hiding(provider)
+                            ? provider->listing_may_hide(provider->context, account->host, token, &is_limited, why)
+                            : NAULA_OK;
+    if (told == NAULA_OUT_OF_MEMORY) {
+        return told;
+    }
+    if (told != NAULA_OK || is_limited) {
+        *doubt = told != NAULA_OK && is_silence(told, why) ? CLI_LISTING_OWNER_UNHEARD : CLI_LISTING_LIMITED;
+        return NAULA_OK;
+    }
+    cli_ownership ownership = CLI_OWNERSHIP_NONE;
+    naula_status status = cli_account_ownership(context, account, &ownership, why);
+    *doubt = ownership == CLI_OWNERSHIP_HELD      ? CLI_LISTING_WHOLE
+             : ownership == CLI_OWNERSHIP_UNHEARD ? CLI_LISTING_OWNER_UNHEARD
+                                                  : CLI_LISTING_NOT_OWNED;
+    return status;
+}
+
+const char *cli_listing_doubt_text(cli_listing_doubt doubt) {
+    return doubt == CLI_LISTING_ANONYMOUS ? "it was listed with no credential, which shows no private repo"
+           : doubt == CLI_LISTING_LIMITED ? "the credential in use does not say it sees every repo there"
+           : doubt == CLI_LISTING_OWNER_UNHEARD
+               ? "the host did not say whether the credential in use owns the account and sees every repo there"
+               : "the host does not name the credential in use as an owner of the account, who alone sees every repo "
+                 "there";
+}
+
+const char *cli_listing_doubt_fix(cli_listing_doubt doubt) {
+    return doubt == CLI_LISTING_ANONYMOUS ? "give git a credential for the host"
+           : doubt == CLI_LISTING_LIMITED ? "use a credential that sees every repo of the account, on GitHub a classic "
+                                            "token with the repo scope"
+           : doubt == CLI_LISTING_OWNER_UNHEARD
+               ? "run again once the host answers"
+               : "use a credential of the account's owner; for an account of somebody else there is nothing to do";
+}
+
+naula_status cli_say_once(cli_context *context, const naula_home *account, cli_account_warning warning, int *is_first) {
+    cli_account_answer *answer = answer_for(context, account);
+    if (answer == NULL) {
+        return NAULA_OUT_OF_MEMORY;
+    }
+    int *said = warning == CLI_WARNING_HIDING ? &answer->hiding_said : &answer->unheard_said;
+    *is_first = !*said;
+    *said = 1;
+    return NAULA_OK;
+}

@@ -12,7 +12,7 @@
 /**
  * One declared account: how it was listed, whether the org holds it, and why not where it was not listed. `own` says
  * the repo declaring the org lists it as the org's own, `own_index` among them, and not for a `suborgs` entry;
- * `undecided` says no answer told whether the org holds it, and `may_hide` that its listing may lack repos.
+ * `undecided` says no answer told whether the org holds it, and `doubt` why its listing may lack repos.
  */
 typedef struct repos_account {
     const naula_home *declared;
@@ -23,7 +23,7 @@ typedef struct repos_account {
     int own;
     size_t own_index;
     int undecided;
-    int may_hide;
+    cli_listing_doubt doubt;
     char code[64];
     char detail[1024];
 } repos_account;
@@ -282,7 +282,8 @@ static naula_status list_account(repos_run *run, size_t which) {
         return status == NAULA_OUT_OF_MEMORY ? status : NAULA_OK;
     }
     account->listed = 1;
-    status = cli_listing_may_hide(run->context, declared, &account->may_hide);
+    naula_refusal unheard = cli_fresh_refusal();
+    status = cli_listing_doubt_of(run->context, declared, &account->doubt, &unheard);
     naula_repository *anonymous = NULL;
     size_t anonymous_count = 0;
     if (status == NAULA_OK && token != NULL) {
@@ -373,12 +374,12 @@ static int is_confirmed(const repos_run *run, size_t which) {
 
 /**
  * Holds one of the org's own accounts whose owner also owns the account its declaring repo is served from, unless an
- * unarchived repo there speaks for another org. One that could not be read, or that the listing may hide, may speak for
- * one, so it leaves the account undecided, as an unheard owner does.
+ * unarchived repo there speaks for another org. One that could not be read may speak for one, so it leaves the account
+ * undecided, as an unheard owner does.
  */
 static naula_status judge_ownership(repos_run *run, size_t which) {
     repos_account *account = &run->accounts[which];
-    int unread = account->may_hide;
+    int unread = 0;
     for (size_t index = 0; index < run->listing_count; index++) {
         const repos_listing *each = &run->listings[index];
         if (each->account == which && !each->archived && each->names_another_org) {
@@ -419,14 +420,10 @@ static naula_status judge_held(repos_run *run) {
                            "memberOf, and the credential in use is not shown to own both accounts, so its repos are "
                            "not the org's",
                      run->org->name == NULL ? "the org" : run->org->name);
-        } else if (account->may_hide) {
+        } else if (account->listed && account->doubt != CLI_LISTING_WHOLE) {
             snprintf(account->code, sizeof account->code, "listing-may-hide");
-            snprintf(account->detail, sizeof account->detail,
-                     account->anonymous
-                         ? "it was listed with no credential, which shows no private repo"
-                         : "the credential in use does not say it sees every repo of the account, so one it may not "
-                           "see is missing here without a word; on GitHub a classic token with the repo scope sees "
-                           "them all");
+            snprintf(account->detail, sizeof account->detail, "%s, so one it hides is missing here without a word; %s",
+                     cli_listing_doubt_text(account->doubt), cli_listing_doubt_fix(account->doubt));
         }
     }
     return NAULA_OK;
@@ -439,7 +436,7 @@ static int counts(const repos_run *run, const repos_listing *listing) {
 static int is_complete(const repos_run *run) {
     for (size_t index = 0; index < run->account_count; index++) {
         if (!run->accounts[index].listed || run->accounts[index].visibility_unknown ||
-            run->accounts[index].undecided || run->accounts[index].may_hide) {
+            run->accounts[index].undecided || run->accounts[index].doubt != CLI_LISTING_WHOLE) {
             return 0;
         }
     }

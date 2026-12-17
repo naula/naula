@@ -78,8 +78,9 @@ typedef struct naula_reconcile_options {
  * What a run did: `changed` counts the writes the hosts took, `failed` the writes a host refused, and `first_failure`
  * says why the first of them failed. The caller sets `size`. First shape ends at `first_failure`; `moves_waiting`,
  * appended, counts the org moves naula_reconcile_org left unfinished, so the change is not yet applied.
- * `unheld_account`, appended, is the account, as `<provider>[@<host>]:<account>`, that refused the run because no org of
- * the root holds it for writing (`home-unaccepted`, `homes-underivable`); empty otherwise.
+ * `unheld_account`, appended, is the account, as `<provider>[@<host>]:<account>`, that refused the run because it serves
+ * the repo already and no org of the root holds it for writing (`home-unaccepted`, `homes-underivable`); empty otherwise,
+ * as for a home the file asks to create there or transfer into it.
  */
 typedef struct naula_reconcile_report {
     uint32_t size;

@@ -3258,8 +3258,8 @@ static void sync_keeps_the_checkout_of_a_deleted_repo_and_passes(void) {
 }
 
 /**
- * A 404 is also what a token that lost access answers (the review of 17h): a missing repo whose account was not listed
- * with a credential, or could not be listed, stays the failure it was and is never called deleted.
+ * A 404 is also what a token that lost access answers (the review of 17h): a missing repo whose account was listed with
+ * no credential is never called deleted, and one whose account could not be listed stays the failure it was.
  */
 static void sync_fails_for_a_missing_repo_its_account_does_not_confirm_gone(void) {
     start_case();
@@ -3267,8 +3267,8 @@ static void sync_fails_for_a_missing_repo_its_account_does_not_confirm_gone(void
     char checkout[128];
     delete_the_laid_out_tool(root, checkout);
     here.environment[0] = NO_CREDENTIAL;
-    expect_exit(naula("sync", "--root", root, NULL), 1, "no credential lists the account");
-    expect_output("no-home-found", 1, "the failure it was");
+    expect_exit(naula("sync", "--root", root, NULL), 0, "no credential lists the account");
+    expect_output("note repo-may-be-hidden:", 1, "the repo may only be hidden");
     expect_output("orphaned-checkout", 0, "never called deleted");
     here.environment[0] = FIXTURE_CREDENTIAL;
     here.environment[1] = "NAULA_TEST_LIST_FAILS_AT=1";
@@ -6599,6 +6599,7 @@ static void repos_merges_an_orgs_repos_by_id_across_its_accounts(void) {
     start_case();
     char tool[65];
     make_delta(tool);
+    set_role("gamma", "owner");
     commit_file("delta-tool", "repo.json",
                 "{\"format\":2,\"name\":\"tool\",\"importName\":\"tool\",\"homes\":[{\"provider\":\"forge\","
                 "\"account\":\"delta\"},{\"provider\":\"forge\",\"account\":\"delta-mirror\"}]}\n");
@@ -7220,6 +7221,7 @@ static void repos_lists_a_copy_in_another_account_with_its_verdict(void) {
     start_case();
     char tool[65];
     make_delta(tool);
+    set_role("gamma", "owner");
     make_unadopted_fork(0, 0);
     expect_exit(naula("repos", "forge:401", "--json", NULL), 0, "repos of delta beside the copy");
     char wanted[1024];
@@ -7244,7 +7246,8 @@ static void repos_leaves_out_an_account_the_org_does_not_hold(void) {
     start_case();
     char tool[65];
     make_delta(tool);
-    expect_exit(naula("repos", "forge:401", "--json", NULL), 0, "repos of delta");
+    expect_exit(naula("repos", "forge:401", "--json", NULL), 1, "repos of delta");
+    expect_output("\"complete\":false", 1, "a repo gamma hides from him could confirm delta");
     expect_output("\"account\":\"gamma\",\"listed\":true,\"anonymous\":false,\"held\":false,\"visibilityKnown\":true,"
                   "\"code\":\"account-not-owned\"",
                   1, "gamma is named and not held");
@@ -7281,7 +7284,8 @@ static void owning_one_of_the_two_accounts_confirms_nothing(void) {
     for (size_t index = 0; index < sizeof roles / sizeof roles[0]; index++) {
         set_role("delta", roles[index][0]);
         set_role("gamma", roles[index][1]);
-        expect_exit(naula("repos", "forge:401", "--json", NULL), 0, "repos of a stranger's org");
+        expect_exit(naula("repos", "forge:401", "--json", NULL), 1, "repos of a stranger's org");
+        expect_output("\"complete\":false", 1, "the listing of an account he does not own may lack repos");
         expect_output("\"code\":\"account-not-owned\"", 1, "gamma is not the org's");
         expect_output("forge:405", 0, "gamma's repo is not listed");
     }
@@ -7373,7 +7377,7 @@ static void two_held_orgs_listing_one_owned_account_hold_neither(void) {
     expect_absent(root, "beta/thing", "nor does beta");
 }
 
-/** check runs in CI, where no owner's credential is: it never asks for a role and judges as before. */
+/** check runs in CI, where no owner's credential is: with none it asks for no role and judges as before. */
 static void check_never_counts_an_owner_as_a_confirmation(void) {
     start_case();
     char tool[65];
@@ -7384,6 +7388,7 @@ static void check_never_counts_an_owner_as_a_confirmation(void) {
     path_in(reads, "reads.txt");
     snprintf(reads_variable, sizeof reads_variable, "NAULA_TEST_FORGE_READS=%s", reads);
     here.environment[0] = reads_variable;
+    here.environment[1] = NO_CREDENTIAL;
     char repo[1024];
     path_in(repo, "gamma-thing");
     naula("check", "--repo", repo, "--home", "forge:405", NULL);
@@ -7416,15 +7421,22 @@ static void an_unheard_owner_changes_nothing_laid_out(void) {
     start_case();
     char root[1024];
     init_root_owning_gamma(root);
+    static const char *const unheard[] = {"timed_out", "rate_limited"};
+    for (size_t index = 0; index < 2; index++) {
+        set_role("gamma", unheard[index]);
+        expect_exit(naula("sync", "--root", root, NULL), 1, "a sync that cannot hear gamma's owner");
+        expect_output("repos-unread", 1, "it refuses as any unread answer does");
+        expect_path(root, "thing", 1, "the link stays");
+    }
     set_role("gamma", "timed_out");
-    expect_exit(naula("sync", "--root", root, NULL), 1, "a sync that cannot hear gamma's owner");
-    expect_output("repos-unread", 1, "it refuses as any unread answer does");
+    expect_exit(naula("sync", "--root", root, NULL), 1, "again");
     expect_output("unread forge:gamma: owner-unheard", 1, "it names the account");
-    expect_path(root, "thing", 1, "the link stays");
     char fresh[1024];
     path_in(fresh, "fresh");
-    expect_exit(naula("init", fresh, "forge:101", NULL), 1, "a first init that cannot hear it");
-    expect_absent(fresh, "docs", "nothing is laid out");
+    expect_exit(naula("init", fresh, "forge:101", NULL), 0, "a first init, where nothing of gamma is laid out");
+    expect_output("warning owner-unheard: forge:gamma:", 1, "says whom it could not hear");
+    expect_path(fresh, "docs", 1, "the rest is laid out");
+    expect_absent(fresh, "thing", "and nothing of gamma");
     set_role("gamma", "owner");
     expect_exit(naula("sync", "--root", root, NULL), 0, "once the owner answers");
     expect_path(root, "thing", 1, "the link is still there");
@@ -7437,9 +7449,111 @@ static void an_unheard_owner_gives_a_contested_account_to_no_org(void) {
     expect_exit(naula("hold", "forge:201", "--root", root, NULL), 0, "hold beta, which owns gamma too");
     expect_absent(root, "thing", "neither holds it");
     set_role("beta", "timed_out");
-    expect_exit(naula("sync", "--root", root, NULL), 1, "a sync that cannot hear beta's owner");
-    expect_output("repos-unread", 1, "it refuses");
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync that cannot hear beta's owner");
+    expect_output("warning owner-unheard: forge:gamma:", 1, "it says so");
     expect_absent(root, "thing", "alpha does not take it");
+    expect_absent(root, "beta/thing", "nor does beta");
+}
+
+/** gamma's own repo names alpha with memberOf, which holds gamma whatever its owner's role is. */
+static void an_account_a_repo_confirms_waits_for_no_owner(void) {
+    start_case();
+    char root[1024];
+    init_root_owning_gamma(root);
+    char path[1024];
+    char alpha[65];
+    char extra[TEXT_SIZE];
+    char text[TEXT_SIZE];
+    path_in(path, "alpha-docs");
+    root_commit(path, alpha);
+    snprintf(extra, sizeof extra, ",\"org\":{\"memberOf\":{\"id\":\"git:%s\",\"at\":[\"forge:101\"]}}", alpha);
+    app_file(text, "thing", "gamma", extra);
+    commit_file("gamma-thing", "repo.json", text);
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync with gamma confirmed");
+    set_role("gamma", "timed_out");
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a silent owner nobody needs to hear");
+    expect_output("owner-unheard", 0, "is no question");
+    expect_path(root, "thing", 1, "gamma stays held");
+    naula("repos", "forge:101", "--json", NULL);
+    expect_output("\"account\":\"gamma\",\"listed\":true,\"anonymous\":false,\"held\":true", 1, "repos agrees");
+}
+
+/** The root holds alpha, whose file holds beta too; once beta is released its extra account concerns the root no more. */
+static void a_released_orgs_extra_account_waits_for_no_owner(void) {
+    start_case();
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    char root[1024];
+    char path[1024];
+    char beta[65];
+    char docs[TEXT_SIZE];
+    make_orgs(alpha, beta_app, gamma);
+    commit_file("beta-docs", "repo.json", ORG_LISTING("beta", "gamma"));
+    path_in(path, "beta-docs");
+    root_commit(path, beta);
+    snprintf(docs, sizeof docs,
+             "{\"format\":2,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
+             "\"alpha\"}],\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\",\"account\":\"alpha\"}],"
+             "\"hold\":[{\"id\":\"git:%s\",\"at\":[\"forge:201\"]}]}}\n",
+             beta);
+    commit_file("alpha-docs", "repo.json", docs);
+    init_root(root);
+    expect_path(root, "beta/thing", 1, "beta holds gamma");
+    set_role("gamma", "timed_out");
+    expect_exit(naula("release", "beta", "--root", root, NULL), 0, "release beta");
+    expect_absent(root, "beta/thing", "its links go");
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync after it");
+    expect_output("gamma", 0, "never speaks of gamma");
+}
+
+/** A refusal that lasts, as a host under single sign-on gives one, says no owner is shown and blocks no run. */
+static void an_owner_the_host_refuses_to_name_blocks_nothing(void) {
+    static const char *const refused[] = {"alpha", "gamma"};
+    char root[1024];
+    for (size_t index = 0; index < 2; index++) {
+        start_case();
+        init_root_owning_gamma(root);
+        set_role(refused[index], "forbidden");
+        char line[128];
+        snprintf(line, sizeof line, "warning listing-may-hide: forge:%s:", refused[index]);
+        for (int run = 0; run < 2; run++) {
+            expect_exit(naula("sync", "--root", root, NULL), 0, "a sync whose role question is refused");
+            CHECK(output_count(line) == 1);
+            expect_output("owner-unheard", 0, "a refusal is no silence");
+            expect_path(root, "tool", 1, "alpha's links stay");
+            expect_path(root, "docs", 1, "every one");
+        }
+    }
+    expect_path(root, "thing", 1, "so does gamma's, whose listing may hide repos");
+}
+
+/** What a run asks a host about an account's owner is asked once, whatever it answers. */
+static void a_run_asks_each_accounts_role_once(void) {
+    static const char *const answers[] = {"owner", "none", "forbidden", "timed_out"};
+    start_case();
+    char root[1024];
+    init_root_owning_gamma(root);
+    commit_file("gamma-thing", "repo.json",
+                "{\"format\":3,\"name\":\"thing\",\"importName\":\"thing\",\"topics\":[\"x\"]}\n");
+    char reads[1100];
+    char reads_variable[1200];
+    path_in(reads, "reads.txt");
+    snprintf(reads_variable, sizeof reads_variable, "NAULA_TEST_FORGE_READS=%s", reads);
+    here.environment[0] = reads_variable;
+    for (size_t index = 0; index < sizeof answers / sizeof answers[0]; index++) {
+        set_role("gamma", answers[index]);
+        remove(reads);
+        naula("sync", "--root", root, NULL);
+        static char asked[TEXT_SIZE * 8];
+        read_text(reads, asked, sizeof asked);
+        static const char *const questions[] = {"account_role alpha 0", "account_role gamma 0"};
+        for (size_t each = 0; each < 2; each++) {
+            const char *first = strstr(asked, questions[each]);
+            CHECK(first != NULL);
+            CHECK(first == NULL || strstr(first + 1, questions[each]) == NULL);
+        }
+    }
 }
 
 /** delta's file states a second home, in the account of a stranger; the person owns delta and gamma. */
@@ -7476,14 +7590,14 @@ static void a_stated_home_that_stays_silent_is_still_counted(void) {
         expect_output("\"complete\":false", 1, "the list says so");
         expect_output("forge:405", 0, "gamma's repo is left out");
         path_in(root, "root");
-        expect_exit(naula("init", root, "forge:401", NULL), 1, "init refuses");
-        expect_output("repos-unread", 1, "as an unread answer");
-        expect_absent(root, "thing", "nothing is laid out");
+        expect_exit(naula("init", root, "forge:401", NULL), 0, "init, where nothing of gamma is laid out");
+        expect_output("warning owner-unheard: forge:gamma:", 1, "says what is unknown");
+        expect_absent(root, "thing", "and holds nothing on that ground");
     }
 }
 
-/** The tool is gone from the answers of a credential, or of none, that cannot see every repo. */
-static void expect_hidden_repos_kept(const char *credential, const char *hides) {
+/** The tool is gone from the answers of a credential, or of none, that is not shown to see every repo of alpha. */
+static void expect_hidden_repos_kept(const char *credential, const char *hides, const char *role) {
     start_case();
     char alpha[65];
     char beta_app[65];
@@ -7495,10 +7609,13 @@ static void expect_hidden_repos_kept(const char *credential, const char *hides) 
     served(102)->gone = 1;
     here.environment[0] = credential;
     here.environment[1] = hides;
-    naula("sync", "--root", root, NULL);
+    set_role("alpha", role);
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a repo that may only be hidden fails no run");
     expect_path(root, "tools/tool", 1, "the link stays");
     expect_output("orphaned-checkout", 0, "the repo is never called deleted");
-    CHECK(output_count("listing-may-hide") == 1);
+    expect_output("no-home-found", 0, "nor is its home called missing");
+    expect_output("note repo-may-be-hidden:", 1, "it is noted");
+    CHECK(output_count("warning listing-may-hide") == 1);
     expect_exit(naula("hold", "forge:201", "--root", root, NULL), 0, "hold goes on");
     expect_output("listing-may-hide", 1, "with the warning");
     expect_path(root, "beta/app", 1, "beta is laid out");
@@ -7508,17 +7625,118 @@ static void expect_hidden_repos_kept(const char *credential, const char *hides) 
     expect_path(root, "tools/tool", 1, "and nothing else");
     here.environment[0] = NULL;
     here.environment[1] = NULL;
+    set_role("alpha", "owner");
     expect_exit(naula("sync", "--root", root, NULL), 0, "a credential that sees every repo");
     expect_output("orphaned-checkout", 1, "the repo is gone");
     expect_absent(root, "tools/tool", "and its link with it");
 }
 
 static void a_listing_that_may_hide_repos_removes_nothing(void) {
-    expect_hidden_repos_kept(FIXTURE_CREDENTIAL, "NAULA_TEST_FORGE_TOKEN_HIDES=1");
+    expect_hidden_repos_kept(FIXTURE_CREDENTIAL, "NAULA_TEST_FORGE_TOKEN_HIDES=1", "owner");
 }
 
 static void a_listing_made_with_no_credential_removes_nothing(void) {
-    expect_hidden_repos_kept(NO_CREDENTIAL, NULL);
+    expect_hidden_repos_kept(NO_CREDENTIAL, NULL, "owner");
+}
+
+/** Nothing in another person's credential says so: only who owns the account does. */
+static void a_listing_by_another_person_removes_nothing(void) {
+    expect_hidden_repos_kept(FIXTURE_CREDENTIAL, NULL, "none");
+}
+
+static void a_listing_by_a_member_removes_nothing(void) {
+    expect_hidden_repos_kept(FIXTURE_CREDENTIAL, NULL, "member");
+}
+
+static void a_listing_whose_owner_is_refused_removes_nothing(void) {
+    expect_hidden_repos_kept(FIXTURE_CREDENTIAL, NULL, "forbidden");
+}
+
+static void a_listing_whose_owner_is_silent_removes_nothing(void) {
+    expect_hidden_repos_kept(FIXTURE_CREDENTIAL, NULL, "timed_out");
+}
+
+static void a_listing_by_a_host_without_roles_removes_nothing(void) {
+    expect_hidden_repos_kept(FIXTURE_CREDENTIAL, "NAULA_TEST_FORGE_NO_ROLES=1", "owner");
+}
+
+/** beta is another person's; alpha is his own, so a repo alpha's listing lacks is gone although beta's may lack some. */
+static void an_account_listed_whole_is_believed_beside_one_that_may_hide(void) {
+    start_case();
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    char root[1024];
+    make_orgs(alpha, beta_app, gamma);
+    init_root(root);
+    expect_exit(naula("hold", "forge:201", "--root", root, NULL), 0, "hold beta");
+    set_role("beta", "none");
+    served(102)->gone = 1;
+    served(202)->gone = 1;
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync");
+    expect_absent(root, "tools/tool", "alpha's deleted tool is unlinked");
+    CHECK(output_count("note orphaned-checkout") == 1);
+    expect_path(root, "beta/app", 1, "beta's app may only be hidden");
+    CHECK(output_count("note repo-may-be-hidden") == 1);
+}
+
+/** alpha's beta vanished for a credential that may not see it, and its link sits where the org beta goes. */
+static void a_link_kept_for_a_hidden_repo_says_so_where_an_org_goes(void) {
+    start_case();
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    char root[1024];
+    char text[TEXT_SIZE];
+    make_orgs(alpha, beta_app, gamma);
+    app_file(text, "beta", "alpha", NULL);
+    const char *files[] = {"repo.json", text, NULL};
+    make_repo("alpha-beta", files);
+    serve(103, "alpha", "beta", "alpha-beta", NULL);
+    init_root(root);
+    expect_path(root, "beta", 1, "the repo beta is linked");
+    served(103)->gone = 1;
+    set_role("alpha", "none");
+    expect_exit(naula("hold", "forge:201", "--root", root, NULL), 1, "hold the org beta");
+    expect_output("path-occupied", 1, "its folder is taken");
+    expect_output("naula keeps for a repo it cannot see", 1, "by a link naula kept");
+    expect_output("has no record of making", 0, "which it did make");
+    expect_output("run naula sync with a credential of the account's owner, or remove the link by hand", 1,
+                  "what clears it");
+    set_role("alpha", "owner");
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync with the owner's credential");
+    expect_absent(root, "beta", "clears it");
+    expect_exit(naula("hold", "forge:201", "--root", root, NULL), 0, "hold beta again");
+    expect_path(root, "beta/app", 1, "beta is laid out");
+}
+
+/** The tool was deleted and another repo took its name, seen by a credential that may not see every repo of alpha. */
+static void a_repo_named_like_a_hidden_one_is_told_why_it_gets_no_link(void) {
+    start_case();
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    char root[1024];
+    char text[TEXT_SIZE];
+    make_orgs(alpha, beta_app, gamma);
+    init_root(root);
+    served(102)->gone = 1;
+    app_file(text, "tool", "alpha", ",\"topics\":[\"tools\"],\"description\":\"remade\"");
+    const char *files[] = {"repo.json", text, "x", "another history\n", NULL};
+    make_repo("alpha-tool-two", files);
+    serve(104, "alpha", "tool", "alpha-tool-two", "\"tools\"");
+    set_role("alpha", "none");
+    naula("sync", "--root", root, NULL);
+    for (int run = 0; run < 2; run++) {
+        expect_exit(naula("sync", "--root", root, NULL), 0, "a sync beside the kept link");
+        expect_output("tool gets no link", 1, "the new repo is named");
+        expect_output("naula keeps for a repo it cannot see", 1, "with the reason");
+        expect_output("has no record of making", 0, "naula made that link");
+    }
+    set_role("alpha", "owner");
+    expect_exit(naula("sync", "--root", root, NULL), 0, "with the owner's credential");
+    expect_output("gets no link", 0, "nothing is in the way");
+    expect_path(root, "tools/tool", 1, "the new tool is linked");
 }
 
 /** The credential git held is gone for one run: the private repos it showed stay laid out, and each account is named. */
@@ -7550,6 +7768,7 @@ static void repos_never_calls_a_listing_that_may_hide_repos_complete(void) {
     start_case();
     char tool[65];
     make_delta(tool);
+    set_role("gamma", "owner");
     here.environment[0] = FIXTURE_CREDENTIAL;
     expect_exit(naula("repos", "forge:401", "--json", NULL), 0, "a credential that sees every repo");
     here.environment[1] = "NAULA_TEST_FORGE_TOKEN_HIDES=1";
@@ -7618,7 +7837,7 @@ static void repos_finds_its_accounts_whatever_their_case(void) {
                 "\"delta\"}],\"org\":{\"name\":\"delta\",\"accounts\":[{\"provider\":\"forge\","
                 "\"account\":\"Delta\"}]}}\n");
     set_role("delta", "none");
-    expect_exit(naula("repos", "forge:401", "--json", NULL), 0, "an account written in another case");
+    expect_exit(naula("repos", "forge:401", "--json", NULL), 1, "an account written in another case, not his own");
     expect_output("\"account\":\"Delta\",\"listed\":true,\"anonymous\":false,\"held\":true", 1, "is the same account");
 }
 
@@ -7669,10 +7888,40 @@ static void an_account_held_for_the_layout_alone_is_said_once(void) {
     CHECK(log_holds("topics 302 1") == 1);
 }
 
+static const forge_repo *served_as(const char *account, const char *name);
+
+/** alpha's own tool asks for a new home in gamma, which is an act to allow and no repo gamma already serves. */
+static void a_home_asked_for_in_an_owned_account_is_named_with_its_repo(void) {
+    start_case();
+    char root[1024];
+    char tool[65];
+    char path[1024];
+    char checkout[128];
+    init_root_owning_gamma(root);
+    path_in(path, "alpha-tool");
+    root_commit(path, tool);
+    checkout_of(tool, checkout, NULL);
+    char text[TEXT_SIZE];
+    app_file(text, "thing", "gamma", ",\"topics\":[\"x\"]");
+    commit_file("gamma-thing", "repo.json", text);
+    commit_file("alpha-tool", "repo.json",
+                "{\"format\":3,\"name\":\"tool\",\"importName\":\"tool\",\"homes\":[{\"provider\":\"forge\",\"account\":"
+                "\"alpha\"},{\"provider\":\"forge\",\"account\":\"gamma\"}],\"topics\":[\"tools\"]}\n");
+    expect_exit(naula("sync", "--root", root, NULL), 1, "a home nobody allowed");
+    char line[256];
+    snprintf(line, sizeof line, "%s: home-unaccepted: the file asks to create the repo in forge:gamma", checkout);
+    expect_output(line, 1, "the repo and the act are named");
+    CHECK(error_count("account-layout-only: forge:gamma") == 1);
+    expect_output("so 1 of them keep", 1, "and only gamma's own repo is counted");
+    read_forge();
+    CHECK(served_as("gamma", "tool") == NULL);
+}
+
 static void repos_lists_a_private_repo_only_with_a_credential_and_marks_it_not_visible(void) {
     start_case();
     char tool[65];
     make_delta(tool);
+    set_role("gamma", "owner");
     const char *secret_files[] = {"README.md", "secret\n", NULL};
     make_repo("delta-secret", secret_files);
     serve(406, "delta", "secret", "delta-secret", NULL);
@@ -8282,7 +8531,7 @@ static size_t count_reads(const char *variable, char *reads, size_t capacity, co
 
 /**
  * A settled sync of alpha's two repos asks the forge each question once: one lookup and one find per repo, its file
- * reads and one listing, 14 in all.
+ * reads, one listing and one role, 15 in all.
  */
 static void a_settled_sync_asks_a_host_each_question_once(void) {
     start_case();
@@ -8296,7 +8545,7 @@ static void a_settled_sync_asks_a_host_each_question_once(void) {
     char reads[1100];
     size_t asked = count_reads(NULL, reads, sizeof reads, "sync", "--root", root, NULL);
     expect_exit(here.last.exit_code, 0, "a settled sync");
-    if (asked == 0 || asked > 14) {
+    if (asked == 0 || asked > 15) {
         fprintf(stderr, "a settled sync of two repos asked the forge %zu questions\n", asked);
         check_failures++;
     }
@@ -9275,10 +9524,13 @@ static void a_change_merged_on_the_website_waits_for_acceptance(void) {
     expect_output("still to name: forge:omega", 1, "naming the old account accepts nothing");
     read_forge();
     CHECK(served_as("omega", "tool") == NULL);
+    here.environment[0] = NO_CREDENTIAL;
     set_variable("CI", "true");
     naula("sync", "--root", root, "--accept-account", "forge:omega", NULL);
     set_variable("CI", "");
+    here.environment[0] = NULL;
     expect_output("org-move-pending", 1, "CI only notes the move");
+    expect_output("a listing may hide further repos it would take", 1, "and that its list may not be all");
     read_forge();
     CHECK(served_as("omega", "tool") == NULL && served_as("omega", "docs") == NULL);
     expect_exit(naula("sync", "--root", root, "--accept-account", "forge:omega", NULL), 0,
@@ -9328,15 +9580,39 @@ static void ci_and_check_name_what_a_waiting_org_move_would_move(void) {
                 "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"omega\",\"accounts\":[{\"provider\":\"forge\","
                 "\"rename\":\"transfer\"}]}}\n");
     const char *moved = "transfer forge:alpha to omega (docs, tool)";
-    set_variable("CI", "true");
-    naula("sync", "--root", root, NULL);
-    set_variable("CI", "");
-    expect_exit(here.last.exit_code, 0, "CI's sync while the rename waits");
-    expect_output("note org-move-pending: org alpha waits to move", 1, "CI names the waiting move");
-    expect_output(moved, 1, "with its accounts and repos");
-    naula("check", "--home", "forge:101", "--previous", base, "--repo", docs, NULL);
-    expect_output("note org-move-pending: org alpha waits to move", 1, "check names the waiting move");
-    expect_output(moved, 1, "with its accounts and repos");
+    const char *partial = "transfer forge:alpha to omega (docs, tool, and any repo its listing may hide)";
+    static const char *const credentials[][2] = {
+        {NO_CREDENTIAL, NULL}, {FIXTURE_CREDENTIAL, "NAULA_TEST_FORGE_TOKEN_HIDES=1"}, {FIXTURE_CREDENTIAL, NULL}};
+    for (size_t index = 0; index < 3; index++) {
+        const char *named = index == 2 ? moved : partial;
+        here.environment[0] = credentials[index][0];
+        here.environment[1] = credentials[index][1];
+        set_variable("CI", "true");
+        naula("sync", "--root", root, NULL);
+        set_variable("CI", "");
+        expect_exit(here.last.exit_code, 0, "CI's sync while the rename waits");
+        expect_output("note org-move-pending: org alpha waits to move", 1, "CI names the waiting move");
+        expect_output(named, 1, "with its accounts and repos");
+        naula("check", "--home", "forge:101", "--previous", base, "--repo", docs, NULL);
+        expect_output("note org-move-pending: org alpha waits to move", 1, "check names the waiting move");
+        expect_output(named, 1, "with its accounts and repos");
+    }
+    read_forge();
+    CHECK(served_as("omega", "tool") == NULL && served_as("alpha", "tool") != NULL);
+}
+
+/** Naming a move may lack repos, carrying one may not: what the listing hides would stay behind. */
+static void an_org_move_is_never_carried_from_a_listing_that_may_hide_repos(void) {
+    start_case();
+    char root[1024];
+    make_alpha_placed_by_transfer(root);
+    commit_file("alpha-docs", "repo.json",
+                "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"omega\",\"accounts\":[{\"provider\":\"forge\","
+                "\"rename\":\"transfer\"}]}}\n");
+    set_role("alpha", "none");
+    expect_exit(naula("sync", "--root", root, "--accept-org", "alpha", "--accept-account", "forge:omega", NULL), 1,
+                "an accepted move out of an account he does not own");
+    expect_output("listing-may-hide", 1, "is refused for what it may not see");
     read_forge();
     CHECK(served_as("omega", "tool") == NULL && served_as("alpha", "tool") != NULL);
 }
@@ -10936,6 +11212,25 @@ static const test_entry tests[] = {
     {"a_listing_that_may_hide_repos_removes_nothing",
      a_listing_that_may_hide_repos_removes_nothing},
     {"a_listing_made_with_no_credential_removes_nothing", a_listing_made_with_no_credential_removes_nothing},
+    {"an_account_a_repo_confirms_waits_for_no_owner", an_account_a_repo_confirms_waits_for_no_owner},
+    {"a_released_orgs_extra_account_waits_for_no_owner", a_released_orgs_extra_account_waits_for_no_owner},
+    {"an_owner_the_host_refuses_to_name_blocks_nothing", an_owner_the_host_refuses_to_name_blocks_nothing},
+    {"a_run_asks_each_accounts_role_once", a_run_asks_each_accounts_role_once},
+    {"a_listing_by_another_person_removes_nothing", a_listing_by_another_person_removes_nothing},
+    {"a_listing_by_a_host_without_roles_removes_nothing", a_listing_by_a_host_without_roles_removes_nothing},
+    {"a_listing_by_a_member_removes_nothing", a_listing_by_a_member_removes_nothing},
+    {"a_listing_whose_owner_is_refused_removes_nothing", a_listing_whose_owner_is_refused_removes_nothing},
+    {"a_listing_whose_owner_is_silent_removes_nothing", a_listing_whose_owner_is_silent_removes_nothing},
+    {"an_account_listed_whole_is_believed_beside_one_that_may_hide",
+     an_account_listed_whole_is_believed_beside_one_that_may_hide},
+    {"a_link_kept_for_a_hidden_repo_says_so_where_an_org_goes",
+     a_link_kept_for_a_hidden_repo_says_so_where_an_org_goes},
+    {"a_repo_named_like_a_hidden_one_is_told_why_it_gets_no_link",
+     a_repo_named_like_a_hidden_one_is_told_why_it_gets_no_link},
+    {"a_home_asked_for_in_an_owned_account_is_named_with_its_repo",
+     a_home_asked_for_in_an_owned_account_is_named_with_its_repo},
+    {"an_org_move_is_never_carried_from_a_listing_that_may_hide_repos",
+     an_org_move_is_never_carried_from_a_listing_that_may_hide_repos},
     {"a_run_that_lost_its_credential_names_each_account_once", a_run_that_lost_its_credential_names_each_account_once},
     {"repos_never_calls_a_listing_that_may_hide_repos_complete",
      repos_never_calls_a_listing_that_may_hide_repos_complete},

@@ -42,7 +42,7 @@ typedef struct forge_repo {
     int is_private;
 } forge_repo;
 
-/** What the forge answers `account_role` for an account: owner, member, none, absent or timed_out. */
+/** What the forge answers `account_role` for an account: owner, member, none, absent, timed_out, rate_limited or forbidden. */
 typedef struct forge_role {
     char account[32];
     char role[16];

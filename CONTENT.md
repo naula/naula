@@ -85,17 +85,27 @@ A C library and command line that lays out, identifies and renames git repos fro
   whether or not the root holds that org (a copy names none), and two held orgs owning one account hold neither
   (`member-of-contested`). An account one of the org's own `suborgs` entries lists too is held for neither by
   ownership, since the entry waits for its acceptance. A provider without `account_role`, or a credential that may not
-  say, confirms nothing. Ownership decides the layout (`init`, `hold`, `sync`, the helper) and `repos`, never `check`,
-  which asks for no role since a CI job's token is no owner's.
-- **An answer that did not come changes nothing laid out.** An owner the run needs and cannot hear, or a silent home
-  of the declaring repo, refuses the run `repos-unread` (`owner-unheard`, naming the account) before any link, clone
-  or file is touched. A listing may hide repos when it was made with no credential, on any provider, or with one that
-  does not say it sees every repo of its account (a fine-grained GitHub token states no scopes): `sync`, `init` and
-  `hold` say so once for each account (`listing-may-hide`), unlink nothing the plan no longer knows, call no checkout
-  `orphaned-checkout`, hold no account by ownership, and find no org move done from it.
+  say, confirms nothing: a host refusing the question, a 403 included, says "not the owner". Ownership decides the layout
+  (`init`, `hold`, `sync`, the helper) and `repos`, never what `check` finds, since a CI job's token is no owner's.
+- **A listing proves a repo's absence only to the account's owner** (`cli_listing_doubt_of`): it is whole where the
+  credential in use owns the account (`account_role`, asked once for each account and run) and states no limit on what
+  it sees. Any other may hide repos: one made with no credential, with another person's or a member's, with one that
+  states a limit or no scopes (a fine-grained GitHub token), on a provider without roles, or where the role did not
+  answer. The run goes on and says so once for each account (`listing-may-hide`): it unlinks nothing for missing from
+  that listing, calls no checkout `orphaned-checkout`, holds no account by ownership, and carries no org move out of the
+  account; the note of a waiting move lists what was seen and says that it may not be all. A checkout whose repo it
+  cannot find is the note `repo-may-be-hidden` and fails no run. Its link stays in the way of an org folder or a new
+  repo of that name, which is then told why (`path-occupied`), until an owner's credential is used or the link is
+  removed by hand.
+- **An owner nobody heard takes down nothing.** A silent owner (a timeout, an unreachable host, a spent rate limit), or
+  a silent home of the declaring repo, is asked for only where a held org lists the account and nothing else confirms
+  it. Where something of the account is laid out it refuses the run `repos-unread` (`owner-unheard`, naming the
+  account) before any link, clone or file is touched; elsewhere no org holds the account by its owner that run
+  (`warning owner-unheard`).
 - **An account held by ownership is laid out and never written to**: `sync` names it once as `account-layout-only`,
-  with how many of its repos keep what their host shows, brings every other repo on, and exits 1. `--accept-home` with
-  that account lets it write there; a repo whose file states no homes needs them stated, or a `memberOf` in a repo
+  with how many of its repos keep what their host shows, brings every other repo on, and exits 1. A repo whose file asks
+  for a new home there, or to move there, is named on its own with what it asks (`home-unaccepted`). `--accept-home`
+  with that account lets it write there; a repo whose file states no homes needs them stated, or a `memberOf` in a repo
   there.
 - **Who else this trusts** (a limit of the ownership ground): whoever can push to an org's declaring repo can list an
   account of the person who owns that org. A root that applied the org before waits for his acceptance of the new
@@ -244,11 +254,13 @@ A C library and command line that lays out, identifies and renames git repos fro
   otherwise: an account only named is a rival, never a server, until `--accept-home` names it), and only where its
   org places it (`serving-misplaced` otherwise). A host's refusal is reported and the sync answers `reconcile-incomplete` after laying
   out. A checkout no home holds any more is kept, since it may hold the only copy of its work, and naula never
-  deletes it. Only when every place its `naula-at` names is a number its account, listed with the credential in use
-  (the accounts its `repo.json` states, else the root's held ones), no longer holds is it noted once a run as
-  `orphaned-checkout` with its folder and the fix (if the repo was deleted on purpose, copy what you need, then delete
-  the folder), and the run does not fail for it. A 404 is also what a token that lost access answers, so an account
-  that cannot be listed, an anonymous listing or an unknown provider leaves it `no-home-found`, which fails the run. An accepted org change moves repos between accounts by pairing, per provider and host, each account entry the
+  deletes it. Only when every place its `naula-at` names is a number its account, listed whole (the accounts its
+  `repo.json` states, else the root's held ones), no longer holds is it noted once a run as `orphaned-checkout` with its
+  folder and the fix (if the repo was deleted on purpose, copy what you need, then delete the folder), and the run does
+  not fail for it. A 404 is also what a token that lost access answers, so a listing that may hide it makes it the note
+  `repo-may-be-hidden` instead, and an account that cannot be listed or an unknown provider leaves it `no-home-found`,
+  which fails the run.
+  An accepted org change moves repos between accounts by pairing, per provider and host, each account entry the
   tip lists and the applied state does not with the applied entry the tip no longer lists, in order: so a renamed
   second account moves its repos like a renamed first one, an account only added moves nothing, and a new first
   account with the old one kept as a second entry moves nothing either, the old account staying held where it is. When several account entries change at once they pair by that order, and each account a
@@ -295,11 +307,11 @@ A C library and command line that lays out, identifies and renames git repos fro
   no repo the host hides from strangers. An account counts only when the org holds it by the grounds above, seen from
   this org alone: that another org lists the account too is not read. Any other is named `account-not-owned` and its
   repos are left out; where its owner, or what a repo there names, could not be read, or the listing of an account may
-  hide repos (`listing-may-hide`, an anonymous one always), the answer is incomplete. Each listed repo's id is read
-  from its history as `sync` reads it (the fork exception its `repo.json` states included), and repos of one id are
-  one entry: its id, its name (the file's, else the host's), `archived` when every home is, `visible` when any home
-  is, and each home. A repo whose history cannot be read is listed with no id and why; with it, or an account that
-  could not be listed, the answer says `"complete": false` and exits 1.
+  hide repos (`listing-may-hide`, every account the credential in use does not own), the answer is incomplete. Each
+  listed repo's id is read from its history as `sync` reads it (the fork exception its `repo.json` states included), and
+  repos of one id are one entry: its id, its name (the file's, else the host's), `archived` when every home is,
+  `visible` when any home is, and each home. A repo whose history cannot be read is listed with no id and why; with it,
+  or an account that could not be listed, the answer says `"complete": false` and exits 1.
 - **`stamp [<checkout>] [--json] [--offline]`** prints the coordinates a release of the checkout (the working folder
   when none is named) is published under, writing nothing but naula's cache, for a publish workflow to pass on: `id`
   (the id its `repo.json` states, else the first-parent root of HEAD, as `check` derives it), `name`, `importName`
