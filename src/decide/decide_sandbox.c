@@ -1,5 +1,5 @@
 #include "decide/decide_sandbox.h"
-#include "decide/decide_settings.h"
+#include "decide/decide_data.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -15,8 +15,8 @@
 
 typedef struct sandbox {
     const decide_question *question;
-    const decide_settings *settings;
-    const decide_subject *subject;
+    const decide_data *settings;
+    const decide_data *repo;
     int is_asking;
     size_t memory_used;
     int system_memory_ran_out;
@@ -82,89 +82,11 @@ static int refuse_unread(lua_State *state, const char *name) {
     return luaL_error(state, UNREAD_MESSAGE, name);
 }
 
-static const decide_fact *find_fact(lua_State *state, const decide_subject *subject, int key) {
-    if (lua_type(state, key) != LUA_TSTRING) {
-        return NULL;
-    }
-    for (size_t index = 0; index < subject->fact_count; index++) {
-        if (strcmp(subject->facts[index].name, lua_tostring(state, key)) == 0) {
-            return &subject->facts[index];
-        }
-    }
-    return NULL;
-}
-
-/** `repo`'s __index: a fact the host does not state is nil, and one that is unread fails the script. */
-static int read_missing_fact(lua_State *state) {
-    const decide_fact *fact = find_fact(state, sandbox_of(state)->subject, 2);
-    if (fact != NULL && fact->kind == DECIDE_FACT_UNREAD) {
-        return refuse_unread(state, fact->name);
-    }
-    lua_pushnil(state);
-    return 1;
-}
-
-/** Whether the table is `repo`: it and the settings alone have a metatable, since a script can give none. */
-static int is_repo(lua_State *state, int index) {
-    if (!lua_istable(state, index) || !lua_getmetatable(state, index)) {
-        return 0;
-    }
-    lua_pop(state, 1);
-    return !decide_settings_holds(state, index);
-}
-
-/** `next` past the facts of `repo`, for what the script put there itself, after the key at 2 where that is one of it. */
-static int next_beside_facts(lua_State *state) {
-    const decide_subject *subject = sandbox_of(state)->subject;
-    if (find_fact(state, subject, 2) != NULL) {
-        lua_pushnil(state);
-        lua_replace(state, 2);
-    }
-    while (lua_next(state, 1)) {
-        if (find_fact(state, subject, 2) == NULL) {
-            return 2;
-        }
-        lua_pop(state, 1);
-    }
-    lua_pushnil(state);
-    return 1;
-}
-
-/**
- * `next` for `repo`: first the facts as naula lists them, then what the script added.
- *
- * @implNote The order of Lua's own `next` differs by which keys a table has, so it would tell that a fact is unread before
- * the walk came to it. Here the walk is the same with and without it, up to that fact, which fails the script. A key of
- * the script's own lies behind every fact.
- */
-static int next_in_repo(lua_State *state) {
-    const decide_subject *subject = sandbox_of(state)->subject;
-    const decide_fact *fact = find_fact(state, subject, 2);
-    size_t place = fact == NULL ? 0 : (size_t)(fact - subject->facts) + 1;
-    int is_beside_facts = fact == NULL && !lua_isnil(state, 2);
-    for (; place < subject->fact_count; place++) {
-        const char *name = subject->facts[place].name;
-        lua_pushstring(state, name);
-        lua_pushvalue(state, -1);
-        if (lua_rawget(state, 1) == LUA_TNIL && subject->facts[place].kind == DECIDE_FACT_UNREAD) {
-            return refuse_unread(state, name);
-        }
-        if (!is_beside_facts && !lua_isnil(state, -1)) {
-            return 2;
-        }
-        lua_pop(state, 2);
-    }
-    return next_beside_facts(state);
-}
-
 static int script_next(lua_State *state) {
     luaL_checktype(state, 1, LUA_TTABLE);
     lua_settop(state, 2);
-    if (decide_settings_holds(state, 1)) {
-        return decide_settings_next(state);
-    }
-    if (is_repo(state, 1)) {
-        return next_in_repo(state);
+    if (decide_data_holds(state, 1)) {
+        return decide_data_next(state);
     }
     if (lua_next(state, 1)) {
         return 2;
@@ -185,8 +107,7 @@ static int script_rawget(lua_State *state) {
     luaL_checktype(state, 1, LUA_TTABLE);
     luaL_checkany(state, 2);
     lua_settop(state, 2);
-    if (lua_getmetatable(state, 1)) {
-        lua_settop(state, 2);
+    if (decide_data_holds(state, 1)) {
         lua_gettable(state, 1);
     } else {
         lua_rawget(state, 1);
@@ -199,8 +120,8 @@ static int script_rawset(lua_State *state) {
     luaL_checkany(state, 2);
     luaL_checkany(state, 3);
     lua_settop(state, 3);
-    if (decide_settings_holds(state, 1)) {
-        return decide_settings_refuse_write(state);
+    if (decide_data_holds(state, 1)) {
+        return decide_data_refuse_write(state);
     }
     lua_rawset(state, 1);
     return 1;
@@ -209,8 +130,40 @@ static int script_rawset(lua_State *state) {
 static int script_rawlen(lua_State *state) {
     int type = lua_type(state, 1);
     luaL_argexpected(state, type == LUA_TTABLE || type == LUA_TSTRING, 1, "table or string");
-    lua_pushinteger(state, decide_settings_holds(state, 1) ? luaL_len(state, 1) : (lua_Integer)lua_rawlen(state, 1));
+    lua_pushinteger(state, decide_data_holds(state, 1) ? luaL_len(state, 1) : (lua_Integer)lua_rawlen(state, 1));
     return 1;
+}
+
+/**
+ * What `pcall` and `xpcall` answer, the result of the call behind `true` at `first`. Running out of memory is no answer but
+ * the end of the script, as running out of time is: caught, it would let a script measure what the state holds.
+ */
+static int answer_protected(lua_State *state, int status, int first) {
+    if (status == LUA_ERRMEM) {
+        return lua_error(state);
+    }
+    if (status != LUA_OK) {
+        lua_pushboolean(state, 0);
+        lua_insert(state, -2);
+        return 2;
+    }
+    return lua_gettop(state) - first + 1;
+}
+
+static int script_pcall(lua_State *state) {
+    luaL_checkany(state, 1);
+    lua_pushboolean(state, 1);
+    lua_insert(state, 1);
+    return answer_protected(state, lua_pcall(state, lua_gettop(state) - 2, LUA_MULTRET, 0), 1);
+}
+
+static int script_xpcall(lua_State *state) {
+    int arguments = lua_gettop(state) - 2;
+    luaL_checktype(state, 2, LUA_TFUNCTION);
+    lua_pushboolean(state, 1);
+    lua_pushvalue(state, 1);
+    lua_rotate(state, 3, 2);
+    return answer_protected(state, lua_pcall(state, arguments, LUA_MULTRET, 2), 3);
 }
 
 /** Whether Lua writes the value as an address, which differs each run. */
@@ -282,12 +235,13 @@ static int script_format(lua_State *state) {
 }
 
 /** What a script finds of the base library, by name, so that nothing a later Lua adds comes with it. */
-static const char *const kept_functions[] = {"assert", "error",    "getmetatable", "ipairs", "pcall",   "rawequal",
-                                             "select", "tonumber", "type",         "xpcall", "_VERSION"};
+static const char *const kept_functions[] = {"assert", "error",    "getmetatable", "ipairs",  "rawequal",
+                                             "select", "tonumber", "type",         "_VERSION"};
 
 static const luaL_Reg own_functions[] = {{"next", script_next},     {"pairs", script_pairs},
-                                         {"rawget", script_rawget}, {"rawlen", script_rawlen},
-                                         {"rawset", script_rawset}, {"tostring", script_tostring},
+                                         {"pcall", script_pcall},   {"rawget", script_rawget},
+                                         {"rawlen", script_rawlen}, {"rawset", script_rawset},
+                                         {"tostring", script_tostring}, {"xpcall", script_xpcall},
                                          {NULL, NULL}};
 
 /** Enters the table on top as a loaded library, where Lua looks for a function's name when an error is about it. */
@@ -351,38 +305,6 @@ static void open_globals(lua_State *state) {
     lua_pop(state, 1);
 }
 
-static void push_fact(lua_State *state, const decide_fact *fact) {
-    if (fact->kind == DECIDE_FACT_TEXT) {
-        lua_pushstring(state, fact->text);
-    } else if (fact->kind == DECIDE_FACT_NUMBER) {
-        lua_pushinteger(state, fact->number);
-    } else if (fact->kind == DECIDE_FACT_FLAG) {
-        lua_pushboolean(state, fact->flag);
-    } else {
-        lua_newtable(state);
-        for (size_t index = 0; index < fact->list_count; index++) {
-            lua_pushstring(state, fact->list[index]);
-            lua_rawseti(state, -2, (lua_Integer)index + 1);
-        }
-    }
-}
-
-static void push_repo(lua_State *state, const decide_subject *subject) {
-    lua_newtable(state);
-    for (size_t index = 0; index < subject->fact_count; index++) {
-        if (subject->facts[index].kind != DECIDE_FACT_UNREAD) {
-            push_fact(state, &subject->facts[index]);
-            lua_setfield(state, -2, subject->facts[index].name);
-        }
-    }
-    lua_newtable(state);
-    lua_pushcfunction(state, read_missing_fact);
-    lua_setfield(state, -2, "__index");
-    lua_pushboolean(state, 0);
-    lua_setfield(state, -2, "__metatable");
-    lua_setmetatable(state, -2);
-}
-
 /** The script's bytes, given to Lua a line at a time, so the line it read last is known when it gives up. */
 typedef struct script_lines {
     const char *at;
@@ -437,8 +359,9 @@ static int ask(lua_State *state) {
         return luaL_error(state, "the script returns %s, where it must return a function", luaL_typename(state, -1));
     }
     box->is_asking = 1;
-    push_repo(state, box->subject);
-    decide_settings_push(state, box->settings);
+    decide_data_open(state);
+    decide_data_push(state, box->repo);
+    decide_data_push(state, box->settings);
     lua_call(state, 2, 1);
     return 1;
 }
@@ -515,7 +438,7 @@ static decide_failure failure_of(lua_State *state, sandbox *box, int status) {
     return DECIDE_ANSWERED;
 }
 
-static naula_status answer_subject(sandbox *box, decide_answer *answer, decide_failure *failure) {
+static naula_status ask_in_fresh_state(sandbox *box, decide_answer *answer, decide_failure *failure) {
     box->is_asking = 0;
     box->memory_used = 0;
     lua_State *state = lua_newstate(allocate_within_limit, box);
@@ -529,6 +452,18 @@ static naula_status answer_subject(sandbox *box, decide_answer *answer, decide_f
     naula_status status = *failure == DECIDE_ANSWERED ? take_answer(state, box, answer, failure) : NAULA_OK;
     lua_close(state);
     return box->system_memory_ran_out ? NAULA_OUT_OF_MEMORY : status;
+}
+
+static naula_status answer_subject(sandbox *box, const decide_subject *subject, decide_answer *answer,
+                                   decide_failure *failure) {
+    decide_data *repo = NULL;
+    naula_status status = decide_data_from_facts(subject, refuse_unread, &repo);
+    if (status == NAULA_OK) {
+        box->repo = repo;
+        status = ask_in_fresh_state(box, answer, failure);
+    }
+    decide_data_release(repo);
+    return status;
 }
 
 /** Turns the verdict into a failed one, which keeps no answer. */
@@ -556,8 +491,7 @@ static naula_status answer_subjects(sandbox *box, decide_verdict *verdict) {
     box->answers_size = DECIDE_ANSWERS_FRAME + question->subject_count * DECIDE_ANSWER_FRAME;
     for (size_t index = 0; index < question->subject_count; index++) {
         decide_failure failure = DECIDE_ANSWERED;
-        box->subject = &question->subjects[index];
-        naula_status status = answer_subject(box, &verdict->answers[index], &failure);
+        naula_status status = answer_subject(box, &question->subjects[index], &verdict->answers[index], &failure);
         if (status != NAULA_OK) {
             return status;
         }
@@ -575,11 +509,11 @@ static naula_status answer_subjects(sandbox *box, decide_verdict *verdict) {
 naula_status decide_sandbox_run(const decide_question *question, decide_verdict *verdict) {
     memset(verdict, 0, sizeof *verdict);
     verdict->subject = DECIDE_NO_SUBJECT;
-    decide_settings *settings = NULL;
+    decide_data *settings = NULL;
     const char *reason = NULL;
     sandbox box;
     memset(&box, 0, sizeof box);
-    naula_status status = decide_settings_read(question->settings, &settings, &reason);
+    naula_status status = decide_data_from_json(question->settings, &settings, &reason);
     if (status == NAULA_OK) {
         box.question = question;
         box.settings = settings;
@@ -588,7 +522,7 @@ naula_status decide_sandbox_run(const decide_question *question, decide_verdict 
         snprintf(box.message, sizeof box.message, "its settings cannot be used: the text %s", reason);
         status = fail_verdict(verdict, DECIDE_SCRIPT_FAILED, DECIDE_NO_SUBJECT, box.message);
     }
-    decide_settings_release(settings);
+    decide_data_release(settings);
     if (status != NAULA_OK) {
         decide_verdict_release(verdict);
     }
