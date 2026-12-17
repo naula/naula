@@ -9,9 +9,9 @@
 #include "naula/status.h"
 
 /**
- * What CI says of one commit. COMMIT_UNTESTED: a workflow has no run that tested it, it cannot be told whether one did, or
- * nothing but neutral reporters spoke. COMMIT_WITHOUT_CI: no push can start a workflow there and no other reporter spoke,
- * though a run of another event, such as a schedule's, may have landed on the commit.
+ * What CI says of one commit. COMMIT_UNTESTED: a workflow has no run that tested it, or it cannot be told whether one did.
+ * COMMIT_WITHOUT_CI: no push can start a workflow there and no other reporter spoke but neutral ones, though a run of
+ * another event, such as a schedule's, may have landed on the commit.
  */
 typedef enum commit_verdict {
     COMMIT_PASSED = 0,

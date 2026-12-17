@@ -177,7 +177,6 @@ static int has_no_workflow(const commit_workflows *workflows) {
 commit_verdict commit_judge(const commit_workflows *workflows, const naula_check *checks, size_t count,
                             const naula_check **decisive) {
     judgement commit = {COMMIT_UNTESTED, NULL, 0};
-    int has_silent_reporter = 0;
     judge_listed(workflows, workflows->starting, workflows->starting_count, 1, checks, count, &commit);
     judge_listed(workflows, workflows->unreadable, workflows->unreadable_count, 1, checks, count, &commit);
     judge_listed(workflows, workflows->others, workflows->others_count, 0, checks, count, &commit);
@@ -185,14 +184,12 @@ commit_verdict commit_judge(const commit_workflows *workflows, const naula_check
         weigh(&commit, &worst_of_workflows, COMMIT_UNTESTED, NULL);
     }
     for (size_t index = 0; index < count; index++) {
-        if (is_silent_reporter(workflows, &checks[index])) {
-            has_silent_reporter = 1;
-        } else if (!is_judged_already(workflows, &checks[index])) {
+        if (!is_silent_reporter(workflows, &checks[index]) && !is_judged_already(workflows, &checks[index])) {
             judge_unlisted(workflows, &checks[index], checks, count, &commit);
         }
     }
     *decisive = commit.decisive;
-    int is_without_ci = !commit.is_made && !has_silent_reporter && has_no_workflow(workflows);
+    int is_without_ci = !commit.is_made && has_no_workflow(workflows);
     return is_without_ci ? COMMIT_WITHOUT_CI : commit.verdict;
 }
 
