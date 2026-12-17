@@ -21,11 +21,12 @@ typedef struct sync_gate sync_gate;
 /**
  * What one layout command asks of a root: the root, what `.naula.json` holds once the command is done, whether the
  * command changed that, whether it records the applied org state of an org it lays out first (`trust_first_use`), the
- * org whose missing repos are cloned (NULL for all), and the org change gate's judgement while a sync runs it. With
- * `relink_only` the run moves no checkout, resumes no journal, clones nothing and removes no clone, except that it
- * clones the missing repos and removes the clean archived clones of the org `relink_org` names, when it names one.
- * `carries_org_changes` says the run carries an applied org change to the hosts (naula sync's own run, and the helper's
- * after his push); every other run works from each org's applied state, whatever its change (spec 7.6).
+ * org whose missing repos are cloned (NULL for all), the org `naula release` leaves out (`released`), and the org
+ * change gate's judgement while a sync runs it. With `relink_only` the run moves no checkout, resumes no journal,
+ * clones nothing and removes no clone, except that it clones the missing repos and removes the clean archived clones of
+ * the org `relink_org` names, when it names one. `carries_org_changes` says the run carries an applied org change to
+ * the hosts (naula sync's own run, and the helper's after his push); every other run works from each org's applied
+ * state, whatever its change (spec 7.6).
  */
 typedef struct sync_request {
     char *root;
@@ -34,6 +35,7 @@ typedef struct sync_request {
     int trust_first_use;
     const char *trusted_org;
     const char *org_filter;
+    const char *released;
     const naula_reference *clone;
     int plan_only;
     int root_held;
@@ -128,6 +130,14 @@ typedef struct sync_model {
     size_t held_id_count;
     naula_refusal first_held;
     naula_layout_accepted *accepted;
+    naula_layout_owned *owned;
+    size_t owned_count;
+    const naula_home **undecided;
+    size_t undecided_count;
+    const naula_home **denied;
+    size_t denied_count;
+    const naula_home **hiding;
+    size_t hiding_count;
 } sync_model;
 
 /**
@@ -143,6 +153,60 @@ typedef struct sync_model {
  */
 naula_status sync_gather(cli_context *context, const sync_request *request, sync_model *model,
                          naula_refusal *refusal);
+
+/** Names a repo or account that got no definite answer; the gather goes on, so each is named, then refuses. */
+void sync_record_unread(sync_model *model, const char *code, const char *what, const naula_refusal *refusal);
+
+/** Keeps `account` among the model's `hiding` when its listing may lack repos, and says so once a run, with why. */
+naula_status sync_note_hiding(cli_context *context, sync_model *model, const naula_home *account);
+
+/**
+ * Counts each link the plan takes from a checkout it no longer knows as one naula keeps and never removes, where the
+ * repo may only be hidden by the listing of an account its org names, or nobody told who owns the account it was found
+ * in, so a plan made again keeps it; `kept` receives how many. The links of an org being released go.
+ */
+naula_status sync_keep_hidden_links(const sync_request *request, sync_model *model, const naula_layout_plan *plan,
+                                    size_t *kept);
+
+/**
+ * Asks the hosts which extra accounts of the orgs this root still holds their owner vouches for (naula_layout_input's
+ * `owned_accounts`), once every repo and link is read, and only where nothing else confirms or settles the account. One
+ * the host names no owner's, or a repo there gives to another org, goes to `denied`; one whose owner is unknown goes to
+ * `undecided` and is held by nobody this run, and silence about it is recorded unread, which refuses the gather, where
+ * something of the account is laid out. Both lists hold the entries of the org files themselves, so an account two orgs
+ * list is judged for each. Anything but NAULA_OK is NAULA_OUT_OF_MEMORY.
+ */
+naula_status sync_gather_owned(cli_context *context, const sync_request *request, sync_model *model);
+
+/** The org folder of a checkout at `<org folder>/repos/<folder>`, "" for a path of another shape; NULL out of memory. */
+char *sync_org_folder_of(const char *checkout);
+
+/** Whether `folder`, an org folder, is that of the org `name` or of one nested in it: orgs nest only in org folders. */
+int sync_is_below_org_folder(const char *root, const char *folder, const char *name);
+
+/**
+ * Every account the org whose folder is `folder` names, its sub-orgs' included, each pointing into its declaration; the
+ * root's own folder is the top's. None for a folder no org of the run is named like. Two orgs of one name answer both.
+ * Release the list with naula_memory_release.
+ */
+naula_status sync_accounts_of_folder(const char *root, const char *folder, const naula_org_declaration *top,
+                                     const naula_org_declaration *const *orgs, size_t org_count,
+                                     const naula_home ***accounts, size_t *count);
+
+/**
+ * Calls `visit` for every place the `naula-at` of the checkout at `path` names, with NULL for one that is no place;
+ * answers how many it called it for.
+ */
+size_t sync_visit_kept_places(const char *path, void (*visit)(void *context, const naula_place *place), void *context);
+
+/** Whether the root released the org of this name. */
+int sync_is_dropped(const sync_request *request, const char *name);
+
+/** Whether `target` is a checkout folder of `id`: it ends in `repos/<12 hex>`. */
+int sync_is_checkout_of(const char *target, const naula_id *id);
+
+/** The repo.json in the checkout at `path`, released with naula_repo_file_release; 0 when there is none to read. */
+int sync_read_checkout_file(const char *path, naula_repo_file *file);
 
 /** Adds one kept repo to the model from its reference; one its homes refuse is refused, never left out silently. */
 naula_status sync_gather_extra(cli_context *context, sync_model *model, const naula_reference *reference,

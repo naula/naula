@@ -284,6 +284,59 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         init_skips_an_unadopted_fork_whose_account_is_listed_first
         init_refuses_one_unadopted_id_in_two_accounts_of_its_org
         repos_lists_a_copy_in_another_account_with_its_verdict repos_leaves_out_an_account_the_org_does_not_hold
+        repos_holds_an_archive_account_its_owner_vouches_for owning_one_of_the_two_accounts_confirms_nothing
+        an_org_also_served_by_a_stranger_captures_no_owned_account
+        a_repo_naming_another_org_wins_over_owning_its_account
+        an_owner_the_host_does_not_name_confirms_nothing_and_is_no_complete_list
+        two_held_orgs_listing_one_owned_account_hold_neither check_never_counts_an_owner_as_a_confirmation
+        an_unheard_owner_changes_nothing_laid_out
+        an_unheard_owner_gives_a_contested_account_to_no_org
+        a_stated_home_that_stays_silent_is_still_counted
+        a_listing_that_may_hide_repos_removes_nothing
+        a_listing_made_with_no_credential_removes_nothing
+        an_account_a_repo_confirms_waits_for_no_owner
+        a_released_orgs_extra_account_waits_for_no_owner
+        a_refused_role_of_the_declaring_account_keeps_what_is_laid_out
+        a_refused_role_of_the_extra_account_keeps_what_is_laid_out
+        a_host_that_tells_no_roles_any_more_keeps_what_is_laid_out
+        a_refused_role_gives_its_account_to_no_rival
+        a_denied_role_of_the_declaring_account_lets_go
+        a_denied_role_of_the_extra_account_lets_go
+        a_file_that_lists_an_account_no_more_lets_go
+        a_run_asks_each_accounts_role_once
+        a_listing_by_another_person_removes_nothing
+        a_listing_by_a_member_removes_nothing
+        a_toggle_made_by_its_owner_is_done_for_a_member
+        a_toggle_that_left_its_member_behind_is_not_done
+        a_known_number_the_host_refuses_proves_no_move
+        another_orgs_refused_repo_holds_back_no_move
+        a_number_hidden_from_a_members_limited_token_only_warns
+        a_number_hidden_from_its_owners_limited_token_proves_no_move
+        an_org_moved_by_its_owner_is_done_for_a_member
+        an_org_moved_by_its_owner_is_done_for_who_holds_no_credential
+        a_renamed_org_whose_old_name_is_taken_is_done
+        a_move_that_left_a_known_repo_behind_is_not_done
+        a_repo_hidden_in_an_extra_account_is_never_called_deleted
+        another_persons_org_keeps_no_link_of_his_own
+        an_account_its_org_no_longer_lists_is_let_go_beside_a_hiding_one
+        a_release_leaves_a_project_of_the_same_name_alone
+        a_repo_naming_another_org_lets_go_of_its_account
+        a_silence_about_the_credential_is_heard_once
+        a_listing_by_a_host_without_roles_removes_nothing
+        a_listing_whose_owner_is_refused_removes_nothing
+        a_listing_whose_owner_is_silent_removes_nothing
+        an_account_listed_whole_is_believed_beside_one_that_may_hide
+        a_link_kept_for_a_hidden_repo_says_so_where_an_org_goes
+        a_repo_named_like_a_hidden_one_is_told_why_it_gets_no_link
+        a_home_asked_for_in_an_owned_account_is_named_with_its_repo
+        an_org_move_is_never_carried_from_a_listing_that_may_hide_repos
+        a_run_that_lost_its_credential_names_each_account_once
+        repos_never_calls_a_listing_that_may_hide_repos_complete
+        owning_an_account_whose_listing_may_hide_repos_confirms_nothing
+        a_copy_in_an_owned_account_names_no_org
+        repos_finds_its_accounts_whatever_their_case
+        owning_an_account_a_suborg_entry_lists_holds_it_for_nobody
+        an_account_held_for_the_layout_alone_is_said_once
         repos_lists_a_private_repo_only_with_a_credential_and_marks_it_not_visible
         repos_finds_an_org_by_name_in_the_root
         init_records_the_laid_out_tip_as_applied_and_prints_it

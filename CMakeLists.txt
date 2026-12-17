@@ -72,7 +72,8 @@ set(NAULA_CLI_SOURCES src/cli/cli_common.c src/cli/cli_platform.c src/cli/cli_co
     src/cli/credentials.c src/cli/history_git.c src/cli/reference.c src/cli/command_resolve.c src/cli/command_check.c
     src/cli/check_files.c src/cli/check_history.c src/cli/check_identity.c src/cli/check_place.c src/cli/check_naming.c src/cli/check_derived.c src/cli/check_standard.c src/cli/org_of_account.c src/cli/command_siblings.c src/cli/command_init.c src/cli/command_hold.c
     src/cli/command_sync.c src/cli/command_clone.c src/cli/sync_gather.c src/cli/sync_run.c src/cli/sync_push.c src/cli/sync_org_move.c
-    src/cli/sync_org_folder.c
+    src/cli/sync_org_folder.c src/cli/sync_owned.c src/cli/owned_account.c src/cli/account_role.c src/cli/sync_hiding.c
+    src/cli/sync_org_accounts.c
     src/cli/cli_repo.c src/cli/command_new.c src/cli/command_adopt.c src/cli/command_add.c src/cli/command_retire.c
     src/cli/command_repos.c src/cli/command_org.c src/cli/sync_gate.c src/cli/command_stamp.c
     src/cli/nested.c src/cli/parallel.c src/cli/commit_index.c src/cli/status_git.c src/cli/status_find.c

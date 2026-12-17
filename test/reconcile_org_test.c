@@ -280,6 +280,7 @@ static const naula_provider forge = {
     unused_read,            unused_contains,  unused_commit,  unused_list,    unused_index,         unused_create,
     unused_rename,          forge_transfer,   unused_archive, unused_read_metadata, unused_write_metadata,
     forge_account_role,     forge_create_account, forge_rename_account, unused_read_checks, unused_rerun,
+    NULL,
 };
 
 static const char *token_for(void *context, const char *provider, const char *where) {

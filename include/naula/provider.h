@@ -163,6 +163,12 @@ void naula_check_list_release(naula_check *checks, size_t count);
  * GitHub answers no more, the push runs alone are read. The list is released with naula_check_list_release. `rerun`
  * starts the failed jobs of the check numbered `check` again as its next attempt and needs a token; a check whose number
  * is 0 cannot be run again.
+ *
+ * `listing_may_hide`, appended after those, answers whether a listing with `token` may lack repositories without a word:
+ * 1 for a token that does not say it sees every one its person does, such as a fine-grained token or a CI job's, 0 for
+ * one that does and for none, which has nothing to say: that an anonymous listing lacks every private repository, and
+ * one by no owner of the account may lack some, is the caller's to know, on every provider. A provider that cannot say
+ * leaves it NULL, or has a `size` that does not cover it (naula_provider_tells_hiding).
  */
 typedef struct naula_provider {
     uint32_t size;
@@ -207,6 +213,8 @@ typedef struct naula_provider {
                                 naula_check **out, size_t *count, naula_refusal *refusal);
     naula_status (*rerun)(void *context, const char *host, uint64_t number, uint64_t check, const char *token,
                           naula_refusal *refusal);
+    naula_status (*listing_may_hide)(void *context, const char *host, const char *token, int *may_hide,
+                                     naula_refusal *refusal);
 } naula_provider;
 
 /** Whether provider's size covers the writes, so its write members may be read. */
@@ -217,6 +225,9 @@ int naula_provider_offers_accounts(const naula_provider *provider);
 
 /** Whether provider's size covers `read_checks` and `rerun`; `describe` says which of them the host offers. */
 int naula_provider_offers_checks(const naula_provider *provider);
+
+/** Whether provider says if a listing may hide repositories, so `listing_may_hide` may be called. */
+int naula_provider_tells_hiding(const naula_provider *provider);
 
 typedef struct naula_providers naula_providers;
 

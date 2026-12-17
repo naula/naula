@@ -15,6 +15,12 @@
  */
 #define FIXTURE_GIT_CEILING "GIT_CEILING_DIRECTORIES=" NAULA_TEST_SCRATCH
 
+/**
+ * A run holds a credential that sees every repo unless its case says otherwise; NO_CREDENTIAL makes it an anonymous one.
+ */
+#define FIXTURE_CREDENTIAL "NAULA_TEST_FORGE_TOKEN=fixture"
+#define NO_CREDENTIAL "NAULA_TEST_FORGE_TOKEN="
+
 #define TEXT_SIZE 4096
 #define FORGE_LIMIT 32
 #define CHECKS_SIZE 2048
@@ -40,11 +46,19 @@ typedef struct forge_repo {
     int checks_forbidden;
 } forge_repo;
 
+/** What the forge answers `account_role` for an account: owner, member, none, absent, timed_out, rate_limited or forbidden. */
+typedef struct forge_role {
+    char account[32];
+    char role[16];
+} forge_role;
+
 /** Everything one case builds under its own folder, and the fake forge it serves to the naula program. */
 typedef struct test_case {
     char folder[1024];
     forge_repo repos[FORGE_LIMIT];
     size_t repo_count;
+    forge_role roles[8];
+    size_t role_count;
     unsigned clock;
     naula_run_result last;
     const char *environment[4];
@@ -70,6 +84,8 @@ void make_repo(const char *folder, const char *const *files);
 void commit_file(const char *folder, const char *name, const char *text);
 void serve(unsigned number, const char *account, const char *name, const char *folder, const char *topics);
 void write_forge(void);
+/** Sets what the forge answers for `account`, over an earlier answer; one never set is owned where it holds a repo. */
+void set_role(const char *account, const char *role);
 forge_repo *find_served(unsigned number);
 forge_repo *served(unsigned number);
 void read_forge(void);

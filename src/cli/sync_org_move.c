@@ -2,9 +2,11 @@
 #include <string.h>
 
 #include "disk.h"
+#include "layout_internal.h"
 #include "naula/memory.h"
 #include "naula/org.h"
 #include "naula/reconcile.h"
+#include "resolve_internal.h"
 #include "sync_internal.h"
 
 #define MOVE_LIMIT 32
@@ -12,7 +14,8 @@
 
 /**
  * The moves one org change asks for, each owning the repos it lists at its source account. `overflowed` says the
- * change asks for more than MOVE_LIMIT moves, which no run carries.
+ * change asks for more than MOVE_LIMIT moves, which no run carries, and `may_lack` that a source's listing may hide
+ * repos the move would take too.
  */
 typedef struct org_moves {
     naula_org_move moves[MOVE_LIMIT];
@@ -21,6 +24,7 @@ typedef struct org_moves {
     uint64_t *numbers[MOVE_LIMIT];
     const char **names[MOVE_LIMIT];
     const char *suborgs[MOVE_LIMIT];
+    int may_lack[MOVE_LIMIT];
     size_t count;
     int overflowed;
     char *consumer;
@@ -210,47 +214,300 @@ static int is_member(const sync_model *model, const naula_org_declaration *tip, 
     return 0;
 }
 
-/** Whether the provider says the move's source account no longer exists, as after a rename on the website. */
-static int source_is_gone(const naula_provider *provider, const naula_org_move *move, const char *token) {
-    uint32_t supported = 0;
-    int anonymous = 0;
-    uint32_t role = NAULA_ACCOUNT_OWNER;
-    return naula_provider_offers_accounts(provider) &&
-           provider->describe(provider->context, &supported, &anonymous) == NAULA_OK &&
-           (supported & NAULA_OP_ACCOUNT_ROLE) != 0 &&
-           provider->account_role(provider->context, move->host, move->from_account, token, &role, NULL) == NAULA_OK &&
-           role == NAULA_ACCOUNT_ABSENT;
+static naula_home source_of(const naula_org_move *move) {
+    naula_home source;
+    memset(&source, 0, sizeof source);
+    source.size = sizeof source;
+    source.kind = NAULA_HOME_PROVIDER;
+    source.provider = (char *)move->provider;
+    source.host = (char *)move->host;
+    source.account = (char *)move->from_account;
+    return source;
 }
 
 /**
- * Every repo the move's source account lists. A source account that no longer exists lists none, and the move is then
- * found done by number; one the host does not answer for refuses `home-unheard`, so a move is never found done from a
- * listing that failed. A provider the session lacks lists none, and the move waits for it.
+ * Every repo the move's source account lists. A source account that no longer exists, as after a rename on the website,
+ * lists none, and the move is then found done by number; one the host does not answer for refuses `home-unheard`, so a
+ * move is never found done from a listing that failed. A provider the session lacks lists none, and the move waits for
+ * it. `may_lack` receives whether the listing may hide repos.
  */
 static naula_status list_source(cli_context *context, const naula_org_move *move, naula_repository **listed,
-                                size_t *count, naula_refusal *refusal) {
+                                size_t *count, int *may_lack, naula_refusal *refusal) {
     *listed = NULL;
     *count = 0;
+    *may_lack = 0;
     const naula_provider *provider = naula_providers_find(context->providers, move->provider, NULL);
     if (provider == NULL) {
         return NAULA_OK;
     }
+    const naula_home source = source_of(move);
     const char *token = cli_credentials_token(context->credentials, move->provider, move->host);
     naula_refusal heard = cli_fresh_refusal();
-    naula_status status =
+    naula_status listing =
         provider->list_repos(provider->context, move->host, move->from_account, token, listed, count, &heard);
-    if (status == NAULA_OK || status == NAULA_OUT_OF_MEMORY) {
-        return status;
+    if (listing == NAULA_OUT_OF_MEMORY) {
+        return listing;
     }
-    *listed = NULL;
-    *count = 0;
-    if (source_is_gone(provider, move, token)) {
-        return NAULA_OK;
+    cli_listing_doubt doubt = CLI_LISTING_WHOLE;
+    naula_refusal unheard = cli_fresh_refusal();
+    naula_status status = NAULA_OK;
+    if (listing == NAULA_OK) {
+        status = cli_listing_doubt_of(context, &source, &doubt, &unheard);
+    } else {
+        *listed = NULL;
+        *count = 0;
+    }
+    int is_gone = 0;
+    if (status == NAULA_OK && *count == 0 && (listing != NAULA_OK || doubt != CLI_LISTING_WHOLE)) {
+        status = cli_account_is_absent(context, &source, &is_gone);
+    }
+    *may_lack = doubt != CLI_LISTING_WHOLE && !is_gone;
+    if (status != NAULA_OK || listing == NAULA_OK || is_gone) {
+        return status;
     }
     naula_refuse(refusal, "home-unheard", "run naula sync again once the host answers",
                  "%s could not list the repos of %s that the move to %s takes: %s: %s", move->provider,
                  move->from_account, move->to_account, heard.code, heard.detail);
     return NAULA_REFUSED;
+}
+
+static int may_lack_any(const org_moves *planned) {
+    int lacks = 0;
+    for (size_t index = 0; index < planned->count; index++) {
+        lacks |= planned->may_lack[index];
+    }
+    return lacks;
+}
+
+/**
+ * What the numbers this root knows say of a move whose source lists nothing it takes: the first still at the source, the
+ * first the host does not know, and the first answer that was neither, which says nothing of where the repo is.
+ */
+typedef struct known_numbers {
+    cli_context *context;
+    const naula_org_move *move;
+    uint64_t at_source;
+    uint64_t missing;
+    int is_unheard;
+    naula_refusal unheard;
+} known_numbers;
+
+/** One move as the known repos are asked about it, `suborg` naming the sub-org it is of, NULL for the org itself. */
+typedef struct judged_move {
+    const char *root;
+    const sync_model *model;
+    const naula_org_declaration *tip;
+    const char *suborg;
+    naula_home source;
+} judged_move;
+
+static int is_on_the_moves_host(const naula_place *place, const naula_org_move *move) {
+    return place->kind == NAULA_HOME_PROVIDER && place->number != 0 && same_word(place->provider, move->provider) &&
+           naula_resolver_same_host(move->provider, place->host, move->host);
+}
+
+static void look_up_known(void *opaque, const naula_place *place) {
+    known_numbers *known = opaque;
+    const naula_org_move *move = known->move;
+    const naula_provider *provider = naula_providers_find(known->context->providers, move->provider, NULL);
+    if (place == NULL || provider == NULL || known->at_source != 0 || !is_on_the_moves_host(place, move)) {
+        return;
+    }
+    naula_repository found;
+    memset(&found, 0, sizeof found);
+    found.size = sizeof found;
+    naula_refusal refusal = cli_fresh_refusal();
+    const char *token = cli_credentials_token(known->context->credentials, move->provider, move->host);
+    naula_status status = provider->lookup(provider->context, move->host, place->number, token, &found, &refusal);
+    if (status == NAULA_OK) {
+        known->at_source = same_word(found.account, move->from_account) ? place->number : 0;
+        naula_repository_release(&found);
+    } else if (status == NAULA_NOT_FOUND) {
+        known->missing = known->missing == 0 ? place->number : known->missing;
+    } else if (!known->is_unheard) {
+        known->is_unheard = 1;
+        known->unheard = refusal;
+    }
+}
+
+static void look_up_homes(known_numbers *known, const naula_resolution *resolution) {
+    for (size_t home = 0; home < resolution->home_count; home++) {
+        look_up_known(known, &resolution->homes[home]);
+    }
+}
+
+/**
+ * Whether the parent keeps repos of its own at the source, as where a sub-org leaves its parent's account: only the
+ * sub-org's members are then part of the move, and every other repo there stays by design.
+ */
+static int takes_members_alone(const judged_move *judged, const naula_org_move *move) {
+    return move->kind == NAULA_ORG_MOVE_TOGGLE && lists_account(judged->tip, &judged->source);
+}
+
+static int is_listed_member(const judged_move *judged, const naula_id *id) {
+    char text[80];
+    snprintf(text, sizeof text, "git:%s", id->commit);
+    for (size_t index = 0; index < judged->tip->suborg_count; index++) {
+        const naula_org_declaration *suborg = &judged->tip->suborgs[index];
+        size_t count = 0;
+        char *const *members = naula_org_members(suborg, &count);
+        for (size_t each = 0; same_word(suborg->name, judged->suborg) && each < count; each++) {
+            if (strcmp(members[each], text) == 0) {
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
+/** Whether the org whose folder the checkout lies in names the source, so its repo may be one the move takes. */
+static naula_status is_in_an_org_of_the_source(const judged_move *judged, const char *checkout, int *is_in) {
+    const sync_model *model = judged->model;
+    *is_in = 0;
+    const naula_org_declaration **orgs = naula_memory_allocate(model->org_count * sizeof *orgs);
+    char *folder = sync_org_folder_of(checkout);
+    const naula_home **accounts = NULL;
+    size_t count = 0;
+    naula_status status = orgs == NULL || folder == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+    for (size_t index = 1; status == NAULA_OK && index < model->org_count; index++) {
+        orgs[index - 1] = model->orgs[index].declaration;
+    }
+    if (status == NAULA_OK) {
+        status = sync_accounts_of_folder(judged->root, folder, model->orgs[0].declaration, orgs, model->org_count - 1,
+                                         &accounts, &count);
+    }
+    for (size_t index = 0; index < count; index++) {
+        *is_in |= cli_same_account(accounts[index], &judged->source);
+    }
+    naula_memory_release(accounts);
+    naula_memory_release(folder);
+    naula_memory_release(orgs);
+    return status;
+}
+
+/** Asks the checkouts' numbers of the repos no listing of this run showed. */
+static naula_status ask_checkouts(const judged_move *judged, known_numbers *known) {
+    const sync_model *model = judged->model;
+    naula_status status = NAULA_OK;
+    for (size_t index = 0; status == NAULA_OK && index < model->checkout_count; index++) {
+        const sync_checkout *checkout = &model->checkouts[index];
+        int asks = 0;
+        if (sync_model_holds(model, &checkout->id)) {
+            continue;
+        }
+        if (takes_members_alone(judged, known->move)) {
+            asks = is_listed_member(judged, &checkout->id);
+        } else {
+            status = is_in_an_org_of_the_source(judged, checkout->path, &asks);
+        }
+        if (asks) {
+            sync_visit_kept_places(checkout->path, look_up_known, known);
+        }
+    }
+    return status;
+}
+
+/**
+ * Asks every number the root knows of a repo the move may take whether it still answers under the source. The repos of
+ * an org that does not name the source, and those a parent keeps, are no part of the question.
+ */
+static naula_status ask_known_numbers(const judged_move *judged, known_numbers *known) {
+    const sync_model *model = judged->model;
+    int members_alone = takes_members_alone(judged, known->move);
+    for (size_t index = 0; !members_alone && index < model->org_count; index++) {
+        const sync_org *org = &model->orgs[index];
+        if (org->owns_resolution && lists_account(org->declaration, &judged->source)) {
+            look_up_homes(known, &org->resolution);
+        }
+    }
+    for (size_t index = 0; index < model->repo_count; index++) {
+        const sync_repo *repo = &model->repos[index];
+        if (repo->resolved && layout_repo_homed_in(&repo->layout, &judged->source) &&
+            (!members_alone || is_member(model, judged->tip, judged->suborg, known->move,
+                                         number_at_source(repo, known->move)))) {
+            look_up_homes(known, &repo->resolution);
+        }
+    }
+    return ask_checkouts(judged, known);
+}
+
+static naula_status refuse_hiding_source(const naula_org_move *move, const known_numbers *known,
+                                         cli_listing_doubt doubt, naula_refusal *refusal) {
+    char number[128] = "";
+    if (known->at_source != 0) {
+        snprintf(number, sizeof number, ", and %s:%llu still answers there", move->provider,
+                 (unsigned long long)known->at_source);
+    } else if (known->missing != 0) {
+        snprintf(number, sizeof number, ", and it is not shown %s:%llu, which this root holds", move->provider,
+                 (unsigned long long)known->missing);
+    }
+    naula_refuse(refusal, "listing-may-hide",
+                 doubt == CLI_LISTING_LIMITED ? cli_listing_doubt_fix(doubt)
+                                              : "run it with a credential of the account's owner",
+                 "the listing of %s may hide repos from the credential in use%s, so the move to %s could leave some behind",
+                 move->from_account, number, move->to_account);
+    return NAULA_REFUSED;
+}
+
+static naula_status refuse_unheard_number(const naula_org_move *move, const naula_refusal *unheard,
+                                          naula_refusal *refusal) {
+    naula_refuse(refusal, "home-unheard",
+                 "run naula sync again once the host answers, or with a credential it answers for that repo",
+                 "whether a repo this root knows is still at %s is unknown, so the move to %s is not found done: %s: %s",
+                 move->from_account, move->to_account, unheard->code, unheard->detail);
+    return NAULA_REFUSED;
+}
+
+/**
+ * Naming a move may lack repos, carrying one may not: the ones its source's listing hides would stay behind. Where that
+ * listing shows nothing to take, the move may be made already, by hand or by the org's owner, and who does not own the
+ * old account can never list it whole: it is then refused only while a repo this root knows still answers there. The
+ * owner himself, with a token that shows him less, has a better one to give, so a repo it is not shown refuses too.
+ */
+static naula_status judge_hiding_source(cli_context *context, const judged_move *judged, const naula_org_move *move,
+                                        FILE *say, naula_refusal *refusal) {
+    known_numbers known;
+    memset(&known, 0, sizeof known);
+    known.context = context;
+    known.move = move;
+    cli_listing_doubt doubt = CLI_LISTING_WHOLE;
+    cli_ownership ownership = CLI_OWNERSHIP_NONE;
+    naula_refusal why = cli_fresh_refusal();
+    naula_status status = cli_listing_doubt_of(context, &judged->source, &doubt, &why);
+    if (status == NAULA_OK && move->repo_count == 0) {
+        status = ask_known_numbers(judged, &known);
+    }
+    if (status == NAULA_OK && doubt == CLI_LISTING_LIMITED && known.missing != 0) {
+        status = cli_account_ownership(context, &judged->source, &ownership, &why);
+    }
+    if (status != NAULA_OK) {
+        return status;
+    }
+    if (move->repo_count > 0 || known.at_source != 0 || ownership == CLI_OWNERSHIP_HELD) {
+        return refuse_hiding_source(move, &known, doubt, refusal);
+    }
+    if (known.is_unheard || ownership == CLI_OWNERSHIP_UNHEARD) {
+        return refuse_unheard_number(move, known.is_unheard ? &known.unheard : &why, refusal);
+    }
+    fprintf(say,
+            "warning org-move-unproven: %s lists nothing the move takes and no such repo this root knows answers there, so "
+            "the move to %s counts as made; the listing may hide others that stayed behind\n",
+            move->from_account, move->to_account);
+    return NAULA_OK;
+}
+
+static naula_status judge_hiding_sources(cli_context *context, const char *root, const sync_model *model,
+                                         const naula_org_declaration *tip, const org_moves *planned, FILE *say,
+                                         naula_refusal *refusal) {
+    naula_status status = NAULA_OK;
+    for (size_t index = 0; status == NAULA_OK && index < planned->count; index++) {
+        const naula_org_move *move = &planned->moves[index];
+        const judged_move judged = {root, model, tip, planned->suborgs[index], source_of(move)};
+        if (planned->may_lack[index]) {
+            status = judge_hiding_source(context, &judged, move, say, refusal);
+        }
+    }
+    return status;
 }
 
 /** The repos each move takes: every repo its source account lists, and for a toggle only those of the sub-org. */
@@ -260,7 +517,7 @@ static naula_status list_sources(cli_context *context, org_moves *planned, const
     for (size_t index = 0; status == NAULA_OK && index < planned->count; index++) {
         naula_org_move *move = &planned->moves[index];
         size_t count = 0;
-        status = list_source(context, move, &planned->listed[index], &count, refusal);
+        status = list_source(context, move, &planned->listed[index], &count, &planned->may_lack[index], refusal);
         planned->listed_count[index] = count;
         if (status != NAULA_OK) {
             break;
@@ -519,6 +776,9 @@ static naula_status move_org(cli_context *context, const sync_request *request, 
     report.size = sizeof report;
     naula_refusal refusal = cli_fresh_refusal();
     naula_status status = naula_reconcile_org(context->session, request->root, name, &options, &report, &refusal);
+    if (!options.dry_run) {
+        cli_account_roles_forget(context);
+    }
     if (status == NAULA_OUT_OF_MEMORY) {
         return status;
     }
@@ -526,7 +786,8 @@ static naula_status move_org(cli_context *context, const sync_request *request, 
         return NAULA_OK;
     }
     if (status != NAULA_OK && strcmp(refusal.code, "org-move-pending") == 0) {
-        fprintf(say, "note org-move-pending: %s\n", refusal.detail);
+        fprintf(say, "note org-move-pending: %s%s\n", refusal.detail,
+                may_lack_any(planned) ? "; a listing may hide further repos it would take" : "");
     } else if (status != NAULA_OK) {
         return refuse_org(request, declaring_id, name, &refusal, incomplete);
     }
@@ -610,11 +871,12 @@ static void describe_move(const org_moves *planned, size_t index, const naula_or
     char *const *members = suborg == NULL ? NULL : naula_org_members(suborg, &member_count);
     int by_members = move->kind == NAULA_ORG_MOVE_TOGGLE && planned->numbers[index] == NULL;
     size_t count = by_members ? member_count : move->repo_count;
-    append(text, capacity, "%s%s", count == 0 ? " (no repo)" : " (", "");
+    const char *hidden = planned->may_lack[index] ? "any repo its listing may hide" : "";
+    append(text, capacity, "%s%s", count == 0 && hidden[0] == '\0' ? " (no repo" : " (", "");
     for (size_t repo = 0; repo < count; repo++) {
         append(text, capacity, "%s%s", repo == 0 ? "" : ", ", by_members ? members[repo] : move->names[repo]);
     }
-    append(text, capacity, "%s%s", count == 0 ? "" : ")", "");
+    append(text, capacity, "%s%s)", count > 0 && hidden[0] != '\0' ? ", and " : "", hidden);
 }
 
 naula_status sync_org_move_describe(cli_context *context, const char *name, const naula_org_declaration *applied,
@@ -634,7 +896,8 @@ naula_status sync_org_move_describe(cli_context *context, const char *name, cons
         for (size_t index = 0; status == NAULA_OK && index < planned.count; index++) {
             naula_org_move *move = &planned.moves[index];
             if (move->kind != NAULA_ORG_MOVE_TOGGLE) {
-                status = list_source(context, move, &planned.listed[index], &planned.listed_count[index], refusal);
+                status = list_source(context, move, &planned.listed[index], &planned.listed_count[index],
+                                     &planned.may_lack[index], refusal);
             }
         }
         for (size_t index = 0; status == NAULA_OK && index < planned.count; index++) {
@@ -735,7 +998,8 @@ static naula_status carry_org(cli_context *context, const sync_request *request,
     } else if (status == NAULA_OK) {
         status = list_sources(context, &planned, &model, tip, &refusal);
         if (status == NAULA_OK && naula_org_moves_run_here()) {
-            status = find_literal_consumer(context, &planned, &refusal);
+            status = judge_hiding_sources(context, request->root, &model, tip, &planned, say, &refusal);
+            status = status == NAULA_OK ? find_literal_consumer(context, &planned, &refusal) : status;
         }
         if (status == NAULA_REFUSED) {
             status = refuse_org(request, declaring_id, applied->name, &refusal, incomplete);
@@ -771,8 +1035,8 @@ int sync_org_hosts_hold(cli_context *context, const naula_org_declaration *appli
         naula_refusal ignored = cli_fresh_refusal();
         held = planned.moves[index].kind != NAULA_ORG_MOVE_TOGGLE &&
                list_source(context, &planned.moves[index], &planned.listed[index], &planned.listed_count[index],
-                           &ignored) == NAULA_OK &&
-               planned.listed_count[index] == 0;
+                           &planned.may_lack[index], &ignored) == NAULA_OK &&
+               planned.listed_count[index] == 0 && !planned.may_lack[index];
     }
     release_moves(&planned);
     return held;
