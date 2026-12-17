@@ -798,11 +798,14 @@ naula_status disk_real_folder(const char *path, char **real, unsigned long *erro
 }
 
 naula_status disk_file_read(const char *path, uint8_t **bytes, size_t *length, unsigned long *error) {
+    disk_test_reach(DISK_TEST_BEFORE_FILE_OPEN, path);
+    return disk_descriptor_read(open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK), bytes, length, error);
+}
+
+naula_status disk_descriptor_read(int descriptor, uint8_t **bytes, size_t *length, unsigned long *error) {
     *bytes = NULL;
     *length = 0;
     *error = 0;
-    disk_test_reach(DISK_TEST_BEFORE_FILE_OPEN, path);
-    int descriptor = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
     if (descriptor < 0) {
         *error = (unsigned long)errno;
         return errno == ENOENT ? NAULA_NOT_FOUND : NAULA_REFUSED;
@@ -846,7 +849,7 @@ naula_status disk_file_read(const char *path, uint8_t **bytes, size_t *length, u
     return NAULA_OK;
 }
 
-static int write_all(int descriptor, const uint8_t *bytes, size_t length) {
+int disk_descriptor_write(int descriptor, const uint8_t *bytes, size_t length) {
     size_t total = 0;
     while (total < length) {
         ssize_t written = write(descriptor, bytes + total, length - total);
@@ -879,7 +882,7 @@ static naula_status write_temporary(int folder, const char *temporary, const uin
     if (descriptor < 0) {
         return refused(error);
     }
-    naula_status status = write_all(descriptor, bytes, length) && fsync(descriptor) == 0 ? NAULA_OK : refused(error);
+    naula_status status = disk_descriptor_write(descriptor, bytes, length) && fsync(descriptor) == 0 ? NAULA_OK : refused(error);
     close(descriptor);
     if (status != NAULA_OK) {
         unlinkat(folder, temporary, 0);
@@ -1013,7 +1016,7 @@ naula_status disk_appender_open(const char *root, const char *below, int create,
 
 naula_status disk_append(disk_appender *appender, const char *bytes, size_t length, unsigned long *error) {
     *error = 0;
-    if (!write_all(appender->descriptor, (const uint8_t *)bytes, length) || fsync(appender->descriptor) != 0) {
+    if (!disk_descriptor_write(appender->descriptor, (const uint8_t *)bytes, length) || fsync(appender->descriptor) != 0) {
         return refused(error);
     }
     return NAULA_OK;
@@ -1078,7 +1081,7 @@ naula_status disk_owned_file_create(const char *root, const char *below, const u
         *exists = errno == EEXIST;
         status = refused(error);
     } else if (status == NAULA_OK) {
-        status = write_all(descriptor, bytes, length) && fsync(descriptor) == 0 ? NAULA_OK : refused(error);
+        status = disk_descriptor_write(descriptor, bytes, length) && fsync(descriptor) == 0 ? NAULA_OK : refused(error);
         close(descriptor);
         if (status != NAULA_OK) {
             unlinkat(walk.parent, walk.name, 0);

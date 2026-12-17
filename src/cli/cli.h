@@ -100,7 +100,7 @@ char *cli_secrets_place(void);
 naula_status cli_root_key(const char *root, char **key, naula_refusal *refusal);
 
 /**
- * The cache place, made where it is missing: `NAULA_CACHE`, else the system's per-user cache folder with `naula` below it.
+ * The cache place, made where it is missing and then for this user alone: `NAULA_CACHE`, else the system's per-user cache folder with `naula` below it.
  * Refused `no-cache-folder` where none can be named. Release with naula_memory_release.
  */
 naula_status cli_open_cache_place(char **cache, naula_refusal *refusal);
@@ -231,7 +231,7 @@ naula_status cli_history_lookup(cli_history *history, const naula_place *place, 
 typedef struct cli_context {
     const cli_arguments *arguments;
     char *cache_directory;
-    char *rehearsal_directory;
+    struct cli_scratch *rehearsal;
     naula_providers *providers;
     cli_credentials *credentials;
     cli_history *history;

@@ -8,10 +8,13 @@
 
 /**
  * What naula and naula-decide say to each other: one file each way in a folder of their own, naula-decide's working
- * folder. Each starts with DECIDE_EXCHANGE_VERSION, and every text is written behind its length, so no text is ever
- * read as anything else.
+ * folder. Each starts with DECIDE_EXCHANGE_VERSION and NAULA_DECIDE_VERSION, and every text is written behind its length,
+ * so no text is ever read as anything else.
+ *
+ * @implNote naula states no version of its own, so NAULA_DECIDE_VERSION is the sha256 of all that decides what a script may
+ * do and how: naula-decide's sources and its Lua. CMakeLists.txt gives the one of a build to both programs.
  */
-#define DECIDE_EXCHANGE_VERSION 1u
+#define DECIDE_EXCHANGE_VERSION 2u
 #define DECIDE_QUESTION_FILE "question"
 #define DECIDE_ANSWERS_FILE "answers"
 
@@ -26,8 +29,12 @@
 /** The bytes of the whole answers file, which is also the most naula reads from any file. */
 #define DECIDE_ANSWERS_LIMIT (16u * 1024u * 1024u)
 
+#ifndef NAULA_DECIDE_VERSION
+#error "NAULA_DECIDE_VERSION names the sources naula-decide was built from"
+#endif
+
 /** What the answers file holds beside its answers, and at most beside the text of each. */
-#define DECIDE_ANSWERS_FRAME 41u
+#define DECIDE_ANSWERS_FRAME (49u + sizeof(NAULA_DECIDE_VERSION))
 #define DECIDE_ANSWER_FRAME 17u
 
 /** UNREAD is a fact that could not be had now: a script that touches it fails, since its silence is no answer. */

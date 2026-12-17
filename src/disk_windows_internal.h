@@ -74,6 +74,12 @@ naula_status disk_rename_by_handle(const relative_opener *opener, HANDLE moving,
 /** Removes the entry `handle` holds, by that handle, however its attributes are set. */
 naula_status disk_delete_by_handle(HANDLE handle, DWORD attributes, unsigned long *error);
 
+/** The whole regular file `file` holds open, as disk_file_read answers it. */
+naula_status disk_handle_read(HANDLE file, uint8_t **bytes, size_t *length, unsigned long *error);
+
+/** 1 once every byte is written, 0 with the last error set. */
+int disk_handle_write(HANDLE file, const uint8_t *bytes, size_t length);
+
 #ifdef NAULA_TEST_HOOKS
 void disk_test_reach(disk_test_point point, const char *name);
 #else

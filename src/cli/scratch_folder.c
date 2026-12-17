@@ -6,9 +6,16 @@
 
 #include "cli.h"
 #include "disk.h"
+#include "disk_private.h"
 #include "naula/memory.h"
 
 #define NAME_ATTEMPTS 1000u
+
+struct cli_scratch {
+    char *parent;
+    char *path;
+    disk_private_folder *folder;
+};
 
 /** The process a folder `<process>-<UTC stamp>[-<n>]` belongs to; 0 for a name of another form. */
 static unsigned long owner_of(const char *name) {
@@ -34,58 +41,120 @@ static void sweep(const char *parent) {
     disk_names_release(names, count);
 }
 
-static naula_status make_fresh_folder(const char *parent, char **folder, naula_refusal *refusal) {
-    char stamp[17];
-    unsigned long error = 0;
-    disk_utc_stamp(stamp);
-    for (unsigned attempt = 0; attempt < NAME_ATTEMPTS; attempt++) {
-        char name[96];
-        snprintf(name, sizeof name, attempt == 0 ? "%lu-%s" : "%lu-%s-%u", disk_process_id(), stamp, attempt);
-        char *path = cli_join(parent, name);
-        if (path == NULL) {
-            return NAULA_OUT_OF_MEMORY;
-        }
-        naula_status status = disk_folder_make(parent, name, DISK_FOR_NAULA_FILE, &error);
-        if (status == NAULA_OK) {
-            *folder = path;
-            return NAULA_OK;
-        }
-        int is_taken = cli_exists(path);
-        naula_memory_release(path);
-        if (status == NAULA_OUT_OF_MEMORY) {
-            return status;
-        }
-        if (!is_taken) {
-            break;
-        }
-    }
+static naula_status refuse_system(const char *what, const char *path, unsigned long error, naula_refusal *refusal) {
     char text[256];
     disk_error_text(error, text, sizeof text);
-    naula_refuse(refusal, "folder-not-made", "check the cache folder can be written", "cannot make a folder in %s: %s",
-                 parent, text);
+    naula_refuse(refusal, "cache-unwritable", "check the cache folder can be read and written", "cannot %s %s: %s", what,
+                 path, text);
     return NAULA_REFUSED;
 }
 
-naula_status cli_scratch_open(const char *cache_directory, const char *kind, char **folder, naula_refusal *refusal) {
-    *folder = NULL;
-    char *parent = cli_join(cache_directory, kind);
-    naula_status status = parent == NULL ? NAULA_OUT_OF_MEMORY : cli_make_folders(parent, refusal);
-    if (status == NAULA_OK) {
-        sweep(parent);
-        status = make_fresh_folder(parent, folder, refusal);
+static naula_status refuse_folder(const char *path, disk_private_refusal why, unsigned long error,
+                                  naula_refusal *refusal) {
+    if (why == DISK_PRIVATE_REFUSED) {
+        return refuse_system("use", path, error, refusal);
     }
-    naula_memory_release(parent);
+    naula_refuse(refusal, "cache-unsafe",
+                 "make the cache folder yours and writable by you alone (chmod go-w), or name another with NAULA_CACHE",
+                 "%s %s, who could change what naula keeps there for itself", path,
+                 why == DISK_PRIVATE_NOT_OWN ? "belongs to another user" : "can be written by other users");
+    return NAULA_REFUSED;
+}
+
+static naula_status make_fresh_folder(const disk_private_folder *parent, cli_scratch *scratch,
+                                      naula_refusal *refusal) {
+    char stamp[17];
+    unsigned long error = 0;
+    int exists = 1;
+    disk_utc_stamp(stamp);
+    for (unsigned attempt = 0; attempt < NAME_ATTEMPTS && exists; attempt++) {
+        char name[96];
+        snprintf(name, sizeof name, attempt == 0 ? "%lu-%s" : "%lu-%s-%u", disk_process_id(), stamp, attempt);
+        char *path = cli_join(scratch->parent, name);
+        if (path == NULL) {
+            return NAULA_OUT_OF_MEMORY;
+        }
+        naula_status status = disk_private_folder_make(parent, name, &exists, &scratch->folder, &error);
+        if (status != NAULA_REFUSED) {
+            scratch->path = path;
+            return status;
+        }
+        naula_memory_release(path);
+    }
+    return refuse_system("make a folder in", scratch->parent, error, refusal);
+}
+
+static naula_status open_in_cache(const char *cache_directory, const char *kind, cli_scratch *scratch,
+                                  naula_refusal *refusal) {
+    disk_private_folder *cache = NULL;
+    disk_private_folder *parent = NULL;
+    disk_private_refusal why = DISK_PRIVATE_REFUSED;
+    unsigned long error = 0;
+    naula_status status = disk_private_base_open(cache_directory, &cache, &why, &error);
+    if (status == NAULA_REFUSED) {
+        return refuse_folder(cache_directory, why, error, refusal);
+    }
+    if (status == NAULA_OK) {
+        status = disk_private_folder_enter(cache, kind, &parent, &why, &error);
+        status = status == NAULA_REFUSED ? refuse_folder(scratch->parent, why, error, refusal) : status;
+    }
+    if (status == NAULA_OK) {
+        sweep(scratch->parent);
+        status = make_fresh_folder(parent, scratch, refusal);
+    }
+    disk_private_folder_close(parent);
+    disk_private_folder_close(cache);
     return status;
 }
 
-void cli_scratch_close(char *folder) {
-    if (folder == NULL) {
+naula_status cli_scratch_open(const char *cache_directory, const char *kind, cli_scratch **scratch,
+                              naula_refusal *refusal) {
+    *scratch = NULL;
+    cli_scratch *made = naula_memory_allocate(sizeof *made);
+    if (made == NULL) {
+        return NAULA_OUT_OF_MEMORY;
+    }
+    memset(made, 0, sizeof *made);
+    made->parent = cli_join(cache_directory, kind);
+    naula_status status =
+        made->parent == NULL ? NAULA_OUT_OF_MEMORY : open_in_cache(cache_directory, kind, made, refusal);
+    if (status != NAULA_OK) {
+        cli_scratch_close(made);
+        return status;
+    }
+    *scratch = made;
+    return NAULA_OK;
+}
+
+const char *cli_scratch_path(const cli_scratch *scratch) {
+    return scratch->path;
+}
+
+naula_status cli_scratch_write(const cli_scratch *scratch, const char *name, const uint8_t *bytes, size_t length,
+                               naula_refusal *refusal) {
+    unsigned long error = 0;
+    naula_status status = disk_private_file_write(scratch->folder, name, bytes, length, &error);
+    return status == NAULA_REFUSED ? refuse_system("write into", scratch->path, error, refusal) : status;
+}
+
+naula_status cli_scratch_read(const cli_scratch *scratch, const char *name, uint8_t **bytes, size_t *length,
+                              naula_refusal *refusal) {
+    unsigned long error = 0;
+    naula_status status = disk_private_file_read(scratch->folder, name, bytes, length, &error);
+    return status == NAULA_REFUSED ? refuse_system("read what was written into", scratch->path, error, refusal) : status;
+}
+
+void cli_scratch_close(cli_scratch *scratch) {
+    if (scratch == NULL) {
         return;
     }
-    char *name = strrchr(folder, '/');
-    disk_removal_refusal reason = DISK_REMOVAL_REFUSED;
-    unsigned long error = 0;
-    *name = '\0';
-    disk_tree_remove(folder, name + 1, &reason, &error);
-    naula_memory_release(folder);
+    disk_private_folder_close(scratch->folder);
+    if (scratch->path != NULL) {
+        disk_removal_refusal reason = DISK_REMOVAL_REFUSED;
+        unsigned long error = 0;
+        disk_tree_remove(scratch->parent, strrchr(scratch->path, '/') + 1, &reason, &error);
+    }
+    naula_memory_release(scratch->path);
+    naula_memory_release(scratch->parent);
+    naula_memory_release(scratch);
 }

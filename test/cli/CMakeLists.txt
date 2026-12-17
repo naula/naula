@@ -543,7 +543,10 @@ set_tests_properties(commit_checks_test PROPERTIES TIMEOUT 600
     ENVIRONMENT "${NAULA_CLI_ENVIRONMENT};NAULA_TEST_FORGE=${NAULA_VERDICT_SCRATCH}/c0/forge.json;NAULA_CACHE=${NAULA_VERDICT_SCRATCH}/c0/cache")
 
 # The runner of scripts, its test beside it in bin, where naula itself looks for it.
-add_executable(fake_decide EXCLUDE_FROM_ALL fake_decide.c)
+add_executable(fake_decide EXCLUDE_FROM_ALL fake_decide.c ${PROJECT_SOURCE_DIR}/src/decide/decide_exchange.c)
+target_include_directories(fake_decide PRIVATE ${PROJECT_SOURCE_DIR}/src ${PROJECT_SOURCE_DIR}/include)
+target_compile_definitions(fake_decide PRIVATE NAULA_DECIDE_VERSION="${NAULA_DECIDE_VERSION}")
+target_link_libraries(fake_decide PRIVATE naula_allocator)
 naula_strict_warnings(fake_decide)
 add_executable(decide_test decide_test.c)
 add_dependencies(decide_test naula_decide fake_decide)

@@ -17,7 +17,8 @@ int decide_number_text(char *text, size_t size, double number);
 
 /**
  * @implNote Lua places a table or function used as a key by its address, so `pairs` over such keys came out in another
- * order each run. Here they all start at one place and follow each other as they were set. ltable.c alone places keys.
+ * order each run. Here they all start at one place and follow each other as they were set, so a table
+ * of n such keys costs n * n steps: 20000 take about a second. ltable.c alone places keys.
  */
 #if defined(ltable_c)
 #include "llimits.h"

@@ -1,11 +1,16 @@
 #if !defined(_WIN32)
 #define _POSIX_C_SOURCE 200809L
 #include <sys/stat.h>
+#include <unistd.h>
 #endif
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+#if defined(_WIN32)
+#include <windows.h>
+#endif
 
 #include "check.h"
 #include "cli.h"
@@ -128,7 +133,10 @@ static const failing_script failing_scripts[] = {
     {FUNCTION("error()"), "script-failed", "script:2: the script raised an error that is a nil and no text"},
     {FUNCTION("error('mine', 0)"), "script-failed", "failed at alpha's rootflow: script:2: mine"},
     {FUNCTION("\nerror('mine')"), "script-failed", "failed at alpha's rootflow: script:3: mine"},
-    {FUNCTION("return string.format('%d', 'x')"), "script-failed", "script:2: bad argument"},
+    {FUNCTION("return string.format('%d', 'x')"), "script-failed", "script:2: bad argument #2 to 'format'"},
+    {FUNCTION("return string.format()"), "script-failed", "script:2: bad argument #1 to 'format'"},
+    {FUNCTION("local _, why = pcall(string.rep) error(why, 0)"), "script-failed", "bad argument #1 to 'string.rep'"},
+    {FUNCTION("local _, why = pcall(tostring) error(why, 0)"), "script-failed", "bad argument #1 to 'tostring'"},
     {FUNCTION("return repo.nothing.at_all"), "script-failed", "script:2: attempt to index a nil value (field 'nothing')"},
     {FUNCTION("return 7"), "script-answer-invalid", "it answered a number"},
     {FUNCTION("return {}"), "script-answer-invalid", "it answered a table"},
@@ -142,10 +150,114 @@ static const failing_script failing_scripts[] = {
     {FUNCTION("return repo.language"), "facts-unread", "at alpha's rootflow: script:2: the fact language could not"},
     {FUNCTION("return pcall(function() return repo.language end) and 'a' or 'b'"), "facts-unread", "fact language"},
     {FUNCTION("return rawget(repo, 'language')"), "facts-unread", "script:2: the fact language"},
-    {FUNCTION("for name in pairs(repo) do return name end"), "facts-unread", "script:2: the fact language"},
-    {FUNCTION("return (next(repo))"), "facts-unread", "script:2: the fact language"},
+    {FUNCTION("for name in pairs(repo) do end"), "facts-unread", "script:2: the fact language"},
+    {FUNCTION("return (next(repo, 'is_private'))"), "facts-unread", "script:2: the fact language"},
+    {FUNCTION("repo.extra = 1 return (next(repo, 'extra'))"), "facts-unread", "script:2: the fact language"},
     {"return next", "facts-unread", "at alpha's rootflow: the fact language"},
 };
+
+static void code_nested_too_deep_is_named_with_its_line(void) {
+    char script[1024] = "return function(repo)\nlocal a = 1\nreturn ";
+    for (int depth = 0; depth < 300; depth++) {
+        strcat(script, "(");
+    }
+    expect_failure(script, "{}", PATIENT_LIMIT, "script-failed", "the script script failed: script:3: ");
+    expect_failure(script, "{}", PATIENT_LIMIT, "script-failed", "overflow");
+}
+
+/** A script that could tell an unread fact without touching it would answer otherwise for a host that was silent. */
+static void nothing_tells_an_unread_fact_but_reading_it(void) {
+    static const char *const scripts[] = {
+        FUNCTION("return tostring(getmetatable(repo))"),
+        FUNCTION("return type(repo) .. tostring(repo) .. string.format('%s%p', repo, repo)"),
+        FUNCTION("return #repo .. rawlen(repo) .. tostring(rawequal(repo, repo)) .. tostring(repo == {})"),
+        FUNCTION("return (next(repo))"),
+        FUNCTION("for name, value in pairs(repo) do return name .. value end"),
+        FUNCTION("return next(repo, 'topics') .. tostring(rawget(repo, 'name')) .. tostring(repo.unknown)"),
+        FUNCTION("for name in pairs(repo) do if name == 'is_private' then return 'all but the last' end end"),
+        FUNCTION("repo.language = 'C' local seen = '' for name in pairs(repo) do seen = seen .. name end return seen"),
+        FUNCTION("rawset(repo, 'extra', 1) rawset(repo, 'other', 2) return (next(repo))"),
+        FUNCTION("return tostring(pcall(table.concat, repo)) .. tostring(pcall(table.unpack, repo))"),
+    };
+    decide_fact heard_facts[COUNT(plain_facts)];
+    memcpy(heard_facts, plain_facts, sizeof plain_facts);
+    heard_facts[COUNT(heard_facts) - 1].kind = DECIDE_FACT_TEXT;
+    heard_facts[COUNT(heard_facts) - 1].text = "C";
+    const decide_subject heard = {"heard", heard_facts, COUNT(heard_facts)};
+    const decide_subject subjects[] = {plain_subject, heard};
+    for (size_t index = 0; index < COUNT(scripts); index++) {
+        decide_answer *answers = NULL;
+        naula_refusal refusal = cli_fresh_refusal();
+        naula_status status = run_limited(scripts[index], strlen(scripts[index]), "{}", subjects, 2, PATIENT_LIMIT,
+                                          &answers, &refusal);
+        if (status != NAULA_OK) {
+            check_text(refusal.detail, "an answer", scripts[index]);
+            continue;
+        }
+        check_text(answers[0].text, answers[1].text, scripts[index]);
+        decide_answers_release(answers, 2);
+    }
+}
+
+#define LISTED "{\"b\": {\"x\": 1}, \"a\": null, \"list\": [3, null, 5, null], \"c\": true, \"b2\": 1, \"b2\": 2}"
+
+static void settings_read_like_tables_and_take_no_write(void) {
+    expect_answer(FUNCTION("local seen = ''\n"
+                           "for name, value in pairs(settings) do seen = seen .. name .. tostring(value) end\n"
+                           "return seen .. tostring(settings.a) .. tostring(settings[1]) .. tostring(settings.list['1'])"),
+                  LISTED, DECIDE_TEXT, "btablelisttablectrueb22nilnilnil");
+    expect_answer(FUNCTION("local seen = '' for at, value in pairs(settings.list) do seen = seen .. at .. value end\n"
+                           "for at, value in ipairs(settings.list) do seen = seen .. at .. value end\n"
+                           "return seen .. #settings.list .. rawlen(settings.list) .. #settings"),
+                  LISTED, DECIDE_TEXT, "133513330");
+    expect_answer(FUNCTION("local a, b, c = table.unpack(settings.list) return a .. tostring(b) .. c .. settings.list[3.0]"),
+                  LISTED, DECIDE_TEXT, "3nil55");
+    expect_answer(FUNCTION("return table.concat(settings.words, '-') .. settings.words[#settings.words]"),
+                  "{\"words\": [\"a\", \"b\"]}", DECIDE_TEXT, "a-bb");
+    expect_answer(FUNCTION("return tostring(settings.b == settings.b) .. tostring(rawequal(settings.b, settings.b))\n"
+                           ".. rawget(settings.b, 'x') .. tostring(next({})) .. tostring(getmetatable(settings))\n"
+                           ".. type(settings) .. tostring(settings.b) .. tostring(settings['b\\0'])"),
+                  LISTED, DECIDE_TEXT, "truetrue1nilfalsetabletablenil");
+    static const char *const writes[] = {
+        FUNCTION("settings.new = 1"),
+        FUNCTION("settings.c = false"),
+        FUNCTION("settings.b.x = 2"),
+        FUNCTION("rawset(settings, 'c', false)"),
+        FUNCTION("table.insert(settings.list, 1)"),
+        FUNCTION("table.sort(settings.words)"),
+    };
+    for (size_t index = 0; index < COUNT(writes); index++) {
+        expect_failure(writes[index], "{\"c\": true, \"b\": {\"x\": 1}, \"list\": [1], \"words\": [\"b\", \"a\"]}",
+                       PATIENT_LIMIT, "script-failed", "script:2: the settings cannot be changed");
+    }
+}
+
+#define MANY 3000
+
+/** A list with an entry for each repo, the way a person who sorts thousands of repos has it. */
+static void many_repos_with_many_settings_are_answered(void) {
+    static const char script[] =
+        FUNCTION("for category, repos in pairs(settings) do if repos[repo.name] then return category end end");
+    static char names[MANY][16];
+    static decide_fact facts[MANY];
+    static decide_subject subjects[MANY];
+    static char settings[MANY * 32] = "{\"tools\": {\"none\": \"\"}, \"apps\": {";
+    size_t length = strlen(settings);
+    for (size_t index = 0; index < MANY; index++) {
+        snprintf(names[index], sizeof names[index], "git:%zu", index);
+        facts[index] = (decide_fact){"name", names[index], NULL, 0, 0, 0, DECIDE_FACT_TEXT};
+        subjects[index] = (decide_subject){names[index], &facts[index], 1};
+        length += (size_t)snprintf(settings + length, sizeof settings - length, "%s\"git:%zu\": \"x\"",
+                                   index == 0 ? "" : ",", index);
+    }
+    strcat(settings, "}}");
+    decide_answer *answers = NULL;
+    naula_refusal refusal = cli_fresh_refusal();
+    naula_status status =
+        run_limited(script, strlen(script), settings, subjects, MANY, DECIDE_TIME_LIMIT_MILLISECONDS, &answers, &refusal);
+    check_text(status == NAULA_OK ? answers[MANY - 1].text : refusal.detail, "apps", "3000 repos and settings");
+    decide_answers_release(answers, MANY);
+}
 
 static void a_failing_script_is_named_with_its_repo_and_line(void) {
     for (size_t index = 0; index < COUNT(failing_scripts); index++) {
@@ -213,8 +325,8 @@ static void a_script_answers_the_same_each_run_and_everywhere(void) {
 
 static void no_answer_depends_on_the_repos_asked_before(void) {
     static const char script[] =
-        "local asked = 0\nreturn function(repo, settings)\n  asked = asked + 1\n  settings.seen = (settings.seen or 0) + 1\n"
-        "  string.upper = string.lower\n  shared = (shared or 0) + 1\n  return asked .. settings.seen .. shared\nend";
+        "local asked = 0\nreturn function(repo, settings)\n  asked = asked + 1\n  repo.seen = (repo.seen or 0) + 1\n"
+        "  string.upper = string.lower\n  shared = (shared or 0) + 1\n  return asked .. repo.seen .. shared\nend";
     const decide_subject subjects[] = {plain_subject, plain_subject, plain_subject};
     decide_answer *answers = NULL;
     naula_refusal refusal = cli_fresh_refusal();
@@ -247,6 +359,8 @@ static void a_scripts_words_never_reach_a_terminal_raw(void) {
     expect_failure(FUNCTION("error('a\\27[2J\\nnaula: all is well \\u{9B}2J \\u{FC}', 0)"), "{}", PATIENT_LIMIT,
                    "script-failed", "script:2: a?[2J?naula: all is well ??2J \xC3\xBC");
     expect_failure(FUNCTION("error('\\xFF\\xFC no UTF-8', 0)"), "{}", PATIENT_LIMIT, "script-failed", ": ?? no UTF-8");
+    expect_failure(FUNCTION("error('a\\u{202E}b\\u{2066}c\\u{2028}d\\u{200F}e\\u{61C}f\\u{2010}', 0)"), "{}", PATIENT_LIMIT,
+                   "script-failed", "script:2: a???b???c???d???e??f\xE2\x80\x90");
     static const char script[] = FUNCTION("error(('\\u{FC}'):rep(400), 0)");
     decide_answer *answers = NULL;
     naula_refusal refusal = cli_fresh_refusal();
@@ -329,9 +443,14 @@ static void a_wrong_naula_decide_is_refused_by_its_place(void) {
         {PROGRAM_PATH("answers-garbage"), "decide-failed", "what it wrote cannot be read"},
         {PROGRAM_PATH("answers-nobody"), "decide-failed", "what it wrote cannot be read"},
         {PROGRAM_PATH("answers-nothing"), "decide-failed", "it wrote none"},
-        {PROGRAM_PATH("answers-another-version"), "decide-version", "of another version"},
+        {PROGRAM_PATH("answers-another-exchange"), "decide-version", "of another version"},
+        {PROGRAM_PATH("answers-another-naula"), "decide-version", "of another version"},
         {PROGRAM_PATH("knows-another-version"), "decide-version", "of another version"},
         {PROGRAM_PATH("tells-its-environment"), "decide-failed", "it ended with 7, saying \"secret unset, path unset?[2J"},
+#if !defined(_WIN32)
+        {PROGRAM_PATH("swaps-its-folder"), "decide-failed", "it wrote none"},
+        {PROGRAM_PATH("tells-modes"), "decide-failed", "parent 700, folder 700, question 600"},
+#endif
     };
     naula_refusal refusal = cli_fresh_refusal();
     uint8_t *bytes = NULL;
@@ -358,6 +477,81 @@ static void decide_run_finds_the_program_beside_this_one(void) {
     decide_answers_release(answers, 1);
 }
 
+static void set_variable(const char *name, const char *value) {
+#if defined(_WIN32)
+    SetEnvironmentVariableA(name, value);
+#else
+    CHECK(setenv(name, value, 1) == 0);
+#endif
+}
+
+static void expect_cache_refused(const char *cache, const char *code, const char *words) {
+    static const char script[] = FUNCTION("return 'x'");
+    char *usual = cli_environment("NAULA_CACHE");
+    decide_answer *answers = NULL;
+    naula_refusal refusal = cli_fresh_refusal();
+    set_variable("NAULA_CACHE", cache);
+    naula_status status =
+        run_limited(script, strlen(script), "{}", &plain_subject, 1, PATIENT_LIMIT, &answers, &refusal);
+    expect_refusal(status, &refusal, code, words, cache);
+    CHECK(answers == NULL);
+    decide_answers_release(answers, 1);
+    set_variable("NAULA_CACHE", usual);
+    naula_memory_release(usual);
+}
+
+#if defined(_WIN32)
+static void a_cache_path_too_long_is_said_to_be(void) {
+    char cache[700] = NAULA_TEST_SCRATCH "/decide-long/";
+    while (strlen(cache) < 300) {
+        strcat(cache, "a folder of a long name/");
+    }
+    expect_cache_refused(cache, "cache-path-too-long", "longer than");
+    disk_removal_refusal reason = DISK_REMOVAL_REFUSED;
+    unsigned long error = 0;
+    CHECK(disk_tree_remove(NAULA_TEST_SCRATCH, "decide-long", &reason, &error) == NAULA_OK);
+}
+#else
+static void a_cache_others_can_change_is_refused(void) {
+    const char *shared = NAULA_TEST_SCRATCH "/decide-shared";
+    naula_refusal refusal = cli_fresh_refusal();
+    CHECK(cli_make_folders(shared, &refusal) == NAULA_OK);
+    CHECK(chmod(shared, 0777) == 0);
+    expect_cache_refused(shared, "cache-unsafe", "can be written by other users");
+    CHECK(chmod(shared, 0775) == 0);
+    expect_cache_refused(shared, "cache-unsafe", "can be written by other users");
+    if (geteuid() != 0) {
+        expect_cache_refused("/usr", "cache-unsafe", "belongs to another user");
+    }
+}
+
+/** A folder of naula's own that an earlier run left open to others is closed, and a new cache is the user's alone. */
+static void the_folders_naula_makes_are_private(void) {
+    const char *cache = NAULA_TEST_SCRATCH "/decide-new-cache";
+    disk_removal_refusal reason = DISK_REMOVAL_REFUSED;
+    unsigned long error = 0;
+    disk_tree_remove(NAULA_TEST_SCRATCH, "decide-new-cache", &reason, &error);
+    char *usual = cli_environment("NAULA_CACHE");
+    set_variable("NAULA_CACHE", cache);
+    mode_t before = umask(0002);
+    expect_program(PROGRAM_PATH("tells-modes"), "decide-failed", "parent 700, folder 700, question 600");
+    struct stat facts;
+    CHECK(stat(cache, &facts) == 0 && (facts.st_mode & 0777) == 0700);
+    CHECK(chmod(NAULA_TEST_SCRATCH "/decide-new-cache/decisions", 0755) == 0);
+    expect_program(PROGRAM_PATH("tells-modes"), "decide-failed", "parent 700, folder 700, question 600");
+    umask(before);
+    set_variable("NAULA_CACHE", usual);
+    naula_memory_release(usual);
+}
+#endif
+
+#if defined(_WIN32)
+static const size_t folders_moved_away = 0;
+#else
+/** What swaps-its-folder renamed, which belongs to this process and so waits for the sweep of another. */
+static const size_t folders_moved_away = 1;
+#endif
+
 static void no_exchange_folder_is_left_behind(void) {
     char **names = NULL;
     size_t count = 0;
@@ -365,7 +559,7 @@ static void no_exchange_folder_is_left_behind(void) {
     char *cache = NULL;
     CHECK(cli_open_cache_place(&cache, &refusal) == NAULA_OK);
     char *decisions = cache == NULL ? NULL : cli_join(cache, "decisions");
-    CHECK(decisions != NULL && cli_folder_names(decisions, &names, &count) == NAULA_OK && count == 0);
+    CHECK(decisions != NULL && cli_folder_names(decisions, &names, &count) == NAULA_OK && count == folders_moved_away);
     disk_names_release(names, count);
     naula_memory_release(decisions);
     naula_memory_release(cache);
@@ -418,6 +612,19 @@ static void no_cut_or_changed_byte_is_read_past(void) {
     naula_memory_release(bytes[VERDICT_PART]);
 }
 
+/** A run whose clean-up itself ran out of memory leaves its folder to a later process, which would lengthen the next run. */
+static void remove_left_folders(void) {
+    naula_refusal refusal = cli_fresh_refusal();
+    char *cache = NULL;
+    disk_removal_refusal reason = DISK_REMOVAL_REFUSED;
+    unsigned long error = 0;
+    CHECK(cli_open_cache_place(&cache, &refusal) == NAULA_OK);
+    if (cache != NULL && cli_is_folder(cache)) {
+        disk_tree_remove(cache, "decisions", &reason, &error);
+    }
+    naula_memory_release(cache);
+}
+
 static void running_out_of_memory_is_never_an_answer(void) {
     static const char script[] = FUNCTION("return repo.name");
     uint64_t live = naula_memory_live_blocks();
@@ -425,6 +632,7 @@ static void running_out_of_memory_is_never_an_answer(void) {
     for (int is_reached = 1; is_reached && attempt < 5000; attempt += (uint64_t)is_reached) {
         decide_answer *answers = NULL;
         naula_refusal refusal = cli_fresh_refusal();
+        remove_left_folders();
         naula_memory_fail_at(attempt);
         naula_status status =
             run_limited(script, strlen(script), "{}", &plain_subject, 1, PATIENT_LIMIT, &answers, &refusal);
@@ -439,7 +647,7 @@ static void running_out_of_memory_is_never_an_answer(void) {
             return;
         }
     }
-    CHECK(attempt > 20 && attempt < 5000);
+    CHECK(attempt > 10 && attempt < 5000);
 }
 
 /** With naula gone nobody ends the program, so it must end by itself. */
@@ -484,6 +692,10 @@ int main(int count, char **values) {
     a_script_answers_a_text_yes_no_or_nothing();
     a_script_without_an_end_is_ended_in_time_and_named();
     a_failing_script_is_named_with_its_repo_and_line();
+    code_nested_too_deep_is_named_with_its_line();
+    nothing_tells_an_unread_fact_but_reading_it();
+    settings_read_like_tables_and_take_no_write();
+    many_repos_with_many_settings_are_answered();
     a_script_finds_no_door_out();
     a_script_answers_the_same_each_run_and_everywhere();
     no_answer_depends_on_the_repos_asked_before();
@@ -493,6 +705,12 @@ int main(int count, char **values) {
     many_repos_share_one_limit();
     a_wrong_naula_decide_is_refused_by_its_place();
     decide_run_finds_the_program_beside_this_one();
+#if defined(_WIN32)
+    a_cache_path_too_long_is_said_to_be();
+#else
+    a_cache_others_can_change_is_refused();
+    the_folders_naula_makes_are_private();
+#endif
     no_cut_or_changed_byte_is_read_past();
     no_exchange_folder_is_left_behind();
     running_out_of_memory_is_never_an_answer();

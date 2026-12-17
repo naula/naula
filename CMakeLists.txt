@@ -41,11 +41,11 @@ set_target_properties(naula_cjson PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISI
 
 if(WIN32)
     set(naula_cache_platform_source src/cache_file_windows.c src/wide_path_windows.c)
-    set(naula_disk_platform_sources src/disk_windows.c src/link_windows.c)
+    set(naula_disk_platform_sources src/disk_windows.c src/disk_private_windows.c src/link_windows.c)
     set(naula_platform_libraries)
 else()
     set(naula_cache_platform_source src/cache_file_posix.c)
-    set(naula_disk_platform_sources src/disk_posix.c src/link_posix.c)
+    set(naula_disk_platform_sources src/disk_posix.c src/disk_private_posix.c src/link_posix.c)
     set(naula_platform_libraries m)
 endif()
 set(naula_sources src/status.c src/id.c src/home.c src/provider_registry.c src/provider_rehearsal.c src/provider_memo.c src/forge_common.c src/forge_write.c src/forge_create.c src/checks.c src/provider_github.c src/provider_github_write.c src/provider_github_account.c src/provider_github_checks.c src/provider_gitea.c src/provider_gitea_write.c src/provider_gitea_account.c src/provider_gitea_checks.c src/provider_web.c src/json.c src/json_grammar.c src/metadata.c src/repo_file.c src/repo_file_common.c src/repo_file_org.c src/repo_file_write.c src/repo_file_format_one.c src/repo_file_rules.c src/repo_file_naming.c src/org/org_chain.c src/org/placement.c src/windows_name.c src/session.c src/history_provider.c src/custody_homes.c src/custody.c src/custody_walk.c src/custody_contest.c src/resolve.c src/cache.c ${naula_cache_platform_source} src/layout_path.c src/layout_tree.c src/layout_place.c src/layout_plan.c src/layout_apply.c src/journal.c src/link_record.c src/memory_bank.c src/root_file.c src/root_lock.c ${naula_disk_platform_sources})
@@ -89,10 +89,24 @@ list(TRANSFORM NAULA_HELPER_SOURCES PREPEND ${CMAKE_CURRENT_SOURCE_DIR}/)
 
 find_package(Threads REQUIRED)
 
+# What a script may do and how it answers comes from these files alone, so their sha256 tells one naula-decide from
+# another: both programs of a build hold it, and refuse each other where it differs.
+file(GLOB naula_decide_files CONFIGURE_DEPENDS src/decide/*.c src/decide/*.h vendor/lua/*.c vendor/lua/*.h vendor/cjson/*.c
+    vendor/cjson/*.h src/json.c src/json_grammar.c)
+list(SORT naula_decide_files)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${naula_decide_files})
+set(naula_decide_sums "")
+foreach(source IN LISTS naula_decide_files)
+    file(SHA256 ${source} sum)
+    string(APPEND naula_decide_sums ${sum})
+endforeach()
+string(SHA256 NAULA_DECIDE_VERSION "${naula_decide_sums}")
+
 # The commands, shared by the naula program and git-remote-naula; each program links exactly one allocator itself.
 function(naula_command_library name)
     target_include_directories(${name} PUBLIC ${PROJECT_SOURCE_DIR}/src ${PROJECT_SOURCE_DIR}/src/cli)
     target_link_libraries(${name} PUBLIC naula_git naula Threads::Threads)
+    target_compile_definitions(${name} PUBLIC NAULA_DECIDE_VERSION="${NAULA_DECIDE_VERSION}")
     set_target_properties(${name} PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
     naula_strict_warnings(${name})
 endfunction()
@@ -125,9 +139,11 @@ if(NAULA_COMMAND_LINE)
     endif()
     # Only the sources it runs, never the library: what decides about repos can neither write a file of naula's nor speak
     # to a host.
-    add_executable(naula_decide src/decide/decide_main.c src/decide/decide_sandbox.c src/decide/decide_exchange.c
+    add_executable(naula_decide src/decide/decide_main.c src/decide/decide_sandbox.c src/decide/decide_settings.c
+        src/decide/decide_exchange.c
         src/json.c src/json_grammar.c)
     target_include_directories(naula_decide PRIVATE include src)
+    target_compile_definitions(naula_decide PRIVATE NAULA_DECIDE_VERSION="${NAULA_DECIDE_VERSION}")
     target_link_libraries(naula_decide PRIVATE naula_lua naula_cjson naula_allocator)
     set_target_properties(naula_decide PROPERTIES OUTPUT_NAME naula-decide RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
     naula_strict_warnings(naula_decide)

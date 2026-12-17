@@ -837,7 +837,7 @@ naula_status disk_real_path(const char *path, char **real, unsigned long *error)
     return real_path_of(path, 0, real, error);
 }
 
-static naula_status read_handle(HANDLE file, uint8_t **bytes, size_t *length, unsigned long *error) {
+naula_status disk_handle_read(HANDLE file, uint8_t **bytes, size_t *length, unsigned long *error) {
     BY_HANDLE_FILE_INFORMATION information;
     if (!GetFileInformationByHandle(file, &information)) {
         return refused(error);
@@ -889,12 +889,12 @@ naula_status disk_file_read(const char *path, uint8_t **bytes, size_t *length, u
         *error = code;
         return code == ERROR_FILE_NOT_FOUND || code == ERROR_PATH_NOT_FOUND ? NAULA_NOT_FOUND : NAULA_REFUSED;
     }
-    status = read_handle(file, bytes, length, error);
+    status = disk_handle_read(file, bytes, length, error);
     CloseHandle(file);
     return status;
 }
 
-static int write_all(HANDLE file, const uint8_t *bytes, size_t length) {
+int disk_handle_write(HANDLE file, const uint8_t *bytes, size_t length) {
     size_t total = 0;
     while (total < length) {
         DWORD chunk = (DWORD)(length - total > WRITE_CHUNK ? WRITE_CHUNK : length - total);
@@ -945,7 +945,7 @@ static naula_status write_and_rename(const disk_walk *walk, const wchar_t *tempo
     if (status != NAULA_OK) {
         return status;
     }
-    status = write_all(file, bytes, length) && FlushFileBuffers(file) ? NAULA_OK : refused(error);
+    status = disk_handle_write(file, bytes, length) && FlushFileBuffers(file) ? NAULA_OK : refused(error);
     if (status == NAULA_OK) {
         status = disk_rename_by_handle(&walk->opener, file, walk->parent, walk->name, walk->name_bytes, 1, error);
     }
@@ -1064,7 +1064,7 @@ naula_status disk_appender_open(const char *root, const char *below, int create,
 
 naula_status disk_append(disk_appender *appender, const char *bytes, size_t length, unsigned long *error) {
     *error = 0;
-    if (!write_all(appender->file, (const uint8_t *)bytes, length) || !FlushFileBuffers(appender->file)) {
+    if (!disk_handle_write(appender->file, (const uint8_t *)bytes, length) || !FlushFileBuffers(appender->file)) {
         return refused(error);
     }
     return NAULA_OK;
@@ -1124,7 +1124,7 @@ static naula_status create_owned(const disk_walk *walk, const uint8_t *bytes, si
         *exists = *error == ERROR_FILE_EXISTS || *error == ERROR_ALREADY_EXISTS;
         return status;
     }
-    status = write_all(file, bytes, length) && FlushFileBuffers(file) ? NAULA_OK : refused(error);
+    status = disk_handle_write(file, bytes, length) && FlushFileBuffers(file) ? NAULA_OK : refused(error);
     if (status != NAULA_OK) {
         unsigned long ignored = 0;
         disk_delete_by_handle(file, FILE_ATTRIBUTE_NORMAL, &ignored);

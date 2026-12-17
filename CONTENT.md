@@ -405,13 +405,19 @@ A C library and command line that lays out, identifies and renames git repos fro
 - **The runner of scripts** (`naula-decide`, `src/decide`; `decide_run` in `src/cli/decide_run.h`): runs one Lua 5.4
   script over facts about repos, in a process of its own that naula ends after ten seconds and that ends itself after
   twenty. No command asks it yet. The program lies beside `naula` and `git-remote-naula`, is found there through every
-  link (`cli_program_folder`), gets no environment variable, and shares with naula only a folder of its own under
-  `<cache>/decisions`, with the question in one file and the answers in the other. It links Lua, vendored unchanged and
+  link (`cli_program_folder`), gets no environment variable and no descriptor, and shares with naula only a folder of its
+  own under `<cache>/decisions`, with the question in one file and the answers in the other. That folder is the user's
+  alone (0700, its files 0600), and naula reads through its handle; a cache folder another user owns or can write into is
+  refused as `cache-unsafe`, for a dry run too. Both programs hold the sha256 of the runner's sources and refuse one that
+  differs (`decide-version`). It links Lua, vendored unchanged and
   without its `io`, `os`, `package`, `debug` and `coroutine` files, and nothing of naula's library but its JSON reader.
   Each repo is asked about in a fresh Lua state of at most 64 MB. A script answers a text of at most 4 KiB, true, false
   or nothing, the same on each run: the hash seed and the pivot of `table.sort` are fixed, no address is ever shown, and
   keys that are tables or functions keep one order (`decide_lua_config.h`). Reading a fact that could not be had ends
-  it as `facts-unread`, even where it catches the error. Any failure refuses the whole question, naming the script, and
+  it as `facts-unread`, even where it catches the error, and nothing else tells a script that a fact is unread. The
+  settings are read once and cannot be changed by a script. The ten seconds are for all repos together: 3000 repos with
+  3000 listed names take under a second, and a table with thousands of tables or functions as keys is slow. An answer is
+  raw, and whoever uses it judges it first. Any failure refuses the whole question, naming the script, and
   the repo and line where it knows them.
 - **The remote helper** (`git-remote-naula`, `src/helper`): git runs it for a remote written `naula::git:<hex>`, the
   form `clone` and `sync` give every checkout, keeping beside it the `at` the repo was resolved with as the remote's

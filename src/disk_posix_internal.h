@@ -20,6 +20,12 @@ naula_status disk_walk_to_parent(const char *root, const char *below, disk_walk_
                                  unsigned long *error);
 void disk_walk_release(disk_walk *walk);
 
+/** disk_file_read of what openat answered, closing it; a negative one is read as the error it left in errno. */
+naula_status disk_descriptor_read(int descriptor, uint8_t **bytes, size_t *length, unsigned long *error);
+
+/** 1 once every byte is written, 0 with errno set. */
+int disk_descriptor_write(int descriptor, const uint8_t *bytes, size_t length);
+
 #ifdef NAULA_TEST_HOOKS
 void disk_test_reach(disk_test_point point, const char *name);
 #else

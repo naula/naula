@@ -91,6 +91,29 @@ static naula_status refuse_unsafe(const char *path, const char *why, naula_refus
     return NAULA_REFUSED;
 }
 
+#if !defined(_WIN32)
+/** Makes `path` for this user alone where it is missing, and the folders above it as any other. */
+static naula_status make_own_folder(const char *path, naula_refusal *refusal) {
+    char *parent = naula_memory_duplicate_text(path);
+    if (parent == NULL) {
+        return NAULA_OUT_OF_MEMORY;
+    }
+    char *slash = strrchr(parent, '/');
+    naula_status status = NAULA_OK;
+    if (slash != NULL && slash != parent) {
+        *slash = 0;
+        status = cli_make_folders(parent, refusal);
+    }
+    naula_memory_release(parent);
+    if (status == NAULA_OK && mkdir(path, 0700) != 0 && errno != EEXIST) {
+        naula_refuse(refusal, "folder-not-made", "check the folder can be written", "cannot make %s: %s", path,
+                     strerror(errno));
+        status = NAULA_REFUSED;
+    }
+    return status;
+}
+#endif
+
 /**
  * The secrets place as runtime's places makes it: on POSIX a folder of mode 0700, one already there refused while
  * anyone but its owner may read it; on Windows the ACL its parent passes on, which under %LOCALAPPDATA% admits only
@@ -102,22 +125,9 @@ static naula_status make_private_folder(const char *path, naula_refusal *refusal
 #else
     struct stat facts;
     if (lstat(path, &facts) != 0) {
-        char *parent = naula_memory_duplicate_text(path);
-        char *slash = parent == NULL ? NULL : strrchr(parent, '/');
-        if (parent == NULL) {
-            return NAULA_OUT_OF_MEMORY;
-        }
-        naula_status status = NAULA_OK;
-        if (slash != NULL && slash != parent) {
-            *slash = 0;
-            status = cli_make_folders(parent, refusal);
-        }
-        naula_memory_release(parent);
+        naula_status status = make_own_folder(path, refusal);
         if (status != NAULA_OK) {
             return status;
-        }
-        if (mkdir(path, 0700) != 0 && errno != EEXIST) {
-            return refuse_unsafe(path, "cannot be made", refusal);
         }
         if (lstat(path, &facts) != 0) {
             return refuse_unsafe(path, "cannot be read", refusal);
@@ -140,7 +150,11 @@ naula_status cli_open_cache_place(char **cache, naula_refusal *refusal) {
                      "no cache folder could be found for this user");
         return NAULA_REFUSED;
     }
+#if defined(_WIN32)
     naula_status status = cli_make_folders(*cache, refusal);
+#else
+    naula_status status = make_own_folder(*cache, refusal);
+#endif
     if (status != NAULA_OK) {
         naula_memory_release(*cache);
         *cache = NULL;
@@ -295,11 +309,11 @@ static naula_status copy_files(const char *from, const char *to, naula_refusal *
  */
 static naula_status open_rehearsal_cache(cli_context *context, naula_refusal *refusal) {
     naula_status status =
-        cli_scratch_open(context->cache_directory, "rehearsals", &context->rehearsal_directory, refusal);
+        cli_scratch_open(context->cache_directory, "rehearsals", &context->rehearsal, refusal);
     for (size_t index = 0; status == NAULA_OK && index < sizeof rehearsed_folders / sizeof rehearsed_folders[0];
          index++) {
         char *from = cli_join(context->cache_directory, rehearsed_folders[index]);
-        char *to = cli_join(context->rehearsal_directory, rehearsed_folders[index]);
+        char *to = cli_join(cli_scratch_path(context->rehearsal), rehearsed_folders[index]);
         status = from == NULL || to == NULL ? NAULA_OUT_OF_MEMORY : cli_make_folders(to, refusal);
         if (status == NAULA_OK) {
             status = copy_files(from, to, refusal);
@@ -312,7 +326,7 @@ static naula_status open_rehearsal_cache(cli_context *context, naula_refusal *re
 
 /** The cache a run's identities and hints live in: a dry run's own copy, else the cache itself. */
 const char *cli_identity_cache(const cli_context *context) {
-    return context->rehearsal_directory != NULL ? context->rehearsal_directory : context->cache_directory;
+    return context->rehearsal != NULL ? cli_scratch_path(context->rehearsal) : context->cache_directory;
 }
 
 naula_status cli_context_open(const cli_arguments *arguments, cli_context *context, naula_refusal *refusal) {
@@ -365,7 +379,7 @@ void cli_context_close(cli_context *context) {
     cli_credentials_close(context->credentials);
     naula_providers_close(context->providers);
     cli_account_answers_release(context);
-    cli_scratch_close(context->rehearsal_directory);
+    cli_scratch_close(context->rehearsal);
     naula_memory_release(context->cache_directory);
     for (size_t index = 0; index < context->question_count; index++) {
         naula_memory_release(context->questions[index]);
