@@ -516,3 +516,10 @@ target_link_libraries(chain_order_test PRIVATE naula_cli_testing naula_allocator
 naula_strict_warnings(chain_order_test)
 add_test(NAME chain_order_test COMMAND chain_order_test)
 set_tests_properties(chain_order_test PROPERTIES TIMEOUT 60)
+
+add_executable(repo_file_edit_test repo_file_edit_test.c)
+target_include_directories(repo_file_edit_test PRIVATE ${PROJECT_SOURCE_DIR}/test)
+target_link_libraries(repo_file_edit_test PRIVATE naula_cli_testing naula_allocator_counting)
+naula_strict_warnings(repo_file_edit_test)
+add_test(NAME repo_file_edit_test COMMAND repo_file_edit_test)
+set_tests_properties(repo_file_edit_test PROPERTIES TIMEOUT 60)
