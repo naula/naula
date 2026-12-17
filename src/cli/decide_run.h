@@ -15,7 +15,12 @@
  * decide_answers_release, and stays NULL without subjects, for which nothing is started. `settings_json` is a JSON
  * object, NULL for none. Whatever goes wrong is refused whole, naming the script, and the repo and line where one was
  * asked about: `script-failed`, `script-answer-invalid`, `script-out-of-time`, `script-out-of-memory`, `facts-unread`,
- * and for naula-decide itself `decide-missing`, `decide-version` and `decide-failed`.
+ * `cache-unsafe` where another user could reach what is asked, and for naula-decide itself
+ * `decide-missing`, `decide-version` and `decide-failed`.
+ *
+ * The answers are raw: a text is whatever the script chose but a NUL, so it may hold `..`, a newline, a drive's letter or
+ * bytes that are no UTF-8. Whoever uses one judges it first, before it is a path or a printed line; the layout does so for
+ * a category.
  */
 naula_status decide_run(const char *script_name, const uint8_t *script, size_t length, const char *settings_json,
                         const decide_subject *subjects, size_t count, decide_answer **answers, naula_refusal *refusal);

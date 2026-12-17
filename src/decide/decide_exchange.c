@@ -55,6 +55,11 @@ static void put_string(byte_writer *writer, const char *text) {
     put_text(writer, text, strlen(text));
 }
 
+static void put_version(byte_writer *writer) {
+    put_number(writer, DECIDE_EXCHANGE_VERSION);
+    put_string(writer, NAULA_DECIDE_VERSION);
+}
+
 static naula_status finish(byte_writer *writer, uint8_t **bytes, size_t *length) {
     if (writer->is_out_of_memory) {
         naula_memory_release(writer->bytes);
@@ -84,7 +89,7 @@ static void put_fact(byte_writer *writer, const decide_fact *fact) {
 
 naula_status decide_question_write(const decide_question *question, uint8_t **bytes, size_t *length) {
     byte_writer writer = {NULL, 0, 0, 0};
-    put_number(&writer, DECIDE_EXCHANGE_VERSION);
+    put_version(&writer);
     put_string(&writer, question->script_name);
     put_text(&writer, question->script, question->script_length);
     put_string(&writer, question->settings);
@@ -102,7 +107,7 @@ naula_status decide_question_write(const decide_question *question, uint8_t **by
 
 naula_status decide_verdict_write(const decide_verdict *verdict, uint8_t **bytes, size_t *length) {
     byte_writer writer = {NULL, 0, 0, 0};
-    put_number(&writer, DECIDE_EXCHANGE_VERSION);
+    put_version(&writer);
     put_number(&writer, (uint64_t)verdict->failure);
     put_number(&writer, verdict->subject == DECIDE_NO_SUBJECT ? UINT64_MAX : verdict->subject);
     put_string(&writer, verdict->message == NULL ? "" : verdict->message);
@@ -193,7 +198,8 @@ static size_t take_items(byte_reader *reader, size_t item_size, void **items) {
 }
 
 static void take_version(byte_reader *reader) {
-    if (take_number(reader) != DECIDE_EXCHANGE_VERSION) {
+    if (take_number(reader) != DECIDE_EXCHANGE_VERSION ||
+        (reader->status == NAULA_OK && strcmp(take_string(reader), NAULA_DECIDE_VERSION) != 0)) {
         fail(reader, NAULA_REFUSED);
     }
 }

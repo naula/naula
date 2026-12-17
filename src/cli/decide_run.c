@@ -3,7 +3,6 @@
 #include <string.h>
 
 #include "cli.h"
-#include "disk.h"
 #include "naula/json.h"
 #include "naula/memory.h"
 #include "naula/run.h"
@@ -32,8 +31,21 @@ static const failure_words words_of_failure[] = {
     [DECIDE_ANSWER_INVALID] = {"script-answer-invalid", SCRIPT_FIX},
 };
 
-static int is_control(const unsigned char *at) {
-    return at[0] < 0x20 || at[0] == 0x7F || (at[0] == 0xC2 && at[1] >= 0x80 && at[1] < 0xA0);
+/**
+ * How many bytes of the character at `at` a terminal would obey instead of showing: a control character, a line or
+ * paragraph separator, or one that turns the direction of the text around it. 0 for any other.
+ */
+static size_t obeyed_length(const unsigned char *at) {
+    if (at[0] < 0x20 || at[0] == 0x7F) {
+        return 1;
+    }
+    if ((at[0] == 0xC2 && at[1] >= 0x80 && at[1] < 0xA0) || (at[0] == 0xD8 && at[1] == 0x9C)) {
+        return 2;
+    }
+    int is_mark = at[0] == 0xE2 && at[1] == 0x80 && (at[2] == 0x8E || at[2] == 0x8F);
+    int is_separator_or_override = at[0] == 0xE2 && at[1] == 0x80 && at[2] >= 0xA8 && at[2] <= 0xAE;
+    int is_isolate = at[0] == 0xE2 && at[1] == 0x81 && at[2] >= 0xA6 && at[2] <= 0xA9;
+    return is_mark || is_separator_or_override || is_isolate ? 3 : 0;
 }
 
 static int continues_character(char byte) {
@@ -52,13 +64,14 @@ static void settle_words(char *words) {
         words[end] = '\0';
     }
     int is_text = naula_json_is_valid_utf8((const uint8_t *)words, strlen(words));
+    for (char *cursor = words; !is_text && *cursor != '\0'; cursor++) {
+        *cursor = ((unsigned char)*cursor & 0x80u) != 0 ? '?' : *cursor;
+    }
     for (char *cursor = words; *cursor != '\0'; cursor++) {
-        unsigned char byte = (unsigned char)*cursor;
-        if (is_control((const unsigned char *)cursor) || (!is_text && byte >= 0x80)) {
-            *cursor = '?';
-            if (byte == 0xC2 && is_text) {
-                cursor[1] = '?';
-            }
+        size_t obeyed = obeyed_length((const unsigned char *)cursor);
+        if (obeyed > 0) {
+            memset(cursor, '?', obeyed);
+            cursor += obeyed - 1;
         }
     }
 }
@@ -100,32 +113,22 @@ static naula_status refuse_exit(const char *program, const decide_question *ques
     return status;
 }
 
-static naula_status write_question(const char *folder, const decide_question *question, naula_refusal *refusal) {
+static naula_status write_question(const cli_scratch *scratch, const decide_question *question, naula_refusal *refusal) {
     uint8_t *bytes = NULL;
     size_t length = 0;
-    unsigned long error = 0;
     naula_status status = decide_question_write(question, &bytes, &length);
     if (status == NAULA_OK) {
-        status = disk_file_replace(folder, DECIDE_QUESTION_FILE, bytes, length, DISK_FOR_NAULA_FILE, &error);
+        status = cli_scratch_write(scratch, DECIDE_QUESTION_FILE, bytes, length, refusal);
         naula_memory_release(bytes);
-    }
-    if (status != NAULA_OK && status != NAULA_OUT_OF_MEMORY) {
-        char text[256];
-        disk_error_text(error, text, sizeof text);
-        naula_refuse(refusal, "cache-unwritable", "check the cache folder can be written", "cannot write into %s: %s",
-                     folder, text);
-        status = NAULA_REFUSED;
     }
     return status;
 }
 
-static naula_status read_verdict(const char *program, const char *folder, const decide_question *question,
+static naula_status read_verdict(const char *program, const cli_scratch *scratch, const decide_question *question,
                                  decide_verdict *verdict, naula_refusal *refusal) {
-    char *path = cli_join(folder, DECIDE_ANSWERS_FILE);
     uint8_t *bytes = NULL;
     size_t length = 0;
-    naula_status status = path == NULL ? NAULA_OUT_OF_MEMORY : cli_read_file(path, &bytes, &length, refusal);
-    naula_memory_release(path);
+    naula_status status = cli_scratch_read(scratch, DECIDE_ANSWERS_FILE, &bytes, &length, refusal);
     if (status == NAULA_NOT_FOUND) {
         return refuse_broken(program, question, "it wrote none", refusal);
     }
@@ -152,6 +155,12 @@ static naula_status refuse_start(const char *program, uint64_t time_limit_millis
                      program);
         return NAULA_REFUSED;
     }
+    if (strcmp(refusal->code, "run-directory-too-long") == 0) {
+        char detail[sizeof refusal->detail];
+        memcpy(detail, refusal->detail, sizeof detail);
+        naula_refuse(refusal, "cache-path-too-long", "name a folder with a shorter path with NAULA_CACHE", "%s", detail);
+        return NAULA_REFUSED;
+    }
     if (status == NAULA_TIMED_OUT) {
         naula_refuse(refusal, "script-out-of-time", SCRIPT_FIX,
                      "the script %s, asked about %zu %s, did not end within %llu ms and was stopped",
@@ -163,33 +172,35 @@ static naula_status refuse_start(const char *program, uint64_t time_limit_millis
 }
 
 /**
- * Starts naula-decide in `folder`, which holds the question, and waits for it.
+ * Starts naula-decide in the scratch folder, which holds the question, and waits for it.
  *
- * @implNote The lone `*` takes every variable out of its environment, a credential included.
+ * @implNote The lone `*` takes every variable out of its environment, a credential included; what Windows keeps is the
+ * folder of each drive.
  */
-static naula_status run_program(const char *program, uint64_t time_limit_milliseconds, const char *folder,
+static naula_status run_program(const char *program, uint64_t time_limit_milliseconds, const cli_scratch *scratch,
                                 const decide_question *question, decide_verdict *verdict, naula_refusal *refusal) {
     const char *arguments[] = {program, NULL};
     const char *environment[] = {"*", NULL};
     naula_run_limits limits = {sizeof limits, time_limit_milliseconds, NULL, NULL};
     naula_run_result result;
-    naula_status status = naula_run_limited(arguments, folder, environment, NULL, 0, &limits, &result, refusal);
+    naula_status status = naula_run_limited(arguments, cli_scratch_path(scratch), environment, NULL, 0, &limits,
+                                            &result, refusal);
     if (status != NAULA_OK) {
         return refuse_start(program, time_limit_milliseconds, question, status, refusal);
     }
-    status = result.exit_code == DECIDE_EXIT_ANSWERED ? read_verdict(program, folder, question, verdict, refusal)
+    status = result.exit_code == DECIDE_EXIT_ANSWERED ? read_verdict(program, scratch, question, verdict, refusal)
                                                       : refuse_exit(program, question, &result, refusal);
     naula_run_result_release(&result);
     return status;
 }
 
-static naula_status ask_in_folder(const char *program, uint64_t time_limit_milliseconds, const char *folder,
+static naula_status ask_in_folder(const char *program, uint64_t time_limit_milliseconds, const cli_scratch *scratch,
                                   const decide_question *question, decide_answer **answers, naula_refusal *refusal) {
     decide_verdict verdict;
     memset(&verdict, 0, sizeof verdict);
-    naula_status status = write_question(folder, question, refusal);
+    naula_status status = write_question(scratch, question, refusal);
     if (status == NAULA_OK) {
-        status = run_program(program, time_limit_milliseconds, folder, question, &verdict, refusal);
+        status = run_program(program, time_limit_milliseconds, scratch, question, &verdict, refusal);
     }
     if (status != NAULA_OK) {
         return status;
@@ -211,15 +222,15 @@ naula_status decide_run_with(const char *program, uint64_t time_limit_millisecon
         return NAULA_OK;
     }
     char *cache = NULL;
-    char *folder = NULL;
+    cli_scratch *scratch = NULL;
     naula_status status = cli_open_cache_place(&cache, refusal);
     if (status == NAULA_OK) {
-        status = cli_scratch_open(cache, "decisions", &folder, refusal);
+        status = cli_scratch_open(cache, "decisions", &scratch, refusal);
     }
     if (status == NAULA_OK) {
-        status = ask_in_folder(program, time_limit_milliseconds, folder, question, answers, refusal);
+        status = ask_in_folder(program, time_limit_milliseconds, scratch, question, answers, refusal);
     }
-    cli_scratch_close(folder);
+    cli_scratch_close(scratch);
     naula_memory_release(cache);
     return status;
 }
