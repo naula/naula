@@ -502,7 +502,7 @@ static void a_silent_home_is_left_out_and_stops_no_plan(void) {
     make_diamond();
     served(402)->timed_out = 1;
     const cJSON *whole = json_plan("base", 1, "a home that is silent");
-    expect_count(whole, "left_out", 1);
+    expect_count(whole, "left_out", 2);
     expect_step(whole, "org/right", 1);
     CHECK(cJSON_IsFalse(member(whole, "complete")));
     expect_exit(plan("base", NULL, NULL), 1, "the same as text");
@@ -522,8 +522,9 @@ static void a_rewritten_history_names_what_accepts_it(void) {
     tip_of("right", tip);
     snprintf(option, sizeof option, "--accept-rewrite %s", tip);
     const cJSON *whole = json_plan("base", 1, "a rewritten history");
-    expect_count(whole, "left_out", 1);
-    CHECK(strstr(text_at(cJSON_GetArrayItem(member(whole, "left_out"), 0), "reason"), option) != NULL);
+    expect_count(whole, "left_out", 2);
+    expect_entry(whole, "left_out", "org/right", "reason", option);
+    expect_entry(whole, "left_out", "org/top", "reason", "waits for org/right, which is left out");
     expect_step(whole, "org/left", 1);
     expect_exit(plan("base", "--accept-rewrite", tip), 0, "the rewrite accepted");
     expect_output("org/right", 1, "the repo is back");
@@ -614,6 +615,7 @@ static void a_start_gives_its_newest_commit_that_passed(void) {
     served(401)->checks_forbidden = 1;
     whole = json_plan("base", 1, "checks no one may read");
     expect_step(whole, "org/old", 0);
+    expect_entry(whole, "left_out", "org/old", "reason", "passed CI could not be read");
     CHECK(cJSON_IsFalse(member(whole, "complete")));
 }
 
@@ -723,7 +725,7 @@ static void what_check_would_refuse_is_listed(void) {
     expect_count(whole, "would_fail", 1);
     expect_entry(whole, "would_fail", "org/left", "code", "standard-behind");
     expect_entry(whole, "would_fail", "org/left", "fix", "pinned");
-    expect_step(whole, "org/left", 1);
+    expect_step(whole, "org/left", 0);
 }
 
 /** Only a checkout with a repo.json and a remote counts, and one in the archive is folded away. */
@@ -761,6 +763,498 @@ static void files_are_read_from_the_home(void) {
     expect_step(json_plan("base", 0, "a dependency only the home's file states"), "org/left", 1);
 }
 
+static void in_root(const char *name, char *path) {
+    char below[300];
+    snprintf(below, sizeof below, "root/org/%s", name);
+    path_in(path, below);
+}
+
+/** `last` on `middle` on `base`, which is one commit ahead. */
+static void make_line(void) {
+    char pinned[512];
+    char list[1100];
+    start_case();
+    publish(401, "base", NULL);
+    pin(pinned, sizeof pinned, "base", 401, NULL);
+    depend(list, sizeof list, pinned, NULL);
+    publish(402, "middle", list);
+    pin(pinned, sizeof pinned, "middle", 402, NULL);
+    depend(list, sizeof list, pinned, NULL);
+    publish(403, "last", list);
+    advance("base");
+}
+
+static void expect_complete(const cJSON *whole, int wanted) {
+    if (cJSON_IsTrue(member(whole, "complete")) != wanted) {
+        fprintf(stderr, "the plan is %scomplete:\n%s\n", wanted ? "in" : "", here.last.output);
+        check_failures++;
+    }
+}
+
+/** What an unread left means for the diamond: right goes on alone, and top, which needs left, waits. */
+static void expect_top_waits_for_left(const char *start, const char *label) {
+    const cJSON *whole = json_plan(start, 1, label);
+    expect_complete(whole, 0);
+    expect_step(whole, "org/right", 1);
+    expect_step(whole, "org/top", 0);
+    expect_count(whole, "left_out", 2);
+    expect_entry(whole, "left_out", "org/left", "reason", "");
+    expect_entry(whole, "left_out", "org/top", "reason", "waits for org/left, which is left out");
+}
+
+static void what_needs_a_silent_repo_waits(void) {
+    make_diamond();
+    served(402)->timed_out = 1;
+    expect_top_waits_for_left("base", "a silent repo, from base");
+    expect_top_waits_for_left(NULL, "a silent repo, every repo");
+}
+
+static void what_reaches_the_start_through_a_silent_repo_waits(void) {
+    make_line();
+    served(402)->timed_out = 1;
+    const cJSON *whole = json_plan("base", 1, "a silent repo on the only way");
+    expect_count(whole, "steps", 0);
+    expect_entry(whole, "left_out", "org/last", "reason", "waits for org/middle, which is left out");
+}
+
+static void what_needs_a_repo_with_a_file_naula_cannot_read_waits(void) {
+    static const char *const files[] = {"{ broken", "{\"format\":1,\"importName\":\"left\"}\n"};
+    for (size_t index = 0; index < sizeof files / sizeof files[0]; index++) {
+        naula_run_result_release(&here.last);
+        make_diamond();
+        commit_file("forge/left", "repo.json", files[index]);
+        expect_top_waits_for_left("base", files[index]);
+        expect_entry(planned, "left_out", "org/left", "reason", "repo-file");
+    }
+}
+
+/** Its home says for certain that it holds no repo.json, so it is a dependency like any outside the root. */
+static void a_repo_without_a_repo_json_holds_nothing_back(void) {
+    char left[1024];
+    make_diamond();
+    folder_of("left", left);
+    git(left, "rm", "--quiet", "repo.json", NULL);
+    git(left, "commit", "--quiet", "-m", "leave naula", NULL);
+    const cJSON *whole = json_plan("base", 0, "a repo that left naula");
+    expect_step(whole, "org/right", 1);
+    expect_step(whole, "org/top", 2);
+    expect_count(whole, "left_out", 0);
+    expect_entry(whole, "not_moved", "org/left", "reason", "1 commit behind in 1 repo");
+    expect_complete(whole, 1);
+}
+
+static void expect_the_whole_diamond(const char *label) {
+    const cJSON *whole = json_plan("base", 0, label);
+    expect_step(whole, "org/left", 1);
+    expect_step(whole, "org/right", 1);
+    expect_step(whole, "org/top", 2);
+    expect_count(whole, "left_out", 0);
+}
+
+/** What is checked out in a folder says nothing of the repo, be it another branch or a history of its own. */
+static void the_branch_checked_out_decides_nothing(void) {
+    char left[1100];
+    make_diamond();
+    in_root("left", left);
+    git(left, "checkout", "--quiet", "-b", "bare", NULL);
+    git(left, "rm", "--quiet", "repo.json", NULL);
+    git(left, "commit", "--quiet", "-m", "no file", NULL);
+    expect_the_whole_diamond("a branch without repo.json");
+    git(left, "checkout", "--quiet", "--orphan", "pages", NULL);
+    git(left, "commit", "--quiet", "--allow-empty", "-m", "pages", NULL);
+    expect_the_whole_diamond("an orphan branch without repo.json");
+    in_root("right", left);
+    git(left, "checkout", "--quiet", "--orphan", "pages", NULL);
+    git(left, "commit", "--quiet", "-m", "pages", NULL);
+    expect_the_whole_diamond("an orphan branch that kept repo.json");
+}
+
+/** A silent home is still known by the id of what was fetched from it, whatever is checked out. */
+static void a_silent_repo_on_an_orphan_branch_holds_back_what_needs_it(void) {
+    char left[1100];
+    make_diamond();
+    in_root("left", left);
+    git(left, "checkout", "--quiet", "--orphan", "pages", NULL);
+    git(left, "commit", "--quiet", "-m", "pages", NULL);
+    served(402)->timed_out = 1;
+    expect_top_waits_for_left("base", "a silent repo on an orphan branch");
+}
+
+/** top pins base, and left at a commit beside its branch; left moves and top does not wait for it. */
+static void a_pin_beside_the_branch_stays_where_its_repo_moves(void) {
+    char base[512];
+    char left[512];
+    char list[1100];
+    char path[1024];
+    start_case();
+    publish(401, "base", NULL);
+    pin(base, sizeof base, "base", 401, NULL);
+    depend(list, sizeof list, base, NULL);
+    publish(402, "left", list);
+    folder_of("left", path);
+    git(path, "checkout", "--quiet", "-b", "aside", NULL);
+    commit_file("forge/left", "aside.txt", "aside");
+    pin(left, sizeof left, "left", 402, NULL);
+    git(path, "checkout", "--quiet", "main", NULL);
+    depend(list, sizeof list, left, NULL);
+    publish(403, "only", list);
+    depend(list, sizeof list, left, base);
+    publish(404, "top", list);
+    advance("base");
+    const cJSON *whole = json_plan("base", 0, "a pin beside the branch of a repo that moves");
+    expect_step(whole, "org/left", 1);
+    expect_step(whole, "org/only", 0);
+    expect_step(whole, "org/top", 1);
+    CHECK(cJSON_GetArraySize(member(named(step_at(whole, 1), "org/top"), "moves")) == 1);
+    expect_entry(whole, "not_moved", "org/left", "reason", "its development branch does not hold the commit pinned now");
+    expect_entry(whole, "not_moved", "org/left", "reason", "org/only, org/top");
+}
+
+/** `name` at two homes, `number` and `mirror`, the second left one commit behind by the file `later`. */
+static void publish_mirrored(unsigned number, unsigned mirror, const char *name, const char *later) {
+    char file[TEXT_SIZE];
+    char url[1100];
+    char path[1024];
+    char folder[256];
+    char copy[256];
+    homes_file(file, name, "org", "mirror", NULL);
+    const char *files[] = {"repo.json", file, WORKFLOW, ANY_PUSH, NULL};
+    snprintf(folder, sizeof folder, "forge/%s", name);
+    snprintf(copy, sizeof copy, "forge/%s-mirror", name);
+    make_repo(folder, files);
+    forge_url(folder, url);
+    path_in(path, copy);
+    git(NULL, "clone", "--quiet", url, path, NULL);
+    git(path, "config", "uploadpack.allowFilter", "true", NULL);
+    serve(number, "org", name, folder, NULL);
+    serve(mirror, "mirror", name, copy, NULL);
+    snprintf(served(number)->checks, CHECKS_SIZE, "%s", EVERY("passed"));
+    snprintf(served(mirror)->checks, CHECKS_SIZE, "%s", EVERY("passed"));
+    if (later != NULL) {
+        homes_file(file, name, "org", "mirror", later);
+        commit_file(folder, "repo.json", file);
+    } else {
+        commit_file(folder, "later.txt", "later\n");
+    }
+}
+
+/** The home that is ahead is silent and the cache is cold, so the mirror's older file is all that can be read. */
+static void a_repo_with_a_silent_home_is_unread(void) {
+    char base[512];
+    char list[1100];
+    start_case();
+    publish(401, "base", NULL);
+    pin(base, sizeof base, "base", 401, NULL);
+    depend(list, sizeof list, base, NULL);
+    publish_mirrored(402, 452, "left", list);
+    clone_into_root("left", "org/left");
+    clone_into_root("left-mirror", "mirror/left");
+    advance("base");
+    served(402)->timed_out = 1;
+    const cJSON *whole = json_plan("base", 1, "a home that may be ahead is silent");
+    expect_count(whole, "left_out", 1);
+    CHECK(strstr(text_at(cJSON_GetArrayItem(member(whole, "left_out"), 0), "reason"), "timed_out") != NULL);
+    expect_complete(whole, 0);
+}
+
+/** One entry pinning `name` at its newest commit, found at both of its homes. */
+static void pin_mirrored(char *out, size_t size, const char *name, unsigned number, unsigned mirror) {
+    char one[512];
+    char at[40];
+    char both[60];
+    pin(one, sizeof one, name, number, NULL);
+    snprintf(at, sizeof at, "[\"forge:%u\"]", number);
+    snprintf(both, sizeof both, "[\"forge:%u\",\"forge:%u\"]", number, mirror);
+    char *found = strstr(one, at);
+    CHECK(found != NULL);
+    if (found != NULL) {
+        snprintf(out, size, "%.*s%s%s", (int)(found - one), one, both, found + strlen(at));
+    }
+}
+
+static void a_dependency_outside_with_a_silent_home_is_said(void) {
+    char base[512];
+    char lib[512];
+    char list[1100];
+    char path[1024];
+    char old[65];
+    start_case();
+    publish(401, "base", NULL);
+    publish_mirrored(406, 456, "lib", NULL);
+    folder_of("lib", path);
+    revision(path, "HEAD~1", old);
+    pin(base, sizeof base, "base", 401, NULL);
+    pin_mirrored(lib, sizeof lib, "lib", 406, 456);
+    memcpy(strstr(lib, "\"commit\":\"") + 10, old, 40);
+    depend(list, sizeof list, base, lib);
+    publish(402, "left", list);
+    advance("base");
+    served(406)->timed_out = 1;
+    const cJSON *whole = json_plan("base", 1, "a dependency outside the root with a silent home");
+    expect_step(whole, "org/left", 1);
+    expect_entry(whole, "not_moved", "mirror/lib", "reason", "may be further ahead");
+    expect_complete(whole, 0);
+}
+
+/** base's red tip raised its standard past what its newest green commit states, so the move cures nothing. */
+static void a_move_that_cures_no_standard_would_fail(void) {
+    char base[512];
+    char left[512];
+    char list[1100];
+    char file[TEXT_SIZE];
+    char commit[65];
+    start_case();
+    publish_with(401, "base", ",\"standards\":[{\"name\":\"base\",\"version\":1,\"oldest\":1}]", ANY_PUSH, NULL);
+    pin(base, sizeof base, "base", 401, NULL);
+    depend(list, sizeof list, base, NULL);
+    publish(402, "left", list);
+    pin(left, sizeof left, "left", 402, NULL);
+    depend(list, sizeof list, left, NULL);
+    publish(403, "top", list);
+    commit_file("forge/base", "a.txt", "a");
+    tip_of("base", commit);
+    answer_for(401, commit, "passed");
+    app_file(file, "base", "org", ",\"standards\":[{\"name\":\"base\",\"version\":2,\"oldest\":2}]");
+    commit_file("forge/base", "repo.json", file);
+    tip_of("base", commit);
+    answer_for(401, commit, "failed");
+    const cJSON *whole = json_plan("base", 0, "a move that cures nothing");
+    expect_entry(whole, "would_fail", "org/left", "code", "standard-unsupported");
+    expect_step(whole, "org/left", 0);
+    expect_entry(whole, "left_out", "org/top", "reason", "waits for org/left, which would fail");
+}
+
+static void a_repo_that_names_the_start_by_url_alone_is_listed(void) {
+    char other[512];
+    char list[1100];
+    start_case();
+    publish(401, "base", NULL);
+    publish(404, "other", NULL);
+    pin(other, sizeof other, "other", 404, NULL);
+    depend(list, sizeof list, other,
+           "{\"url\":\"https://forge.example/org/base.git\",\"commit\":\"1111111111111111111111111111111111111111\","
+           "\"path\":\"siblings/base\"}");
+    publish(402, "left", list);
+    advance("base");
+    const cJSON *whole = json_plan("base", 0, "a repo that names the start by url");
+    expect_entry(whole, "not_moved", "https://forge.example/org/base.git", "reason", "named by url");
+    expect_entry(whole, "not_moved", "https://forge.example/org/base.git", "reason", "org/left");
+}
+
+static void two_entries_of_one_repo_are_told_apart(void) {
+    char first[512];
+    char second[512];
+    char list[1100];
+    char from[65];
+    char to[65];
+    char line[200];
+    start_case();
+    publish(401, "base", NULL);
+    tip_of("base", from);
+    pin(first, sizeof first, "base", 401, ",\"path\":\"siblings/a\"");
+    pin(second, sizeof second, "base", 401, ",\"path\":\"siblings/b\"");
+    depend(list, sizeof list, first, second);
+    publish(402, "left", list);
+    advance("base");
+    tip_of("base", to);
+    expect_exit(plan("base", NULL, NULL), 0, "one repo at two paths");
+    snprintf(line, sizeof line, "  1  org/left  base %.7s to %.7s\n", from, to);
+    expect_output(line, 1, "the same move is said once");
+    const cJSON *moves = member(named(step_at(json_plan("base", 0, "the same as JSON"), 1), "org/left"), "moves");
+    CHECK(cJSON_GetArraySize(moves) == 2);
+    check_text(text_at(cJSON_GetArrayItem(moves, 0), "path"), "siblings/a", "the first entry's path");
+    check_text(text_at(cJSON_GetArrayItem(moves, 1), "path"), "siblings/b", "the second entry's path");
+}
+
+/** left out means one thing: the repo is not touched. A repo that lands and keeps one pin stands under held. */
+static void a_held_pin_of_a_repo_that_lands_is_held(void) {
+    char first[512];
+    char second[512];
+    char list[1100];
+    start_case();
+    publish(401, "base", NULL);
+    pin(first, sizeof first, "base", 401, ",\"path\":\"siblings/a\"");
+    advance("base");
+    pin(second, sizeof second, "base", 401, ",\"path\":\"siblings/b\",\"pinned\":\"S-1\"");
+    depend(list, sizeof list, first, second);
+    publish(402, "left", list);
+    commit_file("forge/base", "z.txt", "z");
+    expect_exit(plan("base", NULL, NULL), 0, "a held pin beside a free one");
+    expect_output("held\n  org/left  base, pinned by S-1\n", 1, "the heading of its own");
+    expect_output("left out", 0, "the repo lands");
+    const cJSON *whole = json_plan("base", 0, "the same as JSON");
+    expect_step(whole, "org/left", 1);
+    expect_count(whole, "left_out", 0);
+    expect_entry(whole, "held", "org/left", "reason", "base, pinned by S-1");
+}
+
+/** lib's mirror lags, so no one knows that the standard read there is its current one; `check` only warns of it. */
+static void a_standard_nobody_can_vouch_for_makes_the_plan_incomplete(void) {
+    char base[512];
+    char lib[512];
+    char list[1100];
+    start_case();
+    publish(401, "base", NULL);
+    publish_mirrored(406, 456, "lib", ",\"standards\":[{\"name\":\"lib\",\"version\":1,\"oldest\":1}]");
+    pin(base, sizeof base, "base", 401, NULL);
+    pin_mirrored(lib, sizeof lib, "lib", 406, 456);
+    depend(list, sizeof list, base, lib);
+    publish(402, "left", list);
+    advance("base");
+    const cJSON *whole = json_plan("base", 1, "a standard nobody can vouch for");
+    expect_complete(whole, 0);
+    expect_step(whole, "org/left", 1);
+    expect_entry(whole, "not_moved", "org/lib", "reason", "not every home of the standard was heard");
+}
+
+/**
+ * lib lives at two homes, and at the first a commit on top names the other alone, which never got it. From that commit,
+ * which away pins, custody finds nobody who serves the true tip; from the one before, which stays pins, the other does.
+ * The cache cannot keep what custody found here, as it would answer in place of either pin.
+ */
+static void an_outside_dependency_is_resolved_from_each_pin(void) {
+    char base[512];
+    char lib[512];
+    char list[1100];
+    char file[TEXT_SIZE];
+    char path[1024];
+    char url[1100];
+    char old[65];
+    start_case();
+    path_in(path, "cache/identities");
+    write_text(path, "no folder\n");
+    publish(401, "base", NULL);
+    homes_file(file, "lib", "org", "other", NULL);
+    const char *files[] = {"repo.json", file, NULL};
+    make_repo("forge/lib", files);
+    forge_url("forge/lib", url);
+    folder_of("lib-other", path);
+    git(NULL, "clone", "--quiet", url, path, NULL);
+    git(path, "config", "uploadpack.allowFilter", "true", NULL);
+    serve(406, "org", "lib", "forge/lib", NULL);
+    serve(407, "other", "lib", "forge/lib-other", NULL);
+    tip_of("lib", old);
+    app_file(file, "lib", "other", NULL);
+    commit_file("forge/lib", "repo.json", file);
+    pin(base, sizeof base, "base", 401, NULL);
+    pin(lib, sizeof lib, "lib", 406, ",\"path\":\"siblings/lib\"");
+    depend(list, sizeof list, base, lib);
+    publish(402, "away", list);
+    memcpy(strstr(lib, "\"commit\":\"") + 10, old, 40);
+    depend(list, sizeof list, base, lib);
+    publish(403, "stays", list);
+    advance("base");
+    const cJSON *whole = json_plan("base", 1, "two pins of one outside dependency");
+    expect_count(whole, "not_moved", 1);
+    expect_entry(whole, "not_moved", "lib", "reason", "in org/away");
+    CHECK(cJSON_GetArraySize(member(cJSON_GetArrayItem(member(whole, "not_moved"), 0), "repos")) == 1);
+}
+
+/** A repo of somebody else's that naula never met holds no repo.json, at home or here: no word of it is needed. */
+static void a_clone_of_a_repo_without_a_file_is_passed_over(void) {
+    const char *files[] = {"code.c", "int a;\n", NULL};
+    make_diamond();
+    make_repo("forge/foreign", files);
+    serve(430, "strangers", "foreign", "forge/foreign", NULL);
+    clone_into_root("foreign", "strangers/foreign");
+    char reads[1100];
+    char counted[1200];
+    char said[TEXT_SIZE];
+    path_in(reads, "reads.txt");
+    snprintf(counted, sizeof counted, "NAULA_TEST_FORGE_READS=%s", reads);
+    here.environment[0] = counted;
+    expect_the_whole_diamond("a clone of a repo without a file");
+    here.environment[0] = NULL;
+    read_text(reads, said, sizeof said);
+    expect_text(said, " 430\n", 0, "a clone that shows it holds none costs no request");
+    advance("foreign");
+    served(430)->timed_out = 1;
+    const cJSON *whole = json_plan("base", 1, "the same, silent");
+    expect_count(whole, "left_out", 1);
+    expect_step(whole, "org/top", 2);
+}
+
+/** The clone was made before the repo had a repo.json, so nothing in it says that it is on naula now. */
+static void a_repo_that_came_to_naula_after_its_clone_is_planned(void) {
+    const char *files[] = {"code.c", "int a;\n", WORKFLOW, ANY_PUSH, NULL};
+    char base[512];
+    char list[1100];
+    char file[TEXT_SIZE];
+    start_case();
+    publish(401, "base", NULL);
+    make_repo("forge/late", files);
+    serve(402, "org", "late", "forge/late", NULL);
+    clone_into_root("late", "org/late");
+    pin(base, sizeof base, "base", 401, NULL);
+    depend(list, sizeof list, base, NULL);
+    app_file(file, "late", "org", list);
+    commit_file("forge/late", "repo.json", file);
+    advance("base");
+    expect_step(json_plan("base", 0, "a repo adopted after it was cloned"), "org/late", 1);
+}
+
+/** The update branch is pushed to the home that serves the true tip, so CI at a mirror answers for nothing there. */
+static void ci_at_another_home_lands_nothing(void) {
+    char base[512];
+    char list[1100];
+    char file[TEXT_SIZE];
+    char url[1100];
+    char path[1100];
+    start_case();
+    publish(401, "base", NULL);
+    pin(base, sizeof base, "base", 401, NULL);
+    depend(list, sizeof list, base, NULL);
+    snprintf(file, sizeof file,
+             "{\"format\":3,\"name\":\"left\",\"importName\":\"left\","
+             "\"homes\":[{\"provider\":\"quiet\",\"account\":\"org\"},{\"provider\":\"forge\",\"account\":\"mirror\"}]%s}\n",
+             list);
+    const char *files[] = {"repo.json", file, WORKFLOW, ANY_PUSH, NULL};
+    make_repo("forge/left", files);
+    forge_url("forge/left", url);
+    folder_of("left-mirror", path);
+    git(NULL, "clone", "--quiet", url, path, NULL);
+    git(path, "config", "uploadpack.allowFilter", "true", NULL);
+    serve(402, "org", "left", "forge/left", NULL);
+    serve(452, "mirror", "left", "forge/left-mirror", NULL);
+    clone_into_root("left", "org/left");
+    in_root("left", path);
+    git(path, "config", "remote.origin.naula-at", "quiet:402", NULL);
+    advance("base");
+    here.environment[0] = "NAULA_TEST_FORGE_QUIET=1";
+    const cJSON *whole = json_plan("base", 0, "CI at the mirror alone");
+    here.environment[0] = NULL;
+    expect_count(whole, "steps", 0);
+    expect_entry(whole, "left_out", "org/left", "home", "quiet:402");
+    expect_entry(whole, "left_out", "org/left", "reason",
+                 "its CI answers at forge:452 alone, and an update is pushed to quiet:402, so it is never landed");
+}
+
+/** Folders are found in whatever order the system lists them, and the plan is sorted by name all the same. */
+static void the_plan_is_sorted_by_name(void) {
+    static const char *const names[] = {"c", "a", "d", "b"};
+    char base[512];
+    char list[1100];
+    start_case();
+    publish(401, "base", NULL);
+    pin(base, sizeof base, "base", 401, NULL);
+    depend(list, sizeof list, base, NULL);
+    for (unsigned index = 0; index < 4; index++) {
+        publish_with(410 + index, names[index], list, index < 2 ? ANY_PUSH : NULL, EVERY("passed"));
+        char folder[1100];
+        in_root(names[index], folder);
+        remove_folder(folder);
+        char other[40];
+        snprintf(other, sizeof other, "%u/%s", index, names[index]);
+        clone_into_root(names[index], other);
+    }
+    advance("base");
+    const cJSON *whole = json_plan("base", 0, "folders in another order than the names");
+    check_text(text_at(cJSON_GetArrayItem(step_at(whole, 1), 0), "name"), "org/a", "the first to land");
+    check_text(text_at(cJSON_GetArrayItem(step_at(whole, 1), 1), "name"), "org/c", "the second to land");
+    check_text(text_at(cJSON_GetArrayItem(member(whole, "left_out"), 0), "name"), "org/b", "the first left out");
+    check_text(text_at(cJSON_GetArrayItem(member(whole, "left_out"), 1), "name"), "org/d", "the second left out");
+}
+
 #define CASE(name) {#name, name}
 
 static const struct {
@@ -794,6 +1288,25 @@ static const struct {
     CASE(what_check_would_refuse_is_listed),
     CASE(what_is_no_repo_of_the_root_is_passed_over),
     CASE(files_are_read_from_the_home),
+    CASE(what_needs_a_silent_repo_waits),
+    CASE(what_reaches_the_start_through_a_silent_repo_waits),
+    CASE(what_needs_a_repo_with_a_file_naula_cannot_read_waits),
+    CASE(a_repo_without_a_repo_json_holds_nothing_back),
+    CASE(the_branch_checked_out_decides_nothing),
+    CASE(a_silent_repo_on_an_orphan_branch_holds_back_what_needs_it),
+    CASE(a_pin_beside_the_branch_stays_where_its_repo_moves),
+    CASE(a_repo_with_a_silent_home_is_unread),
+    CASE(a_dependency_outside_with_a_silent_home_is_said),
+    CASE(a_move_that_cures_no_standard_would_fail),
+    CASE(a_repo_that_names_the_start_by_url_alone_is_listed),
+    CASE(two_entries_of_one_repo_are_told_apart),
+    CASE(a_held_pin_of_a_repo_that_lands_is_held),
+    CASE(a_standard_nobody_can_vouch_for_makes_the_plan_incomplete),
+    CASE(an_outside_dependency_is_resolved_from_each_pin),
+    CASE(a_clone_of_a_repo_without_a_file_is_passed_over),
+    CASE(a_repo_that_came_to_naula_after_its_clone_is_planned),
+    CASE(ci_at_another_home_lands_nothing),
+    CASE(the_plan_is_sorted_by_name),
 };
 
 int main(int count, char **values) {

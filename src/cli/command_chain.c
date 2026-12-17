@@ -24,6 +24,25 @@ void *chain_grow(void *items, size_t count, size_t size) {
     return grown;
 }
 
+naula_status chain_sort(void *items, size_t count, size_t size, int (*compare)(const void *left, const void *right)) {
+    char *all = items;
+    char *moved = naula_memory_allocate(size);
+    if (moved == NULL) {
+        return NAULA_OUT_OF_MEMORY;
+    }
+    for (size_t index = 1; index < count; index++) {
+        size_t place = index;
+        while (place > 0 && compare(all + (place - 1) * size, all + index * size) > 0) {
+            place--;
+        }
+        memcpy(moved, all + index * size, size);
+        memmove(all + (place + 1) * size, all + place * size, (index - place) * size);
+        memcpy(all + place * size, moved, size);
+    }
+    naula_memory_release(moved);
+    return NAULA_OK;
+}
+
 size_t chain_find(const chain *chain, const char *id) {
     size_t index = 0;
     while (index < chain->repo_count && (id == NULL || strcmp(chain->repos[index].id, id) != 0)) {
@@ -119,11 +138,37 @@ static naula_status choose_start(chain *chain, const char *word, naula_refusal *
     return count == 1 ? NAULA_OK : NAULA_REFUSED;
 }
 
-static void release_repo(chain_repo *repo) {
+/**
+ * Whether a home may know more than the ones that answered. One known by no number that is `unverifiable` is an account
+ * that holds no such repo, and one that is gone knows nothing.
+ */
+static int is_silent(const naula_verdict *verdict) {
+    return strcmp(verdict->code, "home-unheard") == 0 || verdict->spent ||
+           (verdict->home.number != 0 && strcmp(verdict->code, "unverifiable") == 0);
+}
+
+naula_status chain_unheard_home(const naula_resolution *resolution, char **words) {
+    *words = NULL;
+    for (size_t index = 0; index < resolution->verdict_count; index++) {
+        const naula_verdict *verdict = &resolution->verdicts[index];
+        if (verdict->home.kind != NAULA_HOME_PROVIDER || !is_silent(verdict)) {
+            continue;
+        }
+        char *place = verdict->home.number == 0 ? cli_format("a home") : naula_place_text(&verdict->home);
+        *words = place == NULL ? NULL : cli_format("%s was not heard: %s", place, verdict->detail);
+        naula_memory_release(place);
+        return *words == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+    }
+    return NAULA_OK;
+}
+
+void chain_repo_release(chain_repo *repo) {
     naula_memory_release(repo->id);
     naula_memory_release(repo->name);
     naula_memory_release(repo->home);
     naula_memory_release(repo->unread);
+    naula_memory_release(repo->doubt);
+    naula_memory_release(repo->needs);
     for (size_t index = 0; index < repo->folder_count; index++) {
         naula_memory_release(repo->folders[index]);
     }
@@ -138,16 +183,20 @@ static void release_repo(chain_repo *repo) {
 static void release(chain *chain) {
     chain_moves_release(chain);
     for (size_t index = 0; index < chain->repo_count; index++) {
-        release_repo(&chain->repos[index]);
+        chain_repo_release(&chain->repos[index]);
     }
     for (size_t index = 0; index < chain->left_out_count; index++) {
         naula_memory_release(chain->left_out[index].reason);
+    }
+    for (size_t index = 0; index < chain->held_count; index++) {
+        naula_memory_release(chain->held[index].reason);
     }
     for (size_t index = 0; index < chain->failure_count; index++) {
         naula_memory_release(chain->failures[index].detail);
     }
     naula_memory_release(chain->repos);
     naula_memory_release(chain->left_out);
+    naula_memory_release(chain->held);
     naula_memory_release(chain->failures);
 }
 

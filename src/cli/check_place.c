@@ -98,17 +98,20 @@ void check_look_up_home(check_run *run, cli_context *context) {
     naula_memory_release(text);
 }
 
+naula_status check_ask_number(cli_context *context, const naula_home *home, const char *name, uint64_t *number,
+                              naula_refusal *refusal) {
+    const naula_provider *provider = naula_providers_find(context->providers, home->provider, refusal);
+    *number = 0;
+    return provider == NULL ? NAULA_REFUSED
+                            : provider->find(provider->context, home->host, home->account, name,
+                                             cli_credentials_token(context->credentials, home->provider, home->host),
+                                             number, refusal);
+}
+
 uint64_t check_find_number(cli_context *context, const naula_home *home, const char *name) {
-    naula_refusal refusal = cli_fresh_refusal();
-    const naula_provider *provider = naula_providers_find(context->providers, home->provider, &refusal);
+    naula_refusal ignored = cli_fresh_refusal();
     uint64_t number = 0;
-    if (provider == NULL || name == NULL ||
-        provider->find(provider->context, home->host, home->account, name,
-                       cli_credentials_token(context->credentials, home->provider, home->host), &number,
-                       &refusal) != NAULA_OK) {
-        return 0;
-    }
-    return number;
+    return name != NULL && check_ask_number(context, home, name, &number, &ignored) == NAULA_OK ? number : 0;
 }
 
 static void take_base(check_run *run, const char *commit) {

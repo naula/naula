@@ -8,7 +8,14 @@
 
 static const char *const NOT_HELD = "its development branch does not hold the commit pinned now";
 
-typedef enum pin_fate { PIN_IS_CURRENT = 0, PIN_MOVES = 1, PIN_STAYS = 2 } pin_fate;
+/** PIN_IS_BESIDE: the target's branch does not hold it, so no commit there is newer. PIN_IS_UNKNOWN: nobody could say. */
+typedef enum pin_fate {
+    PIN_IS_CURRENT = 0,
+    PIN_MOVES = 1,
+    PIN_STAYS = 2,
+    PIN_IS_BESIDE = 3,
+    PIN_IS_UNKNOWN = 4
+} pin_fate;
 
 /** A dependency that stays, its texts borrowed. */
 typedef struct staying {
@@ -190,42 +197,54 @@ static naula_status count_behind(const chain *chain, const naula_resolution *res
                                       resolution->true_tip, holds, count, refusal);
 }
 
-static naula_status say_unread(chain *chain, const char *id, const naula_refusal *refusal, char **why) {
-    chain->is_incomplete = 1;
+static naula_status say_unread(const chain *chain, const char *id, const naula_refusal *refusal, char **why) {
     *why = chain_reason(chain->context, id, refusal);
     return *why == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
 }
 
-/** What becomes of a pin to a repo the chain starts from that does not land itself: it moves to what passed there. */
-static naula_status weigh_start(chain *chain, const naula_dependency *dependency, size_t index, pin_fate *fate, char to[65],
-                                char **why) {
+/**
+ * What becomes of a pin to a repo of the chain, with the reason in `why` where it stays: it waits for a target that moves
+ * itself, else goes to what passed in one the chain starts from. A pin beside the target's branch stays in any case.
+ */
+static naula_status weigh_target(chain *chain, const naula_dependency *dependency, size_t index, pin_fate *fate,
+                                 char to[65], char **why) {
     chain_repo *target = &chain->repos[index];
+    int is_start = target->is_start || !chain->has_starts;
     naula_refusal refusal = cli_fresh_refusal();
     const chain_passed *passed = NULL;
     size_t count = 0;
     int holds = 0;
     *why = NULL;
-    *fate = PIN_STAYS;
+    *fate = PIN_IS_CURRENT;
+    to[0] = '\0';
     naula_status status = count_behind(chain, &target->resolution, dependency->commit, &holds, &count, &refusal);
-    if (status == NAULA_OK && holds && count > 0) {
+    if (status == NAULA_OK && holds && count > 0 && target->move_count == 0 && is_start) {
         status = find_passed(chain, target, dependency->commit, &passed, &refusal);
     }
     if (status != NAULA_OK) {
+        *fate = PIN_IS_UNKNOWN;
         return status == NAULA_OUT_OF_MEMORY ? status : say_unread(chain, target->id, &refusal, why);
     }
-    if (holds && count == 0) {
-        *fate = PIN_IS_CURRENT;
-    } else if (holds && passed->found[0] != '\0') {
+    if (!holds) {
+        *fate = PIN_IS_BESIDE;
+        *why = cli_format("%s", NOT_HELD);
+        return *why == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+    }
+    if (target->move_count > 0) {
+        *fate = PIN_MOVES;
+    } else if (passed != NULL && passed->found[0] != '\0') {
         *fate = PIN_MOVES;
         snprintf(to, 65, "%s", passed->found);
-    } else {
-        *why = holds ? cli_format("no newer commit passed CI (%s)", passed->reason) : cli_format("%s", NOT_HELD);
+    } else if (passed != NULL) {
+        *fate = PIN_STAYS;
+        *why = cli_format("no newer commit passed CI (%s)", passed->reason);
         return *why == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
     }
     return NAULA_OK;
 }
 
-static naula_status add_move(chain_repo *repo, size_t target, const char *from, const char *to) {
+static naula_status add_move(chain_repo *repo, size_t dependency, size_t target, const char *to) {
+    const naula_dependency *entry = &repo->resolution.file.dependencies[dependency];
     chain_move *grown = chain_grow(repo->moves, repo->move_count, sizeof *grown);
     if (grown == NULL) {
         return NAULA_OUT_OF_MEMORY;
@@ -233,32 +252,28 @@ static naula_status add_move(chain_repo *repo, size_t target, const char *from, 
     repo->moves = grown;
     chain_move *added = &grown[repo->move_count++];
     added->target = target;
-    snprintf(added->from, sizeof added->from, "%s", from);
+    added->dependency = dependency;
+    added->path = entry->path;
+    snprintf(added->from, sizeof added->from, "%s", entry->commit);
     snprintf(added->to, sizeof added->to, "%s", to);
     return NAULA_OK;
 }
 
-static naula_status move_to_start(chain *chain, size_t repo, const naula_dependency *dependency, size_t index) {
-    const chain_repo *target = &chain->repos[index];
-    pin_fate fate = PIN_IS_CURRENT;
-    char to[65] = "";
-    char *why = NULL;
-    naula_status status = weigh_start(chain, dependency, index, &fate, to, &why);
-    if (status == NAULA_OK && fate == PIN_MOVES) {
-        status = add_move(&chain->repos[repo], index, dependency->commit, to);
-    } else if (status == NAULA_OK && fate == PIN_STAYS) {
-        staying what = {target->id, target->name, CHAIN_STAYS_FOR_A_REASON, why, NULL, 0};
-        chain->repos[repo].has_a_pin_left = 1;
-        status = list_unmoved(chain, repo, &what);
+static naula_status add_need(chain_repo *repo, size_t target) {
+    size_t *grown = chain_grow(repo->needs, repo->need_count, sizeof *grown);
+    if (grown == NULL) {
+        return NAULA_OUT_OF_MEMORY;
     }
-    naula_memory_release(why);
-    return status;
+    repo->needs = grown;
+    grown[repo->need_count++] = target;
+    return NAULA_OK;
 }
 
-static chain_outsider *recall_outsider(const chain *chain, const naula_reference *reference) {
+static chain_outsider *recall_outsider(const chain *chain, const naula_reference *reference, const char *commit) {
     for (size_t index = 0; index < chain->outsider_count; index++) {
         const naula_reference *known = chain->outsiders[index].reference;
-        int is_same = strcmp(known->id, reference->id) == 0 && known->at_count == reference->at_count;
+        int is_same = strcmp(known->id, reference->id) == 0 && known->at_count == reference->at_count &&
+                      strcmp(chain->outsiders[index].commit, commit) == 0;
         for (size_t place = 0; is_same && place < reference->at_count; place++) {
             is_same = cli_reference_names(known, &reference->at[place]);
         }
@@ -270,7 +285,7 @@ static chain_outsider *recall_outsider(const chain *chain, const naula_reference
 }
 
 static naula_status resolve_outsider(chain *chain, const naula_dependency *dependency, chain_outsider **outsider) {
-    *outsider = recall_outsider(chain, &dependency->reference);
+    *outsider = recall_outsider(chain, &dependency->reference, dependency->commit);
     if (*outsider != NULL) {
         return NAULA_OK;
     }
@@ -281,13 +296,14 @@ static naula_status resolve_outsider(chain *chain, const naula_dependency *depen
     chain->outsiders = grown;
     *outsider = &grown[chain->outsider_count++];
     (*outsider)->reference = &dependency->reference;
+    (*outsider)->commit = dependency->commit;
     naula_refusal refusal = cli_fresh_refusal();
     naula_resolution *resolution = &(*outsider)->resolution;
     naula_status status =
         cli_resolve_trusting(chain->context, &dependency->reference, dependency->commit, resolution, &refusal);
     int is_served = status == NAULA_OK && resolution->state == NAULA_CURRENT && cli_serving_repository(resolution) != NULL;
     if (status == NAULA_OUT_OF_MEMORY || is_served) {
-        return status;
+        return is_served ? chain_unheard_home(resolution, &(*outsider)->unheard) : status;
     }
     (*outsider)->unread = status == NAULA_OK ? cli_format("no home serving its true tip answered")
                                              : chain_reason(chain->context, dependency->reference.id, &refusal);
@@ -304,6 +320,7 @@ static naula_status list_where_behind(chain *chain, size_t repo, const naula_dep
     int holds = 0;
     naula_status status = count_behind(chain, resolution, dependency->commit, &holds, &count, &refusal);
     if (status != NAULA_OK) {
+        chain->is_incomplete = 1;
         status = status == NAULA_OUT_OF_MEMORY ? status : say_unread(chain, id, &refusal, &unread);
     }
     if (status != NAULA_OK || (unread == NULL && holds && count == 0)) {
@@ -316,53 +333,83 @@ static naula_status list_where_behind(chain *chain, size_t repo, const naula_dep
     return status;
 }
 
+static naula_status list_reason(chain *chain, size_t repo, const char *id, const char *name, const char *reason) {
+    staying what = {id, name, CHAIN_STAYS_FOR_A_REASON, reason, NULL, 0};
+    return list_unmoved(chain, repo, &what);
+}
+
+static naula_status list_unheard(chain *chain, size_t repo, const char *id, const char *name, const char *unheard) {
+    char *reason = cli_format("%s, so it may be further ahead", unheard);
+    chain->is_incomplete = 1;
+    naula_status status = reason == NULL ? NAULA_OUT_OF_MEMORY : list_reason(chain, repo, id, name, reason);
+    naula_memory_release(reason);
+    return status;
+}
+
 static naula_status list_outsider(chain *chain, size_t repo, const naula_dependency *dependency) {
+    const char *id = dependency->reference.id;
     chain_outsider *outsider = NULL;
     naula_status status = resolve_outsider(chain, dependency, &outsider);
     if (status != NAULA_OK) {
         return status;
     }
     if (outsider->unread != NULL) {
-        staying what = {dependency->reference.id, word_for(dependency, NULL), CHAIN_STAYS_FOR_A_REASON, outsider->unread,
-                        NULL, 0};
         chain->is_incomplete = 1;
-        return list_unmoved(chain, repo, &what);
+        return list_reason(chain, repo, id, word_for(dependency, NULL), outsider->unread);
     }
     const naula_repository *serving = cli_serving_repository(&outsider->resolution);
     char *name = cli_format("%s/%s", serving->account, serving->name);
     status = name == NULL ? NAULA_OUT_OF_MEMORY
                           : list_where_behind(chain, repo, dependency, name, &outsider->resolution);
+    if (status == NAULA_OK && outsider->unheard != NULL) {
+        status = list_unheard(chain, repo, id, name, outsider->unheard);
+    }
     naula_memory_release(name);
     return status;
 }
 
-static naula_status list_url(chain *chain, size_t repo, const naula_dependency *dependency) {
-    const char *url = dependency->reference.url;
-    staying what = {url, url, CHAIN_STAYS_FOR_A_REASON, "named by url, so naula cannot tell whether it is behind", NULL, 0};
-    return list_unmoved(chain, repo, &what);
+/** Holds the repo back for what could not be told of one of its pins, the first such being the one that is said. */
+static naula_status hold_back(chain *chain, chain_repo *repo, const char *why) {
+    chain->is_incomplete = 1;
+    return repo->doubt == NULL ? copy_text(&repo->doubt, why) : NAULA_OK;
 }
 
-static naula_status weigh_pin(chain *chain, size_t repo, const naula_dependency *dependency) {
-    if (dependency->reference.id == NULL) {
-        return list_url(chain, repo, dependency);
+/** Weighs the pin to a repo of the chain that was read. */
+static naula_status weigh_member(chain *chain, size_t repo, size_t index, size_t target) {
+    const naula_dependency *dependency = &chain->repos[repo].resolution.file.dependencies[index];
+    const chain_repo *to_repo = &chain->repos[target];
+    pin_fate fate = PIN_IS_CURRENT;
+    char to[65];
+    char *why = NULL;
+    naula_status status = weigh_target(chain, dependency, target, &fate, to, &why);
+    if (status == NAULA_OK && fate != PIN_IS_BESIDE) {
+        status = add_need(&chain->repos[repo], target);
     }
-    size_t index = chain_find(chain, dependency->reference.id);
-    if (index == chain->repo_count) {
+    if (status == NAULA_OK && fate == PIN_MOVES) {
+        status = add_move(&chain->repos[repo], index, target, to);
+    } else if (status == NAULA_OK && fate == PIN_IS_UNKNOWN) {
+        status = hold_back(chain, &chain->repos[repo], why);
+    } else if (status == NAULA_OK && why != NULL) {
+        chain->repos[repo].has_a_pin_left = 1;
+        status = list_reason(chain, repo, to_repo->id, to_repo->name, why);
+    } else if (status == NAULA_OK && chain->has_starts && !to_repo->is_start) {
+        status = list_where_behind(chain, repo, dependency, to_repo->name, &to_repo->resolution);
+    }
+    naula_memory_release(why);
+    return status;
+}
+
+static naula_status weigh_pin(chain *chain, size_t repo, size_t index) {
+    const naula_dependency *dependency = &chain->repos[repo].resolution.file.dependencies[index];
+    size_t target = chain_find(chain, dependency->reference.id);
+    if (dependency->reference.id == NULL) {
+        return NAULA_OK;
+    }
+    if (target == chain->repo_count) {
         return list_outsider(chain, repo, dependency);
     }
-    const chain_repo *target = &chain->repos[index];
-    if (target->unread != NULL) {
-        staying what = {target->id, target->name, CHAIN_STAYS_FOR_A_REASON, "left out itself", NULL, 0};
-        chain->repos[repo].has_a_pin_left = 1;
-        return list_unmoved(chain, repo, &what);
-    }
-    if (target->move_count > 0) {
-        return add_move(&chain->repos[repo], index, dependency->commit, "");
-    }
-    if (target->is_start || !chain->has_starts) {
-        return move_to_start(chain, repo, dependency, index);
-    }
-    return list_where_behind(chain, repo, dependency, target->name, &target->resolution);
+    return chain->repos[target].unread != NULL ? add_need(&chain->repos[repo], target)
+                                               : weigh_member(chain, repo, index, target);
 }
 
 naula_status chain_move_pins(chain *chain, size_t repo) {
@@ -371,27 +418,26 @@ naula_status chain_move_pins(chain *chain, size_t repo) {
     for (size_t index = 0; status == NAULA_OK && index < file->dependency_count; index++) {
         const naula_dependency *dependency = &file->dependencies[index];
         if (!nested_is_copied(dependency) && naula_dependency_pinned(dependency) == NULL) {
-            status = weigh_pin(chain, repo, dependency);
+            status = weigh_pin(chain, repo, index);
         }
     }
     return status;
 }
 
-/** Whether the chain would move the pin if no task held it. */
+/** Whether the chain would move the pin if no task held it; where that cannot be told, the task holds it all the same. */
 static naula_status is_held_back(chain *chain, const naula_dependency *dependency, int *is_held) {
     size_t index = chain_find(chain, dependency->reference.id);
     const chain_repo *target = index < chain->repo_count ? &chain->repos[index] : NULL;
     pin_fate fate = PIN_IS_CURRENT;
     char to[65];
     char *why = NULL;
-    *is_held = target != NULL && target->step > 0;
-    if (target == NULL || target->unread != NULL || target->move_count > 0 ||
-        (chain->has_starts && !target->is_start)) {
+    *is_held = 0;
+    if (target == NULL || target->unread != NULL || !target->is_in_chain || (target->move_count > 0 && target->step == 0)) {
         return NAULA_OK;
     }
-    naula_status status = weigh_start(chain, dependency, index, &fate, to, &why);
+    naula_status status = weigh_target(chain, dependency, index, &fate, to, &why);
     naula_memory_release(why);
-    *is_held = fate == PIN_MOVES;
+    *is_held = fate == PIN_MOVES || fate == PIN_IS_UNKNOWN;
     return status;
 }
 
@@ -404,7 +450,20 @@ static naula_status add_held(const chain *chain, const naula_dependency *depende
     return longer == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
 }
 
-/** Leaves out what the task of the pin `first` holds in the repo; nothing where an earlier pin named that task. */
+/** Takes `reason` over. */
+static naula_status add_held_pins(chain *chain, size_t repo, char *reason) {
+    chain_left_out *grown = reason == NULL ? NULL : chain_grow(chain->held, chain->held_count, sizeof *grown);
+    if (grown == NULL) {
+        naula_memory_release(reason);
+        return NAULA_OUT_OF_MEMORY;
+    }
+    chain->held = grown;
+    grown[chain->held_count].repo = repo;
+    grown[chain->held_count++].reason = reason;
+    return NAULA_OK;
+}
+
+/** Names what the task of the pin `first` holds in the repo; nothing where an earlier pin named that task. */
 static naula_status leave_task(chain *chain, size_t repo, size_t first) {
     const naula_repo_file *file = &chain->repos[repo].resolution.file;
     const char *task = naula_dependency_pinned(&file->dependencies[first]);
@@ -426,7 +485,8 @@ static naula_status leave_task(chain *chain, size_t repo, size_t first) {
         }
     }
     if (status == NAULA_OK && names != NULL) {
-        status = chain_leave_out(chain, repo, cli_format("%s, pinned by %s", names, task));
+        char *reason = cli_format("%s, pinned by %s", names, task);
+        status = chain->repos[repo].step > 0 ? add_held_pins(chain, repo, reason) : chain_leave_out(chain, repo, reason);
     }
     naula_memory_release(names);
     return status;
@@ -478,6 +538,44 @@ naula_status chain_list_copies(chain *chain) {
     return status;
 }
 
+naula_status chain_list_urls(chain *chain) {
+    naula_status status = NAULA_OK;
+    for (size_t repo = 0; repo < chain->repo_count; repo++) {
+        const naula_repo_file *file = &chain->repos[repo].resolution.file;
+        size_t count = chain->repos[repo].unread == NULL ? file->dependency_count : 0;
+        for (size_t index = 0; status == NAULA_OK && index < count; index++) {
+            const naula_dependency *dependency = &file->dependencies[index];
+            const char *url = dependency->reference.url;
+            if (dependency->reference.id == NULL && naula_dependency_pinned(dependency) == NULL) {
+                status = list_reason(chain, repo, url, url, "named by url, so naula cannot tell whether it is behind");
+            }
+        }
+    }
+    return status;
+}
+
+naula_status chain_list_unproven(chain *chain, size_t repo, const naula_dependency *dependency, const char *reason) {
+    size_t known = chain_find(chain, dependency->reference.id);
+    chain->is_incomplete = 1;
+    for (size_t index = 0; index < chain->outsider_count; index++) {
+        const chain_outsider *outsider = &chain->outsiders[index];
+        if (!same_text(outsider->reference->id, dependency->reference.id)) {
+            continue;
+        }
+        if (outsider->unread != NULL) {
+            return list_reason(chain, repo, outsider->reference->id, word_for(dependency, NULL), outsider->unread);
+        }
+        const naula_repository *serving = cli_serving_repository(&outsider->resolution);
+        char *name = cli_format("%s/%s", serving->account, serving->name);
+        naula_status status =
+            name == NULL ? NAULA_OUT_OF_MEMORY : list_reason(chain, repo, outsider->reference->id, name, reason);
+        naula_memory_release(name);
+        return status;
+    }
+    const char *label = cli_dependency_label(dependency);
+    return list_reason(chain, repo, label, known < chain->repo_count ? chain->repos[known].name : label, reason);
+}
+
 void chain_moves_release(chain *chain) {
     for (size_t index = 0; index < chain->repo_count; index++) {
         chain_repo *repo = &chain->repos[index];
@@ -498,6 +596,7 @@ void chain_moves_release(chain *chain) {
     for (size_t index = 0; index < chain->outsider_count; index++) {
         naula_resolution_release(&chain->outsiders[index].resolution);
         naula_memory_release(chain->outsiders[index].unread);
+        naula_memory_release(chain->outsiders[index].unheard);
     }
     naula_memory_release(chain->unmoved);
     naula_memory_release(chain->outsiders);

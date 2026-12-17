@@ -25,7 +25,8 @@
  * to the file `NAULA_TEST_FORGE_READS` when that is set, so a test counts what a run asks a host, and while
  * `NAULA_TEST_FORGE_RATE_LIMITED` is set every read past the number it names is refused `rate_limited`, as a host whose
  * budget ran out answers; while `NAULA_TEST_FORGE_SPENT_AT` names a number, the first read of that number is refused so.
- * `NAULA_TEST_FORGE_WITHOUT_CHECKS` makes it a provider built before a commit's checks could be read.
+ * `NAULA_TEST_FORGE_WITHOUT_CHECKS` makes it a provider built before a commit's checks could be read, and
+ * `NAULA_TEST_FORGE_QUIET` adds such a one beside it, named `quiet`, which serves the same repositories.
  * `checks` is `{ "<whole commit or *>": [ [ { "workflow", "branch"?, "event", "state", "number"? } ], ... ] }`, `state`
  * one of `running`, `passed`, `failed`, `skipped` and `unclaimed`. A commit's reads answer its lists one after the other,
  * the last repeating; under `*` every commit has reads of its own. A rerun passes one list over, so a test sees that it
@@ -894,7 +895,17 @@ naula_status cli_test_forge_register(naula_providers *providers, naula_refusal *
         registered.size = (uint32_t)offsetof(naula_provider, read_checks);
     }
     naula_memory_release(without_checks);
-    return status == NAULA_OK ? naula_providers_register(providers, &registered, refusal) : status;
+    if (status == NAULA_OK) {
+        status = naula_providers_register(providers, &registered, refusal);
+    }
+    char *quiet = cli_environment("NAULA_TEST_FORGE_QUIET");
+    if (status == NAULA_OK && quiet != NULL) {
+        registered.word = "quiet";
+        registered.size = (uint32_t)offsetof(naula_provider, read_checks);
+        status = naula_providers_register(providers, &registered, refusal);
+    }
+    naula_memory_release(quiet);
+    return status;
 }
 
 

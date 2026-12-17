@@ -81,6 +81,19 @@ static naula_status places_from_stated_homes(cli_context *context, const naula_r
     return status;
 }
 
+static naula_status add_remote(cli_context *context, checkout_places *places, const naula_home *home, const char *name) {
+    naula_refusal refusal = cli_fresh_refusal();
+    uint64_t number = 0;
+    naula_status status = check_ask_number(context, home, name, &number, &refusal);
+    if (status == NAULA_OK) {
+        return checkout_places_add(places, home->provider, home->host, number);
+    }
+    if (status != NAULA_OUT_OF_MEMORY && places->unheard == NULL) {
+        places->unheard = cli_format("%s/%s: %s: %s", home->account, name, refusal.code, refusal.detail);
+    }
+    return status == NAULA_OUT_OF_MEMORY || places->unheard == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+}
+
 /** A checkout whose file leaves its homes to its org, as CI's checkout does, still names its host by its remotes. */
 static naula_status places_from_remotes(cli_context *context, const char *repository, checkout_places *places,
                                         naula_refusal *refusal) {
@@ -92,7 +105,7 @@ static naula_status places_from_remotes(cli_context *context, const char *reposi
         memset(&home, 0, sizeof home);
         char *name = NULL;
         if (status == NAULA_OK && cli_home_for_url(urls[index], &home, &name)) {
-            status = checkout_places_add(places, home.provider, home.host, check_find_number(context, &home, name));
+            status = add_remote(context, places, &home, name);
         }
         naula_home_release(&home);
         naula_memory_release(name);
@@ -114,7 +127,16 @@ naula_status checkout_places_read(cli_context *context, const char *repository, 
     return status;
 }
 
+naula_status checkout_places_read_origins(cli_context *context, const char *repository, checkout_places *places,
+                                          naula_refusal *refusal) {
+    naula_status status = places_from_naula_at(repository, places);
+    places->are_kept = places->count > 0;
+    return status == NAULA_OK && places->count == 0 ? places_from_remotes(context, repository, places, refusal) : status;
+}
+
 void checkout_places_release(checkout_places *places) {
+    naula_memory_release(places->unheard);
+    places->unheard = NULL;
     for (size_t index = 0; index < places->count; index++) {
         naula_place_release(&places->items[index]);
     }

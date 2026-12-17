@@ -459,23 +459,19 @@ void check_url_dependency_standard(const check_standard_scope *scope, const naul
     naula_repo_file_release(&tip_read.file);
 }
 
-void check_unresolved_dependency_standard(const check_standard_scope *scope, const naula_dependency *dependency,
-                                          size_t index) {
-    if (dependency->reference.id == NULL) {
-        check_url_dependency_standard(scope, dependency, index);
-        return;
-    }
-    naula_resolution resolution;
-    naula_refusal refusal = cli_fresh_refusal();
-    if (cli_resolve(scope->context, &dependency->reference, &resolution, &refusal) == NAULA_OK) {
-        check_dependency_standard(scope, dependency, index, &resolution);
-    }
-    naula_resolution_release(&resolution);
-}
-
 void check_dependency_standards(const check_standard_scope *scope, const naula_repo_file *file) {
     for (size_t index = 0; index < file->dependency_count; index++) {
-        check_unresolved_dependency_standard(scope, &file->dependencies[index], index);
+        const naula_dependency *dependency = &file->dependencies[index];
+        if (dependency->reference.id == NULL) {
+            check_url_dependency_standard(scope, dependency, index);
+            continue;
+        }
+        naula_resolution resolution;
+        naula_refusal refusal = cli_fresh_refusal();
+        if (cli_resolve(scope->context, &dependency->reference, &resolution, &refusal) == NAULA_OK) {
+            check_dependency_standard(scope, dependency, index, &resolution);
+        }
+        naula_resolution_release(&resolution);
     }
 }
 

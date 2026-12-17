@@ -65,9 +65,25 @@ static void print_heading(const chain *chain) {
     printf("; %zu already current\n", chain->current_count);
 }
 
+/** Whether an earlier entry of the repo makes the same move, as one checked out at two paths does. */
+static int is_said(const chain_repo *repo, size_t index) {
+    const chain_move *move = &repo->moves[index];
+    for (size_t earlier = 0; earlier < index; earlier++) {
+        const chain_move *said = &repo->moves[earlier];
+        if (said->target == move->target && strcmp(said->to, move->to) == 0 &&
+            (move->to[0] == '\0' || strcmp(said->from, move->from) == 0)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 static void print_moves(const chain *chain, const chain_repo *repo) {
     for (size_t index = 0; index < repo->move_count; index++) {
         const chain_move *move = &repo->moves[index];
+        if (is_said(repo, index)) {
+            continue;
+        }
         printf("%s%s", index == 0 ? "" : ", ", chain_called(chain, chain->repos[move->target].name));
         if (move->to[0] != '\0') {
             printf(" %.*s to %.*s", SHORT_COMMIT, move->from, SHORT_COMMIT, move->to);
@@ -103,16 +119,16 @@ static void print_steps(const chain *chain) {
     }
 }
 
-static void print_left_out(const chain *chain) {
+static void print_reasons(const chain *chain, const char *heading, const chain_left_out *list, size_t count) {
     int width = 0;
-    for (size_t index = 0; index < chain->left_out_count; index++) {
-        width = wider(width, chain->repos[chain->left_out[index].repo].name);
+    for (size_t index = 0; index < count; index++) {
+        width = wider(width, chain->repos[list[index].repo].name);
     }
-    if (chain->left_out_count > 0) {
-        puts("left out");
+    if (count > 0) {
+        puts(heading);
     }
-    for (size_t index = 0; index < chain->left_out_count; index++) {
-        printf("  %-*s  %s\n", width, chain->repos[chain->left_out[index].repo].name, chain->left_out[index].reason);
+    for (size_t index = 0; index < count; index++) {
+        printf("  %-*s  %s\n", width, chain->repos[list[index].repo].name, list[index].reason);
     }
 }
 
@@ -166,7 +182,8 @@ static cJSON *move_json(const chain *chain, const chain_move *move) {
     const chain_repo *target = &chain->repos[move->target];
     cJSON *object = cJSON_CreateObject();
     if (object != NULL && add_text(object, "id", target->id) && add_text(object, "name", target->name) &&
-        add_text(object, "from", move->from) && add_text(object, "to", move->to[0] == '\0' ? NULL : move->to)) {
+        add_text(object, "from", move->from) && add_text(object, "to", move->to[0] == '\0' ? NULL : move->to) &&
+        add_text(object, "path", move->path)) {
         return object;
     }
     cJSON_Delete(object);
@@ -199,13 +216,13 @@ static int add_steps(const chain *chain, cJSON *whole) {
     return made;
 }
 
-static int add_left_out(const chain *chain, cJSON *whole) {
-    cJSON *list = cJSON_AddArrayToObject(whole, "left_out");
-    int made = list != NULL;
-    for (size_t index = 0; made && index < chain->left_out_count; index++) {
-        const chain_left_out *left = &chain->left_out[index];
+static int add_reasons(const chain *chain, cJSON *whole, const char *name, const chain_left_out *list, size_t count) {
+    cJSON *array = cJSON_AddArrayToObject(whole, name);
+    int made = array != NULL;
+    for (size_t index = 0; made && index < count; index++) {
         cJSON *item = cJSON_CreateObject();
-        made = add_item(list, item, add_repo(item, &chain->repos[left->repo]) && add_text(item, "reason", left->reason));
+        made = add_item(array, item,
+                        add_repo(item, &chain->repos[list[index].repo]) && add_text(item, "reason", list[index].reason));
     }
     return made;
 }
@@ -251,7 +268,8 @@ static int add_failures(const chain *chain, cJSON *whole) {
 static void print_text(const chain *chain, char *const *words) {
     print_heading(chain);
     print_steps(chain);
-    print_left_out(chain);
+    print_reasons(chain, "left out", chain->left_out, chain->left_out_count);
+    print_reasons(chain, "held", chain->held, chain->held_count);
     print_unmoved(chain, words);
     print_failures(chain);
     if (chain->landing_count > 0) {
@@ -261,7 +279,9 @@ static void print_text(const chain *chain, char *const *words) {
 
 static naula_status print_json(const chain *chain, char *const *words) {
     cJSON *whole = cJSON_CreateObject();
-    int made = whole != NULL && add_steps(chain, whole) && add_left_out(chain, whole) &&
+    int made = whole != NULL && add_steps(chain, whole) &&
+               add_reasons(chain, whole, "left_out", chain->left_out, chain->left_out_count) &&
+               add_reasons(chain, whole, "held", chain->held, chain->held_count) &&
                add_unmoved(chain, whole, words) && add_failures(chain, whole) &&
                cJSON_AddNumberToObject(whole, "current", (double)chain->current_count) != NULL &&
                cJSON_AddBoolToObject(whole, "complete", !chain->is_incomplete) != NULL;
