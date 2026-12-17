@@ -3,3 +3,4 @@ test/fixtures/repo-file-format-one/** text eol=lf
 test/fixtures/repo-file-schema/** text eol=lf
 schema/** text eol=lf
 *.patch text eol=lf
+vendor/lua/** text eol=lf

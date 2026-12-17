@@ -1,0 +1,9 @@
+Lua 5.4.9, released on 10 Aug 2026.
+
+Every src/*.c and src/*.h of https://www.lua.org/ftp/lua-5.4.9.tar.gz, unchanged.
+sha256 of the archive, as https://www.lua.org/ftp/ states it:
+2335b6c582a52654f94612bf10d2f4672805d05329aa6568b1d8cd9e5c6fb8e6
+
+LICENSE is the notice at the end of lua.h. What naula sets differently is in src/decide/decide_lua_config.h, which
+lua.h includes through LUA_USER_H. CMakeLists.txt lists the files naula-decide is built from; liolib.c, loslib.c,
+loadlib.c, ldblib.c, lcorolib.c, linit.c, lua.c and luac.c are in no program.

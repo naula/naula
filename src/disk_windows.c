@@ -789,9 +789,9 @@ static naula_status narrow_final_path(wchar_t *final, char **real) {
     return narrow_text(wcsncmp(final, long_prefix, long_length) == 0 ? final + long_length : final, real);
 }
 
-static naula_status final_path_of(HANDLE folder, char **real, unsigned long *error) {
+static naula_status final_path_of(HANDLE entry, char **real, unsigned long *error) {
     DWORD flags = FILE_NAME_NORMALIZED | VOLUME_NAME_DOS;
-    DWORD needed = GetFinalPathNameByHandleW(folder, NULL, 0, flags);
+    DWORD needed = GetFinalPathNameByHandleW(entry, NULL, 0, flags);
     if (needed == 0) {
         return refused(error);
     }
@@ -799,13 +799,13 @@ static naula_status final_path_of(HANDLE folder, char **real, unsigned long *err
     if (final == NULL) {
         return NAULA_OUT_OF_MEMORY;
     }
-    DWORD written = GetFinalPathNameByHandleW(folder, final, needed, flags);
+    DWORD written = GetFinalPathNameByHandleW(entry, final, needed, flags);
     naula_status status = written == 0 || written >= needed ? refused(error) : narrow_final_path(final, real);
     naula_memory_release(final);
     return status;
 }
 
-naula_status disk_real_folder(const char *path, char **real, unsigned long *error) {
+static naula_status real_path_of(const char *path, int must_be_folder, char **real, unsigned long *error) {
     *real = NULL;
     *error = 0;
     wchar_t *wide = NULL;
@@ -813,20 +813,28 @@ naula_status disk_real_folder(const char *path, char **real, unsigned long *erro
     if (status != NAULA_OK) {
         return status;
     }
-    HANDLE folder = CreateFileW(wide, FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+    HANDLE entry = CreateFileW(wide, FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                                 NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
     DWORD code = GetLastError();
     naula_memory_release(wide);
-    if (folder == INVALID_HANDLE_VALUE) {
+    if (entry == INVALID_HANDLE_VALUE) {
         *error = code;
         return is_absent_error(code) ? NAULA_NOT_FOUND : NAULA_REFUSED;
     }
-    status = refuse_not_a_folder(folder, error);
+    status = must_be_folder ? refuse_not_a_folder(entry, error) : NAULA_OK;
     if (status == NAULA_OK) {
-        status = final_path_of(folder, real, error);
+        status = final_path_of(entry, real, error);
     }
-    CloseHandle(folder);
+    CloseHandle(entry);
     return status;
+}
+
+naula_status disk_real_folder(const char *path, char **real, unsigned long *error) {
+    return real_path_of(path, 1, real, error);
+}
+
+naula_status disk_real_path(const char *path, char **real, unsigned long *error) {
+    return real_path_of(path, 0, real, error);
 }
 
 static naula_status read_handle(HANDLE file, uint8_t **bytes, size_t *length, unsigned long *error) {
