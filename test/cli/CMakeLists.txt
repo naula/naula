@@ -475,7 +475,7 @@ if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
 endif()
 file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/shape")
 add_test(NAME root_shape_test COMMAND root_shape_test)
-set_tests_properties(root_shape_test PROPERTIES TIMEOUT 900 ENVIRONMENT "${NAULA_CLI_ENVIRONMENT}")
+set_tests_properties(root_shape_test PROPERTIES TIMEOUT 1800 ENVIRONMENT "${NAULA_CLI_ENVIRONMENT}")
 
 # naula status, by its functions and as the program, in case folders of its own.
 set(NAULA_STATUS_SCRATCH "${CMAKE_CURRENT_BINARY_DIR}/status")

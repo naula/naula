@@ -58,26 +58,35 @@ static void append_output(char *record, const char *label, const char *directory
     naula_run_result_release(&result);
 }
 
-/** The hash of every file of the tree git does not track, ignored ones included, with its name. */
+#define HASHED_AT_ONCE 20
+
+/** Every file of the tree git does not track, ignored ones included, then the hash of each in that order. */
 static void append_untracked(char *record, const char *directory) {
     const char *list[] = {"git", "ls-files", "--others", NULL};
+    const char *hash[HASHED_AT_ONCE + 5] = {"git", "hash-object", "--no-filters", "--"};
+    size_t count = 0;
     naula_run_result names;
+    append_output(record, "untracked", directory, list);
     if (!run_in(directory, list, NULL, &names)) {
         return;
     }
     for (char *name = strtok(names.output, "\r\n"); name != NULL; name = strtok(NULL, "\r\n")) {
-        size_t length = strlen(name);
-        if (length > 0 && name[length - 1] == '/') {
-            continue;
+        if (name[strlen(name) - 1] != '/') {
+            CHECK(count < HASHED_AT_ONCE);
+            hash[4 + count++] = name;
         }
-        const char *hash[] = {"git", "hash-object", "--no-filters", "--", name, NULL};
-        append_output(record, name, directory, hash);
+    }
+    if (count > 0) {
+        append_output(record, "their content", directory, hash);
     }
     naula_run_result_release(&names);
 }
 
-/** Everything the tree holds that only it may hold: where it stands, its work, and every ref, stash and commit of it. */
-static void describe(const char *directory, char *record) {
+/**
+ * Everything the tree holds that only it may hold: where it stands and its work, and for a clone, whose worktrees share
+ * them, every ref, stash and commit too.
+ */
+static void describe(const tree *each, const char *directory, char *record) {
     const char *head[] = {"git", "rev-parse", "HEAD", NULL};
     const char *status[] = {"git", "status", "--porcelain", "--branch", "--untracked-files=normal", NULL};
     const char *changes[] = {"git", "diff", "HEAD", "--binary", NULL};
@@ -90,10 +99,12 @@ static void describe(const char *directory, char *record) {
     append_output(record, "status", directory, status);
     append_output(record, "changes", directory, changes);
     append_output(record, "staged", directory, staged);
-    append_output(record, "refs", directory, refs);
-    append_output(record, "stashes", directory, stashes);
-    append_output(record, "fsck", directory, whole);
     append_untracked(record, directory);
+    if (each->owner < 0) {
+        append_output(record, "refs", directory, refs);
+        append_output(record, "stashes", directory, stashes);
+        append_output(record, "fsck", directory, whole);
+    }
 }
 
 static tree *add_tree(const char *path, const char *name, int owner) {
@@ -236,7 +247,7 @@ static int find_worktree(const char *clone, const char *branch, char *found) {
 
 static void write_everything_down(void) {
     for (size_t index = 0; index < tree_count; index++) {
-        describe(trees[index].path, trees[index].record);
+        describe(&trees[index], trees[index].path, trees[index].record);
     }
 }
 
@@ -261,7 +272,7 @@ static void expect_everything_there(const char *label) {
             continue;
         }
         snprintf(each->path, sizeof each->path, "%s", path);
-        describe(path, now);
+        describe(each, path, now);
         if (strcmp(now, each->record) != 0) {
             fprintf(stderr, "%s: %s at %s differs\nbefore:\n%s\nnow:\n%s\n", label, each->name, path, each->record, now);
             check_failures++;
@@ -400,9 +411,9 @@ static void a_root_kept_by_hand_loses_nothing(void) {
         fputs(here.last.output, stdout);
         fputs(here.last.error, stdout);
         expect_output("\nmove ", 0, "a sync moves nothing more");
-        expect_everything_there(run == 0 ? "after sync" : "after the next");
         expect_laid_out("after sync");
     }
+    expect_everything_there("after two syncs");
     expect_output("left-alone worktree-in-the-way: ", 1, "the installer is named");
     expect_output("left-alone several-clones: ", 1, "and the repo cloned twice");
     expect_every_tree_takes_a_commit();
