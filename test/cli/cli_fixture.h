@@ -24,6 +24,7 @@
 #define TEXT_SIZE 4096
 #define FORGE_LIMIT 32
 #define CHECKS_SIZE 2048
+#define CASE_VARIABLES 8
 
 typedef struct forge_repo {
     unsigned number;
@@ -44,6 +45,7 @@ typedef struct forge_repo {
     /** The repo's `checks` object as test_forge.c describes it, empty for a repo without any. */
     char checks[CHECKS_SIZE];
     int checks_forbidden;
+    int refuse_rerun;
 } forge_repo;
 
 /** What the forge answers `account_role` for an account: owner, member, none, absent, timed_out, rate_limited or forbidden. */
@@ -61,7 +63,7 @@ typedef struct test_case {
     size_t role_count;
     unsigned clock;
     naula_run_result last;
-    const char *environment[4];
+    const char *environment[CASE_VARIABLES];
     char log[TEXT_SIZE * 2];
 } test_case;
 

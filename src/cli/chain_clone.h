@@ -54,6 +54,13 @@ naula_status chain_clone_git(const chain_clone *clone, const char *const *argume
 /** chain_clone_git for an answer of one line, released with naula_memory_release; NULL `line` where none is wanted. */
 naula_status chain_clone_ask(const chain_clone *clone, const char *const *arguments, char **line, naula_refusal *refusal);
 
+/**
+ * Pushes `commit` to the home's `branch` and to nothing else, whatever the user's configuration pushes along. Nothing here
+ * forces it, so git refuses it where the branch holds a commit this one does not. `result` says what became of it.
+ */
+naula_status chain_clone_push(const chain_clone *clone, const char *commit, const char *branch, naula_run_result *result,
+                              naula_refusal *refusal);
+
 /** The commit the home's `branch` was at when it was fetched, empty where it has none. */
 naula_status chain_clone_tip(const chain_clone *clone, const char *branch, char tip[65], naula_refusal *refusal);
 

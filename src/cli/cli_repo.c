@@ -6,6 +6,8 @@
 #include "naula/git.h"
 #include "naula/memory.h"
 
+#define ANSWER_LIMIT_MILLISECONDS (5u * 60u * 1000u)
+
 char *cli_repository(const cli_arguments *arguments) {
     return cli_absolute_path(arguments->repo == NULL ? "." : arguments->repo);
 }
@@ -110,9 +112,15 @@ naula_status cli_remote_tip(const char *url, const char *branch, char tip[65], n
         return NAULA_OUT_OF_MEMORY;
     }
     const char *arguments[] = {"ls-remote", "--end-of-options", url, ref, NULL};
+    naula_run_limits limits = {sizeof limits, ANSWER_LIMIT_MILLISECONDS, NULL, NULL};
     naula_run_result result;
-    naula_status status = cli_git(NULL, arguments, &result, refusal);
+    naula_status status = naula_git_run_limited(NULL, arguments, NULL, 0, &limits, &result, refusal);
     naula_memory_release(ref);
+    if (status == NAULA_OK && result.exit_code != 0) {
+        cli_git_refusal(arguments, &result, refusal);
+        naula_run_result_release(&result);
+        status = NAULA_REFUSED;
+    }
     if (status != NAULA_OK) {
         return status;
     }

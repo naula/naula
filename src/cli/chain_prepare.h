@@ -62,6 +62,12 @@ naula_status chain_prepare(cli_context *context, const chain_repo *repo, const c
 void chain_update_release(chain_update *update);
 
 /**
+ * Whether `refusal` says only that something was not answered now, as by a silent host, a spent budget or a cache another
+ * naula holds, so that the same asked again later may go through.
+ */
+int chain_is_silence(naula_status status, const naula_refusal *refusal);
+
+/**
  * Where a person reads `branch` of the repo cloned from `clone_url`, without a credential and released with
  * naula_memory_release: the clone url itself for a provider whose pages naula does not know. NULL without memory.
  */

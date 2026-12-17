@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "chain.h"
+#include "chain_land.h"
 #include "layout_apply_internal.h"
 #include "naula/memory.h"
 #include "resolve_internal.h"
@@ -289,10 +290,31 @@ static naula_status make_plan(chain *chain, const cli_arguments *arguments, naul
     return status == NAULA_OK ? chain_plan(chain, refusal) : status;
 }
 
-static naula_status refuse_landing(naula_refusal *refusal) {
-    naula_refuse(refusal, "not-built", "leave --land out to see the plan",
-                 "this naula shows a chain and cannot land it yet");
-    return NAULA_REFUSED;
+/** Makes the plan, shows it and, where asked, carries it out; `*is_whole` 0 where not all of it could be. */
+static naula_status run(chain *chain, const cli_arguments *arguments, int *is_whole, naula_refusal *refusal) {
+    disk_lock *lock = NULL;
+    naula_status status =
+        arguments->land ? chain_land_lock(chain->context->cache_directory, chain->root, &lock, refusal) : NAULA_OK;
+    if (status == NAULA_OK) {
+        status = make_plan(chain, arguments, refusal);
+    }
+    if (status == NAULA_OK) {
+        status = chain_print(chain, arguments->json, arguments->land);
+    }
+    for (size_t index = 0; index < chain->unreadable_count; index++) {
+        fprintf(stderr, "naula: warning: %s, so it is passed over\n", chain->unreadable[index]);
+    }
+    *is_whole = !chain->is_incomplete;
+    if (status == NAULA_OK && arguments->land) {
+        status = chain_land(chain, arguments, is_whole, refusal);
+    }
+    disk_lock_release(lock);
+    return status;
+}
+
+static void print_incomplete(void) {
+    fputs("naula: chain-incomplete: something could not be read, as the plan says beside it; the rest of it stands\n",
+          stderr);
 }
 
 int chain_command(int count, char **values) {
@@ -309,7 +331,8 @@ int chain_command(int count, char **values) {
     memset(&chain, 0, sizeof chain);
     char *root = NULL;
     int is_open = 0;
-    naula_status status = arguments.land ? refuse_landing(&refusal) : status_open_root(&arguments, &root, &refusal);
+    int is_whole = 0;
+    naula_status status = status_open_root(&arguments, &root, &refusal);
     if (status == NAULA_OK) {
         status = cli_context_open(&arguments, &context, &refusal);
         is_open = status == NAULA_OK;
@@ -317,13 +340,7 @@ int chain_command(int count, char **values) {
     if (status == NAULA_OK) {
         chain.context = &context;
         chain.root = root;
-        status = make_plan(&chain, &arguments, &refusal);
-    }
-    if (status == NAULA_OK) {
-        status = chain_print(&chain, arguments.json);
-    }
-    for (size_t index = 0; index < chain.unreadable_count; index++) {
-        fprintf(stderr, "naula: warning: %s, so it is passed over\n", chain.unreadable[index]);
+        status = run(&chain, &arguments, &is_whole, &refusal);
     }
     int is_incomplete = chain.is_incomplete;
     release(&chain);
@@ -336,8 +353,7 @@ int chain_command(int count, char **values) {
         return cli_refused(status, &refusal);
     }
     if (is_incomplete) {
-        fputs("naula: chain-incomplete: something could not be read, as the plan says beside it; the rest of it stands\n",
-              stderr);
+        print_incomplete();
     }
-    return is_incomplete ? CLI_REFUSED : CLI_DONE;
+    return is_whole ? CLI_DONE : CLI_REFUSED;
 }

@@ -194,7 +194,10 @@ naula_status chain_list_unproven(chain *chain, size_t repo, const naula_dependen
 naula_status chain_list_copies(chain *chain);
 void chain_moves_release(chain *chain);
 
-/** The plan as text or as one line of JSON. NAULA_OUT_OF_MEMORY prints nothing. */
-naula_status chain_print(const chain *chain, int as_json);
+/**
+ * The plan as text or as one line of JSON, which is an event of its own where it `is_landed` next. NAULA_OUT_OF_MEMORY
+ * prints nothing.
+ */
+naula_status chain_print(const chain *chain, int as_json, int is_landed);
 
 #endif

@@ -150,6 +150,14 @@ naula_status cli_modified_time(const char *path, int64_t *seconds);
 /** Whether a person reads standard error in a terminal, so a line of progress there is of use. */
 int cli_is_watched(void);
 
+#define CLI_TIME_SIZE 32
+
+/** The time now in UTC as `2026-12-17T03:12:45Z`, `-` where the system cannot tell it. */
+void cli_write_time(char text[CLI_TIME_SIZE]);
+
+/** Milliseconds on a clock nobody sets, so the difference of two is the time between them. */
+int64_t cli_steady_milliseconds(void);
+
 /** Waits `milliseconds` before returning. */
 void cli_pause_milliseconds(unsigned milliseconds);
 
@@ -430,7 +438,10 @@ naula_status cli_remote_urls(const char *repository, char **urls, size_t *count,
  */
 int cli_home_for_url(const char *url, naula_home *home, char **name);
 
-/** The commit `url` holds at `refs/heads/<branch>`, or at its HEAD for a NULL `branch`, 40 or 64 hex. */
+/**
+ * The commit `url` holds at `refs/heads/<branch>`, or at its HEAD for a NULL `branch`, 40 or 64 hex. A host that does not
+ * answer within five minutes is NAULA_TIMED_OUT.
+ */
 naula_status cli_remote_tip(const char *url, const char *branch, char tip[65], naula_refusal *refusal);
 
 #if defined(NAULA_TEST_HOOKS)

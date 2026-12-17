@@ -301,6 +301,21 @@ naula_status chain_clone_fetch(const chain_clone *clone, const char *branch, nau
     return status;
 }
 
+naula_status chain_clone_push(const chain_clone *clone, const char *commit, const char *branch, naula_run_result *result,
+                              naula_refusal *refusal) {
+    char *refspec = cli_format("%s:refs/heads/%s", commit, branch);
+    const char *arguments[] = {"--git-dir=.git", "--work-tree=.", "-c", "push.pushOption=", "push", "--porcelain",
+                               "--no-verify", "--no-signed", "--no-follow-tags", "--no-recurse-submodules",
+                               "--end-of-options", clone->url, refspec, NULL};
+    naula_run_limits limits = {sizeof limits, CHAIN_CLONE_TIME_LIMIT_MILLISECONDS, NULL, NULL};
+    if (refspec == NULL) {
+        return NAULA_OUT_OF_MEMORY;
+    }
+    naula_status status = naula_git_push(clone->path, clone->url, arguments, &limits, result, refusal);
+    naula_memory_release(refspec);
+    return status;
+}
+
 naula_status chain_clone_tip(const chain_clone *clone, const char *branch, char tip[65], naula_refusal *refusal) {
     char *name = cli_format(CHAIN_CLONE_BRANCHES "%s^{commit}", branch);
     const char *arguments[] = {"rev-parse", "--verify", "--quiet", name, NULL};

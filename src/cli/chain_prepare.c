@@ -693,6 +693,26 @@ static naula_status find_foreign(const preparation *run, const char *own, char *
     return status;
 }
 
+/** The codes of refusals that a host in trouble, a cache in use or a home that was not heard gives. */
+static int is_passing(const char *code) {
+    static const char *const codes[] = {
+        "rate_limited",      "forbidden_or_rate_limited", "unexpected_status", "checks-incomplete",     "home-unheard",
+        "fetch-failed",      "true-tip-unreadable",       "fetch-too-slow",    "timed_out",             "unreachable",
+        "host_not_resolved", "cut_off",                   "cache-busy",        "update-busy",           "check-unheard",
+        "standard-unverifiable", "naming-unverifiable"};
+    for (size_t index = 0; index < sizeof codes / sizeof codes[0]; index++) {
+        if (strcmp(codes[index], code) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+int chain_is_silence(naula_status status, const naula_refusal *refusal) {
+    return status == NAULA_UNREACHABLE || status == NAULA_TIMED_OUT ||
+           (status == NAULA_REFUSED && is_passing(refusal->code));
+}
+
 /** Refuses the update with what stopped it, and with the branch a person can finish it on. */
 static void refuse_update(const preparation *run, const char *code, const char *why, const char *fix,
                           naula_refusal *refusal) {
@@ -700,6 +720,11 @@ static void refuse_update(const preparation *run, const char *code, const char *
     snprintf(reason, sizeof reason, "%s", why);
     naula_refuse(refusal, code, fix, "%s; a person can finish it on a branch %s that starts at %.12s", reason,
                  run->update->branch, run->update->start);
+}
+
+/** Whether the check stopped at something it could not read, whose reason may stand behind what it was asked for. */
+static int is_unheard_error(const naula_refusal *error) {
+    return is_passing(error->code) || strstr(error->detail, ": rate_limited: ") != NULL;
 }
 
 /** `naula check` on `commit` as a push to the working branch, where it is stricter than on any other. */
@@ -723,8 +748,9 @@ static naula_status check_commit(preparation *run, const char *commit, naula_ref
         char why[700];
         snprintf(why, sizeof why, "naula check refuses it as a push to %.100s: %s: %.480s", update->working_branch,
                  error.code, error.detail);
-        refuse_update(run, "check-failed", why, error.fix, refusal);
-        status = NAULA_REFUSED;
+        int is_unheard = is_unheard_error(&error);
+        refuse_update(run, is_unheard ? "check-unheard" : "check-failed", why, error.fix, refusal);
+        status = is_unheard ? NAULA_UNREACHABLE : NAULA_REFUSED;
     }
     naula_memory_release(ref);
     return status;
@@ -967,24 +993,11 @@ static naula_status make_commit(preparation *run, naula_refusal *refusal) {
     return status;
 }
 
-/**
- * Pushes the commit to the update's branch and to nothing else, whatever the user's configuration pushes along. Git
- * refuses it where the branch holds a commit this one does not, since nothing here forces it.
- */
 static naula_status push(const preparation *run, int *is_pushed, naula_refusal *refusal) {
     const chain_update *update = run->update;
-    char *refspec = cli_format("%s:refs/heads/%s", update->commit, update->branch);
-    const char *arguments[] = {"--git-dir=.git", "--work-tree=.", "-c", "push.pushOption=", "push", "--porcelain",
-                               "--no-verify", "--no-signed", "--no-follow-tags", "--no-recurse-submodules",
-                               "--end-of-options", update->url, refspec, NULL};
-    naula_run_limits limits = {sizeof limits, CHAIN_CLONE_TIME_LIMIT_MILLISECONDS, NULL, NULL};
     naula_run_result result;
     *is_pushed = 0;
-    if (refspec == NULL) {
-        return NAULA_OUT_OF_MEMORY;
-    }
-    naula_status status = naula_git_push(run->clone.path, update->url, arguments, &limits, &result, refusal);
-    naula_memory_release(refspec);
+    naula_status status = chain_clone_push(&run->clone, update->commit, update->branch, &result, refusal);
     if (status != NAULA_OK) {
         return status;
     }
@@ -1021,8 +1034,11 @@ static naula_status push_or_take_up(preparation *run, naula_refusal *refusal) {
         run->update->prepared = CHAIN_READY;
         return NAULA_OK;
     }
-    if (status == NAULA_OUT_OF_MEMORY || chain_clone_fetch(&run->clone, run->update->working_branch, &later) != NAULA_OK) {
+    if (status == NAULA_OUT_OF_MEMORY) {
         return status;
+    }
+    if (chain_clone_fetch(&run->clone, run->update->working_branch, &later) != NAULA_OK) {
+        return NAULA_UNREACHABLE;
     }
     naula_status settled = settle_by_branches(run, &is_settled, &later);
     if (settled == NAULA_OK && !is_settled) {

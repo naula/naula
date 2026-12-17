@@ -202,14 +202,59 @@ static naula_status say_unread(const chain *chain, const char *id, const naula_r
     return *why == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
 }
 
+/** Whether the file states the entry's repo in the same place at the same commit. */
+static int holds_entry(const naula_repo_file *file, const naula_dependency *wanted) {
+    for (size_t index = 0; index < file->dependency_count; index++) {
+        const naula_dependency *entry = &file->dependencies[index];
+        if (entry->reference.id != NULL && strcmp(entry->reference.id, wanted->reference.id) == 0 &&
+            strcmp(entry->commit, wanted->commit) == 0 && same_text(entry->path, wanted->path)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/**
+ * Whether the target's newest commit moved a pin within the chain since `pin`, as one an earlier run landed did: a repo
+ * still at `pin` then lacks what the chain carries, though the target itself has nothing left to move.
+ */
+static naula_status carried_since(const chain *chain, const chain_repo *target, const char *pin, int *is_so,
+                                  naula_refusal *refusal) {
+    const naula_history *history = cli_history_reader(chain->context->history);
+    const naula_place *home = &target->resolution.homes[cli_serving_home(&target->resolution)];
+    const naula_repo_file *newest = &target->resolution.file;
+    naula_refusal ignored = cli_fresh_refusal();
+    naula_repo_file before;
+    uint8_t *bytes = NULL;
+    size_t length = 0;
+    memset(&before, 0, sizeof before);
+    before.size = sizeof before;
+    *is_so = 0;
+    naula_status status = history->read_file(history->context, home, pin, "repo.json", &bytes, &length, refusal);
+    if (status == NAULA_OK && naula_repo_file_parse(bytes, length, &before, &ignored) == NAULA_OUT_OF_MEMORY) {
+        status = NAULA_OUT_OF_MEMORY;
+    } else if (status == NAULA_REFUSED && strcmp(refusal->code, "missing_file_or_ref") == 0) {
+        status = NAULA_OK;
+    }
+    for (size_t index = 0; status == NAULA_OK && !*is_so && index < newest->dependency_count; index++) {
+        const naula_dependency *entry = &newest->dependencies[index];
+        size_t other = entry->reference.id == NULL ? chain->repo_count : chain_find(chain, entry->reference.id);
+        *is_so = other < chain->repo_count && chain->repos[other].is_in_chain && !holds_entry(&before, entry);
+    }
+    naula_repo_file_release(&before);
+    naula_memory_release(bytes);
+    return status;
+}
+
 /**
  * What becomes of a pin to a repo of the chain, with the reason in `why` where it stays: it waits for a target that moves
- * itself, else goes to what passed in one the chain starts from. A pin beside the target's branch stays in any case.
+ * itself, else goes to what passed in one the chain starts from or an earlier run of it landed. A pin beside the target's
+ * branch stays in any case.
  */
 static naula_status weigh_target(chain *chain, const naula_dependency *dependency, size_t index, pin_fate *fate,
                                  char to[65], char **why) {
     chain_repo *target = &chain->repos[index];
-    int is_start = target->is_start || !chain->has_starts;
+    int is_source = target->is_start || !chain->has_starts;
     naula_refusal refusal = cli_fresh_refusal();
     const chain_passed *passed = NULL;
     size_t count = 0;
@@ -218,7 +263,10 @@ static naula_status weigh_target(chain *chain, const naula_dependency *dependenc
     *fate = PIN_IS_CURRENT;
     to[0] = '\0';
     naula_status status = count_behind(chain, &target->resolution, dependency->commit, &holds, &count, &refusal);
-    if (status == NAULA_OK && holds && count > 0 && target->move_count == 0 && is_start) {
+    if (status == NAULA_OK && !is_source && holds && count > 0 && target->move_count == 0 && target->is_in_chain) {
+        status = carried_since(chain, target, dependency->commit, &is_source, &refusal);
+    }
+    if (status == NAULA_OK && holds && count > 0 && target->move_count == 0 && is_source) {
         status = find_passed(chain, target, dependency->commit, &passed, &refusal);
     }
     if (status != NAULA_OK) {

@@ -274,7 +274,7 @@ static int add_failures(const chain *chain, cJSON *whole) {
     return made;
 }
 
-static void print_text(const chain *chain, char *const *words) {
+static void print_text(const chain *chain, char *const *words, int is_landed) {
     print_heading(chain);
     print_steps(chain);
     print_reasons(chain, "left out", chain->left_out, chain->left_out_count);
@@ -284,14 +284,20 @@ static void print_text(const chain *chain, char *const *words) {
     if (chain->archived_count > 0) {
         printf("passed over: %zu archived repo%s\n", chain->archived_count, plural(chain->archived_count));
     }
-    if (chain->landing_count > 0) {
+    if (chain->landing_count > 0 && !is_landed) {
         puts("run it with --land");
     }
 }
 
-static naula_status print_json(const chain *chain, char *const *words) {
+static int add_event(cJSON *whole) {
+    char now[CLI_TIME_SIZE];
+    cli_write_time(now);
+    return add_text(whole, "event", "plan") && add_text(whole, "time", now);
+}
+
+static naula_status print_json(const chain *chain, char *const *words, int is_landed) {
     cJSON *whole = cJSON_CreateObject();
-    int made = whole != NULL && add_steps(chain, whole) &&
+    int made = whole != NULL && (!is_landed || add_event(whole)) && add_steps(chain, whole) &&
                add_reasons(chain, whole, "left_out", chain->left_out, chain->left_out_count) &&
                add_reasons(chain, whole, "held", chain->held, chain->held_count) &&
                add_unmoved(chain, whole, words) && add_failures(chain, whole) &&
@@ -309,7 +315,7 @@ static naula_status print_json(const chain *chain, char *const *words) {
     return NAULA_OK;
 }
 
-naula_status chain_print(const chain *chain, int as_json) {
+naula_status chain_print(const chain *chain, int as_json, int is_landed) {
     char **words = naula_memory_allocate((chain->unmoved_count + 1) * sizeof *words);
     naula_status status = words == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
     size_t count = 0;
@@ -318,9 +324,9 @@ naula_status chain_print(const chain *chain, int as_json) {
         status = words[count] == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
     }
     if (status == NAULA_OK && as_json) {
-        status = print_json(chain, words);
+        status = print_json(chain, words, is_landed);
     } else if (status == NAULA_OK) {
-        print_text(chain, words);
+        print_text(chain, words, is_landed);
     }
     for (size_t index = 0; index < count; index++) {
         naula_memory_release(words[index]);

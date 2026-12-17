@@ -483,27 +483,69 @@ static naula_status read_checks(cli_context *context, const naula_place *home, c
     return provider->read_checks(provider->context, home->host, home->number, commit, token, checks, count, refusal);
 }
 
-naula_status commit_verdict_read(cli_context *context, const naula_place *home, const char *commit, const char *branch,
-                                 commit_verdict *verdict, char **url, naula_refusal *refusal) {
+/** Moves the checks that ran on another branch than `branch` behind the others, and answers how many are left in front. */
+static size_t put_first(naula_check *checks, size_t count, const char *branch) {
+    size_t kept = 0;
+    for (size_t index = 0; index < count; index++) {
+        if (checks[index].branch == NULL || strcmp(checks[index].branch, branch) == 0) {
+            naula_check moved = checks[kept];
+            checks[kept++] = checks[index];
+            checks[index] = moved;
+        }
+    }
+    return kept;
+}
+
+static naula_status keep_answer(commit_verdict verdict, const naula_check *decisive, commit_answer *answer) {
+    if (decisive != NULL && decisive->url != NULL) {
+        answer->url = naula_memory_duplicate_text(decisive->url);
+        if (answer->url == NULL) {
+            return NAULA_OUT_OF_MEMORY;
+        }
+    }
+    answer->verdict = verdict;
+    answer->number = decisive == NULL ? 0 : decisive->number;
+    answer->attempt = decisive == NULL ? 0 : decisive->attempt;
+    return NAULA_OK;
+}
+
+static naula_status read_answer(cli_context *context, const naula_place *home, const char *commit, const char *branch,
+                                int is_of_branch_alone, commit_answer *answer, naula_refusal *refusal) {
     commit_workflows workflows;
     naula_check *checks = NULL;
     size_t count = 0;
-    *verdict = COMMIT_UNTESTED;
-    *url = NULL;
+    memset(answer, 0, sizeof *answer);
+    answer->verdict = COMMIT_UNTESTED;
     naula_status status = commit_workflows_read(context, home, commit, branch, &workflows, refusal);
     if (status == NAULA_OK) {
         status = read_checks(context, home, commit, &checks, &count, refusal);
     }
     if (status == NAULA_OK) {
         const naula_check *decisive = NULL;
-        commit_verdict judged = commit_judge(&workflows, checks, count, &decisive);
-        if (decisive != NULL && decisive->url != NULL) {
-            *url = naula_memory_duplicate_text(decisive->url);
-            status = *url == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
-        }
-        *verdict = status == NAULA_OK ? judged : COMMIT_UNTESTED;
+        size_t judged = is_of_branch_alone ? put_first(checks, count, branch) : count;
+        commit_verdict verdict = commit_judge(&workflows, checks, judged, &decisive);
+        status = keep_answer(verdict, decisive, answer);
     }
     naula_check_list_release(checks, count);
     commit_workflows_release(&workflows);
+    return status;
+}
+
+naula_status commit_answer_read(cli_context *context, const naula_place *home, const char *commit, const char *branch,
+                                commit_answer *answer, naula_refusal *refusal) {
+    return read_answer(context, home, commit, branch, 0, answer, refusal);
+}
+
+naula_status commit_answer_read_on(cli_context *context, const naula_place *home, const char *commit, const char *branch,
+                                   commit_answer *answer, naula_refusal *refusal) {
+    return read_answer(context, home, commit, branch, 1, answer, refusal);
+}
+
+naula_status commit_verdict_read(cli_context *context, const naula_place *home, const char *commit, const char *branch,
+                                 commit_verdict *verdict, char **url, naula_refusal *refusal) {
+    commit_answer answer;
+    naula_status status = commit_answer_read(context, home, commit, branch, &answer, refusal);
+    *verdict = answer.verdict;
+    *url = answer.url;
     return status;
 }

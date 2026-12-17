@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #if defined(_WIN32)
 #include <io.h>
@@ -14,7 +15,6 @@
 #include <dirent.h>
 #include <fcntl.h>
 #include <sys/stat.h>
-#include <time.h>
 #include <unistd.h>
 #endif
 
@@ -309,6 +309,29 @@ int cli_is_watched(void) {
     return _isatty(_fileno(stderr));
 #else
     return isatty(fileno(stderr));
+#endif
+}
+
+void cli_write_time(char text[CLI_TIME_SIZE]) {
+    time_t now = time(NULL);
+    struct tm parts;
+#if defined(_WIN32)
+    int is_known = gmtime_s(&parts, &now) == 0;
+#else
+    int is_known = gmtime_r(&now, &parts) != NULL;
+#endif
+    if (!is_known || strftime(text, CLI_TIME_SIZE, "%Y-%m-%dT%H:%M:%SZ", &parts) == 0) {
+        snprintf(text, CLI_TIME_SIZE, "-");
+    }
+}
+
+int64_t cli_steady_milliseconds(void) {
+#if defined(_WIN32)
+    return (int64_t)GetTickCount64();
+#else
+    struct timespec now = {0, 0};
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
 #endif
 }
 

@@ -79,6 +79,28 @@ naula_status commit_workflows_read(cli_context *context, const naula_place *home
 naula_status commit_verdict_read(cli_context *context, const naula_place *home, const char *commit, const char *branch,
                                  commit_verdict *verdict, char **url, naula_refusal *refusal);
 
+/**
+ * A verdict and the check it hangs on: its address, released with naula_memory_release, or NULL, and the `number` and
+ * `attempt` of the run it is, both 0 for none. A check whose number is 0 cannot be run again.
+ */
+typedef struct commit_answer {
+    commit_verdict verdict;
+    char *url;
+    uint64_t number;
+    unsigned attempt;
+} commit_answer;
+
+/** commit_verdict_read that says which run decides. */
+naula_status commit_answer_read(cli_context *context, const naula_place *home, const char *commit, const char *branch,
+                                commit_answer *answer, naula_refusal *refusal);
+
+/**
+ * commit_answer_read of what runs on `branch` say alone, as a commit that passed on one branch may fail on another. A check
+ * whose host names no branch counts as one of it.
+ */
+naula_status commit_answer_read_on(cli_context *context, const naula_place *home, const char *commit, const char *branch,
+                                   commit_answer *answer, naula_refusal *refusal);
+
 void commit_workflows_release(commit_workflows *workflows);
 
 #endif
