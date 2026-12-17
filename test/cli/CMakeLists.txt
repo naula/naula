@@ -758,4 +758,13 @@ if(WIN32)
         set_tests_properties(${tests} PROPERTIES
             ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${git_folder};PATH=path_list_append:${shell_folder}")
     endif()
+    # A fetch that is stopped ends every process of git's, so these stop one the way it runs for a person.
+    get_filename_component(persons_folder "${git_core}/../../../cmd" ABSOLUTE)
+    if(git_core AND EXISTS "${persons_folder}/git.exe")
+        set_tests_properties(cli/siblings_stops_a_fetch_past_its_byte_limit
+            cli/siblings_removes_a_held_temporary_pack_of_a_stopped_fetch
+            cli/siblings_keeps_a_temporary_pack_that_was_there_before_the_fetch
+            cli/sync_reads_the_whole_history_where_the_commits_alone_are_too_slow PROPERTIES
+            ENVIRONMENT_MODIFICATION "NAULA_TEST_PERSONS_GIT=set:${persons_folder}/git.exe;PATH=path_list_prepend:${persons_folder}")
+    endif()
 endif()

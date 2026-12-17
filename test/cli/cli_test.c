@@ -1984,7 +1984,25 @@ static int holds_a_temporary_pack(const char *folder) {
     return found;
 }
 
+/** Where the suite found the git.exe a person's PATH holds, which starts the real one, this case runs with that one. */
+static void expect_the_git_a_person_has(void) {
+#if defined(_WIN32)
+    const char *wanted = getenv("NAULA_TEST_PERSONS_GIT");
+    const char *where[] = {"where.exe", "git", NULL};
+    naula_run_result result;
+    if (wanted != NULL && run_in(NULL, where, NULL, &result)) {
+        result.output[strcspn(result.output, "\r\n")] = '\0';
+        for (char *each = result.output; *each != '\0'; each++) {
+            *each = *each == '\\' ? '/' : *each;
+        }
+        check_text(result.output, wanted, "the git this case runs with");
+        naula_run_result_release(&result);
+    }
+#endif
+}
+
 static void siblings_stops_a_fetch_past_its_byte_limit(void) {
+    expect_the_git_a_person_has();
     start_case();
     char app[1024];
     make_app_with_lib(741, NULL, app);
@@ -2032,6 +2050,7 @@ static void cache_paths(char cache[1100], char packs[1200]) {
  * until the file is gone and only then refuses for the limit, and names the file when it never goes.
  */
 static void siblings_removes_a_held_temporary_pack_of_a_stopped_fetch(void) {
+    expect_the_git_a_person_has();
     start_case();
     char app[1024];
     make_app_with_lib_holding(743, NULL, 4u * 1024u * 1024u, app);
@@ -2056,6 +2075,7 @@ static void siblings_removes_a_held_temporary_pack_of_a_stopped_fetch(void) {
 
 /** A temporary pack another run's fetch was writing before ours began survives our refused fetch; ours does not. */
 static void siblings_keeps_a_temporary_pack_that_was_there_before_the_fetch(void) {
+    expect_the_git_a_person_has();
     start_case();
     char app[1024];
     make_app_with_lib_holding(744, NULL, 4u * 1024u * 1024u, app);
@@ -6974,6 +6994,7 @@ static int names_a_remote(const char *store) {
 }
 
 static void sync_reads_the_whole_history_where_the_commits_alone_are_too_slow(void) {
+    expect_the_git_a_person_has();
     start_case();
     char tip[65];
     char noise[65];
