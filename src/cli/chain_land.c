@@ -451,10 +451,7 @@ static naula_status run_again(chain_run *run, size_t repo, cli_context *context)
     if (sent == NAULA_OUT_OF_MEMORY) {
         return sent;
     }
-    if (chain_is_silence(sent, &refusal)) {
-        return hear_nothing(run, repo, &refusal);
-    }
-    rerun->refusals++;
+    rerun->refusals += !chain_is_silence(sent, &refusal);
     return put_refusal(&landing->refused, &refusal);
 }
 
@@ -467,7 +464,12 @@ static naula_status finish(chain_run *run, size_t repo) {
     return status;
 }
 
-/** Lands the commit. Whatever is not as the look found it, a push that failed but arrived included, the next look finds. */
+/**
+ * Lands the commit. Whatever is not as the look found it, a push that failed but arrived included, the next look finds.
+ *
+ * @implNote Each way not to land counts as a failed push: a commit that passed is landed at every look, so a home that
+ * answers the look and never the landing would keep the run going for good.
+ */
 static naula_status land(chain_run *run, size_t repo, chain_ground ground) {
     chain_landing *landing = &run->landings[repo];
     chain_push pushed = CHAIN_PUSH_CHANGED;
@@ -476,14 +478,17 @@ static naula_status land(chain_run *run, size_t repo, chain_ground ground) {
         return finish(run, repo);
     }
     naula_status status = chain_ground_land(run->cache, &landing->update, landing->commit, &pushed, &refusal);
-    if (status != NAULA_OK) {
-        return status == NAULA_OUT_OF_MEMORY ? status : hear_nothing(run, repo, &refusal);
+    if (status == NAULA_OUT_OF_MEMORY) {
+        return status;
     }
-    if (pushed == CHAIN_PUSH_LANDED) {
+    if (status == NAULA_OK && pushed == CHAIN_PUSH_LANDED) {
         CHAIN_REACH("pushed", run->chain->repos[repo].name);
         return finish(run, repo);
     }
-    return pushed == CHAIN_PUSH_CHANGED ? NAULA_OK : count_failed_push(run, repo, &refusal);
+    if (status == NAULA_OK && pushed == CHAIN_PUSH_CHANGED) {
+        naula_refuse(&refusal, "branch-changed", NULL, "its branches are not where they were a moment ago");
+    }
+    return count_failed_push(run, repo, &refusal);
 }
 
 /** Forgets the update, so that it is made anew from where the branches are now. */
@@ -509,7 +514,7 @@ static char *word_failure(const chain_landing *landing, const chain_wait *wait) 
         return cli_format("%s, and it was started on again %u times already", landing->moved, wait->restarts);
     }
     if (wait->verdict == COMMIT_PASSED) {
-        return cli_format("its home refused the landing: %s", words);
+        return cli_format("its home did not take the landing: %s", words);
     }
     if (wait->failed_reruns > 0) {
         return cli_format("its CI failed, and failed again when it ran once more");

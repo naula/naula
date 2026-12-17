@@ -428,12 +428,25 @@ static void a_protected_branch_stops_the_landing(void) {
                "echo 'protected, see https://someone:hunter2@example.invalid/rules'\nexit 1\nfi\n");
     expect_exit(land(), 1, "a protected branch");
     expect_said("  the landing was not taken: push-refused: ", 3, "it is tried three times");
-    expect_output("its home refused the landing: push-refused: ", 1, "why");
+    expect_output("its home did not take the landing: push-refused: ", 1, "why");
     expect_output("example.invalid/rules", 1, "what the host said");
     expect_output("hunter2", 0, "no password");
     expect_output("\nerror: ", 0, "an event is one line, however many its host answers in");
     expect_tip("left", left, "main stays");
     expect_updates("left", 1, "the update stays");
+}
+
+/** The home is there for every look and gone for every landing, which would else go on for good, as the commit passed. */
+static void a_landing_that_never_gets_to_its_push_ends(void) {
+    char left[65];
+    make_two();
+    tip_of("left", left);
+    at_each_point("if [ $1 = passed ]; then mv \"$left/.git\" \"$left/away\"; fi\n"
+                  "if [ $1 = pause ] && [ -e \"$left/away\" ]; then mv \"$left/away\" \"$left/.git\"; fi");
+    expect_exit(land(), 1, "a home that is gone whenever it would land");
+    expect_said("  the landing was not taken: ", 3, "three times at most");
+    expect_output("its home did not take the landing: ", 1, "why it stops");
+    expect_tip("left", left, "nothing landed");
 }
 
 /** One push that went wrong is no reason to end a run of hours; a host that never takes the update is. */
@@ -900,6 +913,7 @@ static const struct {
     CASE(an_update_a_person_moves_meanwhile_is_taken_with_it),
     CASE(an_update_that_is_deleted_meanwhile_is_not_landed),
     CASE(a_protected_branch_stops_the_landing),
+    CASE(a_landing_that_never_gets_to_its_push_ends),
     CASE(an_update_its_home_did_not_take_is_pushed_again),
     CASE(a_killed_run_is_finished_by_the_next),
     CASE(a_run_killed_between_two_steps_is_finished_by_the_next),
