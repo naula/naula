@@ -178,6 +178,25 @@ typedef struct run_inputs {
     wchar_t *wide_directory;
 } run_inputs;
 
+/**
+ * Starts the program, its answer TRUE or the last error, never a dialog.
+ *
+ * @implNote For a file that is no program CreateProcessW shows a dialog and waits for it to be closed, which nobody does
+ * on a machine without a person at it, and no time limit has started yet. The thread's own error mode forbids it, so
+ * neither this process's mode nor the one the child inherits is changed.
+ */
+static BOOL create_without_dialog(const run_inputs *inputs, DWORD flags, STARTUPINFOEXW *startup,
+                                  PROCESS_INFORMATION *information) {
+    DWORD before = 0;
+    SetThreadErrorMode(GetThreadErrorMode() | SEM_FAILCRITICALERRORS, &before);
+    BOOL created = CreateProcessW(inputs->application, inputs->line, NULL, NULL, TRUE, flags, inputs->environment,
+                                  inputs->wide_directory, &startup->StartupInfo, information);
+    DWORD error = GetLastError();
+    SetThreadErrorMode(before, NULL);
+    SetLastError(error);
+    return created;
+}
+
 static int create(const run_inputs *inputs, run_handles *handles, int suspended, PROCESS_INFORMATION *information) {
     STARTUPINFOEXW startup;
     memset(&startup, 0, sizeof startup);
@@ -189,8 +208,7 @@ static int create(const run_inputs *inputs, run_handles *handles, int suspended,
     startup.lpAttributeList = handles->attributes;
     DWORD flags = CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT |
                   (suspended ? CREATE_SUSPENDED : 0);
-    return CreateProcessW(inputs->application, inputs->line, NULL, NULL, TRUE, flags, inputs->environment,
-                          inputs->wide_directory, &startup.StartupInfo, information) != 0;
+    return create_without_dialog(inputs, flags, &startup, information) != 0;
 }
 
 /** Reads what the pipe holds now into buffer; sets *read_any when it took bytes. */

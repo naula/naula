@@ -536,6 +536,22 @@ static void run_starts_a_program_at_a_long_path(void) {
     remove_long_path(wide);
 }
 
+/** Without naula asking otherwise Windows shows a dialog for such a file, and the start waits for somebody to close it. */
+static void run_refuses_a_file_that_is_no_program_without_a_dialog(void) {
+    const char *path = NAULA_FIXTURE_ROOT "/no-program.exe";
+    const char *arguments[] = {path, NULL};
+    naula_run_result result;
+    naula_refusal refusal;
+    FILE *file = fopen(path, "wb");
+    CHECK(file != NULL && fputs("text", file) >= 0);
+    CHECK(file != NULL && fclose(file) == 0);
+    UINT before = SetErrorMode(0);
+    CHECK(naula_run(arguments, NULL, NULL, &result, &refusal) == NAULA_REFUSED);
+    CHECK(GetErrorMode() == 0);
+    SetErrorMode(before);
+    check_text(refusal.code, "run-failed", "a file that is no program");
+}
+
 static void run_says_a_directory_is_too_long_to_run_in(void) {
     wchar_t wide[1024];
     char folder[2048];
@@ -630,6 +646,7 @@ int main(int count, char **values) {
 #if defined(_WIN32)
     run_starts_a_program_at_a_long_path();
     run_says_a_directory_is_too_long_to_run_in();
+    run_refuses_a_file_that_is_no_program_without_a_dialog();
 #else
     run_passes_no_descriptor_of_the_caller();
 #endif
