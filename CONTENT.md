@@ -402,6 +402,17 @@ A C library and command line that lays out, identifies and renames git repos fro
   own `standards` against its base and the replaced tip: `standard-behind`, `standard-unsupported`,
   `standard-missing`, `standard-waived`, `standard-lowered`, `standard-dropped`, `standard-window-closed`,
   `standard-unverifiable` and `standard-unresolved`, each with when it fires and its level in that document.
+- **The runner of scripts** (`naula-decide`, `src/decide`; `decide_run` in `src/cli/decide_run.h`): runs one Lua 5.4
+  script over facts about repos, in a process of its own that naula ends after ten seconds and that ends itself after
+  twenty. No command asks it yet. The program lies beside `naula` and `git-remote-naula`, is found there through every
+  link (`cli_program_folder`), gets no environment variable, and shares with naula only a folder of its own under
+  `<cache>/decisions`, with the question in one file and the answers in the other. It links Lua, vendored unchanged and
+  without its `io`, `os`, `package`, `debug` and `coroutine` files, and nothing of naula's library but its JSON reader.
+  Each repo is asked about in a fresh Lua state of at most 64 MB. A script answers a text of at most 4 KiB, true, false
+  or nothing, the same on each run: the hash seed and the pivot of `table.sort` are fixed, no address is ever shown, and
+  keys that are tables or functions keep one order (`decide_lua_config.h`). Reading a fact that could not be had ends
+  it as `facts-unread`, even where it catches the error. Any failure refuses the whole question, naming the script, and
+  the repo and line where it knows them.
 - **The remote helper** (`git-remote-naula`, `src/helper`): git runs it for a remote written `naula::git:<hex>`, the
   form `clone` and `sync` give every checkout, keeping beside it the `at` the repo was resolved with as the remote's
   `naula-at` (a repo placed from its host alone, unadopted or archived, keeps its host's url, since the helper

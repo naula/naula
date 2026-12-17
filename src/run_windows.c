@@ -543,7 +543,8 @@ static int compare_entries(const void *left, const void *right) {
 /**
  * This process's environment with the additions replacing same-named entries, as a block to release.
  *
- * @implNote CreateProcessW documents the block as sorted by name, case-insensitively, so it is sorted here.
+ * @implNote CreateProcessW documents the block as sorted by name, case-insensitively, so it is sorted here. It reads the
+ * block up to two NULs in a row, so one without any entry holds both.
  */
 static wchar_t *merged_environment(wchar_t *const *additions, size_t count) {
     wchar_t *inherited = GetEnvironmentStringsW();
@@ -574,8 +575,9 @@ static wchar_t *merged_environment(wchar_t *const *additions, size_t count) {
     for (size_t index = 0; complete && index < kept; index++) {
         complete = append_wide(&block, sorted[index]);
     }
-    static const wchar_t terminator = L'\0';
-    complete = complete && run_buffer_append(&block, (const char *)&terminator, sizeof terminator);
+    static const wchar_t terminators[2] = {L'\0', L'\0'};
+    size_t terminator_count = kept == 0 ? 2 : 1;
+    complete = complete && run_buffer_append(&block, (const char *)terminators, terminator_count * sizeof *terminators);
     naula_memory_release(sorted);
     if (inherited != NULL) {
         FreeEnvironmentStringsW(inherited);

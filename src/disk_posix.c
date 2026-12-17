@@ -770,7 +770,7 @@ naula_status disk_identity_of(const char *path, disk_identity *identity, unsigne
     return NAULA_OK;
 }
 
-naula_status disk_real_folder(const char *path, char **real, unsigned long *error) {
+naula_status disk_real_path(const char *path, char **real, unsigned long *error) {
     *real = NULL;
     *error = 0;
     char resolved[PATH_MAX];
@@ -778,16 +778,23 @@ naula_status disk_real_folder(const char *path, char **real, unsigned long *erro
         *error = (unsigned long)errno;
         return errno == ENOENT ? NAULA_NOT_FOUND : NAULA_REFUSED;
     }
-    int folder = open(resolved, O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
-    naula_status status = folder >= 0 ? NAULA_OK : refused(error);
-    if (folder >= 0) {
-        close(folder);
+    *real = copy_of(resolved, strlen(resolved));
+    return *real == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+}
+
+naula_status disk_real_folder(const char *path, char **real, unsigned long *error) {
+    naula_status status = disk_real_path(path, real, error);
+    if (status != NAULA_OK) {
+        return status;
     }
-    if (status == NAULA_OK) {
-        *real = copy_of(resolved, strlen(resolved));
-        status = *real == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+    int folder = open(*real, O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
+    if (folder < 0) {
+        naula_memory_release(*real);
+        *real = NULL;
+        return refused(error);
     }
-    return status;
+    close(folder);
+    return NAULA_OK;
 }
 
 naula_status disk_file_read(const char *path, uint8_t **bytes, size_t *length, unsigned long *error) {

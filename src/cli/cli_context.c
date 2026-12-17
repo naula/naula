@@ -15,8 +15,8 @@
 #include "disk.h"
 #include "naula/home.h"
 #include "naula/memory.h"
+#include "scratch_folder.h"
 
-/** The cache place: `NAULA_CACHE`, else the system's per-user cache folder with `naula` below it. */
 static char *cache_directory(void) {
     char *named = cli_environment("NAULA_CACHE");
     if (named != NULL) {
@@ -131,6 +131,21 @@ static naula_status make_private_folder(const char *path, naula_refusal *refusal
     }
     return NAULA_OK;
 #endif
+}
+
+naula_status cli_open_cache_place(char **cache, naula_refusal *refusal) {
+    *cache = cache_directory();
+    if (*cache == NULL) {
+        naula_refuse(refusal, "no-cache-folder", "set NAULA_CACHE to a folder naula may keep its cache in",
+                     "no cache folder could be found for this user");
+        return NAULA_REFUSED;
+    }
+    naula_status status = cli_make_folders(*cache, refusal);
+    if (status != NAULA_OK) {
+        naula_memory_release(*cache);
+        *cache = NULL;
+    }
+    return status;
 }
 
 naula_status cli_open_secrets_place(char **secrets, naula_refusal *refusal) {
@@ -273,64 +288,14 @@ static naula_status copy_files(const char *from, const char *to, naula_refusal *
     return status;
 }
 
-/** The process a scratch folder `<process>-<UTC stamp>[-<n>]` belongs to; 0 for a name of another form. */
-static unsigned long owner_of(const char *name) {
-    char *end = NULL;
-    unsigned long process = strtoul(name, &end, 10);
-    return end != name && *end == '-' ? process : 0;
-}
-
-/**
- * Removes every scratch folder whose process is gone, a crashed dry run's included, so none is ever read again. It
- * assumes a cache used from one machine and one process id namespace; a cache shared across them could lose a live
- * run's folder to another machine's sweep.
- */
-static void sweep_rehearsals(const char *rehearsals) {
-    char **names = NULL;
-    size_t count = 0;
-    unsigned long error = 0;
-    if (!cli_is_folder(rehearsals) || disk_names(rehearsals, &names, &count, &error) != NAULA_OK) {
-        return;
-    }
-    for (size_t index = 0; index < count; index++) {
-        unsigned long owner = owner_of(names[index]);
-        if (owner == 0 || !disk_process_is_alive(owner)) {
-            disk_removal_refusal reason = DISK_REMOVAL_REFUSED;
-            disk_tree_remove(rehearsals, names[index], &reason, &error);
-        }
-    }
-    disk_names_release(names, count);
-}
-
-/** A folder no other run has used: the process, the time and, while one of those names exists, a count. */
-static char *fresh_rehearsal_folder(const char *rehearsals) {
-    char stamp[17];
-    disk_utc_stamp(stamp);
-    for (unsigned attempt = 0; attempt < 1000; attempt++) {
-        char name[96];
-        snprintf(name, sizeof name, attempt == 0 ? "%lu-%s" : "%lu-%s-%u", disk_process_id(), stamp, attempt);
-        char *folder = cli_join(rehearsals, name);
-        if (folder == NULL || !cli_is_folder(folder)) {
-            return folder;
-        }
-        naula_memory_release(folder);
-    }
-    return NULL;
-}
-
 /**
  * A dry run resolves and reconciles against a copy of the identity cache and the home hints, so what the rehearsed
  * hosts answer is kept for the rest of the run, as a real run keeps what the hosts answer, and never reaches the
  * cache a later run reads. The fetched history is shared: it holds commits, which no rehearsed write changes.
  */
 static naula_status open_rehearsal_cache(cli_context *context, naula_refusal *refusal) {
-    char *rehearsals = cli_join(context->cache_directory, "rehearsals");
-    if (rehearsals != NULL) {
-        sweep_rehearsals(rehearsals);
-        context->rehearsal_directory = fresh_rehearsal_folder(rehearsals);
-    }
-    naula_memory_release(rehearsals);
-    naula_status status = context->rehearsal_directory == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+    naula_status status =
+        cli_scratch_open(context->cache_directory, "rehearsals", &context->rehearsal_directory, refusal);
     for (size_t index = 0; status == NAULA_OK && index < sizeof rehearsed_folders / sizeof rehearsed_folders[0];
          index++) {
         char *from = cli_join(context->cache_directory, rehearsed_folders[index]);
@@ -345,22 +310,6 @@ static naula_status open_rehearsal_cache(cli_context *context, naula_refusal *re
     return status;
 }
 
-static void close_rehearsal_cache(cli_context *context) {
-    if (context->rehearsal_directory == NULL) {
-        return;
-    }
-    char *rehearsals = cli_join(context->cache_directory, "rehearsals");
-    const char *below = rehearsals == NULL ? NULL : context->rehearsal_directory + strlen(rehearsals) + 1;
-    disk_removal_refusal reason = DISK_REMOVAL_REFUSED;
-    unsigned long error = 0;
-    if (below != NULL) {
-        disk_tree_remove(rehearsals, below, &reason, &error);
-    }
-    naula_memory_release(rehearsals);
-    naula_memory_release(context->rehearsal_directory);
-    context->rehearsal_directory = NULL;
-}
-
 /** The cache a run's identities and hints live in: a dry run's own copy, else the cache itself. */
 const char *cli_identity_cache(const cli_context *context) {
     return context->rehearsal_directory != NULL ? context->rehearsal_directory : context->cache_directory;
@@ -369,13 +318,7 @@ const char *cli_identity_cache(const cli_context *context) {
 naula_status cli_context_open(const cli_arguments *arguments, cli_context *context, naula_refusal *refusal) {
     memset(context, 0, sizeof *context);
     context->arguments = arguments;
-    context->cache_directory = cache_directory();
-    if (context->cache_directory == NULL) {
-        naula_refuse(refusal, "no-cache-folder", "set NAULA_CACHE to a folder naula may keep its cache in",
-                     "no cache folder could be found for this user");
-        return NAULA_REFUSED;
-    }
-    naula_status status = cli_make_folders(context->cache_directory, refusal);
+    naula_status status = cli_open_cache_place(&context->cache_directory, refusal);
     if (status == NAULA_OK) {
         status = open_providers(context, refusal);
         if (status == NAULA_OK && arguments->dry_run) {
@@ -422,7 +365,7 @@ void cli_context_close(cli_context *context) {
     cli_credentials_close(context->credentials);
     naula_providers_close(context->providers);
     cli_account_answers_release(context);
-    close_rehearsal_cache(context);
+    cli_scratch_close(context->rehearsal_directory);
     naula_memory_release(context->cache_directory);
     for (size_t index = 0; index < context->question_count; index++) {
         naula_memory_release(context->questions[index]);

@@ -79,7 +79,8 @@ set(NAULA_CLI_SOURCES src/cli/cli_common.c src/cli/cli_platform.c src/cli/cli_co
     src/cli/nested.c src/cli/parallel.c src/cli/commit_index.c src/cli/status_git.c src/cli/status_find.c
     src/cli/status_read.c src/cli/status_scan.c src/cli/status_judge.c src/cli/status_print.c
     src/cli/command_status.c src/cli/command_update.c src/cli/workflow_triggers.c src/cli/workflow_reader.c
-    src/cli/workflow_pattern.c src/cli/commit_checks.c src/cli/passed_commit.c)
+    src/cli/workflow_pattern.c src/cli/commit_checks.c src/cli/passed_commit.c src/cli/scratch_folder.c
+    src/cli/program_folder.c src/cli/decide_run.c src/decide/decide_exchange.c)
 list(TRANSFORM NAULA_CLI_SOURCES PREPEND ${CMAKE_CURRENT_SOURCE_DIR}/)
 set(NAULA_HELPER_SOURCES src/helper/git_remote_naula.c src/helper/helper_protocol.c src/helper/helper_resolve.c
     src/helper/helper_transfer.c src/helper/helper_push.c src/helper/helper_after.c src/helper/helper_refs.c
@@ -110,6 +111,33 @@ if(NAULA_COMMAND_LINE)
     set_target_properties(git_remote_naula PROPERTIES OUTPUT_NAME git-remote-naula
         RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
     naula_strict_warnings(git_remote_naula)
+
+    # Lua without its doors to the system (io, os, package, debug, coroutine), for naula-decide alone.
+    add_library(naula_lua STATIC vendor/lua/lapi.c vendor/lua/lauxlib.c vendor/lua/lbaselib.c vendor/lua/lcode.c
+        vendor/lua/lctype.c vendor/lua/ldebug.c vendor/lua/ldo.c vendor/lua/ldump.c vendor/lua/lfunc.c vendor/lua/lgc.c
+        vendor/lua/llex.c vendor/lua/lmathlib.c vendor/lua/lmem.c vendor/lua/lobject.c vendor/lua/lopcodes.c
+        vendor/lua/lparser.c vendor/lua/lstate.c vendor/lua/lstring.c vendor/lua/lstrlib.c vendor/lua/ltable.c
+        vendor/lua/ltablib.c vendor/lua/ltm.c vendor/lua/lundump.c vendor/lua/lutf8lib.c vendor/lua/lvm.c vendor/lua/lzio.c)
+    target_include_directories(naula_lua PUBLIC vendor/lua src/decide)
+    target_compile_definitions(naula_lua PUBLIC LUA_USER_H="decide_lua_config.h")
+    if(NOT WIN32)
+        target_link_libraries(naula_lua PUBLIC m)
+    endif()
+    # Only the sources it runs, never the library: what decides about repos can neither write a file of naula's nor speak
+    # to a host.
+    add_executable(naula_decide src/decide/decide_main.c src/decide/decide_sandbox.c src/decide/decide_exchange.c
+        src/json.c src/json_grammar.c)
+    target_include_directories(naula_decide PRIVATE include src)
+    target_link_libraries(naula_decide PRIVATE naula_lua naula_cjson naula_allocator)
+    set_target_properties(naula_decide PROPERTIES OUTPUT_NAME naula-decide RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+    naula_strict_warnings(naula_decide)
+    # Lua lets a script nest 200 calls into C, more than the 1 MB of stack Windows gives holds.
+    if(MSVC)
+        target_link_options(naula_decide PRIVATE /STACK:16777216)
+    endif()
+    # A person who builds naula gets the program it starts with it.
+    add_dependencies(naula_command naula_decide)
+    add_dependencies(git_remote_naula naula_decide)
 endif()
 
 add_library(naula_test_hooks STATIC EXCLUDE_FROM_ALL ${naula_sources})
@@ -137,7 +165,7 @@ naula_refuse_plain_allocation(${CMAKE_CURRENT_SOURCE_DIR}/src)
 include(GNUInstallDirs)
 install(FILES schema/repo.schema.json DESTINATION ${CMAKE_INSTALL_DATADIR}/naula)
 if(NAULA_COMMAND_LINE)
-    install(TARGETS naula_command git_remote_naula RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    install(TARGETS naula_command git_remote_naula naula_decide RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 endif()
 
 if(NAULA_TESTS)

@@ -241,6 +241,9 @@ void disk_utc_stamp(char stamp[17]);
  */
 naula_status disk_real_folder(const char *path, char **real, unsigned long *error);
 
+/** disk_real_folder for whatever `path` names, a file included. */
+naula_status disk_real_path(const char *path, char **real, unsigned long *error);
+
 /** Whether a change refused with `error` because its walk reached a folder mounted from elsewhere. */
 int disk_error_is_mount(unsigned long error);
 
