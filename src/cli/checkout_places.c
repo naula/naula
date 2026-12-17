@@ -8,6 +8,7 @@
 #include "naula/home.h"
 #include "naula/memory.h"
 #include "resolve_internal.h"
+#include "status_internal.h"
 
 int checkout_places_hold(const checkout_places *places, const naula_place *place) {
     for (size_t index = 0; index < places->count; index++) {
@@ -43,8 +44,24 @@ naula_status checkout_places_add(checkout_places *places, const char *provider, 
     return NAULA_OK;
 }
 
-static naula_status places_from_naula_at(const char *repository, checkout_places *places) {
-    char *kept = check_git_naula_at(repository);
+/** The places the remote keeps as `naula-at`, one per line and released by the caller, NULL for none. */
+static char *read_kept(const char *repository, const char *remote) {
+    char *key = cli_format("remote.%s.naula-at", remote);
+    const char *arguments[] = {"config", "--get-all", key, NULL};
+    naula_run_result result;
+    naula_refusal ignored = cli_fresh_refusal();
+    char *kept = NULL;
+    if (key != NULL && cli_git(repository, arguments, &result, &ignored) == NAULA_OK) {
+        kept = result.output;
+        result.output = NULL;
+        naula_run_result_release(&result);
+    }
+    naula_memory_release(key);
+    return kept;
+}
+
+static naula_status places_from_naula_at(const char *repository, const char *remote, checkout_places *places) {
+    char *kept = read_kept(repository, remote);
     naula_status status = NAULA_OK;
     for (char *line = kept == NULL ? "" : kept; status == NAULA_OK && *line != '\0';) {
         size_t length = strcspn(line, "\r\n");
@@ -81,6 +98,15 @@ static naula_status places_from_stated_homes(cli_context *context, const naula_r
     return status;
 }
 
+static naula_status copy_home(const naula_home *from, naula_home *to) {
+    *to = *from;
+    to->provider = naula_memory_duplicate_text(from->provider);
+    to->host = from->host == NULL ? NULL : naula_memory_duplicate_text(from->host);
+    to->account = naula_memory_duplicate_text(from->account);
+    return to->provider == NULL || to->account == NULL || (from->host != NULL && to->host == NULL) ? NAULA_OUT_OF_MEMORY
+                                                                                                   : NAULA_OK;
+}
+
 static naula_status add_remote(cli_context *context, checkout_places *places, const naula_home *home, const char *name) {
     naula_refusal refusal = cli_fresh_refusal();
     uint64_t number = 0;
@@ -90,8 +116,11 @@ static naula_status add_remote(cli_context *context, checkout_places *places, co
     }
     if (status != NAULA_OUT_OF_MEMORY && places->unheard == NULL) {
         places->unheard = cli_format("%s/%s: %s: %s", home->account, name, refusal.code, refusal.detail);
+        places->unheard_name = naula_memory_duplicate_text(name);
+        status = copy_home(home, &places->unheard_home);
     }
-    return status == NAULA_OUT_OF_MEMORY || places->unheard == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+    return status == NAULA_OUT_OF_MEMORY || places->unheard == NULL || places->unheard_name == NULL ? NAULA_OUT_OF_MEMORY
+                                                                                                    : NAULA_OK;
 }
 
 /** A checkout whose file leaves its homes to its org, as CI's checkout does, still names its host by its remotes. */
@@ -116,7 +145,7 @@ static naula_status places_from_remotes(cli_context *context, const char *reposi
 
 naula_status checkout_places_read(cli_context *context, const char *repository, const naula_repo_file *file,
                                   checkout_places *places, naula_refusal *refusal) {
-    naula_status status = places_from_naula_at(repository, places);
+    naula_status status = places_from_naula_at(repository, "origin", places);
     places->are_kept = places->count > 0;
     if (status == NAULA_OK && places->count == 0 && !context->arguments->offline) {
         status = places_from_stated_homes(context, file, places);
@@ -127,16 +156,87 @@ naula_status checkout_places_read(cli_context *context, const char *repository, 
     return status;
 }
 
-naula_status checkout_places_read_origins(cli_context *context, const char *repository, checkout_places *places,
-                                          naula_refusal *refusal) {
-    naula_status status = places_from_naula_at(repository, places);
-    places->are_kept = places->count > 0;
-    return status == NAULA_OK && places->count == 0 ? places_from_remotes(context, repository, places, refusal) : status;
+/** Reads where one remote leads, its `name` known. */
+static naula_status read_remote(cli_context *context, const char *repository, checkout_remote *remote,
+                                naula_refusal *refusal) {
+    const char *arguments[] = {"remote", "get-url", remote->name, NULL};
+    naula_run_result url;
+    naula_home home;
+    char *name = NULL;
+    naula_status status = places_from_naula_at(repository, remote->name, &remote->places);
+    remote->places.are_kept = remote->places.count > 0;
+    if (status != NAULA_OK || remote->places.are_kept) {
+        return status;
+    }
+    status = cli_git(repository, arguments, &url, refusal);
+    if (status != NAULA_OK) {
+        return status;
+    }
+    url.output[strcspn(url.output, "\r\n")] = '\0';
+    if (cli_home_for_url(url.output, &home, &name)) {
+        status = add_remote(context, &remote->places, &home, name);
+    } else {
+        remote->is_local = status_url_is_local(url.output);
+        remote->is_unknown = !remote->is_local;
+    }
+    naula_home_release(&home);
+    naula_memory_release(name);
+    naula_run_result_release(&url);
+    return status;
+}
+
+static naula_status add_named_remote(checkout_remote **remotes, size_t *count, const char *name, size_t length) {
+    checkout_remote *grown = naula_memory_reallocate(*remotes, (*count + 1) * sizeof *grown);
+    if (grown == NULL) {
+        return NAULA_OUT_OF_MEMORY;
+    }
+    *remotes = grown;
+    memset(&grown[*count], 0, sizeof *grown);
+    grown[*count].name = cli_format("%.*s", (int)length, name);
+    if (grown[*count].name == NULL) {
+        return NAULA_OUT_OF_MEMORY;
+    }
+    (*count)++;
+    return NAULA_OK;
+}
+
+naula_status checkout_remotes_read(cli_context *context, const char *repository, checkout_remote **remotes,
+                                   size_t *count, naula_refusal *refusal) {
+    const char *arguments[] = {"remote", NULL};
+    naula_run_result result;
+    *remotes = NULL;
+    *count = 0;
+    naula_status status = cli_git(repository, arguments, &result, refusal);
+    if (status != NAULA_OK) {
+        return status;
+    }
+    for (const char *line = result.output; status == NAULA_OK && *line != '\0';) {
+        size_t length = strcspn(line, "\r\n");
+        status = length == 0 ? NAULA_OK : add_named_remote(remotes, count, line, length);
+        line += length + strspn(line + length, "\r\n");
+    }
+    naula_run_result_release(&result);
+    for (size_t index = 0; status == NAULA_OK && index < *count; index++) {
+        status = read_remote(context, repository, &(*remotes)[index], refusal);
+    }
+    return status;
+}
+
+void checkout_remotes_release(checkout_remote *remotes, size_t count) {
+    for (size_t index = 0; index < count; index++) {
+        naula_memory_release(remotes[index].name);
+        checkout_places_release(&remotes[index].places);
+    }
+    naula_memory_release(remotes);
 }
 
 void checkout_places_release(checkout_places *places) {
     naula_memory_release(places->unheard);
+    naula_memory_release(places->unheard_name);
+    naula_home_release(&places->unheard_home);
     places->unheard = NULL;
+    places->unheard_name = NULL;
+    memset(&places->unheard_home, 0, sizeof places->unheard_home);
     for (size_t index = 0; index < places->count; index++) {
         naula_place_release(&places->items[index]);
     }

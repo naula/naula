@@ -97,16 +97,18 @@ A C library and command line that lays out, identifies and renames git repos fro
   verdict.
 - **Updating many** (`update --chain`): shows in which order a change goes through the repos beneath the root, and writes
   nothing but the cache. `--land`, which is to carry it out, is refused `not-built`. The folders, found as `status` finds
-  them, say only which repos there are, and the branch checked out says nothing at all: each is resolved by the id its
-  home has, every origin asked apart so a fork is told from its original, and its file is read at its true tip. A clone
-  that holds its home's newest commit and no repo.json there is passed over without a request to the host's API. A chain
+  them, say only which repos there are, and the branch checked out says nothing at all: every remote is asked, and each
+  repo one of them serves is an entry, resolved by the id its home has, each place apart so a fork is told from its
+  original, and its file is read at its true tip. A clone none of whose remotes can have a repo.json, as its newest commit
+  there is here without one, is passed over without a request to the host's API. A chain
   is the repos named, by folder, name or id, with all that depend on them, or every repo. Only pins within it move: to the
   newest commit of a starting repo that passed its CI, and to the commit a repo of an earlier step will land, which is not
-  known yet. No repo goes ahead of one it needs, and what is not known holds back. `left out` are the repos not to touch:
+  known yet. No repo goes ahead of one it needs, and what is not known holds back: a dependency finds a repo that could not
+  be read by its id, or by a home its `at` names. `left out` are the repos not to touch:
   one that could not be read, a silent home of it or a format 1 file included, one whose own pin could not be weighed, one
   whose CI no push to an update branch starts at the home that serves its true tip, one of which a task holds every pin that
   would move, and whatever waits for one of these or for one that would fail. `held` are the pins a task keeps in a repo
-  that lands; `not moved` every other dependency that is behind, copied, beside its branch, named by url or not known in
+  that lands or would fail; `not moved` every other dependency that is behind, copied, beside its branch, named by url or not known in
   full, with the `naula update` for it where there is one; `would fail` what `check` would refuse in a file once its known
   pins moved, whose repo is not started. An archived repo takes no commit, so it is passed over and counted, and is a
   dependency like any outside one, unless another home of it still takes them. A folder whose `.git` git cannot read is a

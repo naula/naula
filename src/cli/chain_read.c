@@ -53,17 +53,13 @@ static naula_status find_or_add(chain *chain, const char *id, size_t *repo) {
 
 static naula_status add_folder(const chain *chain, chain_repo *repo, const char *path) {
     const char *below = apply_below(chain->root, path);
-    char **grown = chain_grow(repo->folders, repo->folder_count, sizeof *grown);
-    if (grown == NULL) {
-        return NAULA_OUT_OF_MEMORY;
+    const char *folder = below == NULL ? "." : below;
+    for (size_t index = 0; index < repo->folder_count; index++) {
+        if (strcmp(repo->folders[index], folder) == 0) {
+            return NAULA_OK;
+        }
     }
-    repo->folders = grown;
-    grown[repo->folder_count] = naula_memory_duplicate_text(below == NULL ? "." : below);
-    if (grown[repo->folder_count] == NULL) {
-        return NAULA_OUT_OF_MEMORY;
-    }
-    repo->folder_count++;
-    return NAULA_OK;
+    return chain_add_text(&repo->folders, &repo->folder_count, folder);
 }
 
 /** The entry of the checkout at `path` under `id`, or under its path where its id cannot be told. */
@@ -77,26 +73,6 @@ static naula_status say(char **slot, const char *text) {
         *slot = naula_memory_duplicate_text(text);
     }
     return *slot == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
-}
-
-/** The urls of the checkout's remotes lead off this disk, or to a host naula knows. */
-static naula_status has_remote(const char *path, int *has, naula_refusal *refusal) {
-    char *urls[CLI_REMOTE_LIMIT];
-    size_t count = 0;
-    *has = 0;
-    naula_status status = cli_remote_urls(path, urls, &count, refusal);
-    for (size_t index = 0; index < count; index++) {
-        naula_home home;
-        char *name = NULL;
-        *has = *has || !status_url_is_local(urls[index]);
-        if (!*has) {
-            *has = cli_home_for_url(urls[index], &home, &name);
-            naula_home_release(&home);
-            naula_memory_release(name);
-        }
-        naula_memory_release(urls[index]);
-    }
-    return status;
 }
 
 static int is_shallow(const char *path) {
@@ -140,31 +116,36 @@ static naula_status read_stated_id(const char *path, const char *tip, char **id)
 }
 
 /**
- * The id of the checkout as its last fetch tells it, for a repo no home answers for; NULL where it cannot be told.
+ * The id of the repo the remote leads to as its last fetch tells it, for one no home answers for; NULL where it cannot be
+ * told. `HEAD` is asked last, and only where `is_sole` says that the checkout has no other remote it may be from.
  *
  * @implNote Never read from the branch checked out while a fetched one is there: that may be a history of its own.
  */
-static naula_status read_fetched_id(const char *path, char **id) {
-    static const char *const tips[] = {"refs/remotes/origin/development", "refs/remotes/origin/HEAD", "HEAD"};
-    naula_status status = NAULA_REFUSED;
-    size_t tip = 0;
-    char root[65];
+static naula_status read_fetched_id(const char *path, const char *remote, int is_sole, char **id) {
+    static const char *const branches[] = {"development", "HEAD", "main", "master"};
+    const size_t count = sizeof branches / sizeof branches[0];
+    naula_status status = NAULA_OK;
     *id = NULL;
     if (is_shallow(path)) {
         return NAULA_OK;
     }
-    for (size_t index = 0; status == NAULA_REFUSED && index < sizeof tips / sizeof tips[0]; index++) {
+    for (size_t index = 0; status == NAULA_OK && *id == NULL && index < count + (is_sole ? 1 : 0); index++) {
+        char *tip = index == count ? cli_format("HEAD") : cli_format("refs/remotes/%s/%s", remote, branches[index]);
+        char root[65];
         naula_refusal ignored = cli_fresh_refusal();
-        status = naula_git_first_parent_root(path, tips[index], root, &ignored);
-        tip = index;
-    }
-    if (status != NAULA_OK) {
-        return status == NAULA_OUT_OF_MEMORY ? status : NAULA_OK;
-    }
-    status = read_stated_id(path, tips[tip], id);
-    if (status == NAULA_OK && *id == NULL) {
-        *id = cli_format("git:%s", root);
-        status = *id == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+        status = tip == NULL ? NAULA_OUT_OF_MEMORY : naula_git_first_parent_root(path, tip, root, &ignored);
+        if (status == NAULA_OK) {
+            status = read_stated_id(path, tip, id);
+        } else if (status != NAULA_OUT_OF_MEMORY) {
+            naula_memory_release(tip);
+            status = NAULA_OK;
+            continue;
+        }
+        if (status == NAULA_OK && *id == NULL) {
+            *id = cli_format("git:%s", root);
+            status = *id == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+        }
+        naula_memory_release(tip);
     }
     return status;
 }
@@ -268,13 +249,13 @@ static void release_answers(chain_reading *reading) {
 
 /** Takes `places` over as one origin more, unless one the repo has holds them all. */
 static naula_status add_origin(chain_repo *repo, checkout_places *places) {
-    int is_known = places->count == 0;
+    int is_known = places->count == 0 && places->unheard_name == NULL;
     for (size_t index = 0; !is_known && index < repo->origin_count; index++) {
         size_t held = 0;
         while (held < places->count && checkout_places_hold(&repo->origins[index], &places->items[held])) {
             held++;
         }
-        is_known = held == places->count;
+        is_known = places->unheard_name == NULL && held == places->count;
     }
     checkout_places *grown = is_known ? NULL : chain_grow(repo->origins, repo->origin_count, sizeof *grown);
     if (grown == NULL) {
@@ -293,50 +274,23 @@ static naula_status add_single_origin(chain_repo *repo, const naula_place *place
     return status == NAULA_OK ? add_origin(repo, &one) : status;
 }
 
+/** What is asked of a checkout: `is_found` where a remote led to something to say, `is_unsure` where one led nowhere. */
+typedef struct checkout_tally {
+    size_t remote_count;
+    int is_found;
+    int is_unsure;
+} checkout_tally;
+
 /**
- * Adds what of `places` may be a home of the repo. Places custody gave the checkout belong together; any other is an origin
- * of its own, since one may be a fork.
+ * Adds a checkout nothing sure can be said of, under the id its last fetch from `remote` gives it, and else under its path.
+ * Its places are kept, as what depends on the repo may name those alone. They are taken over.
  */
-static naula_status add_origins(chain_reading *reading, chain_repo *repo, checkout_places *places) {
-    naula_status status = NAULA_OK;
-    if (places->are_kept) {
-        return add_origin(repo, places);
-    }
-    for (size_t index = 0; status == NAULA_OK && index < places->count; index++) {
-        const place_answer *answer = NULL;
-        status = ask_place(reading, &places->items[index], &answer);
-        int is_another = status == NAULA_OK && (answer->has_no_file || answer->is_archived || answer->is_gone ||
-                                                (answer->id != NULL && strcmp(answer->id, repo->id) != 0));
-        if (status == NAULA_OK && !is_another) {
-            status = add_single_origin(repo, &places->items[index], places->items[index].number);
-        }
-    }
-    return status;
-}
-
-/** The first place that says what the repo there is, or for certain that it is not on naula, decides for the checkout. */
-static naula_status find_decisive(chain_reading *reading, const checkout_places *places, const place_answer **decisive,
-                                  const place_answer **silent) {
-    naula_status status = NAULA_OK;
-    *decisive = NULL;
-    *silent = NULL;
-    for (size_t index = 0; status == NAULA_OK && *decisive == NULL && index < places->count; index++) {
-        const place_answer *answer = NULL;
-        status = ask_place(reading, &places->items[index], &answer);
-        if (status == NAULA_OK && (answer->id != NULL || answer->has_no_file || answer->is_archived)) {
-            *decisive = answer;
-        } else if (status == NAULA_OK && *silent == NULL && !answer->is_gone) {
-            *silent = answer;
-        }
-    }
-    return status;
-}
-
-/** Adds a checkout nothing sure can be said of, under the id its last fetch gives it. */
-static naula_status add_unread(chain *chain, const char *path, const char *name, const char *why) {
+static naula_status add_unread(chain *chain, const char *path, const checkout_tally *tally, checkout_remote *remote,
+                               const char *name, const char *why) {
     char *id = NULL;
     size_t repo = 0;
-    naula_status status = read_fetched_id(path, &id);
+    naula_status status =
+        remote == NULL ? NAULA_OK : read_fetched_id(path, remote->name, tally->remote_count == 1, &id);
     if (status == NAULA_OK) {
         status = add_checkout(chain, id, path, &repo);
     }
@@ -346,20 +300,22 @@ static naula_status add_unread(chain *chain, const char *path, const char *name,
     if (status == NAULA_OK && name != NULL) {
         status = say(&chain->repos[repo].name, name);
     }
+    if (status == NAULA_OK && remote != NULL) {
+        status = add_origin(&chain->repos[repo], &remote->places);
+    }
     naula_memory_release(id);
     return status;
 }
 
-/** Places that name no repo: the host was silent, or none is there, which matters where the checkout ever held a file. */
-static naula_status add_placeless(chain *chain, const char *path, const checkout_places *places) {
-    if (places->unheard != NULL) {
-        return add_unread(chain, path, NULL, places->unheard);
-    }
-    int held = 0;
-    naula_status status = ever_held_a_file(path, &held);
-    return status == NAULA_OK && held
-               ? add_unread(chain, path, NULL, "no host naula can ask holds a repo its naula-at or its remotes name")
-               : status;
+/** The host did not say which repo the remote leads to, so it is known by its account and name alone. */
+static naula_status add_unheard(chain *chain, const char *path, const checkout_tally *tally, checkout_remote *remote) {
+    char *why = naula_memory_duplicate_text(remote->places.unheard);
+    char *name = cli_format("%s/%s", remote->places.unheard_home.account, remote->places.unheard_name);
+    naula_status status =
+        why == NULL || name == NULL ? NAULA_OUT_OF_MEMORY : add_unread(chain, path, tally, remote, name, why);
+    naula_memory_release(why);
+    naula_memory_release(name);
+    return status;
 }
 
 /** Counts an archived repo, once however often it is checked out. */
@@ -372,27 +328,78 @@ static naula_status pass_over(chain *chain, const char *name) {
     return chain_add_text(&chain->archived, &chain->archived_count, name);
 }
 
-static naula_status read_checkout(chain_reading *reading, const char *path, naula_refusal *refusal) {
+/** The answer of the remote's places: the first that is sure, but `silent` where one that is not may know better. */
+static naula_status ask_remote(chain_reading *reading, const checkout_places *places, const place_answer **sure,
+                               const place_answer **silent) {
+    naula_status status = NAULA_OK;
+    *sure = NULL;
+    *silent = NULL;
+    for (size_t index = 0; status == NAULA_OK && (*sure == NULL || (*sure)->id == NULL) && index < places->count; index++) {
+        const place_answer *answer = NULL;
+        status = ask_place(reading, &places->items[index], &answer);
+        if (status == NAULA_OK && (answer->id != NULL || ((answer->has_no_file || answer->is_archived) && *sure == NULL))) {
+            *sure = answer;
+        } else if (status == NAULA_OK && *silent == NULL && answer->why != NULL && !answer->is_gone &&
+                   !answer->is_archived) {
+            *silent = answer;
+        }
+    }
+    return status;
+}
+
+/** Adds the repo the remote leads to, if it is one of these. */
+static naula_status follow_remote(chain_reading *reading, const char *path, checkout_tally *tally,
+                                  checkout_remote *remote) {
     chain *chain = reading->chain;
-    checkout_places places = {0};
-    const place_answer *decisive = NULL;
+    const place_answer *sure = NULL;
     const place_answer *silent = NULL;
     size_t repo = 0;
-    naula_status status = checkout_places_read_origins(chain->context, path, &places, refusal);
-    if (status == NAULA_OK) {
-        status = find_decisive(reading, &places, &decisive, &silent);
+    if (remote->places.unheard != NULL) {
+        tally->is_found = 1;
+        return add_unheard(chain, path, tally, remote);
     }
-    if (status == NAULA_OK && decisive == NULL && silent != NULL) {
-        status = add_unread(chain, path, silent->name, silent->why);
-    } else if (status == NAULA_OK && decisive == NULL) {
-        status = add_placeless(chain, path, &places);
-    } else if (status == NAULA_OK && decisive->is_archived) {
-        status = pass_over(chain, decisive->name);
-    } else if (status == NAULA_OK && decisive->id != NULL) {
-        status = add_checkout(chain, decisive->id, path, &repo);
-        status = status == NAULA_OK ? add_origins(reading, &chain->repos[repo], &places) : status;
+    naula_status status = ask_remote(reading, &remote->places, &sure, &silent);
+    if (status != NAULA_OK) {
+        return status;
     }
-    checkout_places_release(&places);
+    if (sure != NULL && sure->id != NULL) {
+        tally->is_found = 1;
+        status = add_checkout(chain, sure->id, path, &repo);
+        return status == NAULA_OK ? add_origin(&chain->repos[repo], &remote->places) : status;
+    }
+    if (silent != NULL) {
+        tally->is_found = 1;
+        return add_unread(chain, path, tally, remote, silent->name, silent->why);
+    }
+    if (sure != NULL && sure->is_archived) {
+        tally->is_found = 1;
+        return pass_over(chain, sure->name);
+    }
+    tally->is_unsure |= sure == NULL && !remote->is_local;
+    return NAULA_OK;
+}
+
+/**
+ * Asks every remote of the checkout, since it is each repo that one of them serves. One that leads to none of these is
+ * passed over, but for a remote that leads nowhere naula knows while the checkout holds or held a repo.json.
+ */
+static naula_status read_checkout(chain_reading *reading, const char *path, naula_refusal *refusal) {
+    checkout_remote *remotes = NULL;
+    checkout_tally tally = {0, 0, 0};
+    int held = 0;
+    naula_status status =
+        checkout_remotes_read(reading->chain->context, path, &remotes, &tally.remote_count, refusal);
+    for (size_t index = 0; status == NAULA_OK && index < tally.remote_count; index++) {
+        status = follow_remote(reading, path, &tally, &remotes[index]);
+    }
+    if (status == NAULA_OK && !tally.is_found && tally.is_unsure) {
+        status = ever_held_a_file(path, &held);
+    }
+    if (status == NAULA_OK && held) {
+        status = add_unread(reading->chain, path, &tally, tally.remote_count == 1 ? &remotes[0] : NULL, NULL,
+                            "no host naula can ask holds a repo its naula-at or its remotes name");
+    }
+    checkout_remotes_release(remotes, tally.remote_count);
     return status;
 }
 
@@ -432,10 +439,9 @@ static naula_status warn_of(chain *chain, const char *path, const char *reason) 
     return status;
 }
 
-/** Reads the checkout at `path`, whatever is checked out in it; one with no remote is nobody's but this disk's. */
+/** Reads the checkout at `path`, whatever is checked out in it. */
 static naula_status look_at(chain_reading *reading, const char *path) {
     naula_refusal refusal = cli_fresh_refusal();
-    int is_published = 0;
     char *broken = NULL;
     naula_status status = find_broken(path, &broken);
     if (status == NAULA_OK && broken != NULL) {
@@ -444,13 +450,11 @@ static naula_status look_at(chain_reading *reading, const char *path) {
         return status;
     }
     if (status == NAULA_OK) {
-        status = has_remote(path, &is_published, &refusal);
-    }
-    if (status == NAULA_OK && is_published) {
         status = read_checkout(reading, path, &refusal);
     }
-    return status == NAULA_OK || status == NAULA_OUT_OF_MEMORY ? status
-                                                               : add_unread(reading->chain, path, NULL, refusal.detail);
+    return status == NAULA_OK || status == NAULA_OUT_OF_MEMORY
+               ? status
+               : add_unread(reading->chain, path, NULL, NULL, NULL, refusal.detail);
 }
 
 static int compare_paths(const void *left, const void *right) {
@@ -485,7 +489,7 @@ static naula_status find_repos(chain_reading *reading, int is_watched, naula_ref
     for (size_t index = 0; status == NAULA_OK && index < found.count; index++) {
         const status_found *item = &found.items[index];
         if (item->fold == STATUS_NOT_FOLDED && item->unreadable != NULL) {
-            status = add_unread(reading->chain, item->path, NULL, item->unreadable);
+            status = add_unread(reading->chain, item->path, NULL, NULL, NULL, item->unreadable);
         }
     }
     for (const chain_probe *each = probes; status == NAULA_OK && each->path != NULL; each++) {

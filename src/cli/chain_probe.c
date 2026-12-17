@@ -6,6 +6,7 @@
 #include "naula/memory.h"
 #include "parallel.h"
 #include "status_git.h"
+#include "status_internal.h"
 
 #define WORKERS_AT_A_HOST 16
 
@@ -27,33 +28,17 @@ static naula_status ask(const char *path, const char *const *arguments, char **a
     return NAULA_OK;
 }
 
-/** The url of `origin` where naula knows its host and the checkout keeps no `naula-at`, which may name other homes. */
-static naula_status read_origin(const char *path, char **url) {
-    const char *kept[] = {"config", "--get-all", "remote.origin.naula-at", NULL};
-    const char *origin[] = {"remote", "get-url", "origin", NULL};
-    char *places = NULL;
-    naula_status status = ask(path, kept, &places);
-    *url = NULL;
-    if (status == NAULA_OK && places == NULL) {
-        status = ask(path, origin, url);
-    }
-    naula_memory_release(places);
-    if (*url == NULL) {
-        return status;
-    }
-    (*url)[strcspn(*url, "\r\n")] = '\0';
+/** Whether naula knows the host of the url and may ask it as it stands. */
+static int is_askable(const char *url) {
     naula_home home;
     char *name = NULL;
-    int is_known = cli_clone_url_is_allowed(*url) && cli_home_for_url(*url, &home, &name);
-    if (cli_clone_url_is_allowed(*url)) {
-        naula_home_release(&home);
+    if (!cli_clone_url_is_allowed(url)) {
+        return 0;
     }
+    int is_known = cli_home_for_url(url, &home, &name);
+    naula_home_release(&home);
     naula_memory_release(name);
-    if (!is_known) {
-        naula_memory_release(*url);
-        *url = NULL;
-    }
-    return NAULA_OK;
+    return is_known;
 }
 
 /** Lists the two branches custody may read, outside any checkout, so that none's configuration has a say in it. */
@@ -109,20 +94,59 @@ static naula_status lacks_file(const char *path, const char *tip, int *lacks) {
     return status;
 }
 
-static void probe(void *context, size_t index) {
-    chain_probe *each = &((chain_probe *)context)[index];
+/** Whether the remote leads to a home that holds no repo.json for certain, or only to another folder of this disk. */
+static naula_status leads_to_none(const char *path, const char *remote, int *is_none) {
+    const char *arguments[] = {"remote", "get-url", remote, NULL};
     char *url = NULL;
     char *listed = NULL;
     char tip[65];
-    each->status = read_origin(each->path, &url);
-    if (each->status == NAULA_OK && url != NULL) {
-        each->status = ask_host(url, &listed);
+    *is_none = 0;
+    naula_status status = ask(path, arguments, &url);
+    if (status == NAULA_OK && url != NULL) {
+        url[strcspn(url, "\r\n")] = '\0';
+        if (is_askable(url)) {
+            status = ask_host(url, &listed);
+        } else {
+            *is_none = status_url_is_local(url);
+        }
     }
-    if (each->status == NAULA_OK && listed != NULL && read_tip(listed, tip)) {
-        each->status = lacks_file(each->path, tip, &each->is_without_file);
+    if (status == NAULA_OK && listed != NULL && read_tip(listed, tip)) {
+        status = lacks_file(path, tip, is_none);
     }
     naula_memory_release(listed);
     naula_memory_release(url);
+    return status;
+}
+
+/** A remote that keeps `naula-at` may name other homes than its url, so such a checkout is never told by its urls. */
+static naula_status keeps_places(const char *path, int *keeps) {
+    const char *arguments[] = {"config", "--get-regexp", "^remote\\..*\\.naula-at$", NULL};
+    char *kept = NULL;
+    naula_status status = ask(path, arguments, &kept);
+    *keeps = kept != NULL;
+    naula_memory_release(kept);
+    return status;
+}
+
+static void probe(void *context, size_t index) {
+    const char *arguments[] = {"remote", NULL};
+    chain_probe *each = &((chain_probe *)context)[index];
+    char *remotes = NULL;
+    int keeps = 0;
+    each->status = keeps_places(each->path, &keeps);
+    if (each->status == NAULA_OK && !keeps) {
+        each->status = ask(each->path, arguments, &remotes);
+    }
+    int is_none = each->status == NAULA_OK && remotes != NULL;
+    for (char *line = remotes; is_none && each->status == NAULA_OK && *line != '\0';) {
+        size_t length = strcspn(line, "\r\n");
+        char *next = line + length + strspn(line + length, "\r\n");
+        line[length] = '\0';
+        each->status = leads_to_none(each->path, line, &is_none);
+        line = next;
+    }
+    each->is_without_file = is_none && each->status == NAULA_OK;
+    naula_memory_release(remotes);
 }
 
 naula_status chain_probe_all(chain_probe *probes, size_t count) {

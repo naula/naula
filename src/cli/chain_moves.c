@@ -401,10 +401,10 @@ static naula_status weigh_member(chain *chain, size_t repo, size_t index, size_t
 
 static naula_status weigh_pin(chain *chain, size_t repo, size_t index) {
     const naula_dependency *dependency = &chain->repos[repo].resolution.file.dependencies[index];
-    size_t target = chain_find(chain, dependency->reference.id);
     if (dependency->reference.id == NULL) {
         return NAULA_OK;
     }
+    size_t target = chain_find_target(chain, dependency);
     if (target == chain->repo_count) {
         return list_outsider(chain, repo, dependency);
     }
@@ -486,7 +486,8 @@ static naula_status leave_task(chain *chain, size_t repo, size_t first) {
     }
     if (status == NAULA_OK && names != NULL) {
         char *reason = cli_format("%s, pinned by %s", names, task);
-        status = chain->repos[repo].step > 0 ? add_held_pins(chain, repo, reason) : chain_leave_out(chain, repo, reason);
+        int is_held = chain->repos[repo].step > 0 || (chain->repos[repo].would_fail && !chain->repos[repo].is_left_out);
+        status = is_held ? add_held_pins(chain, repo, reason) : chain_leave_out(chain, repo, reason);
     }
     naula_memory_release(names);
     return status;
@@ -538,6 +539,18 @@ naula_status chain_list_copies(chain *chain) {
     return status;
 }
 
+static int is_listed(const chain *chain, size_t repo, const char *id) {
+    for (size_t index = 0; index < chain->unmoved_count; index++) {
+        const chain_unmoved *entry = &chain->unmoved[index];
+        for (size_t each = 0; strcmp(entry->id, id) == 0 && each < entry->repo_count; each++) {
+            if (entry->repos[each] == repo) {
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
 naula_status chain_list_urls(chain *chain) {
     naula_status status = NAULA_OK;
     for (size_t repo = 0; repo < chain->repo_count; repo++) {
@@ -546,8 +559,9 @@ naula_status chain_list_urls(chain *chain) {
         for (size_t index = 0; status == NAULA_OK && index < count; index++) {
             const naula_dependency *dependency = &file->dependencies[index];
             const char *url = dependency->reference.url;
-            if (dependency->reference.id == NULL && naula_dependency_pinned(dependency) == NULL) {
-                status = list_reason(chain, repo, url, url, "named by url, so naula cannot tell whether it is behind");
+            if (dependency->reference.id == NULL && naula_dependency_pinned(dependency) == NULL &&
+                !is_listed(chain, repo, url)) {
+                status = list_reason(chain, repo, url, url, CHAIN_NAMED_BY_URL);
             }
         }
     }
