@@ -11043,11 +11043,15 @@ static void an_archived_fork_never_takes_the_checkout_of_a_repo_that_left(void) 
     expect_a_fork_to_take_nothing("alpha", FORK_ARCHIVED, NULL);
 }
 
-static void a_live_fork_never_takes_the_checkout_of_a_repo_that_left(void) {
+static void an_adopted_fork_never_takes_the_checkout_of_a_repo_that_left(void) {
     expect_a_fork_to_take_nothing("beta", FORK_ADOPTED, NULL);
-    naula_run_result_release(&here.last);
+}
+
+static void an_unadopted_fork_never_takes_the_checkout_of_a_repo_that_left(void) {
     expect_a_fork_to_take_nothing("beta", FORK_UNADOPTED, NULL);
-    naula_run_result_release(&here.last);
+}
+
+static void a_fork_in_the_same_org_never_takes_the_checkout_of_a_repo_that_left(void) {
     expect_a_fork_to_take_nothing("alpha", FORK_UNADOPTED, NULL);
 }
 
@@ -13495,8 +13499,12 @@ static const test_entry tests[] = {
     {"a_settled_fork_never_takes_an_unsettled_repos_checkout", a_settled_fork_never_takes_an_unsettled_repos_checkout},
     {"an_archived_fork_never_takes_the_checkout_of_a_repo_that_left",
      an_archived_fork_never_takes_the_checkout_of_a_repo_that_left},
-    {"a_live_fork_never_takes_the_checkout_of_a_repo_that_left",
-     a_live_fork_never_takes_the_checkout_of_a_repo_that_left},
+    {"an_adopted_fork_never_takes_the_checkout_of_a_repo_that_left",
+     an_adopted_fork_never_takes_the_checkout_of_a_repo_that_left},
+    {"an_unadopted_fork_never_takes_the_checkout_of_a_repo_that_left",
+     an_unadopted_fork_never_takes_the_checkout_of_a_repo_that_left},
+    {"a_fork_in_the_same_org_never_takes_the_checkout_of_a_repo_that_left",
+     a_fork_in_the_same_org_never_takes_the_checkout_of_a_repo_that_left},
     {"a_fork_never_takes_the_checkout_of_a_repo_settled_elsewhere",
      a_fork_never_takes_the_checkout_of_a_repo_settled_elsewhere},
     {"a_clone_made_by_hand_keeps_its_link_when_its_repo_is_moved",

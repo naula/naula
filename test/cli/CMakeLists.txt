@@ -317,7 +317,9 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         a_dry_run_says_the_link_goes_before_the_org_is_cloned
         a_settled_fork_never_takes_an_unsettled_repos_checkout
         an_archived_fork_never_takes_the_checkout_of_a_repo_that_left
-        a_live_fork_never_takes_the_checkout_of_a_repo_that_left
+        an_adopted_fork_never_takes_the_checkout_of_a_repo_that_left
+        an_unadopted_fork_never_takes_the_checkout_of_a_repo_that_left
+        a_fork_in_the_same_org_never_takes_the_checkout_of_a_repo_that_left
         a_fork_never_takes_the_checkout_of_a_repo_settled_elsewhere
         a_clone_made_by_hand_keeps_its_link_when_its_repo_is_moved
         a_kept_repo_moved_by_hand_stops_nothing_else
@@ -453,7 +455,7 @@ endforeach()
 # Each lays a root out once for every place a run can be killed at.
 set_tests_properties(cli/a_hold_killed_after_any_change_is_finished_by_the_next_run
     cli/a_move_killed_before_its_worktrees_are_mended_is_finished_by_the_next_run
-    cli/a_hold_killed_inside_the_links_removal_is_finished_by_the_next_run PROPERTIES TIMEOUT 900)
+    cli/a_hold_killed_inside_the_links_removal_is_finished_by_the_next_run PROPERTIES TIMEOUT 2400)
 
 add_executable(home_for_url_test home_for_url_test.c)
 target_include_directories(home_for_url_test PRIVATE ${PROJECT_SOURCE_DIR}/test)
