@@ -1291,7 +1291,8 @@ static void expect_left_passed_over(const char *file) {
     expect_step(whole, "org/left", 0);
     expect_step(whole, "org/right", 1);
     expect_step(whole, "org/top", 2);
-    CHECK(cJSON_GetNumberValue(member(whole, "archived")) == 1.0);
+    expect_count(whole, "passed_over", 1);
+    check_text(cJSON_GetStringValue(cJSON_GetArrayItem(member(whole, "passed_over"), 0)), "org/left", "the name of it");
 }
 
 /** An archived repo takes no push and no commit, so whatever its file is like, nobody waits for it. */
@@ -1336,7 +1337,7 @@ static void a_repo_whose_old_home_is_archived_is_planned(void) {
     advance("base");
     const cJSON *whole = json_plan("base", 0, "a clone of the archived old home");
     expect_step(whole, "other/left", 1);
-    CHECK(cJSON_GetNumberValue(member(whole, "archived")) == 0.0);
+    expect_count(whole, "passed_over", 0);
 }
 
 static void a_clone_made_over_ssh_is_planned(void) {
@@ -2593,6 +2594,39 @@ static void a_silent_remote_is_never_lost_beside_another(void) {
     expect_top_waits_for_left("base", "a silent origin beside a remote without a file");
 }
 
+/** Makes `mine`, as fetched, a remote by an alias of the ssh configuration, which no host is known by. */
+static void hide_behind_an_alias(const char *name, const char *remote) {
+    char path[1100];
+    in_root(name, path);
+    git(path, "remote", "set-url", remote, "git@work:org/repo.git", NULL);
+}
+
+static void a_remote_naula_cannot_place_is_never_lost_beside_another(void) {
+    make_diamond();
+    add_remote("left", "upstream", "right");
+    hide_behind_an_alias("left", "origin");
+    expect_top_waits_for_left("base", "an alias beside the remote of another repo");
+    make_diamond();
+    serve_foreign();
+    add_remote("left", "upstream", "foreign");
+    hide_behind_an_alias("left", "origin");
+    expect_top_waits_for_left("base", "an alias beside a remote without a file");
+}
+
+/** Nothing was ever fetched from the one, and what was fetched from the other held no repo.json. */
+static void a_remote_naula_cannot_place_that_held_no_file_is_passed_over(void) {
+    char path[1100];
+    make_diamond();
+    serve_foreign();
+    add_remote("left", "empty", "foreign");
+    hide_behind_an_alias("left", "empty");
+    add_remote("left", "other", "foreign");
+    in_root("left", path);
+    git(path, "fetch", "--quiet", "other", NULL);
+    hide_behind_an_alias("left", "other");
+    expect_the_whole_diamond("two aliases that held no file");
+}
+
 /** A shallow clone cannot say its id, and its home is silent; what pins a commit of that home waits all the same. */
 static void an_unread_repo_without_an_id_holds_back_by_its_home(void) {
     char left[1100];
@@ -2742,6 +2776,8 @@ static const struct {
     CASE(a_repo_behind_a_remote_without_a_file_is_planned),
     CASE(each_repo_a_remote_serves_is_an_entry),
     CASE(a_silent_remote_is_never_lost_beside_another),
+    CASE(a_remote_naula_cannot_place_is_never_lost_beside_another),
+    CASE(a_remote_naula_cannot_place_that_held_no_file_is_passed_over),
     CASE(an_unread_repo_without_an_id_holds_back_by_its_home),
     CASE(a_repo_that_would_fail_is_listed_there_alone),
 };

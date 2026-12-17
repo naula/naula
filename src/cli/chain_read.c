@@ -150,13 +150,21 @@ static naula_status read_fetched_id(const char *path, const char *remote, int is
     return status;
 }
 
-/** Whether any commit the checkout holds, on whatever branch, touched a repo.json; so too where git cannot say. */
-static naula_status ever_held_a_file(const char *path, int *held) {
-    const char *arguments[] = {"rev-list", "--all", "--max-count=1", "--", "repo.json", NULL};
+/**
+ * Whether any commit fetched from `remote`, or for NULL any the checkout holds, touched a repo.json, on whatever branch; so
+ * too where git cannot say.
+ */
+static naula_status ever_held_a_file(const char *path, const char *remote, int *held) {
+    char *branches = remote == NULL ? cli_format("--all") : cli_format("--remotes=%s", remote);
+    const char *arguments[] = {"rev-list", "--max-count=1", branches, "--", "repo.json", NULL};
     naula_run_result result;
     char *reason = NULL;
     *held = 1;
+    if (branches == NULL) {
+        return NAULA_OUT_OF_MEMORY;
+    }
     naula_status status = status_git(path, arguments, &result, &reason);
+    naula_memory_release(branches);
     if (status == NAULA_OK && reason == NULL) {
         *held = result.output_length > 0;
         naula_run_result_release(&result);
@@ -347,6 +355,20 @@ static naula_status ask_remote(chain_reading *reading, const checkout_places *pl
     return status;
 }
 
+static const char *const LEADS_NOWHERE = "no host naula can ask holds a repo its naula-at or its remotes name";
+
+/** Keeps the repo of a remote that leads nowhere naula knows, as by an alias of the ssh configuration, if it had a file. */
+static naula_status keep_unplaced(chain *chain, const char *path, checkout_tally *tally, checkout_remote *remote) {
+    int held = 0;
+    naula_status status = ever_held_a_file(path, remote->name, &held);
+    if (status != NAULA_OK || !held) {
+        tally->is_unsure = 1;
+        return status;
+    }
+    tally->is_found = 1;
+    return add_unread(chain, path, tally, remote, NULL, LEADS_NOWHERE);
+}
+
 /** Adds the repo the remote leads to, if it is one of these. */
 static naula_status follow_remote(chain_reading *reading, const char *path, checkout_tally *tally,
                                   checkout_remote *remote) {
@@ -375,8 +397,7 @@ static naula_status follow_remote(chain_reading *reading, const char *path, chec
         tally->is_found = 1;
         return pass_over(chain, sure->name);
     }
-    tally->is_unsure |= sure == NULL && !remote->is_local;
-    return NAULA_OK;
+    return sure == NULL && !remote->is_local ? keep_unplaced(chain, path, tally, remote) : NAULA_OK;
 }
 
 /**
@@ -393,11 +414,11 @@ static naula_status read_checkout(chain_reading *reading, const char *path, naul
         status = follow_remote(reading, path, &tally, &remotes[index]);
     }
     if (status == NAULA_OK && !tally.is_found && tally.is_unsure) {
-        status = ever_held_a_file(path, &held);
+        status = ever_held_a_file(path, NULL, &held);
     }
     if (status == NAULA_OK && held) {
         status = add_unread(reading->chain, path, &tally, tally.remote_count == 1 ? &remotes[0] : NULL, NULL,
-                            "no host naula can ask holds a repo its naula-at or its remotes name");
+                            LEADS_NOWHERE);
     }
     checkout_remotes_release(remotes, tally.remote_count);
     return status;

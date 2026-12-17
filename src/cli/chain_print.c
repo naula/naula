@@ -296,7 +296,7 @@ static naula_status print_json(const chain *chain, char *const *words) {
                add_reasons(chain, whole, "held", chain->held, chain->held_count) &&
                add_unmoved(chain, whole, words) && add_failures(chain, whole) &&
                cJSON_AddNumberToObject(whole, "current", (double)chain->current_count) != NULL &&
-               cJSON_AddNumberToObject(whole, "archived", (double)chain->archived_count) != NULL &&
+               add_texts(whole, "passed_over", chain->archived, chain->archived_count) &&
                add_texts(whole, "unreadable", chain->unreadable, chain->unreadable_count) &&
                cJSON_AddBoolToObject(whole, "complete", !chain->is_incomplete) != NULL;
     char *printed = made ? cJSON_PrintUnformatted(whole) : NULL;
