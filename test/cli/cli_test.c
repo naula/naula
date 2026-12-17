@@ -10949,6 +10949,161 @@ static void a_dry_run_says_the_link_goes_before_the_org_is_cloned(void) {
     expect_path(root, "beta", 1, "the link is still there");
 }
 
+/** A clone of `folder` served as number `number` by `account`, with `file` committed as its repo.json where given. */
+static void serve_a_fork_of(const char *folder, unsigned number, const char *account, const char *name, const char *file) {
+    char url[1100];
+    char path[1024];
+    char fork[64];
+    snprintf(fork, sizeof fork, "fork-%u", number);
+    forge_url(folder, url);
+    path_in(path, fork);
+    git(NULL, "clone", "--quiet", url, path, NULL);
+    if (file != NULL) {
+        commit_file(fork, "repo.json", file);
+    }
+    serve(number, account, name, fork, NULL);
+}
+
+/** The tool is listed in gamma, unsettled, while beta's fork of it settles the same id: the checkout is the tool's. */
+static void a_settled_fork_never_takes_an_unsettled_repos_checkout(void) {
+    start_case();
+    char root[1024];
+    char checkout[128];
+    char file[TEXT_SIZE];
+    hold_alpha_and_beta(root, checkout);
+    const char *docs[] = {"repo.json", PLACED_ORG("gamma", "gamma"), NULL};
+    make_repo("gamma-docs", docs);
+    serve(302, "gamma", "docs", "gamma-docs", NULL);
+    expect_exit(naula("hold", "forge:302", "--root", root, NULL), 0, "hold gamma");
+    app_file(file, "tool", "beta", ",\"topics\":[\"tools\"]");
+    serve_a_fork_of("alpha-tool", 203, "beta", "tool", file);
+    move_by_hand(102, "gamma");
+    for (int run = 0; run < 2; run++) {
+        expect_exit(naula("sync", "--root", root, NULL), 1, "a sync beside the fork");
+        expect_output("left-alone id-held: ", 1, "names the fork");
+        expect_output("forge:203 carries the id", 1, "by its number");
+        expect_the_tool_where_it_was(root, checkout);
+        expect_absent(root, "beta/tool", "the fork gets no link");
+    }
+}
+
+/** How the fork beside the late repo stands: adopted, as it came from its host, or archived. */
+typedef enum fork_kind { FORK_ADOPTED, FORK_UNADOPTED, FORK_ARCHIVED } fork_kind;
+
+/** The late repo of alpha, whose first commit holds no repo.json, leaves for an account no org of the root names. */
+static void expect_a_fork_to_take_nothing(const char *account, fork_kind kind, const char *late_file) {
+    start_case();
+    char root[1024];
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    char late[1024];
+    char late_root[65];
+    char checkout[128];
+    char moved[160];
+    char fork_file[TEXT_SIZE];
+    make_orgs(alpha, beta_app, gamma);
+    if (late_file != NULL) {
+        commit_file("alpha-docs", "repo.json", PLACED_ORG("alpha", "alpha"));
+    }
+    const char *first[] = {"README", "first", NULL};
+    make_repo("alpha-late", first);
+    path_in(late, "alpha-late");
+    root_commit(late, late_root);
+    app_file(fork_file, "late-fork", account, NULL);
+    serve_a_fork_of("alpha-late", 210, account, "late-fork", kind == FORK_ADOPTED ? fork_file : NULL);
+    here.repo_count--;
+    char file[TEXT_SIZE];
+    app_file(file, "late", "alpha", NULL);
+    commit_file("alpha-late", "repo.json", late_file != NULL ? late_file : file);
+    serve(110, "alpha", "late", "alpha-late", NULL);
+    init_root(root);
+    expect_exit(naula("hold", "forge:201", "--root", root, NULL), 0, "hold beta");
+    checkout_of(late_root, checkout, NULL);
+    expect_path(root, "late", 1, "the late repo is laid out");
+    serve(210, account, "late-fork", "fork-210", NULL);
+    served(210)->archived = kind == FORK_ARCHIVED;
+    move_by_hand(110, "gamma");
+    for (int run = 0; run < 2; run++) {
+        naula("sync", "--root", root, NULL);
+        expect_output("left-alone repo-unsettled: ", 1, "names the late repo");
+        expect_output(kind == FORK_ARCHIVED ? "forge:210" : "left-alone id-held: ", 1, "and the fork beside it");
+        expect_path(root, "late", 1, "its link stays");
+        expect_path(root, checkout, 0, "and its checkout");
+        expect_absent(root, "late-fork", "the fork gets no link");
+        expect_absent(root, "beta/late-fork", "in no org");
+        snprintf(moved, sizeof moved, "beta/%s", checkout);
+        expect_absent(root, moved, "nor the checkout");
+    }
+}
+
+static void an_archived_fork_never_takes_the_checkout_of_a_repo_that_left(void) {
+    expect_a_fork_to_take_nothing("beta", FORK_ARCHIVED, NULL);
+    naula_run_result_release(&here.last);
+    expect_a_fork_to_take_nothing("alpha", FORK_ARCHIVED, NULL);
+}
+
+static void a_live_fork_never_takes_the_checkout_of_a_repo_that_left(void) {
+    expect_a_fork_to_take_nothing("beta", FORK_ADOPTED, NULL);
+    naula_run_result_release(&here.last);
+    expect_a_fork_to_take_nothing("beta", FORK_UNADOPTED, NULL);
+    naula_run_result_release(&here.last);
+    expect_a_fork_to_take_nothing("alpha", FORK_UNADOPTED, NULL);
+}
+
+/** The late repo states no homes, so custody settles it where it went: it lives, and is still no fork's. */
+static void a_fork_never_takes_the_checkout_of_a_repo_settled_elsewhere(void) {
+    expect_a_fork_to_take_nothing("beta", FORK_UNADOPTED, "{\"format\":2,\"name\":\"late\"}\n");
+}
+
+/** The clone he made by hand keeps no naula-at, and its remote is none naula knows: its file and history say it. */
+static void a_clone_made_by_hand_keeps_its_link_when_its_repo_is_moved(void) {
+    start_case();
+    char root[1024];
+    char checkout[128];
+    char path[1300];
+    hold_alpha_and_beta(root, checkout);
+    snprintf(path, sizeof path, "%s/%s", root, checkout);
+    git(path, "config", "--unset-all", "remote.origin.naula-at", NULL);
+    git(path, "remote", "set-url", "origin", "git@forge.example:alpha/tool.git", NULL);
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a settled sync");
+    expect_the_tool_where_it_was(root, checkout);
+    move_by_hand(102, "gamma");
+    for (int run = 0; run < 2; run++) {
+        expect_exit(naula("sync", "--root", root, NULL), 1, "a sync after the tool was moved");
+        expect_output("left-alone repo-unsettled: ", 1, "names it");
+        expect_output("repository 102 answers account gamma", 1, "and why");
+        expect_the_tool_where_it_was(root, checkout);
+    }
+}
+
+static void an_unsettled_repo_keeps_its_link_while_its_org_is_renamed(void) {
+    start_case();
+    char root[1024];
+    char checkout[128];
+    char path[1024];
+    char alpha[65];
+    char app[128];
+    char renamed[TEXT_SIZE];
+    hold_alpha_and_beta(root, checkout);
+    path_in(path, "alpha-docs");
+    root_commit(path, alpha);
+    checkout_of_served(202, "beta", app);
+    move_by_hand(202, "gamma");
+    snprintf(renamed, sizeof renamed,
+             "{\"format\":2,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
+             "\"beta\"}],\"org\":{\"name\":\"delta\",\"parent\":{\"id\":\"git:%s\",\"at\":[\"forge:101\"]},"
+             "\"accounts\":[{\"provider\":\"forge\",\"account\":\"beta\"}],\"rules\":\"RULES.md\"}}\n",
+             alpha);
+    commit_file("beta-docs", "repo.json", renamed);
+    naula("sync", "--root", root, "--accept-org", "beta", NULL);
+    expect_path(root, "delta/docs", 1, "the org goes by its new name");
+    expect_path(root, "beta/app", 1, "the app keeps its link");
+    naula("sync", "--root", root, NULL);
+    expect_path(root, "beta/app", 1, "and the next sync leaves it");
+    expect_path(root, app, 0, "with its checkout");
+}
+
 static void clone_by_hand(unsigned number, const char *root, const char *relative, char *path) {
     char url[1100];
     snprintf(url, sizeof url, "file://%s%s", served(number)->path[0] == '/' ? "" : "/", served(number)->path);
@@ -13223,6 +13378,17 @@ static const test_entry tests[] = {
     {"a_hold_killed_inside_the_links_removal_is_finished_by_the_next_run",
      a_hold_killed_inside_the_links_removal_is_finished_by_the_next_run},
     {"a_dry_run_says_the_link_goes_before_the_org_is_cloned", a_dry_run_says_the_link_goes_before_the_org_is_cloned},
+    {"a_settled_fork_never_takes_an_unsettled_repos_checkout", a_settled_fork_never_takes_an_unsettled_repos_checkout},
+    {"an_archived_fork_never_takes_the_checkout_of_a_repo_that_left",
+     an_archived_fork_never_takes_the_checkout_of_a_repo_that_left},
+    {"a_live_fork_never_takes_the_checkout_of_a_repo_that_left",
+     a_live_fork_never_takes_the_checkout_of_a_repo_that_left},
+    {"a_fork_never_takes_the_checkout_of_a_repo_settled_elsewhere",
+     a_fork_never_takes_the_checkout_of_a_repo_settled_elsewhere},
+    {"a_clone_made_by_hand_keeps_its_link_when_its_repo_is_moved",
+     a_clone_made_by_hand_keeps_its_link_when_its_repo_is_moved},
+    {"an_unsettled_repo_keeps_its_link_while_its_org_is_renamed",
+     an_unsettled_repo_keeps_its_link_while_its_org_is_renamed},
     {"a_linked_worktree_is_never_taken_for_the_checkout", a_linked_worktree_is_never_taken_for_the_checkout},
     {"a_move_killed_before_its_worktrees_are_mended_is_finished_by_the_next_run",
      a_move_killed_before_its_worktrees_are_mended_is_finished_by_the_next_run},

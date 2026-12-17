@@ -55,7 +55,8 @@ typedef struct sync_request {
  * it was resolved with, in its normal text form, which a checkout naula clones keeps as its remote's `naula-at`.
  * `declares_an_org` and `names_an_org` (its `memberOf`) are what the file of its listed home says, which outlives an
  * answer from the cache alone. `unsettled` is what custody left open about a repo it admits no home of in an account of
- * the root's orgs, else NULL; `left_why` is the text the layout leaves the repo as it is for.
+ * the root's orgs, else NULL; `left_why` is the text the layout leaves the repo as it is for. `listed_account` and
+ * `listed_name` are what its host calls it.
  */
 typedef struct sync_repo {
     naula_layout_repo layout;
@@ -71,6 +72,8 @@ typedef struct sync_repo {
     int names_an_org;
     char *unsettled;
     char *left_why;
+    char *listed_account;
+    char *listed_name;
 } sync_repo;
 
 /** A checkout found under the root, by the id its history gives. */
@@ -120,6 +123,18 @@ typedef struct sync_passed {
     char *why;
 } sync_passed;
 
+/**
+ * The homes a checkout is a clone of: the places naula kept for it, else the repo its remote names, else those its
+ * repo.json states, each by the number the id was admitted at there before, or the one its host finds. `is_known` says
+ * one of them named something naula could ask about; `unheard` why a host did not answer.
+ */
+typedef struct sync_origin {
+    naula_place *places;
+    size_t count;
+    int is_known;
+    char *unheard;
+} sync_origin;
+
 typedef struct sync_model {
     sync_org *orgs;
     size_t org_count;
@@ -155,6 +170,12 @@ typedef struct sync_model {
     size_t passed_count;
 } sync_model;
 
+/** An empty repo at the end of the model, NULL when memory ran out. Every sync_repo pointer taken before is void. */
+sync_repo *sync_model_add_repo(sync_model *model);
+
+/** Takes the repo at `index` out of the run as a copy that yields its link to the repo of its id another listing settles. */
+naula_status sync_model_yield_repo(sync_model *model, size_t index);
+
 /** Leaves the repo as it is under `code`, for `why`, which the repo takes over; a NULL `why` is memory that ran out. */
 naula_status sync_leave(sync_repo *repo, const char *code, char *why);
 
@@ -167,6 +188,13 @@ naula_status sync_pass_over(sync_model *model, const char *path);
 /** Names every folder passed over, and every clone beside the one that is a repo's checkout. */
 void sync_say_passed_over(const sync_model *model);
 
+/**
+ * Says of every checkout which repo it is of, before any repo takes it by its id alone. One whose own repo is unsettled,
+ * or lives in an account where no org of the root showed it, holds the id for the whole run: every other repo of it is
+ * left as it is and named. An unsettled repo without a checkout yields to a settled one of its id.
+ */
+naula_status sync_settle_checkouts(cli_context *context, sync_model *model);
+
 /** Gives each repo its checkout: the one where naula keeps it, else the only one; several elsewhere are all left. */
 naula_status sync_place_checkouts(sync_model *model);
 
@@ -175,6 +203,15 @@ naula_status sync_place_checkouts(sync_model *model);
  * many, so a plan made again moves none of them.
  */
 naula_status sync_leave_unmovable(sync_model *model, const naula_layout_plan *plan, size_t *left);
+
+/** Whether the checkout keeps the repo's own number or url as its origin. */
+int sync_is_cloned_from(const sync_checkout *checkout, const sync_repo *repo);
+
+/** The home and name the checkout's first remote names, `origin` before any other; NAULA_NOT_FOUND where it names none. */
+naula_status sync_remote_home(const char *path, naula_home *home, char **name);
+
+naula_status sync_origin_of(cli_context *context, const char *path, const naula_id *id, sync_origin *origin);
+void sync_origin_release(sync_origin *origin);
 
 /**
  * Reads everything the plan needs: the orgs the root holds, every repo of their accounts, the extra repos, the
@@ -213,9 +250,21 @@ naula_status sync_keep_hidden_links(cli_context *context, const sync_request *re
  */
 naula_status sync_judge_unsettled(sync_model *model);
 
+const naula_verdict *sync_verdict_on(const naula_resolution *resolution, const naula_place *place);
+
+/** What custody left open about the home and what settles it; NULL without memory. */
+char *sync_reason_of(const naula_verdict *verdict);
+
 /**
- * What custody leaves open about the homes the checkout at `path` keeps as its `naula-at`, for the caller to release;
- * NULL where it settles every one of them, dead ones included, or the checkout keeps none.
+ * Why no other repo of its id may take the checkout: custody leaves its own repo open, or it lives where this run showed
+ * nothing. NULL where its repo is gone, or nothing says which it was.
+ */
+naula_status sync_why_not_yours(cli_context *context, const sync_model *model, const sync_checkout *checkout,
+                                const sync_origin *origin, char **reason);
+
+/**
+ * What custody leaves open about the homes the clone at `path` came from (sync_origin_of), or that nothing says which
+ * they are, for the caller to release; NULL where it settles every one of them, dead ones included.
  */
 naula_status sync_why_unsettled(cli_context *context, const sync_model *model, const char *path, char **reason);
 

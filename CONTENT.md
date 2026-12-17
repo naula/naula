@@ -234,13 +234,19 @@ A C library and command line that lays out, identifies and renames git repos fro
   in different accounts are left where they are (`id-collision`), and the plan never removes a recorded link to a
   checkout two repos' ids name. A repo custody cannot settle (its number answers an account its `repo.json` does not
   state, as after a move by hand, or its host went silent) is never taken for one with no home: its checkout and its
-  link stay as they are, it is named `repo-unsettled` with what settles it, and everything else is laid out. A checkout
-  no listing shows the repo of is asked of custody before its link goes, so a repo moved into an account no org of the
-  root names keeps it too. Stating the new account settles nothing by itself, since the home is not admitted at the
-  version before: the repo goes back on its host, its `homes` then state the new account, and `naula sync` moves it. A
-  repo of such a move that never stated `homes` is admitted by its number and laid out where it now is. An unsettled
-  repo others rest on, one that declares an org or whose `memberOf` goes unheard, refuses the run. A checkout in
-  `repos/local-<12 hex>` goes back to its own folder, with its link, once custody settles its repo.
+  link stay as they are, it is named `repo-unsettled` with what settles it, and
+  everything else is laid out.
+  To a root that already knew the repo, stating the new account settles nothing by itself, since the home is not
+  admitted at the version before: the repo goes back on its host, and `naula sync` moves it where its `homes` say,
+  stated before or after. A repo that never stated `homes` is admitted by its number and laid out where it now is. An unsettled repo others rest on, one that declares an
+  org or whose `memberOf` goes unheard, refuses the run. A checkout in `repos/local-<12 hex>` goes back to its own
+  folder, with its link, once custody settles its repo.
+  **A checkout is of the repo it came from, never of any repo of its id**: the places its `naula-at` keeps, else what its
+  first remote names, else the homes its `repo.json` states, each by the number the id was admitted at there before or
+  the one its host finds. Where that repo is unsettled, or lives in an account where no org of the root showed it, the
+  checkout holds the id for the whole run: a fork or copy of it, in any org, archived or live, is named `id-held` and
+  gets neither the checkout nor a link. A link whose checkout no listing explains is asked of custody before it goes, and
+  stays where nothing says which repo the checkout is of.
   **Only a clone is a checkout**: a folder whose `.git` is a file, as a linked worktree's or a submodule's, is passed over
   and named (`note passed-over`), never moved, linked, counted or removed. Of several clones of one repo the one where
   naula keeps it counts and the others are named (`note second-clone`); with none there, all stay (`several-clones`). A

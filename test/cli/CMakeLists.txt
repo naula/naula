@@ -315,6 +315,12 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         a_hold_killed_after_any_change_is_finished_by_the_next_run
         a_hold_killed_inside_the_links_removal_is_finished_by_the_next_run
         a_dry_run_says_the_link_goes_before_the_org_is_cloned
+        a_settled_fork_never_takes_an_unsettled_repos_checkout
+        an_archived_fork_never_takes_the_checkout_of_a_repo_that_left
+        a_live_fork_never_takes_the_checkout_of_a_repo_that_left
+        a_fork_never_takes_the_checkout_of_a_repo_settled_elsewhere
+        a_clone_made_by_hand_keeps_its_link_when_its_repo_is_moved
+        an_unsettled_repo_keeps_its_link_while_its_org_is_renamed
         a_linked_worktree_is_never_taken_for_the_checkout
         a_move_killed_before_its_worktrees_are_mended_is_finished_by_the_next_run
         a_clone_whose_worktrees_git_could_not_mend_is_not_moved
@@ -443,6 +449,13 @@ endforeach()
 set_tests_properties(cli/a_hold_killed_after_any_change_is_finished_by_the_next_run
     cli/a_move_killed_before_its_worktrees_are_mended_is_finished_by_the_next_run
     cli/a_hold_killed_inside_the_links_removal_is_finished_by_the_next_run PROPERTIES TIMEOUT 900)
+
+add_executable(home_for_url_test home_for_url_test.c)
+target_include_directories(home_for_url_test PRIVATE ${PROJECT_SOURCE_DIR}/test)
+target_link_libraries(home_for_url_test PRIVATE naula_cli_testing naula_allocator)
+naula_strict_warnings(home_for_url_test)
+add_test(NAME home_for_url_test COMMAND home_for_url_test)
+set_tests_properties(home_for_url_test PROPERTIES TIMEOUT 60)
 
 # A root as a person has it before the first run, laid out and held against what it held.
 add_executable(root_shape_test root_shape_test.c cli_fixture.c)

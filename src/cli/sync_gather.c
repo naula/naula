@@ -113,6 +113,8 @@ static void release_repo(sync_repo *repo) {
     naula_cache_release_texts(repo->at, repo->at_count);
     naula_memory_release(repo->unsettled);
     naula_memory_release(repo->left_why);
+    naula_memory_release(repo->listed_account);
+    naula_memory_release(repo->listed_name);
     memset(repo, 0, sizeof *repo);
 }
 
@@ -265,7 +267,7 @@ static void add_declared_accounts(account_list *accounts, const naula_org_declar
     }
 }
 
-static sync_repo *new_repo(sync_model *model) {
+sync_repo *sync_model_add_repo(sync_model *model) {
     if (model->repo_count == model->repo_capacity) {
         size_t capacity = model->repo_capacity == 0 ? 16 : model->repo_capacity * 2;
         sync_repo *grown = naula_memory_reallocate(model->repos, capacity * sizeof *grown);
@@ -754,9 +756,11 @@ static naula_status gather_listed(cli_context *context, const sync_request *requ
     if (is_listed_elsewhere(model, &place)) {
         return NAULA_OK;
     }
-    sync_repo *repo = new_repo(model);
+    sync_repo *repo = sync_model_add_repo(model);
     if (repo == NULL || copy_place(&place, &repo->place) != NAULA_OK ||
-        ((repo->clone_url = copy_text(listed->clone_url)) == NULL && listed->clone_url != NULL)) {
+        ((repo->clone_url = copy_text(listed->clone_url)) == NULL && listed->clone_url != NULL) ||
+        ((repo->listed_account = copy_text(listed->account)) == NULL && listed->account != NULL) ||
+        ((repo->listed_name = copy_text(listed->name)) == NULL && listed->name != NULL)) {
         if (repo != NULL) {
             drop_last_repo(model);
         }
@@ -911,30 +915,9 @@ static naula_status settle_unjudged(sync_model *model) {
     return status;
 }
 
-static int is_settled_elsewhere(const sync_model *model, size_t index) {
-    for (size_t other = 0; other < model->repo_count; other++) {
-        const sync_repo *repo = &model->repos[other];
-        if (other != index && !repo->unjudged && repo->unsettled == NULL &&
-            naula_id_compare(&repo->layout.id, &model->repos[index].layout.id) == 0) {
-            return 1;
-        }
-    }
-    return 0;
-}
-
-/** An unsettled listing of an id another listing settles yields to it: it is that repo's home no more, never a rival. */
-static naula_status yield_unsettled(sync_model *model) {
-    naula_status status = NAULA_OK;
-    size_t index = 0;
-    while (status == NAULA_OK && index < model->repo_count) {
-        const sync_repo *repo = &model->repos[index];
-        if (repo->unsettled == NULL || is_admitted(repo) || !is_settled_elsewhere(model, index)) {
-            index++;
-            continue;
-        }
-        status = skip_unadmitted(model, &model->repos[index], repo->layout.name, 1);
-        remove_repo(model, index);
-    }
+naula_status sync_model_yield_repo(sync_model *model, size_t index) {
+    naula_status status = skip_unadmitted(model, &model->repos[index], model->repos[index].layout.name, 1);
+    remove_repo(model, index);
     return status;
 }
 
@@ -984,7 +967,7 @@ naula_status sync_gather_extra(cli_context *context, sync_model *model, const na
         naula_id_release(&id);
         return NAULA_OK;
     }
-    sync_repo *repo = new_repo(model);
+    sync_repo *repo = sync_model_add_repo(model);
     if (repo == NULL) {
         naula_id_release(&id);
         return NAULA_OUT_OF_MEMORY;
@@ -1170,9 +1153,6 @@ static naula_status gather_accounts(cli_context *context, const sync_request *re
     if (status == NAULA_OK) {
         status = sync_judge_unsettled(model);
     }
-    if (status == NAULA_OK) {
-        status = yield_unsettled(model);
-    }
     return status == NAULA_OK ? settle_unjudged(model) : status;
 }
 
@@ -1267,8 +1247,8 @@ static int checkout_names(const char *path, const char *key, const char *wanted)
 }
 
 /** Whether the checkout was cloned from `repo`'s own home, by the numbers or the url its origin keeps. */
-static int is_cloned_from(const sync_checkout *checkout, const sync_repo *repo) {
-    char *place = naula_place_text(&repo->place);
+int sync_is_cloned_from(const sync_checkout *checkout, const sync_repo *repo) {
+    char *place = repo->place.provider == NULL ? NULL : naula_place_text(&repo->place);
     int cloned = checkout_names(checkout->path, "remote.origin.naula-at", place) ||
                  checkout_names(checkout->path, "remote.origin.url", repo->clone_url);
     naula_memory_release(place);
@@ -1299,7 +1279,7 @@ static naula_status hold_checked_out_copies(sync_model *model) {
         for (size_t each = 0; status == NAULA_OK && repo != NULL && each < model->checkout_count; each++) {
             const sync_checkout *checkout = &model->checkouts[each];
             if (checkout->clean_and_pushed || naula_id_compare(&checkout->id, &copy->id) != 0 ||
-                is_cloned_from(checkout, repo)) {
+                sync_is_cloned_from(checkout, repo)) {
                 continue;
             }
             naula_refusal refusal = cli_fresh_refusal();
@@ -1527,6 +1507,9 @@ naula_status sync_gather(cli_context *context, const sync_request *request, sync
         if (status == NAULA_OK) {
             status = naula_layout_links_scan(request->root, &model->links, refusal);
         }
+    }
+    if (status == NAULA_OK) {
+        status = sync_settle_checkouts(context, model);
     }
     if (status == NAULA_OK) {
         status = sync_gather_owned(context, request, model);

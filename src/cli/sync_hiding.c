@@ -196,12 +196,13 @@ static naula_status judge_link(cli_context *context, const sync_request *request
     const naula_home **accounts = NULL;
     size_t count = 0;
     naula_status status = NAULA_OK;
-    if (request->released == NULL || !sync_is_below_org_folder(request->root, folder, request->released)) {
+    int is_released = request->released != NULL && sync_is_below_org_folder(request->root, folder, request->released);
+    if (!is_released) {
         status = sync_accounts_of_folder(request->root, folder, model->orgs[0].declaration, orgs, model->org_count - 1,
                                          &accounts, &count);
     }
     *keeps = status == NAULA_OK && count > 0 && may_belong(model, checkout, accounts, count);
-    if (status == NAULA_OK && count > 0 && !*keeps) {
+    if (status == NAULA_OK && !is_released && !*keeps) {
         status = is_unsettled(context, model, checkout, keeps);
     }
     naula_memory_release(accounts);

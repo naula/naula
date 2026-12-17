@@ -146,7 +146,9 @@ int cli_home_for_url(const char *url, naula_home *home, char **name) {
     home->account = NULL;
     *name = NULL;
 #endif
-    static const char *const hosts[][2] = {{"https://github.com/", "github"}, {"https://codeberg.org/", "forgejo"}};
+    static const char *const hosts[][2] = {
+        {"https://github.com/", "github"},    {"git@github.com:", "github"},    {"ssh://git@github.com/", "github"},
+        {"https://codeberg.org/", "forgejo"}, {"git@codeberg.org:", "forgejo"}, {"ssh://git@codeberg.org/", "forgejo"}};
     for (size_t index = 0; index < sizeof hosts / sizeof hosts[0]; index++) {
         size_t prefix = strlen(hosts[index][0]);
         const char *path = url;
@@ -163,10 +165,11 @@ int cli_home_for_url(const char *url, naula_home *home, char **name) {
             name_length -= 4;
         }
         home->provider = naula_memory_duplicate_text(hosts[index][1]);
-        home->host = index == 0 ? NULL : naula_memory_duplicate_text("codeberg.org");
+        int is_github = strcmp(hosts[index][1], "github") == 0;
+        home->host = is_github ? NULL : naula_memory_duplicate_text("codeberg.org");
         home->account = cli_format("%.*s", (int)(slash - path), path);
         *name = cli_format("%.*s", (int)name_length, slash + 1);
-        return home->provider != NULL && home->account != NULL && *name != NULL && (index == 0 || home->host != NULL);
+        return home->provider != NULL && home->account != NULL && *name != NULL && (is_github || home->host != NULL);
     }
     return 0;
 }
