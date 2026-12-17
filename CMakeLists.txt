@@ -74,6 +74,7 @@ set(NAULA_CLI_SOURCES src/cli/cli_common.c src/cli/cli_platform.c src/cli/cli_co
     src/cli/command_sync.c src/cli/command_clone.c src/cli/sync_gather.c src/cli/sync_run.c src/cli/sync_push.c src/cli/sync_org_move.c
     src/cli/sync_org_folder.c src/cli/sync_owned.c src/cli/owned_account.c src/cli/account_role.c src/cli/sync_hiding.c
     src/cli/sync_unsettled.c src/cli/sync_origin.c src/cli/sync_checkouts.c src/cli/worktrees.c
+    src/cli/sync_put_back.c
     src/cli/sync_org_accounts.c
     src/cli/cli_repo.c src/cli/command_new.c src/cli/command_adopt.c src/cli/command_add.c src/cli/command_retire.c
     src/cli/command_repos.c src/cli/command_org.c src/cli/sync_gate.c src/cli/command_stamp.c

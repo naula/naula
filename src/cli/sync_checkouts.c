@@ -380,7 +380,7 @@ static naula_status passed_folders(const sync_model *model, cli_paths *folders) 
 }
 
 /** Keeps the records the move needs corrected first, and names the worktrees nobody can mend since nobody finds them. */
-static naula_status take_judgement(sync_model *model, const char *clone, const cli_move_judgement *judgement) {
+static naula_status take_judgement(sync_model *model, const cli_move_judgement *judgement) {
     naula_status status = NAULA_OK;
     for (size_t index = 0; status == NAULA_OK && index < judgement->stale_records.count; index++) {
         status = cli_paths_add(&model->stale_records, judgement->stale_records.items[index]);
@@ -388,17 +388,21 @@ static naula_status take_judgement(sync_model *model, const char *clone, const c
     }
     for (size_t index = 0; status == NAULA_OK && index < judgement->away.count; index++) {
         status = add_passed(model, judgement->away.items[index],
-                            cli_format("no linked worktree of %s is there, though git has a record of one; if it was "
-                                       "moved by hand, run git worktree repair with its folder in the clone, which is moved now",
-                                       clone),
-                            "worktree-not-found");
+                            naula_memory_duplicate_text(judgement->away_advice.items[index]), "worktree-not-found");
     }
     return status;
 }
 
-/** Judges the move of the clone at `path` once a run; `why` is why it stays, for the caller to release. */
-static naula_status judge_move(sync_model *model, const char *path, char **why) {
+/** Judges the move of a clone once a run; `why` is why it stays, for the caller to release. */
+static naula_status judge_move(sync_model *model, const sync_put_back *put_back, const naula_layout_step *move,
+                               char **why) {
+    const char *path = move->path;
     *why = NULL;
+    const char *reason = sync_put_back_reason(put_back, path);
+    if (reason != NULL) {
+        *why = naula_memory_duplicate_text(reason);
+        return *why == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+    }
     for (size_t index = 0; index < model->movable.count; index++) {
         if (layout_path_equal(model->movable.items[index], path)) {
             return NAULA_OK;
@@ -409,13 +413,13 @@ static naula_status judge_move(sync_model *model, const char *path, char **why) 
     memset(&judgement, 0, sizeof judgement);
     naula_status status = passed_folders(model, &passed);
     if (status == NAULA_OK) {
-        status = cli_worktrees_judge_move(path, &passed, &judgement);
+        status = cli_worktrees_judge_move(path, move->target, &passed, &judgement);
     }
     if (status == NAULA_OK && judgement.why != NULL) {
         *why = judgement.why;
         judgement.why = NULL;
     } else if (status == NAULA_OK) {
-        status = take_judgement(model, path, &judgement);
+        status = take_judgement(model, &judgement);
         status = status == NAULA_OK ? cli_paths_add(&model->movable, path) : status;
     }
     cli_move_judgement_release(&judgement);
@@ -459,7 +463,8 @@ static sync_repo *repo_at(sync_model *model, const char *path) {
     return NULL;
 }
 
-naula_status sync_leave_unmovable(sync_model *model, const naula_layout_plan *plan, size_t *left) {
+naula_status sync_leave_unmovable(sync_model *model, const sync_put_back *put_back, const naula_layout_plan *plan,
+                                  size_t *left) {
     *left = 0;
     naula_status status = NAULA_OK;
     for (size_t index = 0; status == NAULA_OK && index < plan->step_count; index++) {
@@ -469,7 +474,7 @@ naula_status sync_leave_unmovable(sync_model *model, const naula_layout_plan *pl
         if (repo == NULL) {
             continue;
         }
-        status = judge_move(model, step->path, &why);
+        status = judge_move(model, put_back, step, &why);
         if (status == NAULA_OK && why != NULL) {
             status = sync_leave(repo, "worktree-in-the-way",
                                 cli_format("it is not moved to %s: %s", step->target, why));

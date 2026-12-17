@@ -19,10 +19,10 @@ static const char *const REFILLS_FIX = "stop the program that keeps writing into
                                        "again to resume";
 static const char *const MOUNT_FIX = "unmount what is mounted inside the clone or above it under the root, then run "
                                      "naula sync again to resume";
-static const char *const UNVERIFIABLE_FIX = "check that nothing is mounted inside the clone and remove it by hand, or "
-                                            "run naula on Linux 5.8 or later, then run naula sync again to resume";
-static const char *const DEEP_FIX = "remove the folder by hand, or stop the program that keeps making folders inside "
-                                    "it, then run naula sync again to resume";
+static const char *const UNVERIFIABLE_FIX = "run naula on Linux 5.8 or later, or move the clone out of the root by "
+                                            "hand, then run naula sync again to resume";
+static const char *const DEEP_FIX = "stop the program that keeps making folders inside it, or move the folder out of "
+                                    "the root by hand, then run naula sync again to resume";
 static const char *const BANK_FIX = "merge or remove one of the two memory banks by hand, then run naula sync again";
 static const char *const CHANGE_MOUNT_FIX = "unmount what is mounted at or above the path under the root, then run "
                                             "naula sync again to resume";

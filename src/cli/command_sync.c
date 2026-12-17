@@ -37,6 +37,9 @@ int cli_command_sync(int count, char **values) {
     request.reconcile = 1;
     request.dry_run = arguments.dry_run;
     status = sync_run(&context, &request, &refusal);
+    if (status == NAULA_OK) {
+        status = sync_refuse_put_back(&request.put_back, &refusal);
+    }
     sync_request_release(&request);
     cli_context_close(&context);
     return status == NAULA_OK ? CLI_DONE : cli_refused(status, &refusal);

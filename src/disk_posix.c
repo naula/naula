@@ -935,7 +935,7 @@ static naula_status append_name(char ***names, size_t *count, size_t *capacity, 
     return NAULA_OK;
 }
 
-int disk_file_can_be_replaced(const char *path) {
+disk_writability disk_file_writability(const char *path) {
     struct stat facts;
     char *folder = naula_memory_duplicate_text(path);
     char *slash = folder == NULL ? NULL : strrchr(folder, '/');
@@ -946,7 +946,7 @@ int disk_file_can_be_replaced(const char *path) {
         can = access(folder, W_OK | X_OK) == 0;
     }
     naula_memory_release(folder);
-    return can;
+    return can ? DISK_WRITABLE : DISK_READ_ONLY;
 }
 
 naula_status disk_names(const char *path, char ***names, size_t *count, unsigned long *error) {

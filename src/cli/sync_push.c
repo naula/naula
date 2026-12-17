@@ -544,7 +544,7 @@ static int note_absence(const char *path, repo_absence absence) {
     if (absence == ABSENCE_GONE) {
         printf("note orphaned-checkout: %s: its account, read with your credential, no longer holds it, and naula never "
                "deletes a checkout, which may hold the only copy of its work\n  fix: if the repo was deleted on "
-               "purpose, copy what you need from the folder, then delete it\n",
+               "purpose, the folder is yours to keep, or to move out of the root\n",
                path);
     } else if (absence == ABSENCE_HIDDEN) {
         printf("note repo-may-be-hidden: %s: no home of it was found, and the listing of its account may hide it, so its "

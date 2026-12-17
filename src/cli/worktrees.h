@@ -44,17 +44,22 @@ naula_status cli_worktrees_of(const char *clone, cli_paths *worktrees);
  * submodule anywhere below it, wherever they lie, and those of other clones that lie in it. `why` is why one would break,
  * naming it and what to do, NULL where the folder can move. `stale_records[i]` is the record of a worktree moved by hand
  * to `true_folders[i]`, which cli_worktrees_correct sets right before the move. `away` are the folders records name where
- * nothing is and no worktree naula found leads back.
+ * nothing is and no worktree naula found leads back, and `away_advice[i]` is what to tell of `away[i]`.
  */
 typedef struct cli_move_judgement {
     char *why;
     cli_paths stale_records;
     cli_paths true_folders;
     cli_paths away;
+    cli_paths away_advice;
 } cli_move_judgement;
 
-/** Judges the move of the clone at `clone`; `known` are folders elsewhere whose `.git` is a file, as a scan found them. */
-naula_status cli_worktrees_judge_move(const char *clone, const cli_paths *known, cli_move_judgement *judgement);
+/**
+ * Judges the move of the clone at `clone` to `target`; `known` are folders elsewhere whose `.git` is a file, as a scan
+ * found them.
+ */
+naula_status cli_worktrees_judge_move(const char *clone, const char *target, const cli_paths *known,
+                                      cli_move_judgement *judgement);
 void cli_move_judgement_release(cli_move_judgement *judgement);
 
 /** Makes the record at `record` name the worktree at `folder`, which leads to it already. */

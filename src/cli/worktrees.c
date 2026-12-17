@@ -190,6 +190,26 @@ static naula_status records_of(const char *git_folder, cli_paths *records) {
     return status;
 }
 
+/** Whether the file holds more than one line, as a path with a line break in it makes, which naula reads no further. */
+static naula_status holds_a_line_break(const char *folder, const char *name, int *holds) {
+    char *path = cli_join(folder, name);
+    uint8_t *bytes = NULL;
+    size_t length = 0;
+    naula_refusal ignored = cli_fresh_refusal();
+    *holds = 0;
+    naula_status status = path == NULL ? NAULA_OUT_OF_MEMORY : cli_read_file(path, &bytes, &length, &ignored);
+    naula_memory_release(path);
+    if (status != NAULA_OK) {
+        return status == NAULA_OUT_OF_MEMORY ? status : NAULA_OK;
+    }
+    while (length > 0 && strchr(" \t\r\n", bytes[length - 1]) != NULL) {
+        length--;
+    }
+    *holds = memchr(bytes, '\n', length) != NULL || memchr(bytes, '\r', length) != NULL;
+    naula_memory_release(bytes);
+    return NAULA_OK;
+}
+
 naula_status cli_worktrees_of(const char *clone, cli_paths *worktrees) {
     memset(worktrees, 0, sizeof *worktrees);
     cli_paths records = {NULL, 0};
@@ -202,7 +222,12 @@ naula_status cli_worktrees_of(const char *clone, cli_paths *worktrees) {
         if (status == NAULA_OK && folder != NULL) {
             status = lead_of(folder, records.items[index], &how);
         }
-        if (status == NAULA_OK && folder != NULL && (how != LEADS_NOT || is_there(records.items[index], "locked"))) {
+        int is_broken = 0;
+        if (status == NAULA_OK) {
+            status = holds_a_line_break(records.items[index], "gitdir", &is_broken);
+        }
+        if (status == NAULA_OK && folder != NULL &&
+            (how != LEADS_NOT || is_broken || is_there(records.items[index], "locked"))) {
             status = cli_paths_add(worktrees, folder);
         }
         naula_memory_release(folder);
@@ -346,9 +371,11 @@ static naula_status ask_git(const char *folder, char **why) {
 
 typedef struct judging {
     const char *clone;
+    const char *target;
     const git_tree *tree;
     const cli_paths *known;
     cli_move_judgement *made;
+    int repair_takes_over;
 } judging;
 
 static naula_status block(judging *judged, const char *folder, const char *reason) {
@@ -356,11 +383,11 @@ static naula_status block(judging *judged, const char *folder, const char *reaso
     return judged->made->why == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
 }
 
-static int can_be_written(const char *folder, const char *name) {
+static disk_writability writability(const char *folder, const char *name) {
     char *path = cli_join(folder, name);
-    int can = path != NULL && disk_file_can_be_replaced(path);
+    disk_writability found = path == NULL ? DISK_READ_ONLY : disk_file_writability(path);
     naula_memory_release(path);
-    return can;
+    return found;
 }
 
 /** Both folders as the disk knows them, so a clone reached through a link is still told to hold its worktree. */
@@ -379,40 +406,77 @@ static int really_holds(const char *outer, const char *inner) {
 static naula_status judge_pair(judging *judged, const char *record, const char *folder) {
     int folder_moves = layout_path_encloses(judged->clone, folder);
     int record_moves = layout_path_encloses(judged->clone, record);
+    disk_writability written[] = {writability(folder, ".git"), writability(record, "gitdir")};
     char *why = NULL;
     if (is_there(record, "modules") && !(folder_moves && record_moves)) {
-        return block(judged, folder, "holds submodules, whose own folders naula does not mend; remove it with git worktree "
-                                     "remove, and add it again once the clone has moved");
+        return block(judged, folder, "holds submodules, whose own folders naula does not mend, so the clone stays while "
+                                     "that worktree has them");
     }
     if (folder_moves != really_holds(judged->clone, folder)) {
-        return block(judged, folder, "is reached through a link, so where it would go cannot be told; remove it with git "
-                                     "worktree remove, and add it again once the clone has moved");
+        return block(judged, folder, "is reached through a link, so where it would go cannot be told, and the clone stays "
+                                     "while it is");
     }
-    if (!can_be_written(folder, ".git") || !can_be_written(record, "gitdir")) {
+    if (written[0] == DISK_HELD_OPEN || written[1] == DISK_HELD_OPEN) {
+        return block(judged, folder, "cannot be mended after the move while a program holds its .git, or the clone's "
+                                     "record of it, open; close that program, then run again");
+    }
+    if (written[0] != DISK_WRITABLE || written[1] != DISK_WRITABLE) {
         return block(judged, folder, "cannot be mended after the move, since its .git, or the clone's record of it, is "
                                      "read-only; make both writable");
     }
     naula_status status = ask_git(folder, &why);
     if (status == NAULA_OK && why != NULL) {
-        judged->made->why = cli_format("git already fails in the linked worktree %s: %s; mend or remove it", folder, why);
+        judged->made->why = cli_format("git already fails in the linked worktree %s, so the clone stays until that is "
+                                       "mended: %s",
+                                       folder, why);
         status = judged->made->why == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
     }
     naula_memory_release(why);
     return status;
 }
 
-/** Adds `folder` to `found` where its `.git` leads to the record and it is not there yet. */
+/** Puts `folder` in the place of the same folder found by another path, where no link lies on the way to it. */
+static naula_status prefer_real_path(char **found, const char *folder) {
+    char *real = NULL;
+    unsigned long error = 0;
+    int is_real = disk_real_folder(folder, &real, &error) == NAULA_OK && layout_path_equal(real, folder);
+    naula_memory_release(real);
+    if (!is_real) {
+        return NAULA_OK;
+    }
+    char *copy = naula_memory_duplicate_text(folder);
+    if (copy == NULL) {
+        return NAULA_OUT_OF_MEMORY;
+    }
+    naula_memory_release(*found);
+    *found = copy;
+    return NAULA_OK;
+}
+
+/**
+ * Adds `folder` to `found` where its `.git` leads to the record and it is not there yet. Two paths to one folder, as a
+ * link left where it lay makes, are that one worktree and never two.
+ */
 static naula_status add_leading(const char *record, const char *folder, cli_paths *found, int *through_a_link) {
     lead how = LEADS_NOT;
     for (size_t index = 0; index < found->count; index++) {
         if (layout_path_equal(found->items[index], folder)) {
             return NAULA_OK;
         }
+        if (is_one_folder(found->items[index], folder)) {
+            return prefer_real_path(&found->items[index], folder);
+        }
     }
     naula_status status = lead_of(folder, record, &how);
     *through_a_link |= how == LEADS_THROUGH_A_LINK;
     return status == NAULA_OK && how != LEADS_NOT ? cli_paths_add(found, folder) : status;
 }
+
+#if defined(_WIN32)
+#define HIDDEN_HINT " (git hides that file: take the attribute off with attrib -H first, and put it back with attrib +H)"
+#else
+#define HIDDEN_HINT ""
+#endif
 
 /** The folder whose `.git` leads to the record, `named` by it or found elsewhere; more than one blocks the move. */
 static naula_status find_worktree(judging *judged, const char *record, const char *named, char **folder) {
@@ -427,12 +491,16 @@ static naula_status find_worktree(judging *judged, const char *record, const cha
         }
     }
     if (status == NAULA_OK && found.count > 1) {
-        judged->made->why = cli_format("%s and %s are both the linked worktree %s, as a copied folder is; remove one",
+        judged->made->why = cli_format("%s and %s both lead to the clone as the one linked worktree %s, as a copied folder "
+                                       "does, and git can keep only one; rename the .git file in the one that is the copy, "
+                                       "which leaves its files as they are",
                                        found.items[0], found.items[1], record);
         status = judged->made->why == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
     } else if (status == NAULA_OK && through_a_link) {
-        status = block(judged, found.items[0], "leads to its clone through a link, which naula does not follow; run git "
-                                               "worktree repair in it");
+        judged->made->why = cli_format("the linked worktree %s leads to its clone through a link, which naula does not "
+                                       "follow; write the real path there: its .git must hold the line gitdir: %s%s",
+                                       found.items[0], record, HIDDEN_HINT);
+        status = judged->made->why == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
     } else if (status == NAULA_OK && found.count == 1) {
         *folder = naula_memory_duplicate_text(found.items[0]);
         status = *folder == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
@@ -441,8 +509,18 @@ static naula_status find_worktree(judging *judged, const char *record, const cha
     return status;
 }
 
+static naula_status block_line_break(judging *judged, const char *where) {
+    judged->made->why = cli_format("%s holds a path with a line break, which naula does not follow, so the clone stays "
+                                   "while a folder is named so",
+                                   where);
+    return judged->made->why == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+}
+
 /** A pair whose record is out of date is corrected before the move, so the mending after it finds the worktree. */
 static naula_status take_pair(judging *judged, const char *record, const char *named, const char *folder) {
+    if (strpbrk(folder, "\r\n") != NULL) {
+        return block_line_break(judged, folder);
+    }
     naula_status status = judge_pair(judged, record, folder);
     if (status == NAULA_OK && judged->made->why == NULL && (named == NULL || !layout_path_equal(named, folder))) {
         status = cli_paths_add(&judged->made->stale_records, record);
@@ -451,10 +529,49 @@ static naula_status take_pair(judging *judged, const char *record, const char *n
     return status;
 }
 
+/** `path`, which lies below `inner`, as a path below `outer`; a copy where it lies elsewhere. */
+static char *carried(const char *inner, const char *outer, const char *path) {
+    return layout_path_encloses(inner, path) ? cli_format("%s%s", outer, path + strlen(inner))
+                                             : naula_memory_duplicate_text(path);
+}
+
+/**
+ * Names a worktree whose folder is gone, with what mends it once the clone has moved if it was only moved by hand. `git
+ * worktree repair` goes over every record of the clone, so it is named only where none of them leads to another clone's
+ * worktree; nothing that drops the record is ever named, since the record holds the worktree's index and commits.
+ */
+static naula_status add_away(judging *judged, const char *record, const char *named) {
+    char *new_record = carried(judged->clone, judged->target, record);
+    const char *git_folder = new_record == NULL ? NULL : strstr(new_record, "/.git/worktrees/");
+    int is_clones = git_folder != NULL && strchr(git_folder + strlen("/.git/worktrees/"), '/') == NULL;
+    char *advice = new_record == NULL ? NULL
+                   : is_clones && !judged->repair_takes_over
+                       ? cli_format("no linked worktree is there, though its clone has a record of one; if you moved it by "
+                                    "hand, run this once the clone is moved: git -C \"%.*s\" worktree repair \"<its "
+                                    "folder>\"",
+                                    (int)(git_folder - new_record), new_record)
+                       : cli_format("no linked worktree is there, though its clone has a record of one; if you moved it by "
+                                    "hand, write two files once the clone is moved: <its folder>/.git must hold the "
+                                    "line gitdir: %s%s, and %s/gitdir the line <its folder>/.git",
+                                    new_record, HIDDEN_HINT, new_record);
+    naula_memory_release(new_record);
+    naula_status status = advice == NULL ? NAULA_OUT_OF_MEMORY : cli_paths_add(&judged->made->away, named);
+    if (status != NAULA_OK) {
+        naula_memory_release(advice);
+        return status;
+    }
+    return take_path(&judged->made->away_advice, advice);
+}
+
 static naula_status judge_record(judging *judged, const char *record) {
     char *named = NULL;
     char *folder = NULL;
-    naula_status status = recorded_folder(record, record, &named);
+    int is_broken = 0;
+    naula_status status = holds_a_line_break(record, "gitdir", &is_broken);
+    if (status != NAULA_OK || is_broken) {
+        return status == NAULA_OK ? block_line_break(judged, record) : status;
+    }
+    status = recorded_folder(record, record, &named);
     if (status == NAULA_OK) {
         status = find_worktree(judged, record, named, &folder);
     }
@@ -462,9 +579,8 @@ static naula_status judge_record(judging *judged, const char *record) {
         status = take_pair(judged, record, named, folder);
     } else if (status == NAULA_OK && judged->made->why == NULL && named != NULL && !is_there(named, ".git")) {
         status = is_there(record, "locked")
-                     ? block(judged, named, "is locked and away, so it could not be mended; bring it back, or run git "
-                                            "worktree unlock and git worktree prune in its clone")
-                     : cli_paths_add(&judged->made->away, named);
+                     ? block(judged, named, "is locked and away, so it could not be mended; bring it back, then run again")
+                     : add_away(judged, record, named);
     }
     naula_memory_release(folder);
     naula_memory_release(named);
@@ -494,6 +610,23 @@ static naula_status judge_other(judging *judged, const char *folder, const char 
     return judged->made->why == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
 }
 
+/** Whether a record of the repository names a folder whose `.git` leads elsewhere, which a repair would take over. */
+static naula_status find_takeover(const cli_paths *records, int *takes_over) {
+    naula_status status = NAULA_OK;
+    *takes_over = 0;
+    for (size_t index = 0; status == NAULA_OK && index < records->count; index++) {
+        char *named = NULL;
+        lead how = LEADS_NOT;
+        status = recorded_folder(records->items[index], records->items[index], &named);
+        if (status == NAULA_OK && named != NULL) {
+            status = lead_of(named, records->items[index], &how);
+            *takes_over |= how == LEADS_NOT && is_there(named, ".git");
+        }
+        naula_memory_release(named);
+    }
+    return status;
+}
+
 /** Judges a folder whose `.git` is a file, where the records of the clone and what it holds do not answer for it. */
 static naula_status judge_leading(judging *judged, const char *folder) {
     char *record = NULL;
@@ -514,8 +647,11 @@ static naula_status judge_leading(judging *judged, const char *folder) {
             status = lead_of(named, record, &how);
         }
         status = status != NAULA_OK ? status
-                 : how != LEADS_NOT ? block(judged, folder, "is a copy of another one, as a copied folder is; remove one")
-                                    : take_pair(judged, record, named, folder);
+                 : how != LEADS_NOT && !is_one_folder(named, folder)
+                     ? block(judged, folder, "is a copy of another one, which its clone keeps a record of, and git can "
+                                             "keep only one; rename the .git file in the one that is the copy, which "
+                                             "leaves its files as they are")
+                     : take_pair(judged, record, named, folder);
     }
     naula_memory_release(named);
     naula_memory_release(record);
@@ -529,6 +665,9 @@ static naula_status judge_tree(judging *judged) {
          index++) {
         cli_paths records = {NULL, 0};
         status = records_of(judged->tree->git_folders.items[index], &records);
+        if (status == NAULA_OK) {
+            status = find_takeover(&records, &judged->repair_takes_over);
+        }
         for (size_t each = 0; status == NAULA_OK && judged->made->why == NULL && each < records.count; each++) {
             status = judge_record(judged, records.items[each]);
         }
@@ -542,7 +681,27 @@ static naula_status judge_tree(judging *judged) {
     return status;
 }
 
-naula_status cli_worktrees_judge_move(const char *clone, const cli_paths *known, cli_move_judgement *judgement) {
+/** Looks for a line break in the clone's own paths and in every `.git` file there, none of which naula could follow. */
+static naula_status judge_line_breaks(judging *judged) {
+    const cli_paths *lists[] = {&judged->tree->git_folders, &judged->tree->leading};
+    naula_status status = NAULA_OK;
+    for (size_t list = 0; list < 2; list++) {
+        for (size_t index = 0; status == NAULA_OK && judged->made->why == NULL && index < lists[list]->count; index++) {
+            const char *path = lists[list]->items[index];
+            int is_broken = strpbrk(path, "\r\n") != NULL;
+            if (!is_broken && list == 1) {
+                status = holds_a_line_break(path, ".git", &is_broken);
+            }
+            if (status == NAULA_OK && is_broken) {
+                status = block_line_break(judged, path);
+            }
+        }
+    }
+    return status;
+}
+
+naula_status cli_worktrees_judge_move(const char *clone, const char *target, const cli_paths *known,
+                                      cli_move_judgement *judgement) {
     memset(judgement, 0, sizeof *judgement);
     git_tree tree;
     naula_status status = read_tree(clone, &tree);
@@ -550,8 +709,9 @@ naula_status cli_worktrees_judge_move(const char *clone, const cli_paths *known,
         judgement->why = cli_format("a folder in it cannot be read, so no linked worktree of it is known: %s", tree.unread);
         status = judgement->why == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
     } else if (status == NAULA_OK) {
-        judging judged = {clone, &tree, known, judgement};
-        status = judge_tree(&judged);
+        judging judged = {clone, target, &tree, known, judgement, 0};
+        status = judge_line_breaks(&judged);
+        status = status == NAULA_OK && judgement->why == NULL ? judge_tree(&judged) : status;
     }
     release_tree(&tree);
     if (status != NAULA_OK) {
@@ -565,6 +725,7 @@ void cli_move_judgement_release(cli_move_judgement *judgement) {
     cli_paths_release(&judgement->stale_records);
     cli_paths_release(&judgement->true_folders);
     cli_paths_release(&judgement->away);
+    cli_paths_release(&judgement->away_advice);
     memset(judgement, 0, sizeof *judgement);
 }
 
@@ -650,7 +811,8 @@ static naula_status point(const char *folder, const char *name, const char *pref
         if (status != NAULA_OK && status != NAULA_OUT_OF_MEMORY) {
             char reason[256];
             disk_error_text(error, reason, sizeof reason);
-            naula_refuse(refusal, "worktree-not-mended", "make the file writable, then run naula sync again",
+            naula_refuse(refusal, "worktree-not-mended", "close the program that holds the file open, or make it "
+                                                         "writable, then run naula sync again",
                          "cannot write %s/%s, which links a worktree to its clone: %s", folder, name, reason);
             status = NAULA_REFUSED;
         }
@@ -679,12 +841,6 @@ typedef struct moved_folder {
     naula_refusal *refusal;
 } moved_folder;
 
-/** `path`, which lay below `inner` when it was written, as a path below `outer`; a copy where it lay elsewhere. */
-static char *carried(const char *inner, const char *outer, const char *path) {
-    return layout_path_encloses(inner, path) ? cli_format("%s%s", outer, path + strlen(inner))
-                                             : naula_memory_duplicate_text(path);
-}
-
 static naula_status mend(const moved_folder *moved, const char *record, const char *folder) {
     char *why = NULL;
     naula_status status = point(folder, ".git", GITDIR, record, moved->refusal);
@@ -696,9 +852,9 @@ static naula_status mend(const moved_folder *moved, const char *record, const ch
     }
     if (status == NAULA_OK && (why != NULL || fails_for_test())) {
         naula_refuse(moved->refusal, "worktree-not-mended",
-                     "settle what git says in that worktree, or remove it with git worktree remove, then run naula sync "
-                     "again",
-                     "with %s moved to %s, git fails in its linked worktree %s: %s", moved->from, moved->to, folder,
+                     "look for the clone's old place by its full path, in its configuration, the worktree's, or the "
+                     "worktree's record, and write it relative; the next naula sync tries again",
+                     "once the clone is at %s, git fails in its linked worktree %s: %s", moved->to, folder,
                      why == NULL ? "(a test says so)" : why);
         status = NAULA_REFUSED;
     }

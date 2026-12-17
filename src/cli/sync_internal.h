@@ -12,6 +12,18 @@
 typedef struct sync_gate sync_gate;
 
 /**
+ * Clones this run moved and took back, since a linked worktree failed in the new place, with what git said there.
+ * `done` are the moves and link removals of the plans that stopped at one, `failed_move` the clone whose mending the
+ * applier was refused last.
+ */
+typedef struct sync_put_back {
+    cli_paths paths;
+    cli_paths reasons;
+    naula_layout_plan done;
+    char *failed_move;
+} sync_put_back;
+
+/**
  * sync_request's `trust_first_use`: none, the one org `trusted_org` names when the root has no applied state of it
  * (`naula hold` adding it), or every org of a new root (`naula init`).
  */
@@ -49,6 +61,7 @@ typedef struct sync_request {
     char **rules_contents;
     size_t rules_file_count;
     sync_gate *gate;
+    sync_put_back put_back;
 } sync_request;
 
 /**
@@ -205,10 +218,38 @@ naula_status sync_place_checkouts(sync_model *model);
 
 /**
  * Leaves every repo whose checkout `plan` moves although a linked worktree would break for good, `left` receiving how
- * many, so a plan made again moves none of them. What the other moves need corrected first is kept for
- * sync_correct_records.
+ * many, so a plan made again moves none of them, and neither one this run took back already (`put_back`). What the
+ * other moves need corrected first is kept for sync_correct_records.
  */
-naula_status sync_leave_unmovable(sync_model *model, const naula_layout_plan *plan, size_t *left);
+naula_status sync_leave_unmovable(sync_model *model, const sync_put_back *put_back, const naula_layout_plan *plan,
+                                  size_t *left);
+
+/** The code of a refusal for a linked worktree that fails once its clone has moved. */
+extern const char SYNC_NOT_MENDED[];
+
+void sync_put_back_release(sync_put_back *put_back);
+
+/** Why the clone at `path` was put back, NULL where it was not. */
+const char *sync_put_back_reason(const sync_put_back *put_back, const char *path);
+
+/** Keeps `failed_move` as put back for what `why` says, and empties `why`, since the run goes on. */
+naula_status sync_put_back_keep(sync_put_back *put_back, naula_refusal *why);
+
+/** Refuses a command that did everything else, where a clone was put back; NAULA_OK where none was. */
+naula_status sync_refuse_put_back(const sync_put_back *put_back, naula_refusal *refusal);
+
+/**
+ * Brings the model to the disk after `plan` stopped at `failed_move`, so the rest can be planned from there, and takes
+ * the moves and link removals it got through into `done`.
+ */
+naula_status sync_follow_done(const char *root, sync_model *model, sync_put_back *put_back, naula_layout_plan *plan,
+                              naula_refusal *refusal);
+
+/** Has `next` make the links again that were removed for the move of a clone that was put back. */
+naula_status sync_put_links_back(const sync_put_back *put_back, naula_layout_plan *next);
+
+/** Gives the last plan, once applied, the moves of those before it, as what reads it wants every move of the run. */
+naula_status sync_join_moves(sync_put_back *put_back, naula_layout_plan *plan);
 
 /** Makes each record a move rests on name its worktree, which was moved by hand, right before the plan is applied. */
 naula_status sync_correct_records(sync_model *model, naula_refusal *refusal);
@@ -374,6 +415,7 @@ void sync_model_release(sync_model *model);
  * org `CLAUDE.md` the final plan writes and `rules_contents` what it writes there; with `plan_only` the run stops
  * there, having applied and cloned nothing. With `reconcile` the push half runs first, under the same lock, and a
  * checkout whose hosts it left unmatched refuses the run as `reconcile-incomplete` once the root is laid out.
+ * A clone put back does not stop it: the command does what it still has to, then ends on sync_refuse_put_back.
  */
 naula_status sync_run(cli_context *context, sync_request *request, naula_refusal *refusal);
 

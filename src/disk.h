@@ -185,11 +185,17 @@ naula_status disk_file_read(const char *path, uint8_t **bytes, size_t *length, u
 naula_status disk_file_replace(const char *root, const char *below, const uint8_t *bytes, size_t length,
                                disk_walk_purpose purpose, unsigned long *error);
 
-/**
- * Whether the regular file at `path` may be written by this process and is not marked read-only, so disk_file_replace is
- * asked for only what its owner allows: a rename replaces a read-only file on POSIX without a word.
- */
-int disk_file_can_be_replaced(const char *path);
+/** What keeps disk_file_replace from giving a file new content. */
+typedef enum disk_writability {
+    DISK_WRITABLE = 0,
+    /** Marked read-only, not this process's to write, or no regular file. */
+    DISK_READ_ONLY = 1,
+    /** Another program holds it open and shares no write, which only Windows does. */
+    DISK_HELD_OPEN = 2
+} disk_writability;
+
+/** Asked before a replacement its owner must allow: a rename replaces a read-only file on POSIX without a word. */
+disk_writability disk_file_writability(const char *path);
 
 /**
  * A file this process created and will remove, its folder held open and its name kept, so the removal reaches the

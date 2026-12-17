@@ -30,6 +30,9 @@ int cli_command_clone(int count, char **values) {
         request.clone = NULL;
         cli_reference_release(&reference);
     }
+    if (status == NAULA_OK) {
+        status = sync_refuse_put_back(&request.put_back, &refusal);
+    }
     sync_request_release(&request);
     cli_context_close(&context);
     return status == NAULA_OK ? CLI_DONE : cli_refused(status, &refusal);

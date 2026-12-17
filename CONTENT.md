@@ -255,13 +255,17 @@ A C library and command line that lays out, identifies and renames git repos fro
   and submodules included, and right after the rename writes git's two files of every worktree that has to do with it: one
   of a clone in it, wherever the worktree lies, and one of another clone lying in it. What counts is where the worktree's
   own `.git` leads: one renamed by hand is mended with the record corrected, and a record whose folder is gone or another
-  clone's by now is left as it is (a gone one named, `note worktree-not-found`, with the command that mends it). It writes
-  the files itself, since `git worktree repair` came with git 2.29 and goes over every record, another clone's worktree
-  included. Then git is asked in each; where one fails the checkout and its memory bank go back and the run stops
-  (`worktree-not-mended`). All of it is one journalled step, which a run killed in between leaves to the next. A clone is
-  not moved and the worktree named (`worktree-in-the-way`) where one holds submodules while only one side moves, is locked
-  and away, is reached through a link, was copied, has a read-only `.git`, or fails before the move already. An archived
-  clone is never removed while a linked worktree of it lives.
+  clone's by now is left as it is (a gone one named, `note worktree-not-found`, with what mends it at the clone's new
+  path: `git worktree repair` where it can take over no other clone's worktree, else the two files and their lines).
+  It writes the files itself, since `git worktree repair` came with git 2.29 and goes over every record, another
+  clone's worktree included. Then git is asked in each; where one fails the checkout, its memory bank and its link go
+  back, that clone is left and named with git's words, the command does everything else and ends refused
+  (`worktree-not-mended`), and the next run tries again. All of it is one journalled step, which a run killed in
+  between leaves to the next. A clone is not moved and the worktree named (`worktree-in-the-way`) where one holds
+  submodules while only one side moves, is locked and away, is reached through a link, was copied, has a `.git` that
+  is read-only or that a program holds open, has a line break in its path, or fails before the move already. Two paths
+  to one folder are one worktree. An archived clone is never removed while a linked worktree of it lives. No advice
+  says to remove a folder that holds a clone or a worktree.
   A folder or file where a link goes keeps its place and only that link is left out, and an org's `CLAUDE.md` then imports
   its rules from the checkout, never from what stands there; a file where an org's folder goes refuses the plan before the
   first write (both `path-occupied`). An
@@ -318,11 +322,10 @@ A C library and command line that lays out, identifies and renames git repos fro
   out. A checkout no home holds any more is kept, since it may hold the only copy of its work, and naula never
   deletes it. Only when every place its `naula-at` names is a number its account, listed whole (the accounts its
   `repo.json` states, else all its org names), no longer holds, and no host answers for, is it noted once a run as
-  `orphaned-checkout` with its folder and the fix (if the repo was deleted on purpose, copy what you need, then delete
-  the folder), and the run does not fail for it. A 404 is also what a token that lost access answers, so a listing
-  that may hide it makes it the note `repo-may-be-hidden` instead, a number that still answers the note
-  `repo-elsewhere`, and an account that cannot be listed or an unknown provider leaves it `no-home-found`, which fails
-  the run.
+  `orphaned-checkout` with its folder, and the run does not fail for it. A 404 is also what a token that lost access
+  answers, so a listing that may hide it makes it the note `repo-may-be-hidden` instead, a number that still answers the
+  note `repo-elsewhere`, and an account that cannot be listed or an unknown provider leaves it `no-home-found`, which
+  fails the run.
   An accepted org change moves repos between accounts by pairing, per provider and host, each account entry the
   tip lists and the applied state does not with the applied entry the tip no longer lists, in order: so a renamed
   second account moves its repos like a renamed first one, an account only added moves nothing, and a new first

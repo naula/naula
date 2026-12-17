@@ -29,6 +29,7 @@ void sync_request_release(sync_request *request) {
     sync_rules_files_release(request);
     naula_memory_release(request->root);
     naula_root_file_release(&request->root_file);
+    sync_put_back_release(&request->put_back);
     memset(request, 0, sizeof *request);
 }
 
@@ -229,10 +230,26 @@ static int is_note(const char *code) {
     return 0;
 }
 
-static void print_reports(const naula_layout_plan *plan) {
+static int same_words(const char *left, const char *right) {
+    return left == NULL || right == NULL ? left == right : strcmp(left, right) == 0;
+}
+
+static int reports(const naula_layout_plan *plan, const naula_layout_step *wanted) {
+    for (size_t index = 0; plan != NULL && index < plan->step_count; index++) {
+        const naula_layout_step *step = &plan->steps[index];
+        if (step->kind == NAULA_REPORT && strcmp(step->code, wanted->code) == 0 && same_words(step->path, wanted->path) &&
+            same_words(step->target, wanted->target) && same_words(step->content, wanted->content)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/** Prints what the plan leaves alone, without what `said`, the plan before it, already did; NULL for none. */
+static void print_reports(const naula_layout_plan *plan, const naula_layout_plan *said) {
     for (size_t index = 0; index < plan->step_count; index++) {
         const naula_layout_step *step = &plan->steps[index];
-        if (step->kind == NAULA_REPORT) {
+        if (step->kind == NAULA_REPORT && !reports(said, step)) {
             printf("%s %s: %s%s%s: %s\n", is_note(step->code) ? "note" : "left-alone", step->code,
                    step->path == NULL ? "" : step->path, step->target == NULL ? "" : " and ",
                    step->target == NULL ? "" : step->target, step->content == NULL ? "" : step->content);
@@ -491,14 +508,24 @@ static void count_change_for_test(naula_status status) {
 }
 #endif
 
+/** What the applier hands back to a run: where to keep the clone whose worktrees could not be mended, NULL until then. */
+typedef struct apply_context {
+    char **failed_move;
+    int is_dry;
+} apply_context;
+
 /**
  * One line for each step that changes the disk, said once it is applied, or with `would ` before it by a dry run,
- * which applies nothing. A report step is printed before the plan runs.
+ * which applies nothing. A report step is printed before the plan runs, and a clone whose worktrees could not be mended
+ * is named by what comes of it.
  */
 static void report_applied(void *context, const naula_layout_step *step, naula_status status) {
-    const char *prefix = *(const int *)context ? "would " : "";
+    const apply_context *applied = context;
+    const char *prefix = applied->is_dry ? "would " : "";
     if (status != NAULA_OK) {
-        printf("stopped at %s\n", step->path == NULL ? "(step)" : step->path);
+        if (*applied->failed_move == NULL) {
+            printf("stopped at %s\n", step->path == NULL ? "(step)" : step->path);
+        }
     } else if (step->kind == NAULA_MAKE_FOLDER) {
         printf("%sfolder %s\n", prefix, step->path);
     } else if (step->kind == NAULA_WRITE_FILE) {
@@ -512,13 +539,10 @@ static void report_applied(void *context, const naula_layout_step *step, naula_s
     } else if (step->kind == NAULA_REMOVE_CLONE) {
         printf("%sremove %s\n", prefix, step->path);
     }
-    if (!*(const int *)context) {
+    if (!applied->is_dry) {
         count_change_for_test(status);
     }
 }
-
-static const int applying_for_real = 0;
-static const int applying_dry = 1;
 
 /** Claude Code's memory banks: `NAULA_MEMORY_BANKS`, else `~/.claude/projects` where it exists, else none. */
 static char *memory_banks(void) {
@@ -542,12 +566,18 @@ static char *memory_banks(void) {
     return banks;
 }
 
+/** Keeps the clone whose mending was refused first, not the way back, which is asked for with both paths exchanged. */
 static naula_status mend_worktrees(void *context, const char *from, const char *to, naula_refusal *refusal) {
-    (void)context;
-    return cli_worktrees_settle(from, to, refusal);
+    const apply_context *applied = context;
+    naula_status status = cli_worktrees_settle(from, to, refusal);
+    if (status == NAULA_REFUSED && *applied->failed_move == NULL) {
+        *applied->failed_move = naula_memory_duplicate_text(from);
+        status = *applied->failed_move == NULL ? NAULA_OUT_OF_MEMORY : status;
+    }
+    return status;
 }
 
-static naula_status apply(const sync_request *request, const naula_layout_plan *plan, naula_refusal *refusal) {
+static naula_status apply(sync_request *request, const naula_layout_plan *plan, naula_refusal *refusal) {
     char *banks = memory_banks();
     naula_apply_options options;
     memset(&options, 0, sizeof options);
@@ -557,13 +587,30 @@ static naula_status apply(const sync_request *request, const naula_layout_plan *
     options.dry_run = request->dry_run;
     options.report = report_applied;
     options.moved = mend_worktrees;
-    options.context = (void *)(request->dry_run ? &applying_dry : &applying_for_real);
+    naula_memory_release(request->put_back.failed_move);
+    request->put_back.failed_move = NULL;
+    apply_context context = {&request->put_back.failed_move, request->dry_run};
+    options.context = &context;
     naula_status status = naula_layout_apply(plan, &options, refusal);
     naula_memory_release(banks);
     return status;
 }
 
-static naula_status resume_unfinished(const sync_request *request, naula_refusal *refusal) {
+/** Whether the mending refused a move and the clone went back, with no journal left: the run can go on without it. */
+static int was_put_back(const sync_request *request, naula_status status, const naula_refusal *refusal) {
+    char *journal = NULL;
+    naula_refusal ignored = cli_fresh_refusal();
+    const char *failed = request->put_back.failed_move;
+    if (status != NAULA_REFUSED || strcmp(refusal->code, SYNC_NOT_MENDED) != 0 || failed == NULL ||
+        sync_put_back_reason(&request->put_back, failed) != NULL || !cli_is_folder(failed)) {
+        return 0;
+    }
+    int is_finished = naula_journal_unfinished(request->root, &journal, &ignored) == NAULA_NOT_FOUND;
+    naula_memory_release(journal);
+    return is_finished;
+}
+
+static naula_status resume_unfinished(sync_request *request, naula_refusal *refusal) {
     if (!cli_is_folder(request->root)) {
         return NAULA_OK;
     }
@@ -588,8 +635,12 @@ static naula_status resume_unfinished(const sync_request *request, naula_refusal
         options.memory_banks = banks;
         options.report = report_applied;
         options.moved = mend_worktrees;
-        options.context = (void *)&applying_for_real;
+        apply_context context = {&request->put_back.failed_move, 0};
+        options.context = &context;
         status = naula_journal_resume(journal, &options, refusal);
+        if (was_put_back(request, status, refusal)) {
+            status = sync_put_back_keep(&request->put_back, refusal);
+        }
         naula_memory_release(banks);
     }
     naula_memory_release(journal);
@@ -623,7 +674,7 @@ static void forget_link(sync_model *model, const char *path) {
  * every repo is cloned. It is a plan of its own with its own journal, so a run killed here resumes as any other; only a
  * step the plan holds is taken, so a link naula has no record of is never one.
  */
-static naula_status clear_the_way(const sync_request *request, sync_model *model, naula_layout_plan *plan,
+static naula_status clear_the_way(sync_request *request, sync_model *model, naula_layout_plan *plan,
                                   const char *checkout, naula_refusal *refusal) {
     for (size_t index = 0; index < plan->step_count; index++) {
         naula_layout_step *step = &plan->steps[index];
@@ -645,7 +696,7 @@ static naula_status clear_the_way(const sync_request *request, sync_model *model
  * Clones every placed repo that has no checkout yet straight into the checkout the plan gives it, so the plan made
  * afterwards moves nothing. The plan already refused every link at or above those folders but one it removes itself.
  */
-static naula_status clone_missing(const sync_request *request, sync_model *model, naula_layout_plan *plan,
+static naula_status clone_missing(sync_request *request, sync_model *model, naula_layout_plan *plan,
                                   int *cloned, naula_refusal *refusal) {
     for (size_t index = 0; index < model->repo_count; index++) {
         sync_repo *repo = &model->repos[index];
@@ -737,7 +788,7 @@ static naula_status make_plan(cli_context *context, const sync_request *request,
     while (status == NAULA_OK && left > 0) {
         status = plan_once(context, request, model, plan, refusal);
         if (status == NAULA_OK) {
-            status = sync_leave_unmovable(model, plan, &left);
+            status = sync_leave_unmovable(model, &request->put_back, plan, &left);
         }
         if (status != NAULA_OK || left > 0) {
             naula_layout_plan_release(plan);
@@ -796,6 +847,44 @@ static int holds_org_named(const sync_model *model, const char *name) {
     return 0;
 }
 
+/** Plans what is left from what stands by now, the clone just put back left as it is. */
+static naula_status plan_the_rest(cli_context *context, sync_request *request, sync_model *model,
+                                  naula_layout_plan *plan, naula_refusal *refusal) {
+    naula_status status = sync_follow_done(request->root, model, &request->put_back, plan, refusal);
+    naula_layout_plan next;
+    if (status == NAULA_OK) {
+        status = make_plan(context, request, model, &next, refusal);
+    }
+    if (status != NAULA_OK) {
+        return status;
+    }
+    print_reports(&next, plan);
+    naula_layout_plan_release(plan);
+    *plan = next;
+    return sync_put_links_back(&request->put_back, plan);
+}
+
+/** Applies the plan, and goes on with the rest where a clone was put back since a worktree of it fails in the new place. */
+static naula_status apply_what_works(cli_context *context, sync_request *request, sync_model *model,
+                                     naula_layout_plan *plan, naula_refusal *refusal) {
+    for (;;) {
+        naula_status status = request->dry_run ? NAULA_OK : sync_correct_records(model, refusal);
+        if (status == NAULA_OK) {
+            status = apply(request, plan, refusal);
+        }
+        if (!was_put_back(request, status, refusal)) {
+            return status == NAULA_OK ? sync_join_moves(&request->put_back, plan) : status;
+        }
+        status = sync_put_back_keep(&request->put_back, refusal);
+        if (status == NAULA_OK) {
+            status = plan_the_rest(context, request, model, plan, refusal);
+        }
+        if (status != NAULA_OK) {
+            return status;
+        }
+    }
+}
+
 static naula_status lay_out(cli_context *context, sync_request *request, sync_model *model, int *held,
                             naula_refusal *refusal) {
     naula_status status = sync_gather(context, request, model, refusal);
@@ -845,14 +934,11 @@ static naula_status lay_out(cli_context *context, sync_request *request, sync_mo
         status = keep_to_relinking(request, model->orgs[0].declaration, &plan, refusal);
     }
     if (status == NAULA_OK) {
-        print_reports(&plan);
+        print_reports(&plan, NULL);
         status = propose_members(model);
     }
-    if (status == NAULA_OK && !request->dry_run) {
-        status = sync_correct_records(model, refusal);
-    }
     if (status == NAULA_OK) {
-        status = apply(request, &plan, refusal);
+        status = apply_what_works(context, request, model, &plan, refusal);
     }
     if (status == NAULA_OK) {
         status = collect_rules_files(request, &plan);
@@ -940,7 +1026,7 @@ naula_status sync_run(cli_context *context, sync_request *request, naula_refusal
     if (status == NAULA_OK && gate != NULL && !request->dry_run) {
         status = sync_gate_record(gate, request, moves_ran, refusal);
     }
-    if (status != NAULA_OK) {
+    if (status != NAULA_OK || request->put_back.paths.count > 0) {
         cli_print_questions(context);
     }
     sync_model_release(&model);

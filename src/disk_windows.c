@@ -1000,10 +1000,10 @@ naula_status disk_file_replace(const char *root, const char *below, const uint8_
     return status;
 }
 
-int disk_file_can_be_replaced(const char *path) {
+disk_writability disk_file_writability(const char *path) {
     wchar_t *wide = NULL;
     if (wide_path(path, &wide) != NAULA_OK) {
-        return 0;
+        return DISK_READ_ONLY;
     }
     DWORD attributes = GetFileAttributesW(wide);
     int is_plain = attributes != INVALID_FILE_ATTRIBUTES &&
@@ -1012,12 +1012,13 @@ int disk_file_can_be_replaced(const char *path) {
     HANDLE file = is_plain ? CreateFileW(wide, GENERIC_WRITE | DELETE, sharing, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL,
                                          NULL)
                            : INVALID_HANDLE_VALUE;
+    DWORD error = is_plain ? GetLastError() : ERROR_ACCESS_DENIED;
     naula_memory_release(wide);
     if (file == INVALID_HANDLE_VALUE) {
-        return 0;
+        return error == ERROR_SHARING_VIOLATION ? DISK_HELD_OPEN : DISK_READ_ONLY;
     }
     CloseHandle(file);
-    return 1;
+    return DISK_WRITABLE;
 }
 
 void disk_names_release(char **names, size_t count) {

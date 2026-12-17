@@ -340,6 +340,17 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         a_worktree_of_a_clone_outside_the_root_is_mended_on_both_sides
         a_clone_with_a_read_only_worktree_is_not_moved
         a_move_that_breaks_a_worktree_is_taken_back
+        a_worktree_reached_by_two_paths_is_one
+        a_copied_worktree_is_named_and_neither_is_to_be_removed
+        a_clone_put_back_stops_neither_this_run_nor_the_next
+        a_resumed_run_that_puts_a_clone_back_goes_on
+        clones_moved_one_after_the_other_into_one_place_are_followed
+        a_clone_put_back_keeps_its_link
+        a_clone_put_back_keeps_no_release_from_its_end
+        an_archived_clone_stays_for_a_worktree_whose_path_holds_a_line_break
+        a_git_file_a_program_holds_open_is_said_to_be_held
+        a_worktree_whose_path_holds_a_line_break_keeps_its_clone
+        the_way_to_mend_a_lost_worktree_takes_over_no_other
         an_archived_clone_whose_worktree_was_renamed_is_never_removed
         an_archived_clone_with_a_living_worktree_is_never_removed
         a_second_clone_beside_the_checkout_stops_no_sync
