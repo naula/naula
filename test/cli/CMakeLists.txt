@@ -295,7 +295,9 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         a_refused_role_of_the_extra_account_keeps_what_is_laid_out
         a_host_that_tells_no_roles_any_more_keeps_what_is_laid_out
         a_refused_role_gives_its_account_to_no_rival
-        only_a_definite_answer_lets_go_of_an_account
+        a_denied_role_of_the_declaring_account_lets_go
+        a_denied_role_of_the_extra_account_lets_go
+        a_file_that_lists_an_account_no_more_lets_go
         a_run_asks_each_accounts_role_once
         a_listing_by_another_person_removes_nothing
         a_listing_by_a_member_removes_nothing

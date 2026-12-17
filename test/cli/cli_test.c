@@ -7572,20 +7572,29 @@ static void a_refused_role_gives_its_account_to_no_rival(void) {
     expect_path(root, checkout, 0, "checkout and all");
 }
 
-/** The two things that let go of an account: a host saying he is no owner, and a file that lists it no more. */
-static void only_a_definite_answer_lets_go_of_an_account(void) {
-    static const char *const denied[] = {"alpha", "gamma"};
-    static const char *const answers[] = {"none", "member"};
-    char root[1024];
-    for (size_t index = 0; index < 2; index++) {
-        start_case();
-        init_root_owning_gamma(root);
-        set_role(denied[index], answers[index]);
-        expect_exit(naula("sync", "--root", root, NULL), 0, "a host that names him no owner");
-        expect_absent(root, "thing", "gamma is let go");
-        expect_path(root, "docs", 1, "alpha's own links stay");
-    }
+static void expect_a_denied_role_lets_go(const char *account, const char *role) {
     start_case();
+    char root[1024];
+    init_root_owning_gamma(root);
+    set_role(account, role);
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a host that names him no owner");
+    expect_absent(root, "thing", "gamma is let go");
+    expect_path(root, "docs", 1, "alpha's own links stay");
+}
+
+/** What lets go of an account is a host naming him no owner of it or of the declaring one. */
+static void a_denied_role_of_the_declaring_account_lets_go(void) {
+    expect_a_denied_role_lets_go("alpha", "none");
+}
+
+static void a_denied_role_of_the_extra_account_lets_go(void) {
+    expect_a_denied_role_lets_go("gamma", "member");
+}
+
+/** And a file that lists it no more, whatever nobody told of its owner. */
+static void a_file_that_lists_an_account_no_more_lets_go(void) {
+    start_case();
+    char root[1024];
     init_root_owning_gamma(root);
     commit_file("alpha-docs", "repo.json",
                 "{\"format\":2,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
@@ -12325,7 +12334,9 @@ static const test_entry tests[] = {
     {"a_host_that_tells_no_roles_any_more_keeps_what_is_laid_out",
      a_host_that_tells_no_roles_any_more_keeps_what_is_laid_out},
     {"a_refused_role_gives_its_account_to_no_rival", a_refused_role_gives_its_account_to_no_rival},
-    {"only_a_definite_answer_lets_go_of_an_account", only_a_definite_answer_lets_go_of_an_account},
+    {"a_denied_role_of_the_declaring_account_lets_go", a_denied_role_of_the_declaring_account_lets_go},
+    {"a_denied_role_of_the_extra_account_lets_go", a_denied_role_of_the_extra_account_lets_go},
+    {"a_file_that_lists_an_account_no_more_lets_go", a_file_that_lists_an_account_no_more_lets_go},
     {"a_run_asks_each_accounts_role_once", a_run_asks_each_accounts_role_once},
     {"a_listing_by_another_person_removes_nothing", a_listing_by_another_person_removes_nothing},
     {"a_listing_by_a_host_without_roles_removes_nothing", a_listing_by_a_host_without_roles_removes_nothing},
