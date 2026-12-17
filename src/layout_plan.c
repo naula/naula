@@ -157,7 +157,7 @@ static int is_kept_for_hidden(const naula_layout_link *link) {
 /** What naula has to do with a link the plan does not remove, as it follows "a link naula". */
 static const char *standing_of(const naula_layout_link *link) {
     return link->made_by_naula        ? "recorded making but cannot remove first"
-           : is_kept_for_hidden(link) ? "keeps for a repo it cannot see"
+           : is_kept_for_hidden(link) ? "keeps for a repo it cannot see or tell the owner of"
                                       : "has no record of making";
 }
 

@@ -70,49 +70,68 @@ static int is_laid_out(const sync_model *model, const naula_home *account) {
     return 0;
 }
 
-/**
- * An owner nobody heard holds the account for no org of this run. It refuses the run only where something of the
- * account is laid out, which would otherwise be taken down for a question nobody answered; a run that only plans takes
- * nothing down.
- */
-static naula_status settle_unheard(cli_context *context, const sync_request *request, sync_model *model,
-                                   const sync_org *org, const naula_home *account, const naula_refusal *why) {
-    const naula_home **grown = naula_memory_reallocate(model->unheard, (model->unheard_count + 1) * sizeof *grown);
+static naula_status keep_account(const naula_home ***list, size_t *count, const naula_home *account) {
+    const naula_home **grown = naula_memory_reallocate(*list, (*count + 1) * sizeof *grown);
     if (grown == NULL) {
         return NAULA_OUT_OF_MEMORY;
     }
-    model->unheard = grown;
-    model->unheard[model->unheard_count++] = account;
+    *list = grown;
+    (*list)[(*count)++] = account;
+    return NAULA_OK;
+}
+
+/** Says once a run what is not known of the account's owner, and records a silence that must refuse the run. */
+static naula_status report_undecided(cli_context *context, sync_model *model, const sync_org *org,
+                                     const naula_home *account, cli_ownership ownership, int refuses,
+                                     const naula_refusal *why) {
     int is_first = 0;
-    naula_status status = cli_say_once(context, account, CLI_WARNING_UNHEARD, &is_first);
+    naula_status status = cli_say_once(context, account, CLI_WARNING_UNDECIDED, &is_first);
     char *name = status == NAULA_OK ? cli_account_text(account) : NULL;
     if (name == NULL) {
         return NAULA_OUT_OF_MEMORY;
     }
     const char *org_name = org->declaration->name == NULL ? "listing it" : org->declaration->name;
-    if (!request->plan_only && is_laid_out(model, account)) {
+    if (refuses) {
         naula_refusal refusal = cli_fresh_refusal();
         naula_refuse(&refusal, why->code, why->fix, "whether its owner owns the org %s too is unknown: %s", org_name,
                      why->detail);
         sync_record_unread(model, "owner-unheard", name, &refusal);
     } else if (is_first) {
-        printf("warning owner-unheard: %s: whether its owner owns the org %s too is unknown, so no org holds it by its "
-               "owner this run: %s: %s\n",
-               name, org_name, why->code, why->detail);
+        printf("warning %s: %s: whether its owner owns the org %s too is unknown, so no org holds it by its owner this "
+               "run, and what is laid out of it stays: %s: %s\n",
+               ownership == CLI_OWNERSHIP_UNHEARD ? "owner-unheard" : "owner-untold", name, org_name, why->code,
+               why->detail);
     }
     naula_memory_release(name);
     return NAULA_OK;
 }
 
+/**
+ * An owner nobody named holds the account for no org of this run and lets go of nothing an earlier one laid out from it.
+ * Silence over such a repo refuses the run, since the next may hear the answer; a host that refuses the question may do
+ * so for ever, so the run goes on. A run that only plans takes nothing down.
+ */
+static naula_status settle_undecided(cli_context *context, const sync_request *request, sync_model *model,
+                                     const sync_org *org, const naula_home *account, cli_ownership ownership,
+                                     const naula_refusal *why) {
+    naula_status status = keep_account(&model->undecided, &model->undecided_count, account);
+    int laid_out = is_laid_out(model, account);
+    int is_silent = ownership == CLI_OWNERSHIP_UNHEARD;
+    if (status != NAULA_OK || (!laid_out && !is_silent)) {
+        return status;
+    }
+    return report_undecided(context, model, org, account, ownership, is_silent && laid_out && !request->plan_only, why);
+}
+
 /** An account one org's owner question left open is no other org's by ownership either: it may be contested. */
-static void drop_unheard(sync_model *model) {
+static void drop_undecided(sync_model *model) {
     size_t kept = 0;
     for (size_t index = 0; index < model->owned_count; index++) {
-        int is_unheard = 0;
-        for (size_t each = 0; each < model->unheard_count; each++) {
-            is_unheard |= cli_same_account(model->unheard[each], model->owned[index].account);
+        int is_undecided = 0;
+        for (size_t each = 0; each < model->undecided_count; each++) {
+            is_undecided |= cli_same_account(model->undecided[each], model->owned[index].account);
         }
-        if (!is_unheard) {
+        if (!is_undecided) {
             model->owned[kept++] = model->owned[index];
         }
     }
@@ -137,7 +156,7 @@ static naula_status judge_account(cli_context *context, const sync_request *requ
                                   const sync_org *org, size_t account, const naula_resolution *declaring) {
     const naula_home *listed = &org->declaration->accounts[account];
     account_claim claim = claim_of_its_repos(model, org, listed);
-    if (claim == ACCOUNT_SETTLED) {
+    if (claim == ACCOUNT_SETTLED || !cli_ownership_applies(org->declaration, account)) {
         return NAULA_OK;
     }
     cli_ownership ownership = CLI_OWNERSHIP_NONE;
@@ -147,11 +166,12 @@ static naula_status judge_account(cli_context *context, const sync_request *requ
         naula_refuse(&why, "home-unheard", NULL, "a repo there answered from the cache alone");
         ownership = CLI_OWNERSHIP_UNHEARD;
     }
-    if (status != NAULA_OK || ownership == CLI_OWNERSHIP_NONE) {
+    if (status != NAULA_OK) {
         return status;
     }
-    return ownership == CLI_OWNERSHIP_HELD ? add_owned(model, org, listed)
-                                           : settle_unheard(context, request, model, org, listed, &why);
+    return ownership == CLI_OWNERSHIP_HELD   ? add_owned(model, org, listed)
+           : ownership == CLI_OWNERSHIP_NONE ? keep_account(&model->denied, &model->denied_count, listed)
+                                             : settle_undecided(context, request, model, org, listed, ownership, &why);
 }
 
 naula_status sync_gather_owned(cli_context *context, const sync_request *request, sync_model *model) {
@@ -170,6 +190,6 @@ naula_status sync_gather_owned(cli_context *context, const sync_request *request
         }
     }
     naula_memory_release(accepted);
-    drop_unheard(model);
+    drop_undecided(model);
     return status;
 }

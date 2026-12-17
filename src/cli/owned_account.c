@@ -48,7 +48,11 @@ static int is_listed_by_an_entry(const naula_org_declaration *org, const naula_h
     return 0;
 }
 
-/** Lowers `least` to what `account` answers, keeping in `why` the first silence met; nothing is asked after a no. */
+int cli_ownership_applies(const naula_org_declaration *org, size_t account) {
+    return !is_inside_parent(org, account) && !is_listed_by_an_entry(org, &org->accounts[account]);
+}
+
+/** Lowers `least` to what `account` answers, keeping in `why` what lowered it; nothing is asked after a no. */
 static naula_status lower(cli_context *context, const naula_home *account, cli_ownership *least, naula_refusal *why) {
     if (*least == CLI_OWNERSHIP_NONE) {
         return NAULA_OK;
@@ -56,7 +60,7 @@ static naula_status lower(cli_context *context, const naula_home *account, cli_o
     cli_ownership ownership = CLI_OWNERSHIP_NONE;
     naula_refusal refusal = cli_fresh_refusal();
     naula_status status = cli_account_ownership(context, account, &ownership, &refusal);
-    if (ownership == CLI_OWNERSHIP_UNHEARD && *least == CLI_OWNERSHIP_HELD) {
+    if (ownership < *least) {
         *why = refusal;
     }
     *least = ownership < *least ? ownership : *least;
@@ -79,15 +83,18 @@ naula_status cli_extra_account_ownership(cli_context *context, const naula_org_d
                                          const naula_resolution *declaring, cli_ownership *ownership,
                                          naula_refusal *why) {
     *ownership = CLI_OWNERSHIP_NONE;
-    if (is_inside_parent(org, account) || is_listed_by_an_entry(org, &org->accounts[account]) ||
-        declaring->home_count == 0) {
+    if (!cli_ownership_applies(org, account) || declaring->home_count == 0) {
         return NAULA_OK;
     }
     cli_listing_doubt doubt = CLI_LISTING_NOT_OWNED;
     naula_status status = cli_listing_doubt_of(context, &org->accounts[account], &doubt, why);
     *ownership = doubt == CLI_LISTING_WHOLE           ? CLI_OWNERSHIP_HELD
                  : doubt == CLI_LISTING_OWNER_UNHEARD ? CLI_OWNERSHIP_UNHEARD
-                                                      : CLI_OWNERSHIP_NONE;
+                 : doubt == CLI_LISTING_NOT_OWNED     ? CLI_OWNERSHIP_NONE
+                                                      : CLI_OWNERSHIP_UNTOLD;
+    if (*ownership == CLI_OWNERSHIP_UNTOLD && doubt != CLI_LISTING_OWNER_UNTOLD) {
+        naula_refuse(why, "listing-may-hide", cli_listing_doubt_fix(doubt), "%s", cli_listing_doubt_text(doubt));
+    }
     for (size_t index = 0; status == NAULA_OK && index < declaring->file.home_count; index++) {
         status = lower(context, &declaring->file.homes[index], ownership, why);
     }

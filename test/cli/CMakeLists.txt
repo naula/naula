@@ -264,7 +264,11 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         a_listing_made_with_no_credential_removes_nothing
         an_account_a_repo_confirms_waits_for_no_owner
         a_released_orgs_extra_account_waits_for_no_owner
-        an_owner_the_host_refuses_to_name_blocks_nothing
+        a_refused_role_of_the_declaring_account_keeps_what_is_laid_out
+        a_refused_role_of_the_extra_account_keeps_what_is_laid_out
+        a_host_that_tells_no_roles_any_more_keeps_what_is_laid_out
+        a_refused_role_gives_its_account_to_no_rival
+        only_a_definite_answer_lets_go_of_an_account
         a_run_asks_each_accounts_role_once
         a_listing_by_another_person_removes_nothing
         a_listing_by_a_member_removes_nothing

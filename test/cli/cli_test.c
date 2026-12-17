@@ -7507,25 +7507,91 @@ static void a_released_orgs_extra_account_waits_for_no_owner(void) {
     expect_output("gamma", 0, "never speaks of gamma");
 }
 
-/** A refusal that lasts, as a host under single sign-on gives one, says no owner is shown and blocks no run. */
-static void an_owner_the_host_refuses_to_name_blocks_nothing(void) {
-    static const char *const refused[] = {"alpha", "gamma"};
+static void checkout_below_root(const char *folder, char *relative) {
+    char path[1024];
+    char hex[65];
+    path_in(path, folder);
+    root_commit(path, hex);
+    checkout_of(hex, relative, NULL);
+}
+
+/**
+ * A refused question, as a host under single sign-on answers it, names no owner and denies none: it blocks no run, and
+ * what an earlier one laid out from gamma stays, whichever of the two accounts it was asked of.
+ */
+static void expect_a_role_untold_keeps_what_is_laid_out(const char *account, const char *variable) {
+    start_case();
+    char root[1024];
+    char checkout[128];
+    char line[128];
+    init_root_owning_gamma(root);
+    checkout_below_root("gamma-thing", checkout);
+    if (variable == NULL) {
+        set_role(account, "forbidden");
+    } else {
+        here.environment[0] = FIXTURE_CREDENTIAL;
+        here.environment[1] = variable;
+    }
+    snprintf(line, sizeof line, "warning listing-may-hide: forge:%s:", account);
+    for (int run = 0; run < 2; run++) {
+        expect_exit(naula("sync", "--root", root, NULL), 0, "a sync whose role question has no definite answer");
+        CHECK(output_count(line) == 1);
+        CHECK(output_count("warning owner-untold: forge:gamma:") == 1);
+        expect_output("owner-unheard", 0, "a refusal is no silence");
+        expect_path(root, "docs", 1, "alpha's links stay");
+        expect_path(root, "thing", 1, "gamma's link stays");
+        expect_path(root, checkout, 0, "and its checkout where it was");
+    }
+}
+
+static void a_refused_role_of_the_declaring_account_keeps_what_is_laid_out(void) {
+    expect_a_role_untold_keeps_what_is_laid_out("alpha", NULL);
+}
+
+static void a_refused_role_of_the_extra_account_keeps_what_is_laid_out(void) {
+    expect_a_role_untold_keeps_what_is_laid_out("gamma", NULL);
+}
+
+static void a_host_that_tells_no_roles_any_more_keeps_what_is_laid_out(void) {
+    expect_a_role_untold_keeps_what_is_laid_out("gamma", "NAULA_TEST_FORGE_NO_ROLES=1");
+}
+
+/** beta owns gamma too, so with alpha's owner untold gamma may be contested: beta never takes what alpha laid out. */
+static void a_refused_role_gives_its_account_to_no_rival(void) {
+    start_case();
+    char root[1024];
+    char checkout[128];
+    init_root_owning_gamma(root);
+    checkout_below_root("gamma-thing", checkout);
+    set_role("alpha", "forbidden");
+    expect_exit(naula("hold", "forge:201", "--root", root, NULL), 0, "hold beta, which owns gamma too");
+    expect_path(root, "beta/app", 1, "beta is laid out");
+    expect_absent(root, "beta/thing", "without gamma");
+    expect_path(root, "thing", 1, "which alpha keeps");
+    expect_path(root, checkout, 0, "checkout and all");
+}
+
+/** The two things that let go of an account: a host saying he is no owner, and a file that lists it no more. */
+static void only_a_definite_answer_lets_go_of_an_account(void) {
+    static const char *const denied[] = {"alpha", "gamma"};
+    static const char *const answers[] = {"none", "member"};
     char root[1024];
     for (size_t index = 0; index < 2; index++) {
         start_case();
         init_root_owning_gamma(root);
-        set_role(refused[index], "forbidden");
-        char line[128];
-        snprintf(line, sizeof line, "warning listing-may-hide: forge:%s:", refused[index]);
-        for (int run = 0; run < 2; run++) {
-            expect_exit(naula("sync", "--root", root, NULL), 0, "a sync whose role question is refused");
-            CHECK(output_count(line) == 1);
-            expect_output("owner-unheard", 0, "a refusal is no silence");
-            expect_path(root, "tool", 1, "alpha's links stay");
-            expect_path(root, "docs", 1, "every one");
-        }
+        set_role(denied[index], answers[index]);
+        expect_exit(naula("sync", "--root", root, NULL), 0, "a host that names him no owner");
+        expect_absent(root, "thing", "gamma is let go");
+        expect_path(root, "docs", 1, "alpha's own links stay");
     }
-    expect_path(root, "thing", 1, "so does gamma's, whose listing may hide repos");
+    start_case();
+    init_root_owning_gamma(root);
+    commit_file("alpha-docs", "repo.json",
+                "{\"format\":2,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
+                "\"alpha\"}],\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\",\"account\":\"alpha\"}]}}\n");
+    set_role("alpha", "forbidden");
+    expect_exit(naula("sync", "--root", root, "--accept-org", "alpha", NULL), 0, "a file that lists gamma no more");
+    expect_absent(root, "thing", "gamma is let go");
 }
 
 /** What a run asks a host about an account's owner is asked once, whatever it answers. */
@@ -11214,7 +11280,14 @@ static const test_entry tests[] = {
     {"a_listing_made_with_no_credential_removes_nothing", a_listing_made_with_no_credential_removes_nothing},
     {"an_account_a_repo_confirms_waits_for_no_owner", an_account_a_repo_confirms_waits_for_no_owner},
     {"a_released_orgs_extra_account_waits_for_no_owner", a_released_orgs_extra_account_waits_for_no_owner},
-    {"an_owner_the_host_refuses_to_name_blocks_nothing", an_owner_the_host_refuses_to_name_blocks_nothing},
+    {"a_refused_role_of_the_declaring_account_keeps_what_is_laid_out",
+     a_refused_role_of_the_declaring_account_keeps_what_is_laid_out},
+    {"a_refused_role_of_the_extra_account_keeps_what_is_laid_out",
+     a_refused_role_of_the_extra_account_keeps_what_is_laid_out},
+    {"a_host_that_tells_no_roles_any_more_keeps_what_is_laid_out",
+     a_host_that_tells_no_roles_any_more_keeps_what_is_laid_out},
+    {"a_refused_role_gives_its_account_to_no_rival", a_refused_role_gives_its_account_to_no_rival},
+    {"only_a_definite_answer_lets_go_of_an_account", only_a_definite_answer_lets_go_of_an_account},
     {"a_run_asks_each_accounts_role_once", a_run_asks_each_accounts_role_once},
     {"a_listing_by_another_person_removes_nothing", a_listing_by_another_person_removes_nothing},
     {"a_listing_by_a_host_without_roles_removes_nothing", a_listing_by_a_host_without_roles_removes_nothing},

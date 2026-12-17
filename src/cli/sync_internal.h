@@ -132,8 +132,10 @@ typedef struct sync_model {
     naula_layout_accepted *accepted;
     naula_layout_owned *owned;
     size_t owned_count;
-    const naula_home **unheard;
-    size_t unheard_count;
+    const naula_home **undecided;
+    size_t undecided_count;
+    const naula_home **denied;
+    size_t denied_count;
     const naula_home **hiding;
     size_t hiding_count;
 } sync_model;
@@ -160,16 +162,17 @@ naula_status sync_note_hiding(cli_context *context, sync_model *model, const nau
 
 /**
  * Counts each link the plan takes from a checkout it no longer knows as one naula keeps and never removes, where the
- * repo may only be hidden by the listing of its account, so a plan made again keeps it; answers how many. The links of
- * an org being released go.
+ * repo may only be hidden by the listing of its account, or nobody told who owns the account it was found in, so a plan
+ * made again keeps it; answers how many. The links of an org being released go.
  */
 size_t sync_keep_hidden_links(const sync_request *request, sync_model *model, const naula_layout_plan *plan);
 
 /**
  * Asks the hosts which extra accounts of the orgs this root still holds their owner vouches for (naula_layout_input's
- * `owned_accounts`), once every repo and link is read, and only where nothing else confirms or settles the account. An
- * owner that cannot be heard is recorded unread, which refuses the gather, where something of the account is laid out;
- * elsewhere the account is held by nobody this run. Anything but NAULA_OK is NAULA_OUT_OF_MEMORY.
+ * `owned_accounts`), once every repo and link is read, and only where nothing else confirms or settles the account. One
+ * the host names no owner's goes to `denied`; one whose owner is unknown goes to `undecided` and is held by nobody this
+ * run, and silence about it is recorded unread, which refuses the gather, where something of the account is laid out.
+ * Anything but NAULA_OK is NAULA_OUT_OF_MEMORY.
  */
 naula_status sync_gather_owned(cli_context *context, const sync_request *request, sync_model *model);
 

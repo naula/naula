@@ -73,13 +73,17 @@ static int plan_takes(const naula_layout_plan *plan, const char *link) {
     return 0;
 }
 
-static int is_hiding(const sync_model *model, const naula_home *account) {
-    for (size_t index = 0; index < model->hiding_count; index++) {
-        if (cli_same_account(model->hiding[index], account)) {
+static int holds_account(const naula_home *const *accounts, size_t count, const naula_home *account) {
+    for (size_t index = 0; index < count; index++) {
+        if (cli_same_account(accounts[index], account)) {
             return 1;
         }
     }
     return 0;
+}
+
+static int is_hiding(const sync_model *model, const naula_home *account) {
+    return holds_account(model->hiding, model->hiding_count, account);
 }
 
 static int names_a_hiding_account(const sync_model *model, const naula_home *homes, size_t count) {
@@ -100,16 +104,52 @@ static int names_an_account(const naula_home *homes, size_t count) {
     return 0;
 }
 
+/** Whether a checkout of a repo no listing showed states a home in `account` and names an org with `memberOf`. */
+static int a_hidden_repo_confirms(const sync_model *model, const naula_home *account) {
+    int confirms = 0;
+    for (size_t index = 0; !confirms && index < model->checkout_count; index++) {
+        naula_repo_file file;
+        if (sync_model_holds(model, &model->checkouts[index].id) ||
+            !sync_read_checkout_file(model->checkouts[index].path, &file)) {
+            continue;
+        }
+        for (size_t home = 0; file.member_of != NULL && home < file.home_count; home++) {
+            confirms |= cli_same_account(&file.homes[home], account);
+        }
+        naula_repo_file_release(&file);
+    }
+    return confirms;
+}
+
 /**
- * Whether the repo a checkout is of may be in an account whose listing may hide it: by where this run found it, else by
- * the homes its own repo.json states. A checkout stating none may be in any account.
+ * Whether an account the run found a repo in may still be the org's although no org holds it: nobody told who owns it,
+ * or what confirms it may be hidden. A host naming him no owner lets go of it, unless a repo it hides confirmed it.
  */
-static int may_be_hidden(const sync_model *model, const char *checkout) {
+static int may_still_be_held(const sync_model *model, const naula_home *account) {
+    return holds_account(model->undecided, model->undecided_count, account) ||
+           (is_hiding(model, account) && (!holds_account(model->denied, model->denied_count, account) ||
+                                          a_hidden_repo_confirms(model, account)));
+}
+
+/**
+ * Whether the repo a checkout is of may belong to the layout although the plan no longer knows it: one this run found, by
+ * the account it is in; one it did not, where a listing of a home its own repo.json states may hide it. A checkout
+ * stating none may be in any account.
+ */
+static int may_belong(const sync_model *model, const char *checkout) {
     for (size_t index = 0; index < model->repo_count; index++) {
         const naula_layout_repo *repo = &model->repos[index].layout;
-        if (sync_is_checkout_of(checkout, &repo->id)) {
-            return names_a_hiding_account(model, repo->homes, repo->home_count);
+        int may = 0;
+        if (!sync_is_checkout_of(checkout, &repo->id)) {
+            continue;
         }
+        for (size_t home = 0; home < repo->home_count; home++) {
+            may |= may_still_be_held(model, &repo->homes[home]);
+        }
+        return may;
+    }
+    if (model->hiding_count == 0) {
+        return 0;
     }
     naula_repo_file file;
     if (!sync_read_checkout_file(checkout, &file)) {
@@ -123,10 +163,10 @@ static int may_be_hidden(const sync_model *model, const char *checkout) {
 
 size_t sync_keep_hidden_links(const sync_request *request, sync_model *model, const naula_layout_plan *plan) {
     size_t kept = 0;
-    for (size_t index = 0; model->hiding_count > 0 && index < model->links.count; index++) {
+    for (size_t index = 0; index < model->links.count; index++) {
         naula_layout_link *link = &model->links.links[index];
         if (link->made_by_naula && link->target != NULL && plan_takes(plan, link->path) &&
-            !plan_knows(plan, link->target) && !is_released(request, link->path) && may_be_hidden(model, link->target)) {
+            !plan_knows(plan, link->target) && !is_released(request, link->path) && may_belong(model, link->target)) {
             link->made_by_naula = 0;
             link->kept_for_hidden = 1;
             kept++;

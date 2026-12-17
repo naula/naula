@@ -293,14 +293,15 @@ naula_status cli_reconcile(cli_context *context, const char *repository, const n
 /** Whether the credential in use owns an account; ordered, so the least of several answers is what holds for all. */
 typedef enum cli_ownership {
     CLI_OWNERSHIP_NONE = 0,
-    CLI_OWNERSHIP_UNHEARD = 1,
-    CLI_OWNERSHIP_HELD = 2
+    CLI_OWNERSHIP_UNTOLD = 1,
+    CLI_OWNERSHIP_UNHEARD = 2,
+    CLI_OWNERSHIP_HELD = 3
 } cli_ownership;
 
 /**
- * Asks the account's provider for `account_role`, once a run for each account. UNHEARD is silence alone (a timeout, an
- * unreachable host, a spent rate limit), which `why` then names; a refusal, a 403 included, and a provider that cannot
- * say answer NONE. Anything but NAULA_OK is NAULA_OUT_OF_MEMORY.
+ * Asks the account's provider for `account_role`, once a run for each account. Only a role the host names makes it HELD
+ * or NONE. UNHEARD is silence alone (a timeout, an unreachable host, a spent rate limit); UNTOLD is any other failure, a
+ * 403 included, and a provider that tells no roles. `why` names either. Anything but NAULA_OK is NAULA_OUT_OF_MEMORY.
  */
 naula_status cli_account_ownership(cli_context *context, const naula_home *account, cli_ownership *ownership,
                                    naula_refusal *why);
@@ -316,13 +317,20 @@ void cli_account_answers_release(cli_context *context);
 /**
  * Whether ownership confirms `org->accounts[account]`, one the repo declaring `org` is not homed in: the credential
  * must own it and the account of every home the declaring file states or custody admits, so the org file's word alone
- * never confirms one; a home that is silent, or whose owner is, leaves it UNHEARD. One a `suborgs` entry lists is NONE,
- * since that entry waits for its acceptance, and so is one whose listing a limited credential made, since a hidden repo
- * may name another org. The caller has seen that no repo it lists names one.
+ * never confirms one; a home that is silent, or whose owner is, leaves it UNHEARD, and one whose owner nobody tells
+ * UNTOLD, while one that is another's makes it NONE whatever else is unknown. One whose listing a limited credential or
+ * none made is UNTOLD at best, since a hidden repo may name another org; the caller has seen that no repo it lists does.
+ * An account cli_ownership_applies refuses is NONE.
  */
 naula_status cli_extra_account_ownership(cli_context *context, const naula_org_declaration *org, size_t account,
                                          const naula_resolution *declaring, cli_ownership *ownership,
                                          naula_refusal *why);
+
+/**
+ * Whether `org->accounts[account]` is one ownership may confirm: never a placement inside a parent, nor one a `suborgs`
+ * entry lists, which waits for its acceptance.
+ */
+int cli_ownership_applies(const naula_org_declaration *org, size_t account);
 
 /**
  * Why a listing of an account proves nothing about a repo it lacks. It is WHOLE only where the credential in use owns
@@ -333,6 +341,7 @@ typedef enum cli_listing_doubt {
     CLI_LISTING_ANONYMOUS,
     CLI_LISTING_LIMITED,
     CLI_LISTING_NOT_OWNED,
+    CLI_LISTING_OWNER_UNTOLD,
     CLI_LISTING_OWNER_UNHEARD
 } cli_listing_doubt;
 
@@ -343,7 +352,7 @@ naula_status cli_listing_doubt_of(cli_context *context, const naula_home *accoun
 const char *cli_listing_doubt_text(cli_listing_doubt doubt);
 const char *cli_listing_doubt_fix(cli_listing_doubt doubt);
 
-typedef enum cli_account_warning { CLI_WARNING_HIDING, CLI_WARNING_UNHEARD } cli_account_warning;
+typedef enum cli_account_warning { CLI_WARNING_HIDING, CLI_WARNING_UNDECIDED } cli_account_warning;
 
 /** Whether this is the run's first `warning` about the account, which it then counts as printed. */
 naula_status cli_say_once(cli_context *context, const naula_home *account, cli_account_warning warning, int *is_first);

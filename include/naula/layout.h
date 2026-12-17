@@ -102,7 +102,8 @@ typedef struct naula_layout_repo {
  * journal or root file), never inferred from where the link sits or what it points at: a link without it is never
  * removed, so a first sync with no record removes nothing. First shape ends at `made_by_naula`; `kept_for_hidden`,
  * appended, says that a link not marked so is one naula made and the caller keeps, since the repo it is for may only be
- * hidden from the credential in use: what it is in the way of is then told that, not that naula never made it.
+ * hidden from the credential in use, or who owns its account is unknown: what it is in the way of is then told that,
+ * not that naula never made it.
  */
 typedef struct naula_layout_link {
     uint32_t size;

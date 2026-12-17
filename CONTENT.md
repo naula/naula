@@ -24,8 +24,9 @@ A C library and command line that lays out, identifies and renames git repos fro
   So `check` run with a person's own token reads the private repos of his account too, and its findings can name them: in
   a public CI log, run it with the job's token, which sees public ones only.
   A host's spent request budget is `rate_limited`, naming when it resets: naula asks its transport, `intisy/download`,
-  for `X-RateLimit-Remaining`, `X-RateLimit-Reset` and `Retry-After` by name, so a 403 with no budget left is told from one
-  refusing the token (`forbidden`). The command line remembers, for one run, every lookup, find, account role and file
+  for `X-RateLimit-Remaining`, `X-RateLimit-Reset` and `Retry-After` by name and reads what a 403 says, so one with no
+  budget left, or of GitHub's secondary limit, is told from one refusing the token (`forbidden`).
+  The command line remembers, for one run, every lookup, find, account role and file
   read at a full commit id a host answered (a listing is asked again, so an org move's preflight sees the account fresh), forgets every answer at any write through a provider, and
   asks a host that answered `rate_limited` nothing more in that run (a settled sync of a two-repo org asked 77
   questions before and 14 after). A declaring repo whose file could not be read is `home-unheard`, never `not-an-org`.
@@ -84,24 +85,26 @@ A C library and command line that lays out, identifies and renames git repos fro
   weakest ground: an org whose declaring repo is homed there, or that an unarchived repo there names, wins over it
   whether or not the root holds that org (a copy names none), and two held orgs owning one account hold neither
   (`member-of-contested`). An account one of the org's own `suborgs` entries lists too is held for neither by
-  ownership, since the entry waits for its acceptance. A provider without `account_role`, or a credential that may not
-  say, confirms nothing: a host refusing the question, a 403 included, says "not the owner". Ownership decides the layout
-  (`init`, `hold`, `sync`, the helper) and `repos`, never what `check` finds, since a CI job's token is no owner's.
+  ownership, since the entry waits for its acceptance. Ownership decides the layout (`init`, `hold`, `sync`, the helper)
+  and `repos`, never what `check` finds, since a CI job's token is no owner's.
 - **A listing proves a repo's absence only to the account's owner** (`cli_listing_doubt_of`): it is whole where the
   credential in use owns the account (`account_role`, asked once for each account and run) and states no limit on what
   it sees. Any other may hide repos: one made with no credential, with another person's or a member's, with one that
-  states a limit or no scopes (a fine-grained GitHub token), on a provider without roles, or where the role did not
-  answer. The run goes on and says so once for each account (`listing-may-hide`): it unlinks nothing for missing from
+  states a limit or no scopes (a fine-grained GitHub token), on a provider without roles, or where the host named no
+  role. The run goes on and says so once for each account (`listing-may-hide`): it unlinks nothing for missing from
   that listing, calls no checkout `orphaned-checkout`, holds no account by ownership, and carries no org move out of the
   account; the note of a waiting move lists what was seen and says that it may not be all. A checkout whose repo it
   cannot find is the note `repo-may-be-hidden` and fails no run. Its link stays in the way of an org folder or a new
   repo of that name, which is then told why (`path-occupied`), until an owner's credential is used or the link is
   removed by hand.
-- **An owner nobody heard takes down nothing.** A silent owner (a timeout, an unreachable host, a spent rate limit), or
-  a silent home of the declaring repo, is asked for only where a held org lists the account and nothing else confirms
-  it. Where something of the account is laid out it refuses the run `repos-unread` (`owner-unheard`, naming the
-  account) before any link, clone or file is touched; elsewhere no org holds the account by its owner that run
-  (`warning owner-unheard`).
+- **Only a definite answer lets go of an account held by ownership**: the host naming the credential no owner of it, or of
+  an account its org is declared from, or an org file that lists it no more. Both owners are asked for only where a held
+  org lists the account and nothing else confirms it. Where the host refuses the question (a 403), tells no roles, or
+  the credential is limited or missing, no org holds the account that run, a rival that does own it included, and no
+  link or checkout laid out from it goes or moves (`warning owner-untold`, once). Silence (a timeout, an unreachable
+  host, a rate limit, GitHub's secondary one included) and a silent home of the declaring repo do the same where
+  nothing of the account is laid out (`warning owner-unheard`), and where something is they refuse the run
+  `repos-unread` (`owner-unheard`, naming the account) before any link, clone or file is touched.
 - **An account held by ownership is laid out and never written to**: `sync` names it once as `account-layout-only`,
   with how many of its repos keep what their host shows, brings every other repo on, and exits 1. A repo whose file asks
   for a new home there, or to move there, is named on its own with what it asks (`home-unaccepted`). `--accept-home`

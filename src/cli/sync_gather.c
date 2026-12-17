@@ -136,7 +136,8 @@ void sync_model_release(sync_model *model) {
     naula_memory_release(model->layout_repos);
     naula_memory_release(model->accepted);
     naula_memory_release(model->owned);
-    naula_memory_release(model->unheard);
+    naula_memory_release(model->undecided);
+    naula_memory_release(model->denied);
     naula_memory_release(model->hiding);
     for (size_t index = 0; index < model->copy_count; index++) {
         naula_id_release(&model->copies[index].id);

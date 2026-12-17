@@ -159,9 +159,12 @@ owner's token limited to public repositories, or on Forgejo to some, lists those
 already read. `user/repos` is read oldest first, and once a listing of more than one page is read every page before its
 last is read again: one whose numbers differ refuses the listing, `listing_changed`.
 
-**A 403 on `user/memberships/orgs/{org}`** is `not_permitted`, a definite answer, only for a token that states no scopes or
+**A 403 on `user/memberships/orgs/{org}`** is `not_permitted`, which no waiting changes, only for a token that states no scopes or
 none the route takes (`read:org`, `write:org`, `admin:org`, `repo`, `user`, from its `X-Accepted-OAuth-Scopes` on
-2026-12-17). For any other it stays `forbidden`, which may be a rate limit's silence, so an owner is never read out of it.
+2026-12-17). For any other it stays `forbidden`. Neither names a role, so neither is ever read as "not the owner".
+
+**GitHub's secondary rate limit** may be a 403 that leaves budget. `Retry-After`, or a message naming a "secondary rate
+limit" ("abuse detection" in older ones), makes it `rate_limited`; naula reads at most 2 KiB of what a 403 says.
 
 ## Gitea and Forgejo
 

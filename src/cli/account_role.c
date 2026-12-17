@@ -14,7 +14,7 @@ typedef struct cli_account_answer {
     int is_absent;
     naula_refusal why;
     int hiding_said;
-    int unheard_said;
+    int undecided_said;
 } cli_account_answer;
 
 static int duplicate(const char *text, char **slot) {
@@ -63,7 +63,7 @@ void cli_account_roles_forget(cli_context *context) {
     }
 }
 
-/** A 403 is an answer: the host tells this credential of no owner, now or ever. Only silence leaves the role unknown. */
+/** Silence may end by itself, so a run can wait for it; a host that refuses the question may do so for ever. */
 static int is_silence(naula_status status, const naula_refusal *refusal) {
     return status == NAULA_TIMED_OUT || status == NAULA_UNREACHABLE ||
            (status == NAULA_REFUSED && strcmp(refusal->code, "rate_limited") == 0);
@@ -74,10 +74,12 @@ static naula_status ask_role(cli_context *context, cli_account_answer *answer) {
     const naula_provider *provider = naula_providers_find(context->providers, account->provider, NULL);
     uint32_t supported = 0;
     int anonymous = 0;
-    answer->ownership = CLI_OWNERSHIP_NONE;
+    answer->ownership = CLI_OWNERSHIP_UNTOLD;
     answer->is_absent = 0;
     answer->why = cli_fresh_refusal();
     answer->role_asked = 1;
+    naula_refuse(&answer->why, "role-untold", "name the org with memberOf in a repo of the account",
+                 "the provider of %s tells no account's role", account->account);
     if (provider == NULL || !naula_provider_offers_accounts(provider) ||
         provider->describe(provider->context, &supported, &anonymous) != NAULA_OK ||
         (supported & NAULA_OP_ACCOUNT_ROLE) == 0) {
@@ -151,6 +153,7 @@ naula_status cli_listing_doubt_of(cli_context *context, const naula_home *accoun
     naula_status status = cli_account_ownership(context, account, &ownership, why);
     *doubt = ownership == CLI_OWNERSHIP_HELD      ? CLI_LISTING_WHOLE
              : ownership == CLI_OWNERSHIP_UNHEARD ? CLI_LISTING_OWNER_UNHEARD
+             : ownership == CLI_OWNERSHIP_UNTOLD  ? CLI_LISTING_OWNER_UNTOLD
                                                   : CLI_LISTING_NOT_OWNED;
     return status;
 }
@@ -160,6 +163,9 @@ const char *cli_listing_doubt_text(cli_listing_doubt doubt) {
            : doubt == CLI_LISTING_LIMITED ? "the credential in use does not say it sees every repo there"
            : doubt == CLI_LISTING_OWNER_UNHEARD
                ? "the host did not say whether the credential in use owns the account and sees every repo there"
+           : doubt == CLI_LISTING_OWNER_UNTOLD
+               ? "the host does not tell this credential whether it owns the account, and only an owner's sees every repo "
+                 "there"
                : "the host does not name the credential in use as an owner of the account, who alone sees every repo "
                  "there";
 }
@@ -170,6 +176,9 @@ const char *cli_listing_doubt_fix(cli_listing_doubt doubt) {
                                             "token with the repo scope"
            : doubt == CLI_LISTING_OWNER_UNHEARD
                ? "run again once the host answers"
+           : doubt == CLI_LISTING_OWNER_UNTOLD
+               ? "use a credential the host tells its role in the account, on GitHub a classic token with the repo scope "
+                 "that the organisation authorised"
                : "use a credential of the account's owner; for an account of somebody else there is nothing to do";
 }
 
@@ -178,7 +187,7 @@ naula_status cli_say_once(cli_context *context, const naula_home *account, cli_a
     if (answer == NULL) {
         return NAULA_OUT_OF_MEMORY;
     }
-    int *said = warning == CLI_WARNING_HIDING ? &answer->hiding_said : &answer->unheard_said;
+    int *said = warning == CLI_WARNING_HIDING ? &answer->hiding_said : &answer->undecided_said;
     *is_first = !*said;
     *said = 1;
     return NAULA_OK;
