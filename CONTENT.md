@@ -219,7 +219,7 @@ A C library and command line that lays out, identifies and renames git repos fro
   resolver asks for is never remembered: each run names it and `--accept-rewrite` or `--accept-number` grants it for
   that run.
 - **What a refused layout command leaves:** `init`, `hold`, `release`, `sync` and `clone` read every home first, and
-  a repo of a held account or kept in `extra` that gets no definite answer (unreachable, refused, without its branch,
+  a repo of a held account that gets no definite answer (unreachable, refused, without its branch,
   with an invalid `repo.json`, unconfirmed) refuses the whole run as `repos-unread`, naming each, before any link,
   clone or file is touched, and so does a refused plan. A repo a home it lists disowns, or a fork
   of the repo holding its id, is a definite answer and skipped with a warning (`copy-skipped`), unless naula recorded a
@@ -236,6 +236,7 @@ A C library and command line that lays out, identifies and renames git repos fro
   state, as after a move by hand, or its host went silent) is never taken for one with no home: its checkout and its
   link stay as they are, it is named `repo-unsettled` with what settles it, as its file and its host stand now, and
   everything else is laid out.
+  A repo kept by `naula clone` is left the same way while none of its homes confirms it.
   To a root that already knew the repo, stating the new account settles nothing by itself, since the home is not
   admitted at the version before: the repo goes back on its host, and `naula sync` moves it where its `homes` say,
   stated before or after. A repo that never stated `homes` is admitted by its number and laid out where it now is. An unsettled repo others rest on, one that declares an

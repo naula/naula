@@ -991,9 +991,11 @@ naula_status sync_gather_extra(cli_context *context, sync_model *model, const na
     }
     size_t serving = repo->resolved ? cli_serving_home(&repo->resolution) : 0;
     if (status == NAULA_OK && serving == repo->resolution.home_count) {
-        naula_refuse(refusal, "extra-unconfirmed", "run again once a home serving its true tip answers",
-                     "%s: no admitted home serving its true tip %s could be read", reference->id,
-                     repo->resolution.true_tip);
+        char *reason = sync_reason_of(context, sync_verdict_on(&repo->resolution, &reference->at[0]));
+        naula_refuse(refusal, "extra-unconfirmed", "settle what is said of it, then run again",
+                     "no admitted home serving its true tip could be read: %s",
+                     reason == NULL ? "(memory ran out)" : reason);
+        naula_memory_release(reason);
         status = NAULA_REFUSED;
     }
     if (status == NAULA_OK) {
@@ -1483,6 +1485,24 @@ static void drop_held(sync_model *model) {
     }
 }
 
+/** Leaves a repo kept by `naula clone` as it is while its homes do not confirm it: nothing else rests on it. */
+static naula_status leave_extra(sync_model *model, const naula_reference *extra, const naula_refusal *why) {
+    sync_repo *repo = sync_model_add_repo(model);
+    naula_status status = repo == NULL ? NAULA_OUT_OF_MEMORY : parse_id(extra->id, &repo->layout.id, NULL);
+    if (status == NAULA_OK && extra->at_count > 0) {
+        status = copy_place(&extra->at[0], &repo->place);
+    }
+    if (status == NAULA_OK) {
+        status = naula_cache_normal_at(extra->at, extra->at_count, &repo->at, &repo->at_count);
+    }
+    if (status == NAULA_OK) {
+        repo->layout.name = copy_text(extra->id);
+        repo->unsettled = copy_text(why->detail);
+        status = repo->layout.name == NULL || repo->unsettled == NULL ? NAULA_OUT_OF_MEMORY : sync_leave_unsettled(repo);
+    }
+    return status;
+}
+
 naula_status sync_gather(cli_context *context, const sync_request *request, sync_model *model,
                          naula_refusal *refusal) {
     memset(model, 0, sizeof *model);
@@ -1495,9 +1515,11 @@ naula_status sync_gather(cli_context *context, const sync_request *request, sync
         const naula_reference *extra = &request->root_file.extra[index];
         naula_refusal kept = cli_fresh_refusal();
         status = sync_gather_extra(context, model, extra, &kept);
-        if (status == NAULA_REFUSED) {
-            sync_record_unread(model, "extra", extra->id == NULL ? "(kept repo)" : extra->id, &kept);
+        if (status == NAULA_REFUSED && extra->id == NULL) {
+            sync_record_unread(model, "extra", "(kept repo)", &kept);
             status = NAULA_OK;
+        } else if (status == NAULA_REFUSED || cannot_be_heard(status)) {
+            status = leave_extra(model, extra, &kept);
         } else if (status != NAULA_OK && refusal != NULL) {
             *refusal = kept;
         }

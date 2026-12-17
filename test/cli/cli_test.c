@@ -11077,6 +11077,36 @@ static void a_clone_made_by_hand_keeps_its_link_when_its_repo_is_moved(void) {
     }
 }
 
+static void a_kept_repo_moved_by_hand_stops_nothing_else(void) {
+    start_case();
+    char root[1024];
+    char checkout[128];
+    char thing[1024];
+    char thing_root[65];
+    char kept[128];
+    char id[80];
+    char file[TEXT_SIZE];
+    hold_alpha_and_beta(root, checkout);
+    path_in(thing, "gamma-thing");
+    root_commit(thing, thing_root);
+    checkout_of(thing_root, kept, NULL);
+    snprintf(id, sizeof id, "git:%s", thing_root);
+    expect_exit(naula("clone", id, "--at", "forge:301", "--root", root, NULL), 0, "clone the thing");
+    expect_path(root, "thing", 1, "the thing is kept");
+    move_by_hand(301, "delta");
+    app_file(file, "other", "alpha", NULL);
+    const char *files[] = {"repo.json", file, NULL};
+    make_repo("alpha-other", files);
+    serve(103, "alpha", "other", "alpha-other", NULL);
+    naula("sync", "--root", root, NULL);
+    expect_output("repos-unread", 0, "the run is not refused");
+    expect_output("left-alone repo-unsettled: ", 1, "names the thing");
+    expect_output("move the repo back to gamma", 1, "and the way out");
+    expect_path(root, "thing", 1, "its link stays");
+    expect_path(root, kept, 0, "and its checkout");
+    expect_path(root, "other", 1, "and the new repo is laid out");
+}
+
 /** He stated beta after he had moved the repo there, so to send it back to the account its file states says nothing. */
 static void the_way_back_follows_what_the_file_says_now(void) {
     start_case();
@@ -13412,6 +13442,7 @@ static const test_entry tests[] = {
      a_fork_never_takes_the_checkout_of_a_repo_settled_elsewhere},
     {"a_clone_made_by_hand_keeps_its_link_when_its_repo_is_moved",
      a_clone_made_by_hand_keeps_its_link_when_its_repo_is_moved},
+    {"a_kept_repo_moved_by_hand_stops_nothing_else", a_kept_repo_moved_by_hand_stops_nothing_else},
     {"an_unsettled_repo_keeps_its_link_while_its_org_is_renamed",
      an_unsettled_repo_keeps_its_link_while_its_org_is_renamed},
     {"a_linked_worktree_is_never_taken_for_the_checkout", a_linked_worktree_is_never_taken_for_the_checkout},
