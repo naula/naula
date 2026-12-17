@@ -744,7 +744,7 @@ static naula_status make_plan(cli_context *context, const sync_request *request,
         }
     }
     if (status == NAULA_OK) {
-        status = sync_weigh_the_disk(plan, refusal);
+        status = sync_weigh_the_disk(request->root, plan, refusal);
     }
     if (status != NAULA_OK) {
         naula_layout_plan_release(plan);

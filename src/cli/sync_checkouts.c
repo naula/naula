@@ -492,6 +492,41 @@ static int is_vacated(const naula_layout_plan *plan, const char *path) {
     return 0;
 }
 
+/**
+ * An org's rules imported through a link that is not made would be whatever stands in its place, so the import goes
+ * through the checkout instead.
+ */
+static naula_status import_past_link(naula_layout_plan *plan, const char *root, const char *link, const char *checkout) {
+    for (size_t index = 0; index < plan->step_count; index++) {
+        naula_layout_step *step = &plan->steps[index];
+        const char *name = step->kind == NAULA_WRITE_FILE ? last_segment(step->path) : "";
+        if (strcmp(name, "CLAUDE.md") != 0 || step->content == NULL || step->content[0] != '@') {
+            continue;
+        }
+        char *folder = cli_format("%.*s", (int)(name - step->path - 1), step->path);
+        char *imported = cli_format("%s/%.*s", folder == NULL ? "" : folder, (int)strcspn(step->content + 1, "\r\n"),
+                                    step->content + 1);
+        int is_through = folder != NULL && imported != NULL && layout_path_encloses(link, imported);
+        char *past = is_through ? cli_format("%s%s", checkout, imported + strlen(link)) : NULL;
+        char *relative = past == NULL ? NULL
+                                      : layout_relative(layout_below_root(root, folder), layout_below_root(root, past));
+        char *content = relative == NULL ? NULL : cli_format("@%s\n", relative);
+        int failed = folder == NULL || imported == NULL || (is_through && content == NULL);
+        naula_memory_release(relative);
+        naula_memory_release(past);
+        naula_memory_release(imported);
+        naula_memory_release(folder);
+        if (failed) {
+            return NAULA_OUT_OF_MEMORY;
+        }
+        if (content != NULL) {
+            naula_memory_release(step->content);
+            step->content = content;
+        }
+    }
+    return NAULA_OK;
+}
+
 static naula_status leave_out_link(naula_layout_step *step) {
     char *content = cli_format("a file or folder naula did not make stands there, so no link to %s is made; move it "
                                "away, then run again",
@@ -508,7 +543,7 @@ static naula_status leave_out_link(naula_layout_step *step) {
     return NAULA_OK;
 }
 
-naula_status sync_weigh_the_disk(naula_layout_plan *plan, naula_refusal *refusal) {
+naula_status sync_weigh_the_disk(const char *root, naula_layout_plan *plan, naula_refusal *refusal) {
     for (size_t index = 0; index < plan->step_count; index++) {
         naula_layout_step *step = &plan->steps[index];
         disk_kind kind = DISK_MISSING;
@@ -526,7 +561,8 @@ naula_status sync_weigh_the_disk(naula_layout_plan *plan, naula_refusal *refusal
             status = NAULA_REFUSED;
         } else if (status == NAULA_OK && step->kind == NAULA_MAKE_LINK && (kind == DISK_FILE || kind == DISK_FOLDER) &&
                    !is_vacated(plan, step->path)) {
-            status = leave_out_link(step);
+            status = import_past_link(plan, root, step->path, step->target);
+            status = status == NAULA_OK ? leave_out_link(step) : status;
         }
         if (status != NAULA_OK) {
             return status;

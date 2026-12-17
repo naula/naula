@@ -262,7 +262,8 @@ A C library and command line that lays out, identifies and renames git repos fro
   not moved and the worktree named (`worktree-in-the-way`) where one holds submodules while only one side moves, is locked
   and away, is reached through a link, was copied, has a read-only `.git`, or fails before the move already. An archived
   clone is never removed while a linked worktree of it lives.
-  A folder or file where a link goes keeps its place and only that link is left out; a file where an org's folder goes refuses the plan before the
+  A folder or file where a link goes keeps its place and only that link is left out, and an org's `CLAUDE.md` then imports
+  its rules from the checkout, never from what stands there; a file where an org's folder goes refuses the plan before the
   first write (both `path-occupied`). An
   empty repo with no branch is unadopted, a note, unless naula linked a repo of its name to a checkout no repo of the
   run holds: then it refuses (`empty-linked`) rather than remove that link. From the first write on, the run holds the

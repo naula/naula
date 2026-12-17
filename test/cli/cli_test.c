@@ -11500,6 +11500,32 @@ static void a_worktree_nobody_finds_is_named_with_the_way_to_mend_it(void) {
     expect_worktree_usable(made.checkout, renamed, "far");
 }
 
+/** A folder of his stands where the rules repo's link goes: what it holds is nobody's rules. */
+static void no_rules_are_imported_through_a_folder_naula_did_not_make(void) {
+    start_case();
+    char root[1024];
+    char path[1100];
+    char text[200];
+    char wanted[200];
+    char checkout[128];
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    make_orgs(alpha, beta_app, gamma);
+    checkout_of(alpha, checkout, NULL);
+    path_in(root, "root");
+    snprintf(path, sizeof path, "%s/docs/RULES.md", root);
+    write_text(path, "somebody else's rules");
+    snprintf(wanted, sizeof wanted, "@%s/RULES.md\n", checkout);
+    for (int run = 0; run < 2; run++) {
+        expect_exit(run == 0 ? naula("init", root, "forge:101", NULL) : naula("sync", "--root", root, NULL), 0, "a run");
+        expect_output("left-alone path-occupied: ", 1, "names the folder");
+        snprintf(path, sizeof path, "%s/CLAUDE.md", root);
+        read_text(path, text, sizeof text);
+        check_text(text, wanted, "the rules come from the checkout");
+    }
+}
+
 static void a_worktree_of_a_clone_outside_the_root_is_mended_on_both_sides(void) {
     start_case();
     hand_made made;
@@ -13705,6 +13731,8 @@ static const test_entry tests[] = {
     {"a_worktree_renamed_by_hand_is_mended", a_worktree_renamed_by_hand_is_mended},
     {"a_worktree_nobody_finds_is_named_with_the_way_to_mend_it",
      a_worktree_nobody_finds_is_named_with_the_way_to_mend_it},
+    {"no_rules_are_imported_through_a_folder_naula_did_not_make",
+     no_rules_are_imported_through_a_folder_naula_did_not_make},
     {"a_worktree_of_a_clone_outside_the_root_is_mended_on_both_sides",
      a_worktree_of_a_clone_outside_the_root_is_mended_on_both_sides},
     {"a_clone_with_a_read_only_worktree_is_not_moved", a_clone_with_a_read_only_worktree_is_not_moved},

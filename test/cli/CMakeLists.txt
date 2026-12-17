@@ -336,6 +336,7 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         a_stale_record_never_takes_another_clones_worktree
         a_worktree_renamed_by_hand_is_mended
         a_worktree_nobody_finds_is_named_with_the_way_to_mend_it
+        no_rules_are_imported_through_a_folder_naula_did_not_make
         a_worktree_of_a_clone_outside_the_root_is_mended_on_both_sides
         a_clone_with_a_read_only_worktree_is_not_moved
         a_move_that_breaks_a_worktree_is_taken_back
