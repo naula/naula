@@ -126,6 +126,12 @@ typedef struct chain {
     size_t failure_count;
     chain_outsider *outsiders;
     size_t outsider_count;
+    /** The repos passed over as archived, each once, by the name their host gives them. */
+    char **archived;
+    size_t archived_count;
+    /** The folders whose `.git` git cannot read, each with the reason. */
+    char **unreadable;
+    size_t unreadable_count;
     size_t step_count;
     size_t landing_count;
     size_t current_count;
@@ -153,6 +159,8 @@ char *chain_reason(const cli_context *context, const char *id, const naula_refus
 /** Takes `reason` over, NULL being a reason no memory was left for. */
 naula_status chain_leave_out(chain *chain, size_t repo, char *reason);
 void chain_repo_release(chain_repo *repo);
+/** Adds a copy of `text` to a list of texts. */
+naula_status chain_add_text(char ***list, size_t *count, const char *text);
 /** Says in `*words` which home of the resolution was not heard and so may know a newer commit, NULL where all were. */
 naula_status chain_unheard_home(const naula_resolution *resolution, char **words);
 

@@ -333,7 +333,11 @@ naula_status cli_read_repo_file(const char *repository, naula_repo_file *file, n
  */
 naula_status cli_remote_urls(const char *repository, char **urls, size_t *count, naula_refusal *refusal);
 
-/** A remote's account and name, from the host its url names; the test build also knows its own forge. */
+/**
+ * A remote's account and name, from the host its url names over https or ssh, `git@<host>:<account>/<name>` and
+ * `ssh://[user@]<host>[:port]/<account>/<name>` with or without `.git`. It names the home alone: what naula fetches from
+ * and pushes to is the url the home's host gives. The test build also knows its own forge, and by the host `forge.invalid`.
+ */
 int cli_home_for_url(const char *url, naula_home *home, char **name);
 
 /** The commit `url` holds at `refs/heads/<branch>`, or at its HEAD for a NULL `branch`, 40 or 64 hex. */

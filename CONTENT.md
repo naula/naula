@@ -108,8 +108,13 @@ A C library and command line that lays out, identifies and renames git repos fro
   would move, and whatever waits for one of these or for one that would fail. `held` are the pins a task keeps in a repo
   that lands; `not moved` every other dependency that is behind, copied, beside its branch, named by url or not known in
   full, with the `naula update` for it where there is one; `would fail` what `check` would refuse in a file once its known
-  pins moved, whose repo is not started. Everything is sorted by name. `--json` holds the same. Exit 1 where something
-  could not be read. A cycle is refused.
+  pins moved, whose repo is not started. An archived repo takes no commit, so it is passed over and counted, and is a
+  dependency like any outside one, unless another home of it still takes them. A folder whose `.git` git cannot read is a
+  warning. Everything is sorted by name. `--json` holds the same. Exit 1 where something could not be read. A cycle is
+  refused.
+- **Where a clone is from** (`cli_home_for_url`): a remote of github.com or codeberg.org names its home over https and over
+  ssh, as `git@<host>:<account>/<name>` or `ssh://[user@]<host>[:port]/<account>/<name>`. `adopt`, `stamp` and
+  `update --chain` read it; what naula fetches from and pushes to is the url the home's host gives.
 - **Nested dependencies**: a dependency's `nested` names the folders below its own `siblings` a build needs too, and `siblings`
   checks each out there at the commit the dependency's own repo.json pins, so no consumer copies a commit. A dependency only
   passed through, as `tool` in `tool/core`, is checked out nowhere, so its home is asked every time. A name not listed

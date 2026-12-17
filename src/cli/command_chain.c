@@ -112,6 +112,16 @@ static int is_named(const chain *chain, const chain_repo *repo, const char *word
     return is_it;
 }
 
+static int is_archived(const chain *chain, const char *word) {
+    for (size_t index = 0; index < chain->archived_count; index++) {
+        if (same_ignoring_case(chain->archived[index], word) ||
+            same_ignoring_case(chain_short_name(chain->archived[index]), word)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 static naula_status choose_start(chain *chain, const char *word, naula_refusal *refusal) {
     char *path = cli_absolute_path(word);
     char found[400] = "";
@@ -128,7 +138,10 @@ static naula_status choose_start(chain *chain, const char *word, naula_refusal *
     if (path == NULL) {
         return NAULA_OUT_OF_MEMORY;
     }
-    if (count == 0) {
+    if (count == 0 && is_archived(chain, word)) {
+        naula_refuse(refusal, "repo-archived", "name a repo that still takes commits",
+                     "%s is archived on its host, so no chain starts from it", word);
+    } else if (count == 0) {
         naula_refuse(refusal, "repo-unknown", "name a checkout beneath the root by its folder, its name or its id",
                      "no repo beneath %s is named %s", chain->root, word);
     } else if (count > 1) {
@@ -136,6 +149,27 @@ static naula_status choose_start(chain *chain, const char *word, naula_refusal *
                      "%s names more than one repo: %s", word, found);
     }
     return count == 1 ? NAULA_OK : NAULA_REFUSED;
+}
+
+naula_status chain_add_text(char ***list, size_t *count, const char *text) {
+    char **grown = chain_grow(*list, *count, sizeof *grown);
+    if (grown == NULL) {
+        return NAULA_OUT_OF_MEMORY;
+    }
+    *list = grown;
+    grown[*count] = naula_memory_duplicate_text(text);
+    if (grown[*count] == NULL) {
+        return NAULA_OUT_OF_MEMORY;
+    }
+    (*count)++;
+    return NAULA_OK;
+}
+
+static void release_texts(char **list, size_t count) {
+    for (size_t index = 0; index < count; index++) {
+        naula_memory_release(list[index]);
+    }
+    naula_memory_release(list);
 }
 
 /**
@@ -182,6 +216,8 @@ void chain_repo_release(chain_repo *repo) {
 
 static void release(chain *chain) {
     chain_moves_release(chain);
+    release_texts(chain->archived, chain->archived_count);
+    release_texts(chain->unreadable, chain->unreadable_count);
     for (size_t index = 0; index < chain->repo_count; index++) {
         chain_repo_release(&chain->repos[index]);
     }
@@ -241,6 +277,9 @@ int chain_command(int count, char **values) {
     }
     if (status == NAULA_OK) {
         status = chain_print(&chain, arguments.json);
+    }
+    for (size_t index = 0; index < chain.unreadable_count; index++) {
+        fprintf(stderr, "naula: warning: %s, so it is passed over\n", chain.unreadable[index]);
     }
     int is_incomplete = chain.is_incomplete;
     release(&chain);

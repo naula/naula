@@ -227,6 +227,15 @@ static int add_reasons(const chain *chain, cJSON *whole, const char *name, const
     return made;
 }
 
+static int add_texts(cJSON *whole, const char *name, char *const *list, size_t count) {
+    cJSON *array = cJSON_AddArrayToObject(whole, name);
+    int made = array != NULL;
+    for (size_t index = 0; made && index < count; index++) {
+        made = add_item(array, cJSON_CreateString(list[index]), 1);
+    }
+    return made;
+}
+
 static int add_names(const chain *chain, cJSON *object, const chain_unmoved *entry) {
     cJSON *repos = cJSON_AddArrayToObject(object, "repos");
     int made = repos != NULL;
@@ -272,6 +281,9 @@ static void print_text(const chain *chain, char *const *words) {
     print_reasons(chain, "held", chain->held, chain->held_count);
     print_unmoved(chain, words);
     print_failures(chain);
+    if (chain->archived_count > 0) {
+        printf("passed over: %zu archived repo%s\n", chain->archived_count, plural(chain->archived_count));
+    }
     if (chain->landing_count > 0) {
         puts("run it with --land");
     }
@@ -284,6 +296,8 @@ static naula_status print_json(const chain *chain, char *const *words) {
                add_reasons(chain, whole, "held", chain->held, chain->held_count) &&
                add_unmoved(chain, whole, words) && add_failures(chain, whole) &&
                cJSON_AddNumberToObject(whole, "current", (double)chain->current_count) != NULL &&
+               cJSON_AddNumberToObject(whole, "archived", (double)chain->archived_count) != NULL &&
+               add_texts(whole, "unreadable", chain->unreadable, chain->unreadable_count) &&
                cJSON_AddBoolToObject(whole, "complete", !chain->is_incomplete) != NULL;
     char *printed = made ? cJSON_PrintUnformatted(whole) : NULL;
     cJSON_Delete(whole);

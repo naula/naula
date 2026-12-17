@@ -11,7 +11,8 @@
 
 /**
  * What a host says of one place: `id` of the repo there, or `has_no_file`, where its development branch holds no repo.json
- * for certain, or `why` neither is known. `is_gone` says no repo is there any more.
+ * for certain, or `is_archived`, where the host takes no commit that could mend a file naula cannot read, or `why` none of
+ * these is known. `is_gone` says no repo is there any more.
  */
 typedef struct place_answer {
     char *place;
@@ -19,6 +20,7 @@ typedef struct place_answer {
     char *id;
     char *why;
     int has_no_file;
+    int is_archived;
     int is_gone;
 } place_answer;
 
@@ -205,10 +207,12 @@ static naula_status fill_answer(cli_context *context, const naula_place *place, 
     naula_repository repository;
     naula_refusal refusal = cli_fresh_refusal();
     int has_file = 0;
+    int takes_nothing = 0;
     naula_status status = cli_history_lookup(context->history, place, &repository, &refusal);
     answer->is_gone = status == NAULA_NOT_FOUND;
     if (status == NAULA_OK) {
         answer->name = cli_format("%s/%s", repository.account, repository.name);
+        takes_nothing = repository.archived;
         status = answer->name == NULL ? NAULA_OUT_OF_MEMORY
                                       : ask_for_file(context, place, repository.default_branch, &has_file, &refusal);
         naula_repository_release(&repository);
@@ -223,6 +227,7 @@ static naula_status fill_answer(cli_context *context, const naula_place *place, 
     if (status == NAULA_OK || status == NAULA_OUT_OF_MEMORY) {
         return status;
     }
+    answer->is_archived = takes_nothing && strncmp(refusal.code, "repo-file", 9) == 0;
     answer->why = cli_format("%s: %s: %s", answer->place, refusal.code, refusal.detail);
     return answer->why == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
 }
@@ -300,7 +305,7 @@ static naula_status add_origins(chain_reading *reading, chain_repo *repo, checko
     for (size_t index = 0; status == NAULA_OK && index < places->count; index++) {
         const place_answer *answer = NULL;
         status = ask_place(reading, &places->items[index], &answer);
-        int is_another = status == NAULA_OK && (answer->has_no_file || answer->is_gone ||
+        int is_another = status == NAULA_OK && (answer->has_no_file || answer->is_archived || answer->is_gone ||
                                                 (answer->id != NULL && strcmp(answer->id, repo->id) != 0));
         if (status == NAULA_OK && !is_another) {
             status = add_single_origin(repo, &places->items[index], places->items[index].number);
@@ -318,7 +323,7 @@ static naula_status find_decisive(chain_reading *reading, const checkout_places 
     for (size_t index = 0; status == NAULA_OK && *decisive == NULL && index < places->count; index++) {
         const place_answer *answer = NULL;
         status = ask_place(reading, &places->items[index], &answer);
-        if (status == NAULA_OK && (answer->id != NULL || answer->has_no_file)) {
+        if (status == NAULA_OK && (answer->id != NULL || answer->has_no_file || answer->is_archived)) {
             *decisive = answer;
         } else if (status == NAULA_OK && *silent == NULL && !answer->is_gone) {
             *silent = answer;
@@ -357,6 +362,16 @@ static naula_status add_placeless(chain *chain, const char *path, const checkout
                : status;
 }
 
+/** Counts an archived repo, once however often it is checked out. */
+static naula_status pass_over(chain *chain, const char *name) {
+    for (size_t index = 0; index < chain->archived_count; index++) {
+        if (strcmp(chain->archived[index], name) == 0) {
+            return NAULA_OK;
+        }
+    }
+    return chain_add_text(&chain->archived, &chain->archived_count, name);
+}
+
 static naula_status read_checkout(chain_reading *reading, const char *path, naula_refusal *refusal) {
     chain *chain = reading->chain;
     checkout_places places = {0};
@@ -371,6 +386,8 @@ static naula_status read_checkout(chain_reading *reading, const char *path, naul
         status = add_unread(chain, path, silent->name, silent->why);
     } else if (status == NAULA_OK && decisive == NULL) {
         status = add_placeless(chain, path, &places);
+    } else if (status == NAULA_OK && decisive->is_archived) {
+        status = pass_over(chain, decisive->name);
     } else if (status == NAULA_OK && decisive->id != NULL) {
         status = add_checkout(chain, decisive->id, path, &repo);
         status = status == NAULA_OK ? add_origins(reading, &chain->repos[repo], &places) : status;
@@ -379,11 +396,56 @@ static naula_status read_checkout(chain_reading *reading, const char *path, naul
     return status;
 }
 
+/**
+ * Says in `*reason` why git itself cannot read the `.git` at `path`, NULL where it can or where git did not get to say.
+ *
+ * @implNote The second question goes on to the folders above, so any answer to it shows that git ran.
+ */
+static naula_status find_broken(const char *path, char **reason) {
+    const char *arguments[] = {"rev-parse", "--git-dir", NULL};
+    naula_run_result result;
+    naula_refusal refusal = cli_fresh_refusal();
+    naula_status status = status_git(path, arguments, &result, reason);
+    if (status != NAULA_OK) {
+        return status;
+    }
+    if (*reason == NULL) {
+        naula_run_result_release(&result);
+        return NAULA_OK;
+    }
+    status = cli_git(path, arguments, &result, &refusal);
+    if (status == NAULA_OK) {
+        naula_run_result_release(&result);
+    } else if (strcmp(refusal.code, "git-failed") != 0) {
+        naula_memory_release(*reason);
+        *reason = NULL;
+    }
+    return status == NAULA_OUT_OF_MEMORY ? status : NAULA_OK;
+}
+
+static naula_status warn_of(chain *chain, const char *path, const char *reason) {
+    const char *below = apply_below(chain->root, path);
+    char *words = cli_format("%s: git cannot read it: %s", below == NULL ? path : below, reason);
+    naula_status status =
+        words == NULL ? NAULA_OUT_OF_MEMORY : chain_add_text(&chain->unreadable, &chain->unreadable_count, words);
+    naula_memory_release(words);
+    return status;
+}
+
 /** Reads the checkout at `path`, whatever is checked out in it; one with no remote is nobody's but this disk's. */
 static naula_status look_at(chain_reading *reading, const char *path) {
     naula_refusal refusal = cli_fresh_refusal();
     int is_published = 0;
-    naula_status status = has_remote(path, &is_published, &refusal);
+    char *broken = NULL;
+    naula_status status = find_broken(path, &broken);
+    if (status == NAULA_OK && broken != NULL) {
+        status = warn_of(reading->chain, path, broken);
+        naula_memory_release(broken);
+        return status;
+    }
+    if (status == NAULA_OK) {
+        status = has_remote(path, &is_published, &refusal);
+    }
     if (status == NAULA_OK && is_published) {
         status = read_checkout(reading, path, &refusal);
     }
@@ -558,16 +620,31 @@ static naula_status weigh_missing_file(chain *chain, chain_repo *repo, int *has_
     return repo->unread == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
 }
 
+/** Whether every home that serves the true tip is archived, so that no commit can follow it and no update land. */
+static int takes_no_commit(const naula_resolution *resolution) {
+    int is_served = 0;
+    for (size_t index = 0; index < resolution->home_count; index++) {
+        if (resolution->repositories[index].clone_url == NULL || !cli_serves_true_tip(resolution, index)) {
+            continue;
+        }
+        if (!resolution->repositories[index].archived) {
+            return 0;
+        }
+        is_served = 1;
+    }
+    return is_served;
+}
+
 /**
  * Resolves the repo from each origin apart.
  *
  * @implNote Custody takes every place of one `at` for a home where no version of the file states any, so a fork named
  * beside the original would be admitted with it. Asked alone, a fork is refused as the copy it is.
  */
-static naula_status resolve(chain *chain, chain_repo *repo, int *has_no_file) {
+static naula_status resolve(chain *chain, chain_repo *repo, int *is_dropped) {
     char *no_home = NULL;
     naula_status status = NAULA_OK;
-    *has_no_file = 0;
+    *is_dropped = 0;
     for (size_t each = 0; status == NAULA_OK && repo->unread == NULL && each < repo->origin_count; each++) {
         status = try_origin(chain, repo, each, &repo->unread, &no_home);
     }
@@ -578,8 +655,15 @@ static naula_status resolve(chain *chain, chain_repo *repo, int *has_no_file) {
     if (status == NAULA_OK && repo->resolution.home_count > 0) {
         status = name_by_host(repo);
     }
-    if (status == NAULA_OK && repo->unread == NULL && repo->resolution.file.name == NULL) {
-        status = weigh_missing_file(chain, repo, has_no_file);
+    if (status != NAULA_OK || repo->unread != NULL) {
+        return status;
+    }
+    if (repo->resolution.file.name == NULL) {
+        status = weigh_missing_file(chain, repo, is_dropped);
+    }
+    if (status == NAULA_OK && !*is_dropped && takes_no_commit(&repo->resolution)) {
+        *is_dropped = 1;
+        status = pass_over(chain, repo->name);
     }
     return status;
 }
@@ -603,7 +687,7 @@ static naula_status settle_repos(chain *chain) {
     return status;
 }
 
-/** Takes out the last repo looked at: it is a dependency like any outside the root. */
+/** Takes out the repo looked at: it is a dependency like any outside the root. */
 static void drop_repo(chain *chain, size_t index) {
     chain_repo_release(&chain->repos[index]);
     chain->repo_count--;
@@ -616,9 +700,9 @@ naula_status chain_read(chain *chain, naula_refusal *refusal) {
     naula_status status = find_repos(&reading, is_watched, refusal);
     release_answers(&reading);
     for (size_t index = 0; status == NAULA_OK && index < chain->repo_count;) {
-        int has_no_file = 0;
-        status = resolve(chain, &chain->repos[index], &has_no_file);
-        if (status == NAULA_OK && has_no_file) {
+        int is_dropped = 0;
+        status = resolve(chain, &chain->repos[index], &is_dropped);
+        if (status == NAULA_OK && is_dropped) {
             drop_repo(chain, index);
             continue;
         }

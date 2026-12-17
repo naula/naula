@@ -1206,7 +1206,8 @@ static void ci_at_another_home_lands_nothing(void) {
     depend(list, sizeof list, base, NULL);
     snprintf(file, sizeof file,
              "{\"format\":3,\"name\":\"left\",\"importName\":\"left\","
-             "\"homes\":[{\"provider\":\"quiet\",\"account\":\"org\"},{\"provider\":\"forge\",\"account\":\"mirror\"}]%s}\n",
+             "\"homes\":[{\"provider\":\"quiet\",\"account\":\"org\"},"
+             "{\"provider\":\"forge\",\"account\":\"mirror\"}]%s}\n",
              list);
     const char *files[] = {"repo.json", file, WORKFLOW, ANY_PUSH, NULL};
     make_repo("forge/left", files);
@@ -1253,6 +1254,92 @@ static void the_plan_is_sorted_by_name(void) {
     check_text(text_at(cJSON_GetArrayItem(step_at(whole, 1), 1), "name"), "org/c", "the second to land");
     check_text(text_at(cJSON_GetArrayItem(member(whole, "left_out"), 0), "name"), "org/b", "the first left out");
     check_text(text_at(cJSON_GetArrayItem(member(whole, "left_out"), 1), "name"), "org/d", "the second left out");
+}
+
+/** An archived repo takes no push and no commit, so whatever its file is like, nobody waits for it. */
+static void an_archived_repo_is_passed_over(void) {
+    static const char *const files[] = {"{\"format\":1,\"importName\":\"left\"}\n", "{ broken", NULL};
+    for (size_t index = 0; index < sizeof files / sizeof files[0]; index++) {
+        naula_run_result_release(&here.last);
+        make_diamond();
+        if (files[index] != NULL) {
+            commit_file("forge/left", "repo.json", files[index]);
+        }
+        clone_into_root("left", "again/left");
+        served(402)->archived = 1;
+        expect_exit(plan("base", NULL, NULL), 0, "an archived repo");
+        expect_output("\npassed over: 1 archived repo\n", 1, "one line says so, however often it is checked out");
+        expect_output("left out", 0, "nothing waits for it");
+        const cJSON *whole = json_plan("base", 0, "the same as JSON");
+        expect_complete(whole, 1);
+        expect_step(whole, "org/left", 0);
+        expect_step(whole, "org/right", 1);
+        expect_step(whole, "org/top", 2);
+        CHECK(cJSON_GetNumberValue(member(whole, "archived")) == 1.0);
+    }
+    expect_exit(plan("left", NULL, NULL), 1, "a chain from an archived repo");
+    expect_output("repo-archived", 1, "a chain from an archived repo");
+}
+
+/** left moved to another account and its old home was archived, as `naula retire` leaves it; the clone is of that one. */
+static void a_repo_whose_old_home_is_archived_is_planned(void) {
+    char base[512];
+    char list[1100];
+    char file[TEXT_SIZE];
+    char url[1100];
+    char path[1024];
+    start_case();
+    publish(401, "base", NULL);
+    pin(base, sizeof base, "base", 401, NULL);
+    depend(list, sizeof list, base, NULL);
+    homes_file(file, "left", "org", "other", list);
+    const char *files[] = {"repo.json", file, WORKFLOW, ANY_PUSH, NULL};
+    make_repo("forge/left", files);
+    homes_file(file, "left", "other", NULL, list);
+    commit_file("forge/left", "repo.json", file);
+    forge_url("forge/left", url);
+    folder_of("left-other", path);
+    git(NULL, "clone", "--quiet", url, path, NULL);
+    git(path, "config", "uploadpack.allowFilter", "true", NULL);
+    serve(402, "org", "left", "forge/left", NULL);
+    serve(452, "other", "left", "forge/left-other", NULL);
+    served(402)->archived = 1;
+    clone_into_root("left", "org/left");
+    advance("base");
+    const cJSON *whole = json_plan("base", 0, "a clone of the archived old home");
+    expect_step(whole, "other/left", 1);
+    CHECK(cJSON_GetNumberValue(member(whole, "archived")) == 0.0);
+}
+
+static void a_clone_made_over_ssh_is_planned(void) {
+    static const char *const urls[] = {"git@forge.invalid:org/left.git", "ssh://git@forge.invalid:2222/org/left"};
+    char left[1100];
+    make_diamond();
+    in_root("left", left);
+    for (size_t index = 0; index < 2; index++) {
+        git(left, "remote", "set-url", "origin", urls[index], NULL);
+        expect_the_whole_diamond(urls[index]);
+    }
+}
+
+/** Nobody can say that such a folder is a repo of these at all, so it is named and the plan stands. */
+static void a_folder_git_cannot_read_is_a_warning(void) {
+    char path[1100];
+    make_diamond();
+    path_in(path, "root/broken/.git");
+    write_text(path, "gitdir: nowhere\n");
+    path_in(path, "root/broken/repo.json");
+    write_text(path, "{\"format\":3,\"name\":\"broken\"}\n");
+    expect_exit(plan("base", NULL, NULL), 0, "a broken .git");
+    const char *named = here.last.error == NULL ? NULL : strstr(here.last.error, "warning: broken: ");
+    CHECK(named != NULL && strstr(named + 1, "warning: broken: ") == NULL);
+    expect_output("left out", 0, "it is no repo of the plan");
+    const cJSON *whole = json_plan("base", 0, "the same as JSON");
+    expect_complete(whole, 1);
+    expect_count(whole, "left_out", 0);
+    expect_count(whole, "unreadable", 1);
+    const char *said = cJSON_GetStringValue(cJSON_GetArrayItem(member(whole, "unreadable"), 0));
+    CHECK(said != NULL && strncmp(said, "broken: ", 8) == 0);
 }
 
 #define CASE(name) {#name, name}
@@ -1307,6 +1394,10 @@ static const struct {
     CASE(a_repo_that_came_to_naula_after_its_clone_is_planned),
     CASE(ci_at_another_home_lands_nothing),
     CASE(the_plan_is_sorted_by_name),
+    CASE(an_archived_repo_is_passed_over),
+    CASE(a_repo_whose_old_home_is_archived_is_planned),
+    CASE(a_clone_made_over_ssh_is_planned),
+    CASE(a_folder_git_cannot_read_is_a_warning),
 };
 
 int main(int count, char **values) {
