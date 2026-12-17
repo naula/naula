@@ -756,7 +756,7 @@ static char *word_not_reached(const chain_run *run, size_t repo) {
     const chain_repo *of = &run->chain->repos[repo];
     for (size_t index = 0; index < of->need_count; index++) {
         const chain_landing *needed = &run->landings[of->needs[index]];
-        if (is_planned(run, of->needs[index]) && !is_done(needed)) {
+        if (is_planned(run, of->needs[index]) && !is_done(needed) && needed->end != CHAIN_END_LEFT_OUT) {
             return cli_format("waits for %s, which %s", run->chain->repos[of->needs[index]].name,
                               needed->end == CHAIN_END_FAILED       ? "failed"
                               : needed->end == CHAIN_END_UNANSWERED ? "got no answer"
@@ -772,16 +772,23 @@ static int is_unreached(const chain_run *run, size_t repo) {
 }
 
 /**
- * The repo it needs that turned out not to land without being a failure, or that waits for such a one; none: `repo_count`.
+ * The repo it needs that turned out not to land without being a failure, or that waits for such a one; `repo_count` where
+ * there is none or a need that ended in another way holds it up too. One the plan left out itself holds nobody up.
  */
 static size_t left_out_need(const chain_run *run, size_t repo) {
     const chain_repo *of = &run->chain->repos[repo];
+    size_t found = run->chain->repo_count;
     for (size_t index = 0; index < of->need_count; index++) {
-        if (run->landings[of->needs[index]].end == CHAIN_END_LEFT_OUT) {
-            return of->needs[index];
+        const chain_landing *needed = &run->landings[of->needs[index]];
+        if (!is_planned(run, of->needs[index]) || is_done(needed)) {
+            continue;
         }
+        if (needed->end != CHAIN_END_LEFT_OUT) {
+            return run->chain->repo_count;
+        }
+        found = found == run->chain->repo_count ? of->needs[index] : found;
     }
-    return run->chain->repo_count;
+    return found;
 }
 
 /** Leaves out what waits for a repo left out, however many are in between. */

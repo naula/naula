@@ -1031,6 +1031,31 @@ static void a_workflow_that_could_not_be_read_is_never_said_to_have_passed(void)
     cJSON_Delete(summary);
 }
 
+/** The plan leaves `aside` out for a pin beside its branch, which keeps nothing that needs it from landing. */
+static void what_a_stop_kept_from_its_turn_is_not_left_out(void) {
+    make_two();
+    publish_those_left_out();
+    publish_on(411, "zlast", 402, "left", 408, "aside");
+    answer(402, EVERY("failed"));
+    expect_exit(land(), 1, "a stop before a repo that needs one left out as well");
+    expect_said("\nnot reached\n  org/zlast  waits for org/left, which failed\n", 1, "what kept it");
+    expect_said("waits for org/aside", 0, "and not what kept nothing");
+}
+
+/** behind needs left, whose CI skips every other branch, and right, whose CI fails. */
+static void a_failure_weighs_more_than_a_need_left_out(void) {
+    start_landing();
+    publish(401, "base", NULL);
+    publish_on(402, "left", 401, "base", 0, NULL);
+    publish_on(403, "right", 401, "base", 0, NULL);
+    publish_on(406, "behind", 402, "left", 403, "right");
+    go_on("base");
+    answer(402, EACH("[" SKIPPED_ONE "]"));
+    answer(403, EVERY("failed"));
+    expect_exit(land(), 1, "one need left out and one failed");
+    expect_said("\nnot reached\n  org/behind  waits for org/right, which failed\n", 1, "why");
+}
+
 static void expect_development_taken(const char *point) {
     char left[1024];
     char before[65];
@@ -1199,6 +1224,8 @@ static const struct {
     CASE(a_skipped_run_is_no_answer_before_every_workflow_ran),
     CASE(what_answers_only_after_the_landing_is_named),
     CASE(a_workflow_that_could_not_be_read_is_never_said_to_have_passed),
+    CASE(what_a_stop_kept_from_its_turn_is_not_left_out),
+    CASE(a_failure_weighs_more_than_a_need_left_out),
     CASE(a_development_made_since_the_look_is_seen),
     CASE(a_development_deleted_since_the_look_is_not_made_anew),
     CASE(what_the_plan_could_not_read_is_no_success),
