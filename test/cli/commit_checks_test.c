@@ -381,7 +381,7 @@ static void lose_object(const char *repository, const char *name) {
 }
 
 static void what_cannot_be_read_is_an_error(void) {
-    static const char *const lost[] = {"main:" TEST, "main:.github/workflows", "main:.github", "main^{tree}"};
+    static const char *const lost[] = {"main:.github/workflows/test.yml", "main:.github/workflows", "main:.github", "main^{tree}"};
     const char *const files[] = {TEST, ON_PUSH, NULL};
     for (size_t at = 0; at < sizeof lost / sizeof lost[0]; at++) {
         char folder[32];
