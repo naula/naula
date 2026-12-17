@@ -355,6 +355,7 @@ static naula_status make_one_folder(const char *path, unsigned long *error) {
     return status;
 }
 
+/** @implNote A folder that is there once making it failed was made by another run meanwhile, and is as good. */
 naula_status cli_make_folders(const char *path, naula_refusal *refusal) {
     char *copy = naula_memory_duplicate_text(path);
     if (copy == NULL) {
@@ -372,7 +373,7 @@ naula_status cli_make_folders(const char *path, naula_refusal *refusal) {
         disk_kind kind = DISK_MISSING;
         int is_drive = strlen(copy) == 2 && copy[1] == ':';
         if (!is_drive && disk_kind_of(copy, &kind, &error) == NAULA_OK && kind == DISK_MISSING &&
-            make_one_folder(copy, &error) != NAULA_OK) {
+            make_one_folder(copy, &error) != NAULA_OK && !cli_is_folder(copy)) {
             char text[256];
             disk_error_text(error, text, sizeof text);
             naula_refuse(refusal, "folder-not-made", "check the folder can be written", "cannot make %s: %s", copy,
