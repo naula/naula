@@ -100,7 +100,7 @@ void decide_data_release(decide_data *data) {
     naula_memory_release(data);
 }
 
-/** The next table, with room for `count` members, all of them missing. */
+/** The next table, with room for `count` members, all of them missing, numbered as they are taken. */
 static data_table *take_table(decide_data *data, size_t count, int is_list) {
     data_table *table = &data->tables[data->table_count];
     table->data = data;
@@ -238,8 +238,13 @@ naula_status decide_data_from_json(const char *text, decide_data **data, const c
     return NAULA_OK;
 }
 
-static const data_table *fill_from_list(decide_data *data, const decide_fact *fact) {
+/**
+ * @implNote The number is the place of the fact and not of the list among the lists that could be read: Lua keeps the table
+ * under it, so the memory in use would tell that a list before this one is unread.
+ */
+static const data_table *fill_from_list(decide_data *data, const decide_fact *fact, size_t place) {
     data_table *table = take_table(data, fact->list_count, 1);
+    table->number = place + 1;
     for (size_t index = 0; index < fact->list_count; index++) {
         table->members[index].value.kind = VALUE_TEXT;
         table->members[index].value.text = fact->list[index];
@@ -247,7 +252,7 @@ static const data_table *fill_from_list(decide_data *data, const decide_fact *fa
     return table;
 }
 
-static data_value value_of_fact(decide_data *data, const decide_fact *fact) {
+static data_value value_of_fact(decide_data *data, const decide_fact *fact, size_t place) {
     data_value made = {VALUE_UNREAD, NULL, 0, 0, 0, NULL};
     if (fact->kind == DECIDE_FACT_TEXT) {
         made.kind = VALUE_TEXT;
@@ -260,7 +265,7 @@ static data_value value_of_fact(decide_data *data, const decide_fact *fact) {
         made.flag = fact->flag;
     } else if (fact->kind == DECIDE_FACT_LIST) {
         made.kind = VALUE_TABLE;
-        made.table = fill_from_list(data, fact);
+        made.table = fill_from_list(data, fact, place);
     }
     return made;
 }
@@ -278,7 +283,7 @@ naula_status decide_data_from_facts(const decide_subject *subject, decide_unread
     data_table *table = take_table(*data, subject->fact_count, 0);
     for (size_t index = 0; index < subject->fact_count; index++) {
         table->members[index].name = subject->facts[index].name;
-        table->members[index].value = value_of_fact(*data, &subject->facts[index]);
+        table->members[index].value = value_of_fact(*data, &subject->facts[index], index);
     }
     sort_names(table);
     return NAULA_OK;

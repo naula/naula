@@ -31,7 +31,7 @@ static DWORD WINAPI end_this_process(LPVOID unused) {
 }
 
 static int limit_own_life(void) {
-    SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
+    SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
     HANDLE thread = CreateThread(NULL, 0, end_this_process, NULL, 0, NULL);
     if (thread == NULL) {
         return 0;
