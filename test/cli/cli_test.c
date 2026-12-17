@@ -8251,8 +8251,14 @@ static void make_app_with_lib_at_two_homes(const char *workflow, char *app, char
 }
 
 #define REFUSED_CHECKS "refused"
+#define TIMES_OUT "a time-out"
+#define FORBIDDEN "a refused credential"
+#define GONE "gone"
 
-/** What each home says of lib's tip, NULL for no run; `expected` is in the output, and the tip is taken or not. */
+/**
+ * What each home says of lib's tip, NULL for no run, or how the whole home fails; `expected` is in the
+ * output, and the tip is taken or not.
+ */
 typedef struct two_homes_case {
     const char *first;
     const char *second;
@@ -8264,28 +8270,22 @@ typedef struct two_homes_case {
 
 static void home_answers(unsigned number, const char *commit, const char *answer) {
     char run[256];
-    if (answer != NULL && strcmp(answer, REFUSED_CHECKS) == 0) {
-        served(number)->checks_forbidden = 1;
-    } else if (answer != NULL) {
+    forge_repo *home = served(number);
+    if (answer == NULL) {
+        return;
+    }
+    home->checks_forbidden = strcmp(answer, REFUSED_CHECKS) == 0;
+    home->timed_out = strcmp(answer, TIMES_OUT) == 0;
+    home->forbidden = strcmp(answer, FORBIDDEN) == 0;
+    home->gone = strcmp(answer, GONE) == 0;
+    if (!home->checks_forbidden && !home->timed_out && !home->forbidden && !home->gone) {
         snprintf(run, sizeof run, RUN_OF("main", "%s"), answer);
         answer_checks(number, commit, run);
     }
 }
 
-static void update_asks_every_home_that_serves_the_tip(void) {
-    static const two_homes_case cases[] = {
-        {NULL, "passed", "on: push\n", ", 1 commit", 1, 0},
-        {REFUSED_CHECKS, "passed", "on: push\n", ", 1 commit", 1, 0},
-        {"passed", REFUSED_CHECKS, "on: push\n", ", 1 commit", 1, 0},
-        {"unclaimed", "failed", "on: push\n", "did not pass CI (failed https://forge.example/502/", 0, 0},
-        {"running", "unclaimed", "on: push\n", "did not pass CI (no machine took a job https://forge.example/502/", 0, 0},
-        {NULL, "running", "on: push\n", "did not pass CI (running)", 0, 0},
-        {"failed", "running", "on: push\n", "did not pass CI (failed https://forge.example/501/", 0, 0},
-        {"failed", REFUSED_CHECKS, "on: push\n", "passed CI could not be read: ", 0, 1},
-        {REFUSED_CHECKS, NULL, "on: push\n", "passed CI could not be read: ", 0, 1},
-        {NULL, REFUSED_CHECKS, "on: schedule\n", "passed CI could not be read: ", 0, 1},
-        {NULL, NULL, "on: schedule\n", "; no CI says whether it works", 1, 0}};
-    for (size_t index = 0; index < sizeof cases / sizeof cases[0]; index++) {
+static void run_two_homes_cases(const two_homes_case *cases, size_t count) {
+    for (size_t index = 0; index < count; index++) {
         const two_homes_case *item = &cases[index];
         char app[1024];
         char tip[65];
@@ -8303,6 +8303,49 @@ static void update_asks_every_home_that_serves_the_tip(void) {
     }
 }
 
+static void update_takes_a_commit_that_passed_at_one_home(void) {
+    static const two_homes_case cases[] = {
+        {NULL, "passed", "on: push\n", ", 1 commit", 1, 0},
+        {REFUSED_CHECKS, "passed", "on: push\n", ", 1 commit", 1, 0},
+        {"passed", REFUSED_CHECKS, "on: push\n", ", 1 commit", 1, 0},
+        {"passed", "failed", "on: push\n", ", 1 commit; failed at https://forge.example/502/", 1, 0},
+        {"failed", "passed", "on: push\n", ", 1 commit; failed at https://forge.example/501/", 1, 0},
+        {"passed", TIMES_OUT, "on: push\n", ", 1 commit", 1, 0},
+        {"passed", FORBIDDEN, "on: push\n", ", 1 commit", 1, 0}};
+    run_two_homes_cases(cases, sizeof cases / sizeof cases[0]);
+}
+
+static void update_takes_the_tip_where_no_home_has_ci(void) {
+    static const two_homes_case cases[] = {{NULL, NULL, "on: schedule\n", "; no CI says whether it works", 1, 0},
+                                           {NULL, GONE, "on: schedule\n", "; no CI says whether it works", 1, 0}};
+    run_two_homes_cases(cases, sizeof cases / sizeof cases[0]);
+}
+
+static void update_names_the_gravest_answer_of_its_homes(void) {
+    static const two_homes_case cases[] = {
+        {"unclaimed", "failed", "on: push\n", "did not pass CI (failed https://forge.example/502/", 0, 0},
+        {"running", "unclaimed", "on: push\n", "did not pass CI (no machine took a job https://forge.example/502/", 0, 0},
+        {NULL, "running", "on: push\n", "did not pass CI (running)", 0, 0},
+        {"failed", "running", "on: push\n", "did not pass CI (failed https://forge.example/501/", 0, 0}};
+    run_two_homes_cases(cases, sizeof cases / sizeof cases[0]);
+}
+
+static void update_leaves_a_pin_where_a_home_cannot_be_read(void) {
+    static const two_homes_case cases[] = {
+        {"failed", REFUSED_CHECKS, "on: push\n", "passed CI could not be read: ", 0, 1},
+        {REFUSED_CHECKS, NULL, "on: push\n", "passed CI could not be read: ", 0, 1},
+        {NULL, REFUSED_CHECKS, "on: schedule\n", "may not read checks; fix the test forge", 0, 1}};
+    run_two_homes_cases(cases, sizeof cases / sizeof cases[0]);
+}
+
+static void update_leaves_a_pin_where_a_home_was_not_heard(void) {
+    static const two_homes_case cases[] = {
+        {NULL, TIMES_OUT, "on: push\n", "passed CI could not be read: forge:502: timed_out: ", 0, 1},
+        {NULL, TIMES_OUT, "on: schedule\n", "passed CI could not be read: forge:502: timed_out: ", 0, 1},
+        {NULL, FORBIDDEN, "on: schedule\n", "forbidden; give a token that reaches the repository", 0, 1}};
+    run_two_homes_cases(cases, sizeof cases / sizeof cases[0]);
+}
+
 /** The first home has only main, where the workflow does not start, so it is without CI; the second is red. */
 static void update_judges_each_home_on_its_own_development_branch(void) {
     start_case();
@@ -8318,13 +8361,10 @@ static void update_judges_each_home_on_its_own_development_branch(void) {
     expect_app_holds(app, tip, 0, "the tip is not taken");
 }
 
-/** The first home's host is spent, and the second is on a host of its own, which answers for both. */
-static void update_moves_by_another_host_where_one_is_spent(void) {
-    start_case();
-    char app[1024];
+/** lib at two homes, the second on a host of its own, so that one host can be spent alone. */
+static void make_app_with_lib_at_two_hosts(const char *workflow, char *app, char tip[65]) {
     char lib[1024];
     char root[65];
-    char tip[65];
     char dependency[512];
     char file[TEXT_SIZE];
     const char *lib_files[] = {"repo.json",
@@ -8334,12 +8374,11 @@ static void update_moves_by_another_host_where_one_is_spent(void) {
     make_repo("lib", lib_files);
     path_in(lib, "lib");
     root_commit(lib, root);
-    commit_file("lib", TEST_WORKFLOW, "on: push\n");
+    commit_file("lib", TEST_WORKFLOW, workflow);
     revision(lib, "HEAD", tip);
     bare_clone("lib", "lib-mirror.git");
     serve(501, "alpha", "lib", "lib", NULL);
     serve(502, "mirror", "lib", "lib-mirror.git", NULL);
-    answer_checks(502, tip, RUN_OF("main", "passed"));
     snprintf(dependency, sizeof dependency,
              ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[\"forge:501\",\"forge@mirror.example:502\"],"
              "\"commit\":\"%s\"}]",
@@ -8348,11 +8387,62 @@ static void update_moves_by_another_host_where_one_is_spent(void) {
     const char *files[] = {"repo.json", file, NULL};
     make_repo("app", files);
     path_in(app, "app");
+}
+
+static void update_moves_by_another_host_where_one_is_spent(void) {
+    start_case();
+    char app[1024];
+    char tip[65];
+    make_app_with_lib_at_two_hosts("on: push\n", app, tip);
+    answer_checks(502, tip, RUN_OF("main", "passed"));
     here.environment[0] = "NAULA_TEST_FORGE_SPENT_AT=501";
     expect_exit(naula("update", "--repo", app, NULL), 0, "one host spent beside one that answers");
     here.environment[0] = NULL;
     expect_output(", 1 commit", 1, "the dependency moves");
     expect_app_holds(app, tip, 1, "to the commit the other host calls passed");
+}
+
+static void update_leaves_a_pin_where_a_spent_host_may_know_more(void) {
+    start_case();
+    char app[1024];
+    char tip[65];
+    make_app_with_lib_at_two_hosts("on: schedule\n", app, tip);
+    here.environment[0] = "NAULA_TEST_FORGE_SPENT_AT=502";
+    expect_exit(naula("update", "--repo", app, NULL), 1, "one host spent beside one without CI");
+    here.environment[0] = NULL;
+    expect_output("passed CI could not be read: forge@mirror.example:502: rate_limited: ", 1, "the spent home is named");
+    expect_output("resets at 2026-12-05T13:00:00Z", 1, "with what its host said");
+    expect_app_holds(app, tip, 0, "the pin stays");
+}
+
+/** The file of a dependency with a `path` is first read once its checks passed, and the budget may end just there. */
+static void update_names_a_host_that_is_spent_after_the_checks(void) {
+    start_case();
+    char app[1024];
+    char tip[65];
+    char reads[1100];
+    char budget[64];
+    static char asked[65536];
+    make_app_with_lib(401, ",\"path\":\"siblings/lib\"", app);
+    commit_tested("lib", 401, TEST_WORKFLOW, "on: push\n", "passed", tip);
+    size_t all = count_reads(NULL, reads, sizeof reads, "update", "--dry-run", "--repo", app, NULL);
+    read_text(reads, asked, sizeof asked);
+    char *checks = strstr(asked, "read_checks ");
+    CHECK(checks != NULL);
+    if (checks == NULL) {
+        return;
+    }
+    *checks = '\0';
+    size_t first = count_text(asked, "\n") + 1;
+    CHECK(first < all);
+    for (size_t spent = first; spent < all; spent++) {
+        snprintf(budget, sizeof budget, "NAULA_TEST_FORGE_RATE_LIMITED=%zu", spent);
+        here.environment[0] = budget;
+        expect_exit(naula("update", "--dry-run", "--repo", app, NULL), 1, budget);
+        here.environment[0] = NULL;
+        expect_output("passed CI, but ", 1, "the commit that passed is named");
+        expect_output("resets at 2026-12-05T13:00:00Z", 1, "with the host's own reason");
+    }
 }
 
 /** A merge is one commit of the line, whatever it brought in, in both counts and in the sentence for none. */
@@ -8455,6 +8545,34 @@ static void update_never_takes_a_commit_whose_file_cannot_be_read(void) {
     expect_output(line, 1, "the commit is named");
     expect_output("is not one naula reads", 1, "and why it is not taken");
     expect_output("repo.json is as it was", 1, "nothing is written, the older one neither");
+}
+
+/** A file of that name may be another tool's, in a repo that was never on naula. */
+static void update_moves_a_repo_whose_file_was_never_naulas(void) {
+    start_case();
+    char app[1024];
+    char outside[1024];
+    char root[65];
+    char tip[65];
+    char dependency[512];
+    char file[TEXT_SIZE];
+    const char *outside_files[] = {"repo.json", "{\"owner\":\"someone\"}\n", NULL};
+    make_repo("outside", outside_files);
+    serve(430, "strangers", "outside", "outside", NULL);
+    path_in(outside, "outside");
+    root_commit(outside, root);
+    commit_tested("outside", 430, "more.c", "int b;\n", NULL, tip);
+    snprintf(dependency, sizeof dependency,
+             ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[\"forge:430\"],\"commit\":\"%s\","
+             "\"path\":\"siblings/outside\"}]",
+             root, root);
+    app_file(file, "app", "gamma", dependency);
+    const char *files[] = {"repo.json", file, NULL};
+    make_repo("app", files);
+    path_in(app, "app");
+    expect_exit(naula("update", "outside", "--repo", app, NULL), 0, "a repo.json of another tool");
+    expect_output(", 1 commit; no CI says whether it works", 1, "it moves");
+    expect_app_holds(app, tip, 1, "to its tip");
 }
 
 /** Resolving asks a home that is gone twice, for its name and for its tip, and naming a spent host asks no more. */
@@ -10967,12 +11085,26 @@ static const test_entry tests[] = {
     {"update_keeps_the_folder_by_the_name_of_the_commit_it_takes",
      update_keeps_the_folder_by_the_name_of_the_commit_it_takes},
     {"update_looks_at_no_more_than_fifty_commits", update_looks_at_no_more_than_fifty_commits},
-    {"update_asks_every_home_that_serves_the_tip",
-     update_asks_every_home_that_serves_the_tip},
+    {"update_takes_a_commit_that_passed_at_one_home",
+     update_takes_a_commit_that_passed_at_one_home},
+    {"update_takes_the_tip_where_no_home_has_ci",
+     update_takes_the_tip_where_no_home_has_ci},
+    {"update_names_the_gravest_answer_of_its_homes",
+     update_names_the_gravest_answer_of_its_homes},
+    {"update_leaves_a_pin_where_a_home_cannot_be_read",
+     update_leaves_a_pin_where_a_home_cannot_be_read},
+    {"update_leaves_a_pin_where_a_home_was_not_heard",
+     update_leaves_a_pin_where_a_home_was_not_heard},
     {"update_judges_each_home_on_its_own_development_branch",
      update_judges_each_home_on_its_own_development_branch},
     {"update_moves_by_another_host_where_one_is_spent",
      update_moves_by_another_host_where_one_is_spent},
+    {"update_leaves_a_pin_where_a_spent_host_may_know_more",
+     update_leaves_a_pin_where_a_spent_host_may_know_more},
+    {"update_names_a_host_that_is_spent_after_the_checks",
+     update_names_a_host_that_is_spent_after_the_checks},
+    {"update_moves_a_repo_whose_file_was_never_naulas",
+     update_moves_a_repo_whose_file_was_never_naulas},
     {"update_counts_the_commits_of_the_branchs_own_line",
      update_counts_the_commits_of_the_branchs_own_line},
     {"update_names_the_commit_whose_nested_names_fail",
