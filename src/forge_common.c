@@ -205,9 +205,12 @@ static int budget_is_spent(const forge_rate_limit *limit) {
     return limit->remaining == 0 || limit->retry_after >= 0;
 }
 
-/** When the budget is back: `reset` as a UTC time, else `retry_after` seconds from now, else unknown. */
+/**
+ * When the host answers again: `reset` as a UTC time, else `retry_after` seconds from now, else unknown. With budget left
+ * it is another limit that was met, and `reset` says nothing of that one.
+ */
 static void describe_reset(const forge_rate_limit *limit, char *out, size_t capacity) {
-    time_t reset = limit->reset >= 0 ? (time_t)limit->reset : (time_t)-1;
+    time_t reset = limit->reset >= 0 && limit->remaining <= 0 ? (time_t)limit->reset : (time_t)-1;
     if (reset == (time_t)-1 && limit->retry_after >= 0) {
         reset = time(NULL) + (time_t)limit->retry_after;
     }
