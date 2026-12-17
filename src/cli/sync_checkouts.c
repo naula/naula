@@ -48,7 +48,7 @@ static naula_status owner_by_remote(const sync_model *model, const sync_checkout
             return NAULA_OK;
         }
     }
-    naula_status status = sync_remote_home(checkout->path, &home, &name);
+    naula_status status = sync_remote_home(checkout->path, &home, &name, NULL);
     for (size_t index = 0; status == NAULA_OK && *owner == model->repo_count && index < model->repo_count; index++) {
         const sync_repo *repo = &model->repos[index];
         naula_home listed = {sizeof listed, NAULA_HOME_PROVIDER, repo->place.provider, repo->place.host,
@@ -74,19 +74,6 @@ static size_t owner_by_place(const sync_model *model, const naula_id *id, const 
         }
     }
     return model->repo_count;
-}
-
-/** Whether the checkout is of a repo this run listed and judged a copy, which the rules on copies settle. */
-static int is_of_a_copy(const sync_model *model, const sync_origin *origin) {
-    int found = 0;
-    for (size_t place = 0; place < origin->count; place++) {
-        char *text = naula_place_text(&origin->places[place]);
-        for (size_t index = 0; text != NULL && index < model->copy_count; index++) {
-            found |= strcmp(model->copies[index].place, text) == 0;
-        }
-        naula_memory_release(text);
-    }
-    return found;
 }
 
 static int is_carried(const sync_model *model, const naula_id *id) {
@@ -138,26 +125,36 @@ static naula_status add_unlisted(sync_model *model, const sync_checkout *checkou
 
 static naula_status take_checkout(sync_repo *repo, const sync_checkout *checkout) {
     repo->layout.current_path = naula_memory_duplicate_text(checkout->path);
-    repo->layout.clean_and_pushed = checkout->clean_and_pushed;
     return repo->layout.current_path == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
 }
 
+/** Whether `owners`, each checkout's repo, names the repo at `index`: it then has a checkout of its own. */
+static int has_its_own(const sync_model *model, const size_t *owners, size_t index) {
+    for (size_t checkout = 0; checkout < model->checkout_count; checkout++) {
+        if (owners[checkout] == index) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 /**
- * The checkout holds its id for the whole run: no other repo of it, listed or copied, may take, move, link over or
- * remove it, so each is left as it is and named.
+ * The checkout holds its id for the whole run: no other repo of it, listed or copied, may take it, move it or link over
+ * it, so each without a checkout of its own is left as it is and named.
  */
-static naula_status hold_the_id(sync_model *model, const sync_checkout *checkout, size_t owner) {
+static naula_status hold_the_id(sync_model *model, const sync_checkout *checkout, size_t owner, const size_t *owners) {
     sync_repo *held = &model->repos[owner];
     naula_status status = held->layout.current_path == NULL ? take_checkout(held, checkout) : NAULA_OK;
     for (size_t index = 0; status == NAULA_OK && index < model->repo_count; index++) {
         sync_repo *repo = &model->repos[index];
-        if (index == owner || repo->layout.left_code != NULL || !carries(repo, &checkout->id)) {
+        if (index == owner || repo->layout.left_code != NULL || !carries(repo, &checkout->id) ||
+            has_its_own(model, owners, index)) {
             continue;
         }
         char *place = naula_place_text(&repo->place);
         status = sync_leave(repo, "id-held",
-                            cli_format("%s carries the id of the checkout at %s, whose own repo is not settled, so it "
-                                       "gets neither that checkout nor a link",
+                            cli_format("%s carries the id of the checkout at %s, which is a clone of another repo or of "
+                                       "one that is not settled, so it gets neither that checkout nor a link",
                                        place == NULL ? "it" : place, checkout->path));
         naula_memory_release(place);
     }
@@ -182,7 +179,7 @@ static naula_status find_owner(cli_context *context, const sync_model *model, co
     if (status == NAULA_OK) {
         *owner = owner_by_place(model, &checkout->id, &origin);
     }
-    if (status == NAULA_OK && *owner == model->repo_count && !is_of_a_copy(model, &origin)) {
+    if (status == NAULA_OK && *owner == model->repo_count) {
         status = sync_why_not_yours(context, model, checkout, &origin, reason);
     }
     sync_origin_release(&origin);
@@ -198,7 +195,11 @@ static size_t unsettled_of(const sync_model *model, const naula_id *id) {
     return model->repo_count;
 }
 
-static naula_status settle_checkout(cli_context *context, sync_model *model, const sync_checkout *checkout) {
+#define NO_OWNER ((size_t)-1)
+
+/** Finds the repo each checkout is of, NO_OWNER where nothing says it, adding one for a checkout of no repo of the run. */
+static naula_status settle_owner(cli_context *context, sync_model *model, sync_checkout *checkout, size_t *found) {
+    *found = NO_OWNER;
     if (checkout->id.kind != NAULA_ID_GIT || !is_carried(model, &checkout->id)) {
         return NAULA_OK;
     }
@@ -210,13 +211,13 @@ static naula_status settle_checkout(cli_context *context, sync_model *model, con
         return status;
     }
     if (reason != NULL) {
+        checkout->is_anothers = 1;
         status = add_unlisted(model, checkout, reason, &owner);
     } else if (owner == model->repo_count) {
         owner = unsettled_of(model, &checkout->id);
     }
-    return status == NAULA_OK && owner < model->repo_count && model->repos[owner].unsettled != NULL
-               ? hold_the_id(model, checkout, owner)
-               : status;
+    *found = owner < model->repo_count ? owner : NO_OWNER;
+    return status;
 }
 
 static int is_settled_elsewhere(const sync_model *model, size_t index) {
@@ -232,9 +233,19 @@ static int is_settled_elsewhere(const sync_model *model, size_t index) {
 
 naula_status sync_settle_checkouts(cli_context *context, sync_model *model) {
     naula_status status = NAULA_OK;
-    for (size_t index = 0; status == NAULA_OK && index < model->checkout_count; index++) {
-        status = settle_checkout(context, model, &model->checkouts[index]);
+    size_t *owners = naula_memory_allocate((model->checkout_count + 1) * sizeof *owners);
+    if (owners == NULL) {
+        return NAULA_OUT_OF_MEMORY;
     }
+    for (size_t index = 0; status == NAULA_OK && index < model->checkout_count; index++) {
+        status = settle_owner(context, model, &model->checkouts[index], &owners[index]);
+    }
+    for (size_t index = 0; status == NAULA_OK && index < model->checkout_count; index++) {
+        if (owners[index] != NO_OWNER && model->repos[owners[index]].unsettled != NULL) {
+            status = hold_the_id(model, &model->checkouts[index], owners[index], owners);
+        }
+    }
+    naula_memory_release(owners);
     for (size_t index = 0; status == NAULA_OK && index < model->repo_count;) {
         const sync_repo *repo = &model->repos[index];
         if (repo->unsettled != NULL && repo->layout.current_path == NULL && is_settled_elsewhere(model, index)) {
@@ -249,7 +260,7 @@ naula_status sync_settle_checkouts(cli_context *context, sync_model *model) {
 static char *name_the_clones(const sync_model *model, const naula_id *id) {
     char *named = naula_memory_duplicate_text("");
     for (size_t index = 0; named != NULL && index < model->checkout_count; index++) {
-        if (naula_id_compare(&model->checkouts[index].id, id) == 0) {
+        if (!model->checkouts[index].is_anothers && naula_id_compare(&model->checkouts[index].id, id) == 0) {
             char *longer = cli_format("%s%s%s", named, named[0] == '\0' ? "" : ", ", model->checkouts[index].path);
             naula_memory_release(named);
             named = longer;
@@ -277,7 +288,7 @@ static naula_status place_checkout(const sync_model *model, sync_repo *repo) {
     int is_in_place = 0;
     for (size_t index = 0; index < model->checkout_count; index++) {
         const sync_checkout *checkout = &model->checkouts[index];
-        if (!carries(repo, &checkout->id)) {
+        if (checkout->is_anothers || !carries(repo, &checkout->id)) {
             continue;
         }
         int is_kept_here = sync_is_checkout_of(checkout->path, &checkout->id);
@@ -348,7 +359,7 @@ naula_status sync_pass_over(sync_model *model, const char *path) {
 }
 
 static void say_second_clone(const sync_model *model, const sync_checkout *checkout) {
-    for (size_t index = 0; index < model->repo_count; index++) {
+    for (size_t index = 0; !checkout->is_anothers && index < model->repo_count; index++) {
         const naula_layout_repo *repo = &model->repos[index].layout;
         if (repo->left_code == NULL && repo->current_path != NULL && carries(&model->repos[index], &checkout->id)) {
             if (!layout_path_equal(repo->current_path, checkout->path)) {
@@ -440,22 +451,6 @@ naula_status sync_correct_records(sync_model *model, naula_refusal *refusal) {
     return status;
 }
 
-/** A worktree moved by hand leads to its clone though the clone's record is out of date: it lives all the same. */
-naula_status sync_keep_worktrees_clones(sync_model *model) {
-    naula_status status = NAULA_OK;
-    for (size_t index = 0; status == NAULA_OK && index < model->passed_count; index++) {
-        char *git_folder = NULL;
-        status = cli_git_folder_named_by(model->passed[index].path, &git_folder);
-        for (size_t clone = 0; git_folder != NULL && clone < model->checkout_count; clone++) {
-            if (layout_path_encloses(model->checkouts[clone].path, git_folder)) {
-                model->checkouts[clone].clean_and_pushed = 0;
-            }
-        }
-        naula_memory_release(git_folder);
-    }
-    return status;
-}
-
 static sync_repo *repo_at(sync_model *model, const char *path) {
     for (size_t index = 0; index < model->repo_count; index++) {
         const char *current = model->repos[index].layout.current_path;
@@ -488,12 +483,11 @@ naula_status sync_leave_unmovable(sync_model *model, const sync_put_back *put_ba
     return status;
 }
 
-/** Whether a step of the plan takes away what stands at `path`. */
+/** Whether a step of the plan moves away what stands at `path`. */
 static int is_vacated(const naula_layout_plan *plan, const char *path) {
     for (size_t index = 0; index < plan->step_count; index++) {
         const naula_layout_step *step = &plan->steps[index];
-        if ((step->kind == NAULA_MOVE_CHECKOUT || step->kind == NAULA_REMOVE_CLONE) &&
-            layout_path_equal(step->path, path)) {
+        if (step->kind == NAULA_MOVE_CHECKOUT && layout_path_equal(step->path, path)) {
             return 1;
         }
     }

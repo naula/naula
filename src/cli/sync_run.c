@@ -382,7 +382,7 @@ static int is_in_org(const sync_request *request, const naula_org_declaration *t
     return (size_t)(repos - start) == strlen(name) && strncmp(start, name, (size_t)(repos - start)) == 0;
 }
 
-/** Whether a run may clone into, or remove a clone at, `checkout`: `sync <org>` and a relink are kept to their org. */
+/** Whether a run may clone into `checkout`: `sync <org>` and a relink are kept to their org. */
 static int may_clone_at(const sync_request *request, const naula_org_declaration *top, const char *checkout) {
     if (request->relink_only) {
         return request->relink_org != NULL && is_in_org(request, top, checkout, request->relink_org);
@@ -539,8 +539,6 @@ static void report_applied(void *context, const naula_layout_step *step, naula_s
         cli_print_plain_lines_format(stdout, "%smove %s -> %s\n", prefix, step->path, step->target);
     } else if (step->kind == NAULA_REMOVE_LINK) {
         cli_print_plain_lines_format(stdout, "%sunlink %s\n", prefix, step->path);
-    } else if (step->kind == NAULA_REMOVE_CLONE) {
-        cli_print_plain_lines_format(stdout, "%sremove %s\n", prefix, step->path);
     }
     if (!applied->is_dry) {
         count_change_for_test(status);
@@ -724,7 +722,6 @@ static naula_status clone_missing(sync_request *request, sync_model *model, naul
             }
             if (status == NAULA_OK) {
                 repo->layout.current_path = checkout;
-                repo->layout.clean_and_pushed = 1;
                 checkout = NULL;
                 *cloned = 1;
             }
@@ -739,23 +736,15 @@ static naula_status clone_missing(sync_request *request, sync_model *model, naul
 
 /**
  * A relink runs inside git, whose process works in the checkout, so it moves none: a plan that moves one is refused
- * whole, left for naula sync. It removes only the clones its org may remove; a link it removes for one it keeps is
- * made again by the next sync, which removes that clone.
+ * whole, left for naula sync.
  */
-static naula_status keep_to_relinking(const sync_request *request, const naula_org_declaration *top,
-                                      naula_layout_plan *plan, naula_refusal *refusal) {
+static naula_status refuse_moves(const naula_layout_plan *plan, naula_refusal *refusal) {
     for (size_t index = 0; index < plan->step_count; index++) {
         const naula_layout_step *step = &plan->steps[index];
         if (step->kind == NAULA_MOVE_CHECKOUT) {
             naula_refuse(refusal, "relink-needs-move", "run naula sync, which moves it while no git works inside it",
                          "the layout moves %s to %s, which a relink inside git never does", step->path, step->target);
             return NAULA_REFUSED;
-        }
-    }
-    for (size_t index = plan->step_count; index > 0; index--) {
-        const naula_layout_step *step = &plan->steps[index - 1];
-        if (step->kind == NAULA_REMOVE_CLONE && !may_clone_at(request, top, step->path)) {
-            drop_step(plan, index - 1);
         }
     }
     return NAULA_OK;
@@ -934,7 +923,7 @@ static naula_status lay_out(cli_context *context, sync_request *request, sync_mo
         status = make_plan(context, request, model, &plan, refusal);
     }
     if (status == NAULA_OK && request->relink_only) {
-        status = keep_to_relinking(request, model->orgs[0].declaration, &plan, refusal);
+        status = refuse_moves(&plan, refusal);
     }
     if (status == NAULA_OK) {
         print_reports(&plan, NULL);

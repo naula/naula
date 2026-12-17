@@ -12,11 +12,10 @@ typedef enum layout_phase {
     LAYOUT_PHASE_LINK_REMOVALS = 1,
     LAYOUT_PHASE_TREE_FOLDERS = 2,
     LAYOUT_PHASE_MOVES = 3,
-    LAYOUT_PHASE_CLONE_REMOVALS = 4,
-    LAYOUT_PHASE_LINK_FOLDERS = 5,
-    LAYOUT_PHASE_FILES = 6,
-    LAYOUT_PHASE_LINKS = 7,
-    LAYOUT_PHASE_REPORTS = 8
+    LAYOUT_PHASE_LINK_FOLDERS = 4,
+    LAYOUT_PHASE_FILES = 5,
+    LAYOUT_PHASE_LINKS = 6,
+    LAYOUT_PHASE_REPORTS = 7
 } layout_phase;
 
 typedef struct layout_entry {
@@ -154,19 +153,18 @@ typedef enum layout_note {
 } layout_note;
 
 /**
- * Where one repo goes. `stays` means it is left exactly where it is: not moved, linked or removed. `stale_links` are
- * links it may have had before it was archived, removed only while they still point at it.
+ * Where one repo goes. `stays` means it is left exactly where it is: not moved or linked. `stale_link` is the
+ * link it may have had before it was archived, removed only while it still points at it.
  */
 typedef struct layout_placement {
     const naula_layout_repo *repo;
     size_t org;
     int homeless;
     int stays;
-    int removes;
     unsigned notes;
     char *checkout;
     char *link;
-    char *stale_links[2];
+    char *stale_link;
     size_t order;
 } layout_placement;
 

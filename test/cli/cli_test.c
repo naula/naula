@@ -3890,6 +3890,9 @@ static void sync_dry_run_writes_nothing_and_says_what_the_real_run_does(void) {
     snprintf(leftover, sizeof leftover, "%s/cache/rehearsals/999999999-20260101T000000Z/identities/left.json",
              here.folder);
     write_text(leftover, "not a record\n");
+    char unknown[1200];
+    snprintf(unknown, sizeof unknown, "%s/cache/rehearsals/mine/work.txt", here.folder);
+    write_text(unknown, "none of naula's\n");
     char lock[1300];
     snprintf(lock, sizeof lock, "%s/.naula-journal/lock", root);
     write_text(lock, "999999999\n");
@@ -3920,7 +3923,7 @@ static void sync_dry_run_writes_nothing_and_says_what_the_real_run_does(void) {
     size_t left_count = 0;
     unsigned long error = 0;
     if (exists(rehearsals) && disk_names(rehearsals, &left, &left_count, &error) == NAULA_OK) {
-        CHECK(left_count == 0);
+        CHECK(left_count == 1 && exists(unknown));
         disk_names_release(left, left_count);
     }
 
@@ -7073,7 +7076,7 @@ static void expect_archived_checkout_kept(const char *account, const char *origi
     served(102)->archived = 1;
     snprintf(served(102)->name, sizeof served(102)->name, "old-tool");
     naula("sync", "--root", root, NULL);
-    expect_output("archived-kept-dirty", 1, "the archived tool's checkout is kept for its work");
+    expect_path(root, "archive/tool", 0, "the archived tool's checkout is linked");
     forge_url("alpha-tool", url);
     path_in(fork, "taker");
     git(NULL, "clone", "--quiet", url, fork, NULL);
@@ -7082,7 +7085,7 @@ static void expect_archived_checkout_kept(const char *account, const char *origi
     commit_file("taker", "repo.json", file);
     serve(290, account, "taker", "taker", NULL);
     expect_exit(naula("sync", "--root", root, NULL), 1, "a sync beside a live fork of the archived tool");
-    expect_output("id-contested", 1, "the fork never takes the checkout");
+    expect_output("left-alone id-held: ", 1, "the fork never takes the checkout");
     expect_path(root, relative, 0, "the archived tool keeps its checkout");
 }
 
@@ -7096,116 +7099,6 @@ static void sync_never_gives_an_archived_repos_checkout_to_a_live_fork_in_anothe
 
 static void sync_never_gives_a_hand_made_clone_of_an_archived_repo_to_a_live_fork(void) {
     expect_archived_checkout_kept("alpha", "git@forge.example:alpha/tool.git");
-}
-
-typedef enum unpushed_work { WORK_NONE, WORK_STASHED, WORK_DETACHED, WORK_TAGGED, WORK_IGNORED, WORK_LOOPED } unpushed_work;
-
-/** Leaves in the checkout at `path` work that no branch holds and `git status` alone does not show. */
-static void leave_work(const char *path, unpushed_work work) {
-    char file[1300];
-    if (work == WORK_STASHED) {
-        snprintf(file, sizeof file, "%s/repo.json", path);
-        write_text(file, "{}\n");
-        git(path, "stash", "--quiet", NULL);
-    } else if (work == WORK_DETACHED) {
-        git(path, "checkout", "--quiet", "--detach", NULL);
-        git(path, "commit", "--quiet", "--allow-empty", "-m", "detached work", NULL);
-    } else if (work == WORK_TAGGED) {
-        git(path, "checkout", "--quiet", "--detach", NULL);
-        git(path, "commit", "--quiet", "--allow-empty", "-m", "tagged work", NULL);
-        git(path, "tag", "kept", NULL);
-        git(path, "checkout", "--quiet", "main", NULL);
-    } else if (work == WORK_IGNORED) {
-        snprintf(file, sizeof file, "%s/.git/info/exclude", path);
-        write_text(file, "secrets.env\n");
-        snprintf(file, sizeof file, "%s/secrets.env", path);
-        write_text(file, "a key only this folder holds\n");
-    } else if (work == WORK_LOOPED) {
-        char siblings[1300];
-        snprintf(siblings, sizeof siblings, "%s/siblings", path);
-        make_folder(siblings);
-        make_link(siblings, "first", path);
-        make_link(siblings, "second", path);
-        make_link(siblings, "third", path);
-    }
-}
-
-static void expect_archived_checkout(unpushed_work work, int kept) {
-    start_case();
-    char alpha[65];
-    char beta_app[65];
-    char gamma[65];
-    char root[1024];
-    char tool[65];
-    char relative[128];
-    char path[1200];
-    make_orgs(alpha, beta_app, gamma);
-    init_root(root);
-    path_in(path, "alpha-tool");
-    root_commit(path, tool);
-    checkout_of(tool, relative, NULL);
-    snprintf(path, sizeof path, "%s/%s", root, relative);
-    leave_work(path, work);
-    served(102)->archived = 1;
-    naula("sync", "--root", root, NULL);
-    CHECK(exists(path) == kept);
-}
-
-static void sync_removes_an_archived_checkout_a_clone_would_bring_back(void) {
-    expect_archived_checkout(WORK_NONE, 0);
-}
-
-static void sync_keeps_an_archived_checkout_holding_a_stash(void) {
-    expect_archived_checkout(WORK_STASHED, 1);
-}
-
-static void sync_keeps_an_archived_checkout_holding_a_detached_commit(void) {
-    expect_archived_checkout(WORK_DETACHED, 1);
-}
-
-static void sync_keeps_an_archived_checkout_holding_a_commit_only_a_tag_names(void) {
-    expect_archived_checkout(WORK_TAGGED, 1);
-}
-
-static void sync_keeps_an_archived_checkout_holding_an_ignored_file(void) {
-    expect_archived_checkout(WORK_IGNORED, 1);
-}
-
-/** Siblings linked back to their own checkout double every walk that follows a link, so one never ends. */
-static void sync_never_walks_through_a_checkouts_links_to_itself(void) {
-    time_t started = time(NULL);
-    expect_archived_checkout(WORK_LOOPED, 1);
-    CHECK(difftime(time(NULL), started) < 300);
-}
-
-/** alpha's tool moves to another repo number of alpha: the old one is archived, and the clean checkout moves with it. */
-static void sync_gives_a_clean_checkout_of_an_archived_repo_to_the_repo_it_moved_to(void) {
-    start_case();
-    char alpha[65];
-    char beta_app[65];
-    char gamma[65];
-    char root[1024];
-    char tool[65];
-    char relative[128];
-    char path[1024];
-    char url[1100];
-    char moved[1024];
-    make_orgs(alpha, beta_app, gamma);
-    init_root(root);
-    path_in(path, "alpha-tool");
-    root_commit(path, tool);
-    checkout_of(tool, relative, NULL);
-    forge_url("alpha-tool", url);
-    path_in(moved, "moved-tool");
-    git(NULL, "clone", "--quiet", url, moved, NULL);
-    git(moved, "config", "uploadpack.allowFilter", "true", NULL);
-    served(102)->archived = 1;
-    snprintf(served(102)->name, sizeof served(102)->name, "old-tool");
-    serve(291, "alpha", "tool", "moved-tool", NULL);
-    naula("sync", "--root", root, NULL);
-    expect_output("id-contested", 0, "a clean checkout holds nothing to lose");
-    expect_path(root, relative, 0, "the moved repo keeps the checkout");
-    expect_path(root, "tools/tool", 1, "and its link");
 }
 
 static void repos_lists_an_archived_fork_in_the_account_of_the_repo_it_forks_as_a_copy(void) {
@@ -12193,10 +12086,129 @@ static void an_archived_clone_with_a_living_worktree_is_never_removed(void) {
     expect_exit(naula("sync", "--root", root, NULL), 0, "a sync once the tool is archived");
     expect_path(root, checkout, 0, "its clone stays");
     expect_worktree_usable(clone, worktree, "fix");
-    git(clone, "worktree", "remove", "--force", worktree, NULL);
-    git(clone, "branch", "-D", "fix", NULL);
-    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync once the worktree is gone");
-    expect_absent(root, checkout, "then the clone goes");
+    expect_path(root, "archive/tool", 1, "linked below archive");
+}
+
+static void sync_keeps_an_archived_repos_clone_and_links_it_below_archive(void) {
+    start_case();
+    char root[1024];
+    char checkout[128];
+    hold_alpha_and_beta(root, checkout);
+    served(102)->archived = 1;
+    for (int run = 0; run < 2; run++) {
+        expect_exit(naula("sync", "--root", root, NULL), 0, "a sync once the tool is archived");
+        expect_output("\nremove ", 0, "removes nothing");
+        expect_path(root, checkout, 0, "its clean clone stays");
+        expect_path(root, "archive/tool", 1, "linked below archive");
+        expect_absent(root, "tools/tool", "and no more among the living");
+    }
+}
+
+/** A new number of alpha carries the tool on. The checkout's own words still name the old one, so nothing takes it. */
+static void sync_leaves_the_checkout_of_an_archived_repo_to_it(void) {
+    start_case();
+    char root[1024];
+    char checkout[128];
+    char url[1100];
+    char moved[1024];
+    hold_alpha_and_beta(root, checkout);
+    forge_url("alpha-tool", url);
+    path_in(moved, "moved-tool");
+    git(NULL, "clone", "--quiet", "-c", "uploadpack.allowFilter=true", url, moved, NULL);
+    served(102)->archived = 1;
+    snprintf(served(102)->name, sizeof served(102)->name, "old-tool");
+    serve(291, "alpha", "tool", "moved-tool", NULL);
+    for (int run = 0; run < 2; run++) {
+        naula("sync", "--root", root, NULL);
+        expect_output("left-alone id-held: ", 1, "names the repo that gets nothing");
+        expect_output("forge:102", 1, "and whose the checkout is");
+        expect_path(root, checkout, 0, "the checkout stays");
+    }
+}
+
+/** What says whose the clone `mine` is not: its repo is deleted, only hidden, or at a host naula knows nothing of. */
+typedef enum lost_origin { ORIGIN_DELETED, ORIGIN_HIDDEN, ORIGIN_UNKNOWN } lost_origin;
+
+/** Beside his clone of delta's late repo, which no listing shows, beta holds a fork of it with the same first commit. */
+static void expect_his_clone_kept(lost_origin origin, int fork_is_archived) {
+    start_case();
+    char root[1024];
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    char clone[1300];
+    char before[65];
+    char after[65];
+    make_orgs(alpha, beta_app, gamma);
+    const char *first[] = {"README", "first", NULL};
+    make_repo("delta-late", first);
+    serve_a_fork_of("delta-late", 210, "beta", "late-fork", "{\"format\":2,\"name\":\"late-fork\"}\n");
+    served(210)->archived = fork_is_archived;
+    commit_file("delta-late", "secret.txt", "secret\n");
+    serve(110, "delta", "late", "delta-late", NULL);
+    path_in(root, "root");
+    make_folder(root);
+    clone_by_hand(110, root, "mine", clone);
+    revision(clone, "HEAD", before);
+    if (origin == ORIGIN_UNKNOWN) {
+        git(clone, "remote", "set-url", "origin", "git@host.invalid:delta/late.git", NULL);
+    }
+    served(110)->gone = 1;
+    here.environment[0] = origin == ORIGIN_HIDDEN ? NO_CREDENTIAL : NULL;
+    expect_exit(naula("init", root, "forge:101", NULL), 0, "init");
+    naula("hold", "forge:201", "--root", root, NULL);
+    expect_output("left-alone repo-unsettled: ", 1, "names the clone");
+    expect_output("/root/mine: ", 1, "by its folder");
+    expect_output("\nremove ", 0, "removes nothing");
+    expect_path(root, "mine", 0, "the clone stays where it is");
+    expect_absent(root, "beta/late-fork", "and is linked as no other repo");
+    revision(clone, "HEAD", after);
+    check_text(after, before, "with the commit only it holds");
+    served(110)->gone = 0;
+    here.environment[0] = NULL;
+    naula("sync", "--root", root, NULL);
+    expect_path(root, "mine", 0, "and stays once its repo is shown again");
+}
+
+static void a_clone_of_a_deleted_repo_is_never_taken_for_an_archived_one(void) {
+    expect_his_clone_kept(ORIGIN_DELETED, 1);
+}
+
+static void a_clone_of_a_hidden_repo_is_never_taken_for_an_archived_one(void) {
+    expect_his_clone_kept(ORIGIN_HIDDEN, 1);
+}
+
+static void a_clone_of_a_hidden_repo_is_never_taken_for_its_fork(void) {
+    expect_his_clone_kept(ORIGIN_HIDDEN, 0);
+}
+
+/** beta's repo has its own clone. A clone of something else with the same first commit is named and changes nothing for it. */
+static void a_stray_clone_keeps_no_repo_from_its_own(void) {
+    start_case();
+    char root[1024];
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    char clone[1300];
+    make_orgs(alpha, beta_app, gamma);
+    const char *files[] = {"repo.json", "{\"format\":2,\"name\":\"late\"}\n", NULL};
+    make_repo("beta-late", files);
+    serve(210, "beta", "late", "beta-late", NULL);
+    init_root(root);
+    naula("hold", "forge:201", "--root", root, NULL);
+    expect_path(root, "beta/late", 1, "the repo is laid out");
+    clone_by_hand(210, root, "stray", clone);
+    git(clone, "remote", "set-url", "origin", "git@host.invalid:delta/late.git", NULL);
+    naula("sync", "--root", root, NULL);
+    expect_output("/root/stray: ", 1, "names the stray clone");
+    expect_output("id-held", 0, "and holds nothing up");
+    expect_output("second-clone", 0, "nor calls it one of the repo's");
+    expect_path(root, "beta/late", 1, "the repo keeps its link");
+    expect_path(root, "stray", 0, "and the clone its place");
+}
+
+static void a_clone_from_a_host_naula_does_not_know_is_never_taken_by_its_first_commit(void) {
+    expect_his_clone_kept(ORIGIN_UNKNOWN, 0);
 }
 
 static void several_clones_of_a_repo_all_stay_until_one_is_left(void) {
@@ -14150,21 +14162,8 @@ static const test_entry tests[] = {
      init_never_asks_a_shallow_repo_for_the_commits_it_lacks},
     {"sync_reads_the_whole_history_where_the_commits_alone_are_too_slow",
      sync_reads_the_whole_history_where_the_commits_alone_are_too_slow},
-    {"sync_removes_an_archived_checkout_a_clone_would_bring_back",
-     sync_removes_an_archived_checkout_a_clone_would_bring_back},
-    {"sync_keeps_an_archived_checkout_holding_a_stash",
-     sync_keeps_an_archived_checkout_holding_a_stash},
-    {"sync_keeps_an_archived_checkout_holding_a_detached_commit",
-     sync_keeps_an_archived_checkout_holding_a_detached_commit},
-    {"sync_keeps_an_archived_checkout_holding_a_commit_only_a_tag_names",
-     sync_keeps_an_archived_checkout_holding_a_commit_only_a_tag_names},
-    {"sync_keeps_an_archived_checkout_holding_an_ignored_file",
-     sync_keeps_an_archived_checkout_holding_an_ignored_file},
-    {"sync_never_walks_through_a_checkouts_links_to_itself", sync_never_walks_through_a_checkouts_links_to_itself},
     {"sync_never_gives_a_hand_made_clone_of_an_archived_repo_to_a_live_fork",
      sync_never_gives_a_hand_made_clone_of_an_archived_repo_to_a_live_fork},
-    {"sync_gives_a_clean_checkout_of_an_archived_repo_to_the_repo_it_moved_to",
-     sync_gives_a_clean_checkout_of_an_archived_repo_to_the_repo_it_moved_to},
     {"repos_never_answers_from_an_earlier_fetch_where_the_home_is_now_shallow",
      repos_never_answers_from_an_earlier_fetch_where_the_home_is_now_shallow},
     {"sync_never_gives_an_archived_repos_checkout_to_a_live_fork_in_its_account",
@@ -14346,6 +14345,19 @@ static const test_entry tests[] = {
     {"a_second_clone_beside_the_checkout_stops_no_sync", a_second_clone_beside_the_checkout_stops_no_sync},
     {"the_way_back_follows_what_the_file_says_now", the_way_back_follows_what_the_file_says_now},
     {"worktrees_held_by_relative_paths_are_mended_too", worktrees_held_by_relative_paths_are_mended_too},
+    {"sync_keeps_an_archived_repos_clone_and_links_it_below_archive",
+     sync_keeps_an_archived_repos_clone_and_links_it_below_archive},
+    {"sync_leaves_the_checkout_of_an_archived_repo_to_it",
+     sync_leaves_the_checkout_of_an_archived_repo_to_it},
+    {"a_clone_of_a_deleted_repo_is_never_taken_for_an_archived_one",
+     a_clone_of_a_deleted_repo_is_never_taken_for_an_archived_one},
+    {"a_clone_of_a_hidden_repo_is_never_taken_for_an_archived_one",
+     a_clone_of_a_hidden_repo_is_never_taken_for_an_archived_one},
+    {"a_clone_of_a_hidden_repo_is_never_taken_for_its_fork",
+     a_clone_of_a_hidden_repo_is_never_taken_for_its_fork},
+    {"a_stray_clone_keeps_no_repo_from_its_own", a_stray_clone_keeps_no_repo_from_its_own},
+    {"a_clone_from_a_host_naula_does_not_know_is_never_taken_by_its_first_commit",
+     a_clone_from_a_host_naula_does_not_know_is_never_taken_by_its_first_commit},
     {"several_clones_of_a_repo_all_stay_until_one_is_left", several_clones_of_a_repo_all_stay_until_one_is_left},
     {"a_toggle_made_by_its_owner_is_done_for_a_member", a_toggle_made_by_its_owner_is_done_for_a_member},
     {"a_toggle_that_left_its_member_behind_is_not_done", a_toggle_that_left_its_member_behind_is_not_done},

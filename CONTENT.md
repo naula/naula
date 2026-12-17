@@ -292,14 +292,20 @@ A C library and command line that lays out, identifies and renames git repos fro
   stated before or after. A repo that never stated `homes` is admitted by its number and laid out where it now is. An unsettled repo others rest on, one that declares an
   org or whose `memberOf` goes unheard, refuses the run. A checkout in `repos/local-<12 hex>` goes back to its own
   folder, with its link, once custody settles its repo.
+  **naula removes no clone**, in no command. An archived repo's clone is kept and laid out as any other, its link at
+  `<org>/archive/<name>`; a missing one is not cloned. The only folders it takes away in a root are an org folder the org
+  moved out of and its `repos`, and only by a call the system refuses for a folder that holds anything.
   **A checkout is of the repo it came from, never of any repo of its id**: the places its `naula-at` keeps, else what its
   first remote names, else the homes its `repo.json` states, each by the number the id was admitted at there before or
-  the one its host finds. Where that repo is unsettled, or lives in an account where no org of the root showed it, the
-  checkout holds the id for the whole run: a fork or copy of it, in any org, archived or live, is named `id-held` and
-  gets neither the checkout nor a link. A link whose checkout no listing explains is asked of custody before it goes, and
+  the one its host finds. Where that repo is unsettled, or is none this run lays out (it lives in an account where no org
+  of the root showed it, is a copy, is deleted, is not shown by its host, or its remote names a host naula knows nothing
+  of), the checkout stays where it is, named `repo-unsettled` with the reason, and holds the id for the whole run: every
+  other repo of that id without a clone of its own, in any org, archived or live, is named `id-held` and gets neither the
+  checkout nor a link. Only a
+  clone without a remote, whose file names no home either, is a repo's by its first commit alone. A link whose checkout no listing explains is asked of custody before it goes, and
   stays where nothing says which repo the checkout is of.
   **Only a clone is a checkout**: a folder whose `.git` is a file, as a linked worktree's or a submodule's, is passed over
-  and named (`note passed-over`), never moved, linked, counted or removed. Of several clones of one repo the one where
+  and named (`note passed-over`), never moved, linked or counted. Of several clones of one repo the one where
   naula keeps it counts and the others are named (`note second-clone`); with none there, all stay (`several-clones`). A
   move breaks linked worktrees, whose paths are absolute, so naula looks through all of what moves first, nested clones
   and submodules included, and right after the rename writes git's two files of every worktree that has to do with it: one
@@ -315,7 +321,7 @@ A C library and command line that lays out, identifies and renames git repos fro
   submodules while only one side moves, is locked and away, is away while the clone's record of it names the clone by its
   full path (which would stop `git fetch` once moved), is reached through a link, was copied, has a `.git` that is
   read-only or that a program holds open, has a line break in its path, or fails before the move already. Two paths
-  to one folder are one worktree. An archived clone is never removed while a linked worktree of it lives. No advice
+  to one folder are one worktree. No advice
   says to remove a folder that holds a clone or a worktree.
   A folder or file where a link goes keeps its place and only that link is left out, and an org's `CLAUDE.md` then imports
   its rules from the checkout, never from what stands there; a file where an org's folder goes refuses the plan before the
@@ -522,4 +528,4 @@ A C library and command line that lays out, identifies and renames git repos fro
   acceptance is a warning naming `naula sync --accept-home`, and a home that fails is a warning the next push or sync
   retries. After any fetch or push of a checkout under a root it lays the root out again, moving no checkout, since
   git works inside one (`relink-needs-move` waits for `naula sync`) and resuming no journal; a fetch of an org's
-  declaring repo also clones that org's missing repos and removes its clean archived clones. It never writes a commit.
+  declaring repo also clones that org's missing repos. It never writes a commit.

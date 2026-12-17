@@ -1015,37 +1015,6 @@ naula_status sync_gather_extra(cli_context *context, sync_model *model, const na
     return status;
 }
 
-#define CLEAN_CHECK_LIMIT_MILLISECONDS (60u * 1000u)
-
-/** Whether git answers `arguments` in the checkout at `path` with exactly `wanted`; not, when it fails or takes long. */
-static int git_answers(const char *path, const char *const *arguments, const char *wanted) {
-    naula_run_limits limits = {sizeof limits, CLEAN_CHECK_LIMIT_MILLISECONDS, NULL, NULL};
-    naula_run_result result;
-    if (naula_git_run_limited(path, arguments, NULL, 0, &limits, &result, NULL) != NAULA_OK) {
-        return 0;
-    }
-    size_t length = strlen(wanted);
-    int same = result.exit_code == 0 && result.output_length >= length &&
-               (length == 0 || strncmp(result.output, wanted, length) == 0) &&
-               (result.output_length == length || (length > 0 && (result.output[length] == '\n' || result.output[length] == '\r')));
-    naula_run_result_release(&result);
-    return same;
-}
-
-/**
- * Whether the folder at `path` holds nothing a clone would not bring back, which lets sync remove an archived repo's: no
- * change, untracked or ignored file, and no commit only a branch, stash, tag or detached HEAD of its own holds.
- *
- * @implNote Never `git status --ignored`: it walks into untracked and ignored folders through every link, so a folder
- * linking back to its own checkout keeps it running for hours.
- */
-static int is_clean_and_pushed(const char *path) {
-    const char *changes[] = {"status", "--porcelain", "--untracked-files=normal", NULL};
-    const char *ignored[] = {"ls-files", "--others", "--ignored", "--exclude-standard", "--directory", NULL};
-    const char *unpushed[] = {"rev-list", "--count", "--all", "--not", "--remotes", NULL};
-    return git_answers(path, changes, "") && git_answers(path, ignored, "") && git_answers(path, unpushed, "0");
-}
-
 static naula_status add_checkout(sync_model *model, const char *path) {
     naula_refusal refusal = cli_fresh_refusal();
     sync_checkout found;
@@ -1071,10 +1040,6 @@ static naula_status add_checkout(sync_model *model, const char *path) {
     if (status != NAULA_OK) {
         return status == NAULA_OUT_OF_MEMORY ? status : NAULA_OK;
     }
-    cli_paths living;
-    status = cli_worktrees_of(path, &living);
-    found.clean_and_pushed = status == NAULA_OK && living.count == 0 && is_clean_and_pushed(path);
-    cli_paths_release(&living);
     found.path = copy_text(path);
     if (found.path == NULL || model->checkout_count == model->checkout_capacity) {
         size_t capacity = model->checkout_capacity == 0 ? 16 : model->checkout_capacity * 2;
@@ -1261,42 +1226,6 @@ int sync_is_cloned_from(const sync_checkout *checkout, const sync_repo *repo) {
         cloned = checkout_names(checkout->path, "remote.origin.naula-at", repo->at[index]);
     }
     return cloned;
-}
-
-static const sync_repo *laid_out_repo_of(const sync_model *model, const naula_id *id) {
-    for (size_t index = 0; index < model->repo_count; index++) {
-        if (model->repos[index].layout.left_code == NULL && naula_id_compare(&model->repos[index].layout.id, id) == 0) {
-            return &model->repos[index];
-        }
-    }
-    return NULL;
-}
-
-/**
- * Holds the id of every archived copy of a repo this run lays out while a checkout of that id keeps work no home has
- * and does not name that repo as its origin: the work may be the archived one's, so the live repo never takes it over.
- */
-static naula_status hold_checked_out_copies(sync_model *model) {
-    naula_status status = NAULA_OK;
-    for (size_t index = 0; index < model->copy_count; index++) {
-        const sync_copy *copy = &model->copies[index];
-        const sync_repo *repo = copy->archived ? laid_out_repo_of(model, &copy->id) : NULL;
-        for (size_t each = 0; status == NAULA_OK && repo != NULL && each < model->checkout_count; each++) {
-            const sync_checkout *checkout = &model->checkouts[each];
-            if (checkout->clean_and_pushed || naula_id_compare(&checkout->id, &copy->id) != 0 ||
-                sync_is_cloned_from(checkout, repo)) {
-                continue;
-            }
-            naula_refusal refusal = cli_fresh_refusal();
-            naula_refuse(&refusal, "id-contested",
-                         "push the work to the repo it belongs to, or move the checkout out of the root, then run again",
-                         "%s is archived and %s carries its id git:%s, and the checkout at %s holds work no home has "
-                         "and does not name %s as its origin",
-                         copy->place, repo->layout.name, copy->id.commit, checkout->path, repo->layout.name);
-            status = hold_contested(model, &copy->id, copy->place, &refusal);
-        }
-    }
-    return status;
 }
 
 /** Whether `copy` is a copy of a repo this run lays out that yields its link to it, never a rival of it. */
@@ -1531,9 +1460,6 @@ naula_status sync_gather(cli_context *context, const sync_request *request, sync
     if (status == NAULA_OK && cli_is_folder(request->root)) {
         status = scan_checkouts(model, request->root, 0);
         if (status == NAULA_OK) {
-            status = sync_keep_worktrees_clones(model);
-        }
-        if (status == NAULA_OK) {
             status = naula_layout_links_scan(request->root, &model->links, refusal);
         }
     }
@@ -1542,9 +1468,6 @@ naula_status sync_gather(cli_context *context, const sync_request *request, sync
     }
     if (status == NAULA_OK) {
         status = sync_gather_owned(context, request, model);
-    }
-    if (status == NAULA_OK) {
-        status = hold_checked_out_copies(model);
     }
     if (status == NAULA_OK) {
         drop_held(model);

@@ -85,6 +85,9 @@ naula_status disk_file_remove_if_holding(const char *root, const char *below, co
 /** Makes the one folder `below` under `root`; its parent must exist. */
 naula_status disk_folder_make(const char *root, const char *below, disk_walk_purpose purpose, unsigned long *error);
 
+/** Removes the folder `below` under `root` in one call that the system refuses for one holding anything, or for a link. */
+naula_status disk_folder_remove(const char *root, const char *below, disk_walk_purpose purpose, unsigned long *error);
+
 /**
  * Renames `from` to `to`, both below `root`, in one call, never replacing what is at `to` and never copying. `held` is
  * set when Windows refused because a process holds something inside `from`.

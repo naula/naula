@@ -210,33 +210,6 @@ static naula_status holds_a_line_break(const char *folder, const char *name, int
     return NAULA_OK;
 }
 
-naula_status cli_worktrees_of(const char *clone, cli_paths *worktrees) {
-    memset(worktrees, 0, sizeof *worktrees);
-    cli_paths records = {NULL, 0};
-    char *git_folder = cli_join(clone, ".git");
-    naula_status status = git_folder == NULL ? NAULA_OUT_OF_MEMORY : records_of(git_folder, &records);
-    for (size_t index = 0; status == NAULA_OK && index < records.count; index++) {
-        char *folder = NULL;
-        lead how = LEADS_NOT;
-        status = recorded_folder(records.items[index], records.items[index], &folder);
-        if (status == NAULA_OK && folder != NULL) {
-            status = lead_of(folder, records.items[index], &how);
-        }
-        int is_broken = 0;
-        if (status == NAULA_OK) {
-            status = holds_a_line_break(records.items[index], "gitdir", &is_broken);
-        }
-        if (status == NAULA_OK && folder != NULL &&
-            (how != LEADS_NOT || is_broken || is_there(records.items[index], "locked"))) {
-            status = cli_paths_add(worktrees, folder);
-        }
-        naula_memory_release(folder);
-    }
-    cli_paths_release(&records);
-    naula_memory_release(git_folder);
-    return status;
-}
-
 /** Every git folder in a tree, its submodules' included, and every folder there whose `.git` is a file. */
 typedef struct git_tree {
     cli_paths git_folders;

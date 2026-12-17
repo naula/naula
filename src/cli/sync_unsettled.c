@@ -174,6 +174,13 @@ static naula_status ask_custody(cli_context *context, const naula_id *id, const 
     return cli_resolve(context, &reference, resolution, &ignored) == NAULA_OUT_OF_MEMORY ? NAULA_OUT_OF_MEMORY : NAULA_OK;
 }
 
+static const char OWN_FIX[] = "where it is the clone of a repo naula lays out, point its origin at that repo's url; else move "
+                              "it out of the root";
+
+static char *say_elsewhere(const sync_origin *origin) {
+    return cli_format("%s; to settle it, %s", origin->elsewhere, OWN_FIX);
+}
+
 static char *say_unheard(const sync_origin *origin) {
     return cli_format("home-unheard: %s; to settle it, %s", origin->unheard, UNHEARD_FIX);
 }
@@ -186,11 +193,13 @@ naula_status sync_why_unsettled(cli_context *context, const sync_model *model, c
     }
     sync_origin origin;
     naula_status status = sync_origin_of(context, path, &checkout->id, &origin);
-    if (status == NAULA_OK && (origin.unheard != NULL || !origin.is_known)) {
-        *reason = origin.unheard != NULL
-                      ? say_unheard(&origin)
-                      : cli_format("neither its remote nor its repo.json names a home naula can ask, so nothing says "
-                                   "where its repo is; to settle it, point its origin at the repo's url");
+    int may_be_there = origin.elsewhere != NULL && !origin.is_gone;
+    if (status == NAULA_OK && (origin.unheard != NULL || may_be_there || !origin.is_known)) {
+        *reason = origin.unheard != NULL ? say_unheard(&origin)
+                  : may_be_there         ? say_elsewhere(&origin)
+                                         : cli_format("neither its remote nor its repo.json names a home naula can ask, so "
+                                                      "nothing says where its repo is; to settle it, point its origin at "
+                                                      "the repo's url");
         status = *reason == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
     } else if (status == NAULA_OK && origin.count > 0) {
         naula_resolution resolution;
@@ -218,18 +227,18 @@ static const char *account_of(const naula_resolution *resolution, const naula_pl
     return "(unknown)";
 }
 
-/** Why a home custody settled is still the checkout's own: it lives elsewhere, or may only be hidden; NULL for neither. */
+/** Why a home custody settled makes the checkout no other repo's: it lives elsewhere, is a copy, is gone or hidden. */
 static naula_status why_its_own(const sync_model *model, const naula_resolution *resolution, const naula_verdict *verdict,
                                 char **reason) {
     int may_be_hidden = verdict->hidden && model->hiding_count > 0;
-    if (!verdict->admitted && !may_be_hidden) {
-        return NAULA_OK;
-    }
     char *place = naula_place_text(&verdict->home);
     if (place != NULL && verdict->admitted) {
         *reason = cli_format("its repo is %s, which lives in account %s, where no org of the root showed it; to settle it, "
                              "list that account in an org's file, or move the checkout out of the root",
                              place, account_of(resolution, &verdict->home));
+    } else if (place != NULL && !may_be_hidden) {
+        *reason = cli_format("it is a clone of %s, which is not that repo (%s: %s); to settle it, %s", place, verdict->code,
+                             verdict->detail, OWN_FIX);
     } else if (place != NULL) {
         *reason = cli_format("its repo was %s, which the credential in use may only not see; to settle it, run naula sync "
                              "with a credential of the account's owner, or move the checkout out of the root",
@@ -247,7 +256,8 @@ naula_status sync_why_not_yours(cli_context *context, const sync_model *model, c
         return *reason == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
     }
     if (origin->count == 0) {
-        return NAULA_OK;
+        *reason = origin->elsewhere == NULL ? NULL : say_elsewhere(origin);
+        return *reason == NULL && origin->elsewhere != NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
     }
     naula_resolution resolution;
     naula_status status = ask_custody(context, &checkout->id, origin, &resolution);

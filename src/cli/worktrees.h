@@ -34,12 +34,6 @@ void cli_paths_release(cli_paths *paths);
 naula_status cli_paths_add(cli_paths *paths, const char *path);
 
 /**
- * The folders of every linked worktree of the clone at `clone` that lives: one whose folder still leads back to the
- * clone, and one git was told to keep (`git worktree lock`) while its folder is away.
- */
-naula_status cli_worktrees_of(const char *clone, cli_paths *worktrees);
-
-/**
  * What moving a folder means for the linked worktrees it has to do with: those of the clone in it and of every clone and
  * submodule anywhere below it, wherever they lie, and those of other clones that lie in it. `why` is why one would break,
  * naming it and what to do, NULL where the folder can move. `stale_records[i]` is the record of a worktree moved by hand

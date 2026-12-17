@@ -263,14 +263,7 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         sync_reads_the_whole_history_where_the_commits_alone_are_broken
         init_never_asks_a_shallow_repo_for_the_commits_it_lacks
         sync_reads_the_whole_history_where_the_commits_alone_are_too_slow
-        sync_removes_an_archived_checkout_a_clone_would_bring_back
-        sync_keeps_an_archived_checkout_holding_a_stash
-        sync_keeps_an_archived_checkout_holding_a_detached_commit
-        sync_keeps_an_archived_checkout_holding_a_commit_only_a_tag_names
-        sync_keeps_an_archived_checkout_holding_an_ignored_file
-        sync_never_walks_through_a_checkouts_links_to_itself
         sync_never_gives_a_hand_made_clone_of_an_archived_repo_to_a_live_fork
-        sync_gives_a_clean_checkout_of_an_archived_repo_to_the_repo_it_moved_to
         repos_never_answers_from_an_earlier_fetch_where_the_home_is_now_shallow
         sync_never_gives_an_archived_repos_checkout_to_a_live_fork_in_its_account
         sync_never_gives_an_archived_repos_checkout_to_a_live_fork_in_another_org
@@ -374,6 +367,13 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         a_second_clone_beside_the_checkout_stops_no_sync
         the_way_back_follows_what_the_file_says_now
         worktrees_held_by_relative_paths_are_mended_too
+        sync_keeps_an_archived_repos_clone_and_links_it_below_archive
+        sync_leaves_the_checkout_of_an_archived_repo_to_it
+        a_clone_of_a_deleted_repo_is_never_taken_for_an_archived_one
+        a_clone_of_a_hidden_repo_is_never_taken_for_an_archived_one
+        a_clone_of_a_hidden_repo_is_never_taken_for_its_fork
+        a_stray_clone_keeps_no_repo_from_its_own
+        a_clone_from_a_host_naula_does_not_know_is_never_taken_by_its_first_commit
         several_clones_of_a_repo_all_stay_until_one_is_left
         a_toggle_made_by_its_owner_is_done_for_a_member
         a_toggle_that_left_its_member_behind_is_not_done

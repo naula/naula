@@ -2,6 +2,7 @@
 #include <string.h>
 
 #include "cache_internal.h"
+#include "naula/git.h"
 #include "naula/memory.h"
 #include "resolve_internal.h"
 #include "sync_internal.h"
@@ -117,6 +118,28 @@ static naula_status say_unheard(sync_origin *origin, const naula_home *account, 
     return origin->unheard == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
 }
 
+/**
+ * Keeps which repo a home names that its host did not find. Only the owner of its account sees that it is deleted; to any
+ * other it may as well be hidden.
+ */
+static naula_status say_not_shown(cli_context *context, const naula_home *account, const char *name, sync_origin *origin) {
+    cli_listing_doubt doubt = CLI_LISTING_OWNER_UNHEARD;
+    naula_refusal ignored = cli_fresh_refusal();
+    if (origin->elsewhere != NULL) {
+        return NAULA_OK;
+    }
+    if (cli_listing_doubt_of(context, account, &doubt, &ignored) != NAULA_OK) {
+        return NAULA_OUT_OF_MEMORY;
+    }
+    origin->is_gone = doubt == CLI_LISTING_WHOLE;
+    origin->elsewhere = cli_format("it is a clone of %s in %s account %s, which %s", name, account->provider,
+                                   account->account,
+                                   origin->is_gone ? "is deleted or has another name now"
+                                                   : "its host does not show: it is deleted, has another name now, or the "
+                                                     "credential in use may not see it");
+    return origin->elsewhere == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+}
+
 /** Takes the number the id was admitted at in the account, else the one its host finds under that name. */
 static naula_status add_named(cli_context *context, const id_records *records, const naula_home *account,
                               const char *name, sync_origin *origin) {
@@ -141,11 +164,14 @@ static naula_status add_named(cli_context *context, const id_records *records, c
     if (status != NAULA_OK && status != NAULA_NOT_FOUND) {
         return say_unheard(origin, account, name, &refusal);
     }
+    if (number == 0) {
+        return name == NULL ? NAULA_OK : say_not_shown(context, account, name, origin);
+    }
     naula_place place = place_in(account, number);
-    return status == NAULA_OK && number != 0 ? add_place(origin, &place) : NAULA_OK;
+    return add_place(origin, &place);
 }
 
-naula_status sync_remote_home(const char *path, naula_home *home, char **name) {
+naula_status sync_remote_home(const char *path, naula_home *home, char **name, char **url) {
     char *urls[CLI_REMOTE_LIMIT] = {NULL};
     size_t count = 0;
     naula_refusal ignored = cli_fresh_refusal();
@@ -153,6 +179,13 @@ naula_status sync_remote_home(const char *path, naula_home *home, char **name) {
     *name = NULL;
     naula_status status = cli_remote_urls(path, urls, &count, &ignored);
     int known = status == NAULA_OK && count > 0 && cli_home_for_url(urls[0], home, name);
+    if (url != NULL) {
+        *url = known ? NULL : urls[0];
+        urls[0] = *url == NULL ? urls[0] : NULL;
+        if (*url != NULL) {
+            naula_git_hide_credentials(*url);
+        }
+    }
     for (size_t index = 0; index < CLI_REMOTE_LIMIT; index++) {
         naula_memory_release(urls[index]);
     }
@@ -164,10 +197,12 @@ naula_status sync_remote_home(const char *path, naula_home *home, char **name) {
     return status == NAULA_OUT_OF_MEMORY ? status : known ? NAULA_OK : NAULA_NOT_FOUND;
 }
 
-static naula_status add_remote(cli_context *context, const id_records *records, const char *path, sync_origin *origin) {
+/** `url` receives a remote that names no home naula knows. */
+static naula_status add_remote(cli_context *context, const id_records *records, const char *path, sync_origin *origin,
+                               char **url) {
     naula_home home;
     char *name = NULL;
-    naula_status status = sync_remote_home(path, &home, &name);
+    naula_status status = sync_remote_home(path, &home, &name, url);
     if (status == NAULA_OK) {
         status = add_named(context, records, &home, name, origin);
         naula_home_release(&home);
@@ -189,7 +224,13 @@ static naula_status add_stated(cli_context *context, const id_records *records, 
     return status;
 }
 
-/** The one number every record of the id was admitted at, where the checkout itself names no home at all. */
+static void forget_elsewhere(sync_origin *origin) {
+    naula_memory_release(origin->elsewhere);
+    origin->elsewhere = NULL;
+    origin->is_gone = 0;
+}
+
+/** The one number every record of the id was admitted at, where the checkout has no remote and its file names no home. */
 static naula_status add_only_recorded(const id_records *records, sync_origin *origin) {
     const naula_place *only = NULL;
     for (size_t index = 0; index < records->count; index++) {
@@ -218,16 +259,26 @@ naula_status sync_origin_of(cli_context *context, const char *path, const naula_
         return visit.status;
     }
     id_records records;
+    char *url = NULL;
     naula_status status = read_records(context, id->commit, &records);
     if (status == NAULA_OK) {
-        status = add_remote(context, &records, path, origin);
+        status = add_remote(context, &records, path, origin, &url);
     }
-    if (status == NAULA_OK && origin->count == 0) {
+    if (status == NAULA_OK && origin->count == 0 && origin->elsewhere == NULL) {
         status = add_stated(context, &records, path, origin);
     }
-    if (status == NAULA_OK && !origin->is_known) {
+    if (status == NAULA_OK && !origin->is_known && url == NULL) {
         status = add_only_recorded(&records, origin);
+    } else if (status == NAULA_OK && !origin->is_known) {
+        origin->elsewhere = cli_format("it is a clone of %s, which is at no host naula knows, and its repo.json states no "
+                                       "home",
+                                       url);
+        status = origin->elsewhere == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
     }
+    if (origin->count > 0) {
+        forget_elsewhere(origin);
+    }
+    naula_memory_release(url);
     release_records(&records);
     return status;
 }
@@ -238,5 +289,6 @@ void sync_origin_release(sync_origin *origin) {
     }
     naula_memory_release(origin->places);
     naula_memory_release(origin->unheard);
+    naula_memory_release(origin->elsewhere);
     memset(origin, 0, sizeof *origin);
 }

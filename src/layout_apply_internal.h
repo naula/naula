@@ -48,6 +48,9 @@ naula_status link_record_forget(const char *root, link_record *record, const cha
 const naula_layout_link *link_record_find(const link_record *record, const char *path);
 void link_record_release(link_record *record);
 
+/** Whether a plan may hold a step of `kind`. */
+int layout_is_step_kind(uint32_t kind);
+
 /** How far a journal saw a step go. A link step is complete only once its record is written. */
 typedef enum journal_progress {
     JOURNAL_NONE = 0,

@@ -383,3 +383,40 @@ naula_status disk_link_remove(const char *root, const char *below, disk_walk_pur
     disk_walk_release(&walk);
     return status;
 }
+
+static naula_status refuse_unless_folder(HANDLE handle, DWORD *attributes, unsigned long *error) {
+    FILE_ATTRIBUTE_TAG_INFO tag;
+    if (!GetFileInformationByHandleEx(handle, FileAttributeTagInfo, &tag, sizeof tag)) {
+        return refused(error);
+    }
+    *attributes = tag.FileAttributes;
+    if ((tag.FileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY)) != FILE_ATTRIBUTE_DIRECTORY) {
+        *error = ERROR_DIRECTORY;
+        return NAULA_REFUSED;
+    }
+    return NAULA_OK;
+}
+
+naula_status disk_folder_remove(const char *root, const char *below, disk_walk_purpose purpose, unsigned long *error) {
+    *error = 0;
+    disk_walk walk;
+    naula_status status = disk_walk_to_parent(root, below, purpose, &walk, error);
+    HANDLE folder = INVALID_HANDLE_VALUE;
+    DWORD attributes = 0;
+    if (status == NAULA_OK) {
+        status = disk_open_at(&walk.opener, walk.parent, walk.name, walk.name_bytes, LINK_REMOVE_ACCESS,
+                              FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, FILE_OPEN, DISK_OPEN_OPTIONS,
+                              &folder, error);
+    }
+    if (status == NAULA_OK) {
+        status = refuse_unless_folder(folder, &attributes, error);
+    }
+    if (status == NAULA_OK) {
+        status = disk_delete_by_handle(folder, attributes, error);
+    }
+    if (folder != INVALID_HANDLE_VALUE) {
+        CloseHandle(folder);
+    }
+    disk_walk_release(&walk);
+    return status;
+}

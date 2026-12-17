@@ -31,13 +31,12 @@ naula_status sync_note_hiding(cli_context *context, sync_model *model, const nau
     return failed ? NAULA_OUT_OF_MEMORY : status;
 }
 
-/** Whether the plan still knows the checkout a link points at: it links, moves or removes it. */
+/** Whether the plan still knows the checkout a link points at: it links or moves it. */
 static int plan_knows(const naula_layout_plan *plan, const char *checkout) {
     for (size_t index = 0; index < plan->step_count; index++) {
         const naula_layout_step *step = &plan->steps[index];
         if ((step->kind == NAULA_MAKE_LINK && layout_path_equal(step->target, checkout)) ||
-            ((step->kind == NAULA_MOVE_CHECKOUT || step->kind == NAULA_REMOVE_CLONE) &&
-             layout_path_equal(step->path, checkout))) {
+            (step->kind == NAULA_MOVE_CHECKOUT && layout_path_equal(step->path, checkout))) {
             return 1;
         }
     }

@@ -290,7 +290,7 @@ static unsigned long owner_of(const char *name) {
 }
 
 /**
- * Removes every scratch folder whose process is gone, a crashed dry run's included, so none is ever read again. It
+ * Removes every scratch folder whose process is gone, a crashed dry run's included, and nothing of another name. It
  * assumes a cache used from one machine and one process id namespace; a cache shared across them could lose a live
  * run's folder to another machine's sweep.
  */
@@ -303,7 +303,7 @@ static void sweep_rehearsals(const char *rehearsals) {
     }
     for (size_t index = 0; index < count; index++) {
         unsigned long owner = owner_of(names[index]);
-        if (owner == 0 || !disk_process_is_alive(owner)) {
+        if (owner != 0 && !disk_process_is_alive(owner)) {
             disk_removal_refusal reason = DISK_REMOVAL_REFUSED;
             disk_tree_remove(rehearsals, names[index], &reason, &error);
         }

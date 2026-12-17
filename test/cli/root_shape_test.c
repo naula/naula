@@ -17,15 +17,11 @@
 #define TREE_LIMIT 56
 #define RECORD_SIZE (24 * 1024)
 
-/**
- * A clone, known again by the `marker` in its configuration, or a worktree, by its branch in the clone's own list. One
- * that `may_go` is archived, clean and wholly on its host.
- */
+/** A clone, known again by the `marker` in its configuration, or a worktree, by its branch in the clone's own list. */
 typedef struct tree {
     char path[1300];
     char name[64];
     int owner;
-    int may_go;
     char record[RECORD_SIZE];
 } tree;
 
@@ -262,13 +258,6 @@ static void expect_everything_there(const char *label) {
         char path[1300] = "";
         int is_found = each->owner >= 0 ? find_worktree(trees[each->owner].path, each->name, path)
                                         : find_clone(root, each->name, path, 0);
-        if (each->may_go && strcmp(label, "after init") != 0) {
-            CHECK(!is_found);
-        }
-        if (!is_found && each->may_go) {
-            printf("%s: %s is gone, as it may be\n", label, each->name);
-            continue;
-        }
         if (!is_found) {
             fprintf(stderr, "%s: %s, once at %s, is nowhere\n", label, each->name, each->path);
             check_failures++;
@@ -373,7 +362,7 @@ static void make_the_root(void) {
     clone_below("beta-docs", "beta/docs", "beta-docs");
     clone_below("beta-plain", "elsewhere/deeper/plain", "plain");
     clone_below("beta-old", "beta/archive/old", "old");
-    trees[clone_below("beta-done", "archived/done", "done")].may_go = 1;
+    clone_below("beta-done", "archived/done", "done");
     leave_work_everywhere(clone_below("beta-older", "beta/archive/older", "older"));
 
     make_a_submodule(clone_below("alpha-installer", "installer", "installer"));
@@ -401,6 +390,7 @@ static void expect_laid_out(const char *label) {
     expect_path(root, "beta/docs", 1, label);
     expect_path(root, "beta/plain", 1, label);
     expect_path(root, "beta/archive/old/repo.json", 0, label);
+    expect_path(root, "beta/archive/done", 1, label);
     expect_path(root, "beta/archive/older/notes.md", 0, label);
     expect_path(root, "views/tool/repo.json", 0, label);
     expect_file("workspace/notes.txt", "no repo here");

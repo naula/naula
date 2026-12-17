@@ -215,7 +215,7 @@ static int links_equal(const layout_placement *left, const layout_placement *rig
 }
 
 static int has_link(const layout_placement *placement) {
-    return placement->link != NULL && !placement->stays && !placement->removes;
+    return placement->link != NULL && !placement->stays;
 }
 
 /** Why `placement` may not take its link, and who else is involved; NULL when it may. */
@@ -239,7 +239,7 @@ static const char *link_clash(const layout_tree *tree, const layout_placements *
             *other = layout_placement_subject(peer);
             return "the link of another repo";
         }
-        if (peer_current != NULL && !peer->removes && !layout_placement_moves(peer) &&
+        if (peer_current != NULL && !layout_placement_moves(peer) &&
             (layout_path_encloses(peer_current, placement->link) ||
              layout_path_encloses(placement->link, peer_current))) {
             *code = "path-occupied";
@@ -281,7 +281,7 @@ static naula_status settle_links(const layout_tree *tree, layout_placements *pla
 static const layout_placement *rules_holder(const layout_placements *placements, const naula_id *repository) {
     for (size_t index = 0; index < placements->count && repository != NULL; index++) {
         const layout_placement *placement = &placements->items[index];
-        if (!placement->stays && !placement->removes && !placement->homeless && placement->checkout != NULL &&
+        if (!placement->stays && !placement->homeless && placement->checkout != NULL &&
             layout_same_repository(&placement->repo->id, repository)) {
             return placement;
         }
@@ -307,7 +307,7 @@ static const char *occupant(const layout_placements *placements, const char *pat
     for (size_t index = 0; index < placements->count; index++) {
         const layout_placement *placement = &placements->items[index];
         const char *current = placement->repo->current_path;
-        if (current != NULL && !placement->removes && !layout_placement_moves(placement) &&
+        if (current != NULL && !layout_placement_moves(placement) &&
             layout_path_encloses(current, path)) {
             return current;
         }
@@ -488,21 +488,6 @@ static naula_status emit_link(const naula_layout_input *input, const layout_tree
                               : status;
 }
 
-static naula_status emit_removals(const naula_layout_input *input, const layout_placement *placement,
-                                   layout_builder *builder) {
-    const char *current = placement->repo->current_path;
-    naula_status status = NAULA_OK;
-    for (size_t index = 0; index < 2 && status == NAULA_OK; index++) {
-        if (placement->stale_links[index] != NULL && is_recorded_link_at(input, placement->stale_links[index])) {
-            status = emit_link_removal(input, placement->stale_links[index], current, builder);
-        }
-    }
-    if (status == NAULA_OK && placement->removes) {
-        status = layout_add(builder, LAYOUT_PHASE_CLONE_REMOVALS, 0, NAULA_REMOVE_CLONE, current, NULL, NULL);
-    }
-    return status;
-}
-
 static naula_status emit_placement(const naula_layout_input *input, const layout_tree *tree,
                                    const layout_placement *placement, layout_builder *builder) {
     if (placement->stays || placement->org == LAYOUT_NONE) {
@@ -513,10 +498,11 @@ static naula_status emit_placement(const naula_layout_input *input, const layout
         status = layout_add(builder, LAYOUT_PHASE_MOVES, placement->order, NAULA_MOVE_CHECKOUT,
                             placement->repo->current_path, placement->checkout, NULL);
     }
-    if (status == NAULA_OK && placement->repo->current_path != NULL) {
-        status = emit_removals(input, placement, builder);
+    if (status == NAULA_OK && placement->repo->current_path != NULL && placement->stale_link != NULL &&
+        is_recorded_link_at(input, placement->stale_link)) {
+        status = emit_link_removal(input, placement->stale_link, placement->repo->current_path, builder);
     }
-    if (status == NAULA_OK && placement->link != NULL && !placement->removes) {
+    if (status == NAULA_OK && placement->link != NULL) {
         status = emit_link(input, tree, placement, builder);
     }
     return status;
@@ -565,11 +551,6 @@ static naula_status report_notes(const layout_placement *placement, layout_build
         status = layout_report(builder, "two-project-topics", at, NULL,
                                "%s carries more than one project topic of its org, so it gets no link", name);
     }
-    if (status == NAULA_OK && repo->archived && !repo->clean_and_pushed && repo->current_path != NULL) {
-        status = layout_report(builder, "archived-kept-dirty", at, NULL,
-                               "%s is archived but holds changes, a linked worktree or commits no home has, so it is kept",
-                               name);
-    }
     if (status == NAULA_OK && !layout_repo_is_adopted(repo)) {
         status = layout_report(builder, "unadopted", at, NULL,
                                "%s has no repo.json and is placed from its host alone", name);
@@ -580,7 +561,7 @@ static naula_status report_notes(const layout_placement *placement, layout_build
 static int is_made(const layout_placements *placements, const naula_layout_link *link) {
     for (size_t index = 0; index < placements->count; index++) {
         const layout_placement *placement = &placements->items[index];
-        if (placement->link != NULL && !placement->stays && !placement->removes &&
+        if (placement->link != NULL && !placement->stays &&
             layout_path_equal(placement->link, link->path) && layout_path_equal(placement->checkout, link->target)) {
             return 1;
         }
