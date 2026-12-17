@@ -75,10 +75,20 @@ A C library and command line that lays out, identifies and renames git repos fro
   in between records nothing; it holds that account for that sub-org alone, never for another org or sub-org naming it,
   and it is dropped once an applied state no longer places that sub-org there. The repos a toggle moved so stay held
   with no `memberOf` written by hand. Owning an account never holds it.
-- **Updating** (`update`): every dependency, or those named, moves to the true tip of its development branch, its `at` names
-  every admitted home, and an entry copied from a dependency's own file becomes a name in that one's `nested`. It writes
-  `repo.json` and commits nothing. Left as they are, each with its reason: one `pinned` by a task, one named by url, one whose
-  branch does not hold the commit pinned now, and one that is not on naula unless it is named.
+- **Updating** (`update`): every dependency, or those named, moves to the newest commit of its development branch that
+  passed its CI, its `at` names every admitted home, and an entry copied from a dependency's own file becomes a name in
+  that one's `nested`. It looks from the true tip back along first parents, at 50 commits at most and at none that does not
+  hold the commit pinned now, and says how many newer ones did not pass and why the newest did not. Of a repo without CI,
+  or on a provider that reads no checks, it takes the true tip and says so. It writes `repo.json` and commits nothing. Left
+  as they are, each with its reason: one `pinned` by a task, one named by url, one whose branch does not hold the commit
+  pinned now, one of which nothing newer passed, and one that is not on naula unless it is named. One whose checks cannot
+  be read is left too, and the run ends red; a host whose request budget is spent is asked once, and every later
+  dependency there is left with that reason.
+- **Whether a commit passed** (`src/cli/commit_checks.h`): each workflow a push to the development branch starts is judged
+  by itself, from the files at that commit in the history already fetched, and a green run of it on that commit counts, on
+  whatever branch. A commit passed when every such workflow did; else it is `running`, `failed`, left unclaimed (no machine
+  took a job) or `untested`. One with no workflow a push may start and no check at all is without CI. What cannot be read
+  is an error and never a verdict.
 - **Nested dependencies**: a dependency's `nested` names the folders below its own `siblings` a build needs too, and `siblings`
   checks each out there at the commit the dependency's own repo.json pins, so no consumer copies a commit. A dependency only
   passed through, as `tool` in `tool/core`, is checked out nowhere, so its home is asked every time. A name not listed

@@ -60,6 +60,18 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         update_leaves_a_pin_whose_new_commit_drops_a_nested_name
         update_goes_on_past_a_home_that_is_down
         update_keeps_the_folder_of_a_dependency_that_changed_its_name
+        update_takes_the_newest_commit_that_passed
+        update_leaves_a_pin_where_nothing_newer_passed
+        update_takes_the_tip_of_a_repo_without_ci
+        update_never_goes_back_to_an_older_passed_commit
+        update_never_goes_aside_to_a_passed_commit_without_the_pin
+        update_says_when_checks_cannot_be_read
+        update_counts_a_green_run_on_another_branch
+        update_judges_a_repo_not_on_naula_by_the_same_rule
+        update_goes_by_the_file_of_the_commit_it_takes
+        update_keeps_the_folder_by_the_name_of_the_commit_it_takes
+        update_looks_at_no_more_than_fifty_commits
+        update_asks_a_spent_host_once_and_leaves_the_rest
         update_says_why_a_copy_stays sync_is_a_no_op_on_a_laid_out_root
         hold_adds_an_org_and_lays_it_out init_keeps_the_quiet_list_of_a_root_not_yet_made release_removes_an_orgs_links_but_never_a_dirty_clone
         clone_names_the_folder_by_twelve_hex siblings_refuses_a_link_in_its_own_siblings_folder
