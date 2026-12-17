@@ -84,6 +84,9 @@ int cli_command_hold(int count, char **values) {
     if (status == NAULA_OK) {
         status = sync_run(&context, &request, &refusal);
     }
+    if (status == NAULA_OK) {
+        status = sync_refuse_put_back(&request.put_back, &refusal);
+    }
     sync_request_release(&request);
     cli_context_close(&context);
     return status == NAULA_OK ? CLI_DONE : cli_refused(status, &refusal);
@@ -287,6 +290,9 @@ int cli_command_release(int count, char **values) {
         return cli_refused(status, &refusal);
     }
     status = release_and_sync(&context, &request, arguments.positional[0], &refusal);
+    if (status == NAULA_OK) {
+        status = sync_refuse_put_back(&request.put_back, &refusal);
+    }
     sync_request_release(&request);
     cli_context_close(&context);
     return status == NAULA_OK ? CLI_DONE : cli_refused(status, &refusal);

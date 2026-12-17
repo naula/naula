@@ -6,6 +6,7 @@
 #include "naula/memory.h"
 #include "naula/org.h"
 #include "naula/org_change.h"
+#include "resolve_internal.h"
 #include "sync_internal.h"
 
 #define GATE_ORG_LIMIT 64
@@ -635,6 +636,16 @@ static naula_status load_accepted(const sync_gate *gate, sync_gate_org *org, nau
     return status;
 }
 
+/** The home of a repo custody admits none of, whose host answers an account its file does not state; NULL for none. */
+static const naula_verdict *moved_by_hand(const naula_resolution *resolution) {
+    for (size_t index = 0; resolution->home_count == 0 && index < resolution->verdict_count; index++) {
+        if (resolution->verdicts[index].expects[0] != '\0') {
+            return &resolution->verdicts[index];
+        }
+    }
+    return NULL;
+}
+
 /**
  * Judges the org the declaring repo `id` declares, from its resolution, pinning the commit judged. A repo the gate
  * cannot fetch, or whose judgement fails, refuses the run: an org is never taken as current without a judgement,
@@ -693,6 +704,12 @@ static naula_status judge_resolution(cli_context *context, const sync_request *r
         snprintf(org->tip, sizeof org->tip, "%s", resolution->true_tip);
     } else if (status == NAULA_OK && fetch_into_gate(context, id, resolution, &repository, &branch)) {
         status = judge_fetched(context, request, gate, org, repository, branch, resolution, applied, refusal);
+    } else if (status == NAULA_OK && moved_by_hand(resolution) != NULL) {
+        naula_refuse(refusal, "number-changed", NAULA_MOVED_BY_HAND_FIX,
+                     "the repo declaring org %s (%s) was moved by hand: %s; nothing says which accounts the org holds "
+                     "while that stands, so nothing of the root is laid out or written this run",
+                     org->name == NULL ? "?" : org->name, id, moved_by_hand(resolution)->detail);
+        status = NAULA_REFUSED;
     } else if (status == NAULA_OK) {
         naula_refuse(refusal, "org-gate-unread", "run naula sync again once the declaring repo's homes answer",
                      "the declaring repo %s of org %s could not be fetched with its true tip on its working branch for "

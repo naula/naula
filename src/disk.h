@@ -180,10 +180,22 @@ naula_status disk_file_read(const char *path, uint8_t **bytes, size_t *length, u
 
 /**
  * Gives `below` under `root` exactly `bytes`: written to `<below>.naula-tmp`, flushed to the disk, then renamed over
- * `below`, so a crash leaves either the old file or the new one.
+ * `below`, so a crash leaves either the old file or the new one. A hidden file stays hidden on Windows.
  */
 naula_status disk_file_replace(const char *root, const char *below, const uint8_t *bytes, size_t length,
                                disk_walk_purpose purpose, unsigned long *error);
+
+/** What keeps disk_file_replace from giving a file new content. */
+typedef enum disk_writability {
+    DISK_WRITABLE = 0,
+    /** Marked read-only, not this process's to write, or no regular file. */
+    DISK_READ_ONLY = 1,
+    /** Another program holds it open and shares no write, which only Windows does. */
+    DISK_HELD_OPEN = 2
+} disk_writability;
+
+/** Asked before a replacement its owner must allow: a rename replaces a read-only file on POSIX without a word. */
+disk_writability disk_file_writability(const char *path);
 
 /**
  * A file this process created and will remove, its folder held open and its name kept, so the removal reaches the

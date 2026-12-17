@@ -28,6 +28,8 @@ static const url_case homes[] = {
 };
 
 static const char *const strangers[] = {
+    "https://github.com/acme",
+    "https://github.com/acme/tool/extra",
     "https://host.invalid/acme/tool.git",
     "git@host.invalid:acme/tool.git",
     "ssh://git@host.invalid/acme/tool.git",

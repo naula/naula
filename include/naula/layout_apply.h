@@ -48,7 +48,10 @@ extern "C" {
  * `memory-banks-unreadable` before any change. With `dry_run` nothing is written and no lock is taken: each step
  * the disk does not already hold is passed to `report`, read from the disk as it stands. `report`, when set, is told
  * each step once it is applied and changed the disk, with NAULA_OK, or with the status of the refusal that stopped
- * the run there. First shape ends at `context`.
+ * the run there. First shape ends at `context`. `moved`, appended, is called once a checkout stands at its target and
+ * before the step is done, to mend what led to its old place; it may be called again for the same move by a resumed run.
+ * Where it refuses, the checkout and its memory bank go back, `moved` is called with both paths exchanged, and the run
+ * stops cleanly; where they cannot go back it stops with the journal to be resumed.
  */
 typedef struct naula_apply_options {
     uint32_t size;
@@ -57,6 +60,7 @@ typedef struct naula_apply_options {
     int dry_run;
     void (*report)(void *context, const naula_layout_step *step, naula_status status);
     void *context;
+    naula_status (*moved)(void *context, const char *from, const char *to, naula_refusal *refusal);
 } naula_apply_options;
 
 /**

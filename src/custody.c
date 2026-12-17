@@ -207,6 +207,7 @@ static naula_status serves_stated(resolver *subject, size_t index, const naula_h
     if (!naula_home_names(stated, home)) {
         naula_candidate_settle(home, "number-changed", "repository %llu answers account %s, not %s as stated",
                                (unsigned long long)home->place.number, home->repository.account, stated->account);
+        snprintf(home->expects, sizeof home->expects, "%s", stated->account);
         return NAULA_OK;
     }
     int holds_id = 0;

@@ -519,7 +519,7 @@ void cli_print_verdicts(const naula_resolution *resolution) {
     for (size_t index = 0; index < resolution->verdict_count; index++) {
         const naula_verdict *verdict = &resolution->verdicts[index];
         char *text = naula_place_text(&verdict->home);
-        fprintf(stderr, "  %s %s: %s\n", text == NULL ? "(home)" : text, verdict->code, verdict->detail);
+        cli_print_plain_lines_format(stderr, "  %s %s: %s\n", text == NULL ? "(home)" : text, verdict->code, verdict->detail);
         naula_memory_release(text);
     }
 }

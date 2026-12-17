@@ -94,6 +94,8 @@ void cli_print_plain(FILE *file, const char *text, size_t length);
 void cli_print_plain_format(FILE *file, const char *format, ...);
 /** cli_print_plain that keeps tabs and the ends of lines, for a reason of several lines. */
 void cli_print_plain_lines(FILE *file, const char *text);
+/** cli_print_plain_lines of what the format gives, its own line ends included, cut short where memory ran out. */
+void cli_print_plain_lines_format(FILE *file, const char *format, ...);
 /** Prints `json` on a line of its own, with the same characters escaped, which inside a text is the same JSON. */
 void cli_print_json_line(FILE *file, const char *json);
 

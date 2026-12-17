@@ -97,6 +97,11 @@ static naula_status collect_verdicts(const resolver *subject, naula_resolution *
         verdict->spent = home->spent;
         snprintf(verdict->code, sizeof verdict->code, "%s", home->code);
         snprintf(verdict->detail, sizeof verdict->detail, "%s", home->detail);
+        if (strcmp(home->code, "number-changed") == 0 && home->expects[0] != '\0') {
+            snprintf(verdict->expects, sizeof verdict->expects, "%s", home->expects);
+            snprintf(verdict->answers, sizeof verdict->answers, "%s", home->repository.account);
+            snprintf(verdict->branch, sizeof verdict->branch, "%s", home->branch == NULL ? "" : home->branch);
+        }
         if (strcmp(home->code, "move-pending") == 0 && home->pending_account != NULL) {
             snprintf(verdict->moves_to, sizeof verdict->moves_to, "%s", home->pending_account);
         }

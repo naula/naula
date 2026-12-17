@@ -149,7 +149,8 @@ typedef enum layout_note {
     LAYOUT_NOTE_TWO_PROJECT_TOPICS = 1u << 1,
     LAYOUT_NOTE_OUTSIDE_ROOT = 1u << 2,
     LAYOUT_NOTE_ORG_UNKNOWN = 1u << 3,
-    LAYOUT_NOTE_HOMES_IN_TWO_ORGS = 1u << 4
+    LAYOUT_NOTE_HOMES_IN_TWO_ORGS = 1u << 4,
+    LAYOUT_NOTE_LEFT = 1u << 5
 } layout_note;
 
 /**
@@ -175,6 +176,8 @@ typedef struct layout_placements {
 } layout_placements;
 
 int layout_repo_is_adopted(const naula_layout_repo *repo);
+/** Whether the caller leaves the repo as it is, under `left_code` for `left_why`. */
+int layout_repo_is_left(const naula_layout_repo *repo);
 const naula_reference *layout_repo_member_of(const naula_layout_repo *repo);
 int layout_placement_moves(const layout_placement *placement);
 naula_status layout_place(const naula_layout_input *input, const layout_tree *tree, layout_placements *placements,
