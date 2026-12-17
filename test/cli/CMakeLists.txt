@@ -317,11 +317,18 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         a_repo_moved_by_hand_beside_a_home_no_org_holds_stays_where_it_is
         hold_clears_the_link_naula_made_where_the_org_goes
         hold_refuses_a_link_naula_did_not_make_where_the_org_goes
-        a_hold_killed_after_any_change_is_finished_by_the_next_run
-        a_hold_killed_inside_the_links_removal_is_finished_by_the_next_run
+        a_hold_killed_after_any_change_is_finished_by_the_next_run_1
+        a_hold_killed_after_any_change_is_finished_by_the_next_run_2
+        a_hold_killed_after_any_change_is_finished_by_the_next_run_3
+        a_hold_killed_after_any_change_is_finished_by_the_next_run_4
+        a_hold_killed_inside_the_links_removal_is_finished_by_the_next_run_1
+        a_hold_killed_inside_the_links_removal_is_finished_by_the_next_run_2
+        a_hold_killed_inside_the_links_removal_is_finished_by_the_next_run_3
+        a_hold_killed_inside_the_links_removal_is_finished_by_the_next_run_4
         a_dry_run_says_the_link_goes_before_the_org_is_cloned
         a_settled_fork_never_takes_an_unsettled_repos_checkout
         an_archived_fork_never_takes_the_checkout_of_a_repo_that_left
+        an_archived_fork_in_the_same_org_never_takes_the_checkout_of_a_repo_that_left
         an_adopted_fork_never_takes_the_checkout_of_a_repo_that_left
         an_unadopted_fork_never_takes_the_checkout_of_a_repo_that_left
         a_fork_in_the_same_org_never_takes_the_checkout_of_a_repo_that_left
@@ -336,6 +343,7 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         a_layout_run_prints_no_path_as_a_command_to_the_terminal
         a_layout_run_prints_no_word_of_a_host_as_a_command_to_the_terminal
         a_move_killed_before_its_worktrees_are_mended_is_finished_by_the_next_run
+        a_move_killed_after_any_change_is_finished_by_the_next_run
         a_clone_whose_worktree_holds_a_submodule_is_not_moved
         a_worktree_lying_in_another_clone_is_mended_with_both
         a_worktree_of_a_clone_nested_in_a_moved_one_is_mended
@@ -380,6 +388,7 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         a_repo_hidden_in_an_extra_account_is_never_called_deleted
         another_persons_org_keeps_no_link_of_his_own
         an_account_its_org_no_longer_lists_is_let_go_beside_a_hiding_one
+        an_account_its_repo_states_is_let_go_beside_a_hiding_one
         a_release_leaves_a_project_of_the_same_name_alone
         a_repo_naming_another_org_lets_go_of_its_account
         a_silence_about_the_credential_is_heard_once
@@ -482,10 +491,14 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
     add_test(NAME cli/${name} COMMAND cli_test ${name})
     set_tests_properties(cli/${name} PROPERTIES TIMEOUT 300 ENVIRONMENT "${NAULA_CLI_ENVIRONMENT}")
 endforeach()
-# Each lays a root out once for every place a run can be killed at.
-set_tests_properties(cli/a_hold_killed_after_any_change_is_finished_by_the_next_run
-    cli/a_move_killed_before_its_worktrees_are_mended_is_finished_by_the_next_run
-    cli/a_hold_killed_inside_the_links_removal_is_finished_by_the_next_run PROPERTIES TIMEOUT 2400)
+# Each lays a root out several times, once for every place a run can be killed at that it takes.
+set(NAULA_KILL_TESTS cli/a_move_killed_before_its_worktrees_are_mended_is_finished_by_the_next_run
+    cli/a_move_killed_after_any_change_is_finished_by_the_next_run)
+foreach(part RANGE 1 4)
+    list(APPEND NAULA_KILL_TESTS cli/a_hold_killed_after_any_change_is_finished_by_the_next_run_${part}
+        cli/a_hold_killed_inside_the_links_removal_is_finished_by_the_next_run_${part})
+endforeach()
+set_tests_properties(${NAULA_KILL_TESTS} PROPERTIES TIMEOUT 900)
 
 # A root as a person has it before the first run, laid out and held against what it held.
 add_executable(root_shape_test root_shape_test.c cli_fixture.c)
@@ -727,3 +740,17 @@ target_link_libraries(repo_file_edit_test PRIVATE naula_cli_testing naula_alloca
 naula_strict_warnings(repo_file_edit_test)
 add_test(NAME repo_file_edit_test COMMAND repo_file_edit_test)
 set_tests_properties(repo_file_edit_test PROPERTIES TIMEOUT 60)
+
+# The git.exe Git for Windows puts on the PATH only starts another one, which is nearly half of what a short git run takes,
+# and a case starts hundreds. That one fails without its own sh, which the first puts on the PATH for it. CMake before 3.22
+# does not know the property and leaves the PATH as it is.
+if(WIN32)
+    execute_process(COMMAND git --exec-path OUTPUT_VARIABLE git_core OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+    get_filename_component(git_folder "${git_core}/../../bin" ABSOLUTE)
+    get_filename_component(shell_folder "${git_core}/../../../usr/bin" ABSOLUTE)
+    if(git_core AND EXISTS "${git_folder}/git.exe" AND EXISTS "${shell_folder}/sh.exe")
+        get_property(tests DIRECTORY PROPERTY TESTS)
+        set_tests_properties(${tests} PROPERTIES
+            ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${git_folder};PATH=path_list_append:${shell_folder}")
+    endif()
+endif()

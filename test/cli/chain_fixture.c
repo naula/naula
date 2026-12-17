@@ -63,8 +63,7 @@ void fork_repo(unsigned number, const char *name, const char *fork, unsigned par
     snprintf(relative, sizeof relative, "forge/%s", name);
     forge_url(relative, url);
     folder_of(fork, path);
-    git(NULL, "clone", "--quiet", url, path, NULL);
-    git(path, "config", "uploadpack.allowFilter", "true", NULL);
+    git(NULL, "clone", "--quiet", "-c", "uploadpack.allowFilter=true", url, path, NULL);
     snprintf(relative, sizeof relative, "forge/%s", fork);
     commit_file(relative, "mine.txt", "mine\n");
     serve(number, "stranger", name, relative, NULL);

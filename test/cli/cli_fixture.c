@@ -91,24 +91,24 @@ void root_commit(const char *repository, char hex[65]) {
     naula_run_result_release(&result);
 }
 
+static void put_text(const char *path, const char *mode, const char *text) {
+    FILE *file = fopen(path, mode);
+    CHECK(file != NULL);
+    if (file != NULL) {
+        fputs(text, file);
+        fclose(file);
+    }
+}
+
 void write_text(const char *path, const char *text) {
     char folder[1024];
     snprintf(folder, sizeof folder, "%s", path);
     char *slash = strrchr(folder, '/');
     if (slash != NULL) {
         *slash = '\0';
-        const char *arguments[] = {NAULA_CMAKE, "-E", "make_directory", folder, NULL};
-        naula_run_result result;
-        if (run_in(NULL, arguments, NULL, &result)) {
-            naula_run_result_release(&result);
-        }
+        make_folder(folder);
     }
-    FILE *file = fopen(path, "wb");
-    CHECK(file != NULL);
-    if (file != NULL) {
-        fputs(text, file);
-        fclose(file);
-    }
+    put_text(path, "wb", text);
 }
 
 int exists(const char *path) {
@@ -134,14 +134,11 @@ void start_case(void) {
 /** A repo at `<case>/<folder>` on branch main, committed once with every file `files` names, NULL-terminated pairs. */
 void make_repo(const char *folder, const char *const *files) {
     char path[1024];
+    char config[1100];
     path_in(path, folder);
-    const char *make[] = {NAULA_CMAKE, "-E", "make_directory", path, NULL};
-    naula_run_result result;
-    if (run_in(NULL, make, NULL, &result)) {
-        naula_run_result_release(&result);
-    }
-    git(path, "init", "--quiet", "-b", "main", NULL);
-    git(path, "config", "uploadpack.allowFilter", "true", NULL);
+    git(NULL, "init", "--quiet", "-b", "main", path, NULL);
+    snprintf(config, sizeof config, "%s/.git/config", path);
+    put_text(config, "ab", "[uploadpack]\n\tallowFilter = true\n");
     for (size_t index = 0; files != NULL && files[index] != NULL; index += 2) {
         char file[1024];
         snprintf(file, sizeof file, "%s/%s", path, files[index]);
@@ -444,7 +441,11 @@ void checkout_of(const char *hex, char *relative, const char *org) {
     snprintf(relative, 128, "%s%srepos/%.12s", org == NULL ? "" : org, org == NULL ? "" : "/", hex);
 }
 
+/** @implNote Most often there is nothing yet, and a program started to find that out is most of what a short case costs. */
 void remove_folder(const char *path) {
+    if (!exists(path)) {
+        return;
+    }
     const char *remove[] = {NAULA_CMAKE, "-E", "remove_directory", path, NULL};
     naula_run_result result;
     if (run_in(NULL, remove, NULL, &result)) {
@@ -453,6 +454,9 @@ void remove_folder(const char *path) {
 }
 
 void make_folder(const char *path) {
+    if (exists(path)) {
+        return;
+    }
     const char *make[] = {NAULA_CMAKE, "-E", "make_directory", path, NULL};
     naula_run_result result;
     if (run_in(NULL, make, NULL, &result)) {
@@ -465,8 +469,7 @@ void bare_clone(const char *from, const char *to) {
     char target[1024];
     path_in(source, from);
     path_in(target, to);
-    git(NULL, "clone", "--quiet", "--bare", source, target, NULL);
-    git(target, "config", "uploadpack.allowFilter", "true", NULL);
+    git(NULL, "clone", "--quiet", "--bare", "-c", "uploadpack.allowFilter=true", source, target, NULL);
 }
 
 /** The url the test forge serves a fixture folder at, which a clone of it must carry to be recognised as that home. */

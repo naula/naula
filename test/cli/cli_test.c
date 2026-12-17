@@ -10938,11 +10938,13 @@ static int hold_dies_after(const char *root, unsigned change) {
     return code == 70;
 }
 
-static void a_hold_killed_after_any_change_is_finished_by_the_next_run(void) {
+/** Every place to kill a run at is tried by this many tests together, each stepping over the places of the others. */
+#define KILL_PARTS 4
+
+static void kill_a_hold_after_each_change(unsigned change) {
     start_case();
-    unsigned change = 1;
     make_orgs_and_a_repo_named_beta();
-    for (int died = 1; died && change < 32; change += (unsigned)died) {
+    for (int died = 1; died && change < 32; change += died ? KILL_PARTS : 0) {
         char root[1024];
         char name[32];
         snprintf(name, sizeof name, "r%u", change);
@@ -10955,6 +10957,22 @@ static void a_hold_killed_after_any_change_is_finished_by_the_next_run(void) {
         expect_beta_laid_out(root);
     }
     CHECK(change > 5);
+}
+
+static void a_hold_killed_after_any_change_is_finished_by_the_next_run_1(void) {
+    kill_a_hold_after_each_change(1);
+}
+
+static void a_hold_killed_after_any_change_is_finished_by_the_next_run_2(void) {
+    kill_a_hold_after_each_change(2);
+}
+
+static void a_hold_killed_after_any_change_is_finished_by_the_next_run_3(void) {
+    kill_a_hold_after_each_change(3);
+}
+
+static void a_hold_killed_after_any_change_is_finished_by_the_next_run_4(void) {
+    kill_a_hold_after_each_change(4);
 }
 
 /** Leaves the journal of the link's removal as a process that died at boundary `stop` would; 0 once there is none. */
@@ -10977,12 +10995,11 @@ static int unlink_dies_at(const char *root, const char *target, unsigned stop) {
 }
 
 /** The kills inside the removal itself: its journal is resumed, and the org laid out after it. */
-static void a_hold_killed_inside_the_links_removal_is_finished_by_the_next_run(void) {
+static void kill_a_hold_inside_the_links_removal(unsigned stop) {
     start_case();
-    unsigned stop = 1;
     unsigned resumed = 0;
     make_orgs_and_a_repo_named_beta();
-    for (int died = 1; died && stop < 16; stop += (unsigned)died) {
+    for (int died = 1; died && stop < 16; stop += died ? KILL_PARTS : 0) {
         char root[1024];
         char name[32];
         char checkout[128];
@@ -10999,7 +11016,23 @@ static void a_hold_killed_inside_the_links_removal_is_finished_by_the_next_run(v
         resumed += output_count("resume ") > 0;
         expect_beta_laid_out(root);
     }
-    CHECK(stop > 5 && resumed > 3);
+    CHECK(stop > 5 && resumed > 0);
+}
+
+static void a_hold_killed_inside_the_links_removal_is_finished_by_the_next_run_1(void) {
+    kill_a_hold_inside_the_links_removal(1);
+}
+
+static void a_hold_killed_inside_the_links_removal_is_finished_by_the_next_run_2(void) {
+    kill_a_hold_inside_the_links_removal(2);
+}
+
+static void a_hold_killed_inside_the_links_removal_is_finished_by_the_next_run_3(void) {
+    kill_a_hold_inside_the_links_removal(3);
+}
+
+static void a_hold_killed_inside_the_links_removal_is_finished_by_the_next_run_4(void) {
+    kill_a_hold_inside_the_links_removal(4);
 }
 
 static void a_dry_run_says_the_link_goes_before_the_org_is_cloned(void) {
@@ -11107,7 +11140,9 @@ static void expect_a_fork_to_take_nothing(const char *account, fork_kind kind, c
 
 static void an_archived_fork_never_takes_the_checkout_of_a_repo_that_left(void) {
     expect_a_fork_to_take_nothing("beta", FORK_ARCHIVED, NULL);
-    naula_run_result_release(&here.last);
+}
+
+static void an_archived_fork_in_the_same_org_never_takes_the_checkout_of_a_repo_that_left(void) {
     expect_a_fork_to_take_nothing("alpha", FORK_ARCHIVED, NULL);
 }
 
@@ -11455,24 +11490,29 @@ static int init_dies(const hand_made *made, const char *variable, unsigned count
     return code == 70;
 }
 
-/** Before either worktree is mended and between the two, then after each change of the root. */
-static void a_move_killed_before_its_worktrees_are_mended_is_finished_by_the_next_run(void) {
-    static const char *const variables[] = {"NAULA_TEST_DIE_AT_MENDING", "NAULA_TEST_DIE_AFTER_CHANGES"};
+static unsigned kill_a_move(const char *variable) {
     unsigned kills = 0;
-    for (size_t variable = 0; variable < 2; variable++) {
-        int died = 1;
-        for (unsigned count = 1; died && count < 16; count++) {
-            start_case();
-            hand_made made;
-            make_by_hand(&made);
-            died = init_dies(&made, variables[variable], count);
-            kills += (unsigned)died;
-            expect_exit(died ? naula("sync", "--root", made.root, "--accept-org", "alpha", NULL) : 0, 0, "a sync after it");
-            expect_moved_with_its_worktrees(&made);
-            naula_run_result_release(&here.last);
-        }
+    int died = 1;
+    for (unsigned count = 1; died && count < 16; count++) {
+        start_case();
+        hand_made made;
+        make_by_hand(&made);
+        died = init_dies(&made, variable, count);
+        kills += (unsigned)died;
+        expect_exit(died ? naula("sync", "--root", made.root, "--accept-org", "alpha", NULL) : 0, 0, "a sync after it");
+        expect_moved_with_its_worktrees(&made);
+        naula_run_result_release(&here.last);
     }
-    CHECK(kills > 6);
+    return kills;
+}
+
+/** Before either worktree is mended and between the two. */
+static void a_move_killed_before_its_worktrees_are_mended_is_finished_by_the_next_run(void) {
+    CHECK(kill_a_move("NAULA_TEST_DIE_AT_MENDING") > 2);
+}
+
+static void a_move_killed_after_any_change_is_finished_by_the_next_run(void) {
+    CHECK(kill_a_move("NAULA_TEST_DIE_AFTER_CHANGES") > 5);
 }
 
 /** naula mends no submodule inside a linked worktree, and without it not even a status works there. */
@@ -12285,33 +12325,35 @@ static void another_persons_org_keeps_no_link_of_his_own(void) {
     expect_absent(root, "tool", "so its link goes");
 }
 
-/**
- * alpha's file lists gamma no more while beta, where he is a member, may hide repos, and in the second case lists gamma
- * itself: gamma's repo is alpha's no longer.
- */
-static void an_account_its_org_no_longer_lists_is_let_go_beside_a_hiding_one(void) {
-    static const char *const things[] = {
-        "{\"format\":2,\"name\":\"thing\"}\n",
-        "{\"format\":2,\"name\":\"thing\",\"importName\":\"thing\",\"homes\":[{\"provider\":\"forge\",\"account\":"
-        "\"gamma\"}]}\n"};
-    for (size_t index = 0; index < 2; index++) {
-        start_case();
-        char root[1024];
-        init_root_owning_gamma(root);
-        commit_file("gamma-thing", "repo.json", things[index]);
-        naula("sync", "--root", root, NULL);
-        expect_path(root, "thing", 1, "thing is linked");
-        set_role("beta", "member");
-        set_role("gamma", "member");
-        if (index == 0) {
-            commit_file("beta-docs", "repo.json", PLACED_ORG("beta", "beta"));
-        }
-        commit_file("alpha-docs", "repo.json", PLACED_ORG("alpha", "alpha"));
-        naula("hold", "forge:201", "--root", root, NULL);
-        naula("sync", "--root", root, "--accept-org", "alpha", NULL);
-        expect_absent(root, "thing", "alpha lets go of gamma's repo");
-        expect_output("orphaned-checkout", 0, "which lives on and is not called deleted");
+/** alpha's file lists gamma no more while beta, where he is a member, may hide repos. */
+static void expect_gamma_let_go(const char *thing, const char *beta_docs) {
+    start_case();
+    char root[1024];
+    init_root_owning_gamma(root);
+    commit_file("gamma-thing", "repo.json", thing);
+    naula("sync", "--root", root, NULL);
+    expect_path(root, "thing", 1, "thing is linked");
+    set_role("beta", "member");
+    set_role("gamma", "member");
+    if (beta_docs != NULL) {
+        commit_file("beta-docs", "repo.json", beta_docs);
     }
+    commit_file("alpha-docs", "repo.json", PLACED_ORG("alpha", "alpha"));
+    naula("hold", "forge:201", "--root", root, NULL);
+    naula("sync", "--root", root, "--accept-org", "alpha", NULL);
+    expect_absent(root, "thing", "alpha lets go of gamma's repo");
+    expect_output("orphaned-checkout", 0, "which lives on and is not called deleted");
+}
+
+static void an_account_its_org_no_longer_lists_is_let_go_beside_a_hiding_one(void) {
+    expect_gamma_let_go("{\"format\":2,\"name\":\"thing\"}\n", PLACED_ORG("beta", "beta"));
+}
+
+/** Its repo states gamma itself, and is alpha's no longer all the same. */
+static void an_account_its_repo_states_is_let_go_beside_a_hiding_one(void) {
+    expect_gamma_let_go("{\"format\":2,\"name\":\"thing\",\"importName\":\"thing\",\"homes\":[{\"provider\":\"forge\","
+                        "\"account\":\"gamma\"}]}\n",
+                        NULL);
 }
 
 /** kit's project is named like the org released, and holds a link kept for a hidden repo. */
@@ -14191,6 +14233,8 @@ static const test_entry tests[] = {
     {"another_persons_org_keeps_no_link_of_his_own", another_persons_org_keeps_no_link_of_his_own},
     {"an_account_its_org_no_longer_lists_is_let_go_beside_a_hiding_one",
      an_account_its_org_no_longer_lists_is_let_go_beside_a_hiding_one},
+    {"an_account_its_repo_states_is_let_go_beside_a_hiding_one",
+     an_account_its_repo_states_is_let_go_beside_a_hiding_one},
     {"a_release_leaves_a_project_of_the_same_name_alone", a_release_leaves_a_project_of_the_same_name_alone},
     {"a_repo_naming_another_org_lets_go_of_its_account", a_repo_naming_another_org_lets_go_of_its_account},
     {"a_silence_about_the_credential_is_heard_once", a_silence_about_the_credential_is_heard_once},
@@ -14213,14 +14257,28 @@ static const test_entry tests[] = {
     {"hold_clears_the_link_naula_made_where_the_org_goes", hold_clears_the_link_naula_made_where_the_org_goes},
     {"hold_refuses_a_link_naula_did_not_make_where_the_org_goes",
      hold_refuses_a_link_naula_did_not_make_where_the_org_goes},
-    {"a_hold_killed_after_any_change_is_finished_by_the_next_run",
-     a_hold_killed_after_any_change_is_finished_by_the_next_run},
-    {"a_hold_killed_inside_the_links_removal_is_finished_by_the_next_run",
-     a_hold_killed_inside_the_links_removal_is_finished_by_the_next_run},
+    {"a_hold_killed_after_any_change_is_finished_by_the_next_run_1",
+     a_hold_killed_after_any_change_is_finished_by_the_next_run_1},
+    {"a_hold_killed_after_any_change_is_finished_by_the_next_run_2",
+     a_hold_killed_after_any_change_is_finished_by_the_next_run_2},
+    {"a_hold_killed_after_any_change_is_finished_by_the_next_run_3",
+     a_hold_killed_after_any_change_is_finished_by_the_next_run_3},
+    {"a_hold_killed_after_any_change_is_finished_by_the_next_run_4",
+     a_hold_killed_after_any_change_is_finished_by_the_next_run_4},
+    {"a_hold_killed_inside_the_links_removal_is_finished_by_the_next_run_1",
+     a_hold_killed_inside_the_links_removal_is_finished_by_the_next_run_1},
+    {"a_hold_killed_inside_the_links_removal_is_finished_by_the_next_run_2",
+     a_hold_killed_inside_the_links_removal_is_finished_by_the_next_run_2},
+    {"a_hold_killed_inside_the_links_removal_is_finished_by_the_next_run_3",
+     a_hold_killed_inside_the_links_removal_is_finished_by_the_next_run_3},
+    {"a_hold_killed_inside_the_links_removal_is_finished_by_the_next_run_4",
+     a_hold_killed_inside_the_links_removal_is_finished_by_the_next_run_4},
     {"a_dry_run_says_the_link_goes_before_the_org_is_cloned", a_dry_run_says_the_link_goes_before_the_org_is_cloned},
     {"a_settled_fork_never_takes_an_unsettled_repos_checkout", a_settled_fork_never_takes_an_unsettled_repos_checkout},
     {"an_archived_fork_never_takes_the_checkout_of_a_repo_that_left",
      an_archived_fork_never_takes_the_checkout_of_a_repo_that_left},
+    {"an_archived_fork_in_the_same_org_never_takes_the_checkout_of_a_repo_that_left",
+     an_archived_fork_in_the_same_org_never_takes_the_checkout_of_a_repo_that_left},
     {"an_adopted_fork_never_takes_the_checkout_of_a_repo_that_left",
      an_adopted_fork_never_takes_the_checkout_of_a_repo_that_left},
     {"an_unadopted_fork_never_takes_the_checkout_of_a_repo_that_left",
@@ -14245,6 +14303,8 @@ static const test_entry tests[] = {
      a_layout_run_prints_no_word_of_a_host_as_a_command_to_the_terminal},
     {"a_move_killed_before_its_worktrees_are_mended_is_finished_by_the_next_run",
      a_move_killed_before_its_worktrees_are_mended_is_finished_by_the_next_run},
+    {"a_move_killed_after_any_change_is_finished_by_the_next_run",
+     a_move_killed_after_any_change_is_finished_by_the_next_run},
     {"a_clone_whose_worktree_holds_a_submodule_is_not_moved", a_clone_whose_worktree_holds_a_submodule_is_not_moved},
     {"a_worktree_lying_in_another_clone_is_mended_with_both", a_worktree_lying_in_another_clone_is_mended_with_both},
     {"a_worktree_of_a_clone_nested_in_a_moved_one_is_mended", a_worktree_of_a_clone_nested_in_a_moved_one_is_mended},
