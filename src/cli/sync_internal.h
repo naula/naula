@@ -204,6 +204,12 @@ naula_status sync_place_checkouts(sync_model *model);
  */
 naula_status sync_leave_unmovable(sync_model *model, const naula_layout_plan *plan, size_t *left);
 
+/**
+ * Holds the plan against what stands on the disk before anything is written: a file where a folder goes refuses it, and a
+ * link whose place something naula did not make has becomes a report.
+ */
+naula_status sync_weigh_the_disk(naula_layout_plan *plan, naula_refusal *refusal);
+
 /** Whether the checkout keeps the repo's own number or url as its origin. */
 int sync_is_cloned_from(const sync_checkout *checkout, const sync_repo *repo);
 

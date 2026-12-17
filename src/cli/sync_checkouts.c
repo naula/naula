@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "disk.h"
 #include "layout_internal.h"
 #include "naula/memory.h"
 #include "resolve_internal.h"
@@ -417,4 +418,59 @@ naula_status sync_leave_unmovable(sync_model *model, const naula_layout_plan *pl
         naula_memory_release(why);
     }
     return status;
+}
+
+/** Whether a step of the plan takes away what stands at `path`. */
+static int is_vacated(const naula_layout_plan *plan, const char *path) {
+    for (size_t index = 0; index < plan->step_count; index++) {
+        const naula_layout_step *step = &plan->steps[index];
+        if ((step->kind == NAULA_MOVE_CHECKOUT || step->kind == NAULA_REMOVE_CLONE) &&
+            layout_path_equal(step->path, path)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static naula_status leave_out_link(naula_layout_step *step) {
+    char *content = cli_format("a file or folder naula did not make stands there, so no link to %s is made; move it "
+                               "away, then run again",
+                               step->target);
+    if (content == NULL) {
+        return NAULA_OUT_OF_MEMORY;
+    }
+    naula_memory_release(step->target);
+    naula_memory_release(step->content);
+    step->target = NULL;
+    step->content = content;
+    step->kind = NAULA_REPORT;
+    snprintf(step->code, sizeof step->code, "path-occupied");
+    return NAULA_OK;
+}
+
+naula_status sync_weigh_the_disk(naula_layout_plan *plan, naula_refusal *refusal) {
+    for (size_t index = 0; index < plan->step_count; index++) {
+        naula_layout_step *step = &plan->steps[index];
+        disk_kind kind = DISK_MISSING;
+        unsigned long error = 0;
+        if (step->kind != NAULA_MAKE_FOLDER && step->kind != NAULA_MAKE_LINK) {
+            continue;
+        }
+        naula_status status = disk_kind_of(step->path, &kind, &error);
+        if (status != NAULA_OK && status != NAULA_OUT_OF_MEMORY) {
+            continue;
+        }
+        if (status == NAULA_OK && step->kind == NAULA_MAKE_FOLDER && kind == DISK_FILE) {
+            naula_refuse(refusal, "path-occupied", "move that file away, then run again",
+                         "%s is a file, where a folder of the layout goes", step->path);
+            status = NAULA_REFUSED;
+        } else if (status == NAULA_OK && step->kind == NAULA_MAKE_LINK && (kind == DISK_FILE || kind == DISK_FOLDER) &&
+                   !is_vacated(plan, step->path)) {
+            status = leave_out_link(step);
+        }
+        if (status != NAULA_OK) {
+            return status;
+        }
+    }
+    return NAULA_OK;
 }

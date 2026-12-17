@@ -321,7 +321,10 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         a_fork_never_takes_the_checkout_of_a_repo_settled_elsewhere
         a_clone_made_by_hand_keeps_its_link_when_its_repo_is_moved
         a_kept_repo_moved_by_hand_stops_nothing_else
+        a_link_in_an_orgs_way_names_the_unsettled_repo_it_is_for
         an_unsettled_repo_keeps_its_link_while_its_org_is_renamed
+        a_file_where_an_orgs_folder_goes_is_refused_before_anything_is_written
+        a_folder_where_a_link_goes_stops_nothing_else
         a_linked_worktree_is_never_taken_for_the_checkout
         a_move_killed_before_its_worktrees_are_mended_is_finished_by_the_next_run
         a_clone_whose_worktrees_git_could_not_mend_is_not_moved

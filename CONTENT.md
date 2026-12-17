@@ -255,7 +255,9 @@ A C library and command line that lays out, identifies and renames git repos fro
   repair` in the same journalled step, and a run killed in between is finished by the next. Where git cannot mend them
   the clone is not moved and the worktree is named (`worktree-in-the-way`): below git 2.29, below 2.31 for a worktree
   inside the clone, for one holding submodules, one locked and away, one of a submodule's repo, one reached through a
-  link, and another clone's worktree lying inside. An archived clone is never removed while a linked worktree of it lives. An
+  link, and another clone's worktree lying inside. An archived clone is never removed while a linked worktree of it lives.
+  A folder or file where a link goes keeps its place and only that link is left out; a file where an org's folder goes
+  refuses the plan before the first write (both `path-occupied`). An
   empty repo with no branch is unadopted, a note, unless naula linked a repo of its name to a checkout no repo of the
   run holds: then it refuses (`empty-linked`) rather than remove that link. From the first write on, the run holds the
   root's lock: it writes

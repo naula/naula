@@ -743,6 +743,12 @@ static naula_status make_plan(cli_context *context, const sync_request *request,
             naula_layout_plan_release(plan);
         }
     }
+    if (status == NAULA_OK) {
+        status = sync_weigh_the_disk(plan, refusal);
+    }
+    if (status != NAULA_OK) {
+        naula_layout_plan_release(plan);
+    }
     return status;
 }
 

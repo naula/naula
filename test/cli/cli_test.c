@@ -11132,6 +11132,20 @@ static void the_way_back_follows_what_the_file_says_now(void) {
     expect_path(root, "beta/tool", 1, "with its link");
 }
 
+static void a_link_in_an_orgs_way_names_the_unsettled_repo_it_is_for(void) {
+    start_case();
+    char root[1024];
+    make_orgs_and_a_repo_named_beta();
+    path_in(root, "root");
+    link_a_repo_where_beta_goes(root);
+    move_by_hand(105, "beta");
+    expect_exit(hold_beta(root), 1, "hold beta");
+    expect_output("path-occupied", 1, "refuses");
+    expect_output("is beta's, which is left as it is", 1, "naming the repo");
+    expect_output("repository 105 answers account beta", 1, "and why");
+    expect_path(root, "beta", 1, "its link stays");
+}
+
 static void an_unsettled_repo_keeps_its_link_while_its_org_is_renamed(void) {
     start_case();
     char root[1024];
@@ -11157,6 +11171,51 @@ static void an_unsettled_repo_keeps_its_link_while_its_org_is_renamed(void) {
     naula("sync", "--root", root, NULL);
     expect_path(root, "beta/app", 1, "and the next sync leaves it");
     expect_path(root, app, 0, "with its checkout");
+}
+
+static void a_file_where_an_orgs_folder_goes_is_refused_before_anything_is_written(void) {
+    start_case();
+    char root[1024];
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    char path[1100];
+    char before[TEXT_SIZE];
+    char after[TEXT_SIZE];
+    make_orgs(alpha, beta_app, gamma);
+    init_root(root);
+    snprintf(path, sizeof path, "%s/beta", root);
+    write_text(path, "a file of mine");
+    snprintf(path, sizeof path, "%s/.naula.json", root);
+    read_text(path, before, sizeof before);
+    expect_exit(hold_beta(root), 1, "hold beta");
+    expect_output("path-occupied", 1, "refuses");
+    expect_output("folder-not-made", 0, "before it makes a folder");
+    read_text(path, after, sizeof after);
+    check_text(after, before, "the root file is as it was");
+    snprintf(path, sizeof path, "%s/beta", root);
+    read_text(path, after, sizeof after);
+    check_text(after, "a file of mine", "and so is his file");
+}
+
+/** A folder of his stands where a repo's link goes: it stays, and only that link is not made. */
+static void a_folder_where_a_link_goes_stops_nothing_else(void) {
+    start_case();
+    char root[1024];
+    char notes[1100];
+    char text[64];
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    make_orgs(alpha, beta_app, gamma);
+    path_in(root, "root");
+    snprintf(notes, sizeof notes, "%s/docs/notes.txt", root);
+    write_text(notes, "mine");
+    expect_exit(naula("init", root, "forge:101", NULL), 0, "init");
+    expect_output("left-alone path-occupied: ", 1, "names the folder");
+    read_text(notes, text, sizeof text);
+    check_text(text, "mine", "his file is untouched");
+    expect_path(root, "tools/tool", 1, "the tool is linked");
 }
 
 static void clone_by_hand(unsigned number, const char *root, const char *relative, char *path) {
@@ -13443,8 +13502,13 @@ static const test_entry tests[] = {
     {"a_clone_made_by_hand_keeps_its_link_when_its_repo_is_moved",
      a_clone_made_by_hand_keeps_its_link_when_its_repo_is_moved},
     {"a_kept_repo_moved_by_hand_stops_nothing_else", a_kept_repo_moved_by_hand_stops_nothing_else},
+    {"a_link_in_an_orgs_way_names_the_unsettled_repo_it_is_for",
+     a_link_in_an_orgs_way_names_the_unsettled_repo_it_is_for},
     {"an_unsettled_repo_keeps_its_link_while_its_org_is_renamed",
      an_unsettled_repo_keeps_its_link_while_its_org_is_renamed},
+    {"a_file_where_an_orgs_folder_goes_is_refused_before_anything_is_written",
+     a_file_where_an_orgs_folder_goes_is_refused_before_anything_is_written},
+    {"a_folder_where_a_link_goes_stops_nothing_else", a_folder_where_a_link_goes_stops_nothing_else},
     {"a_linked_worktree_is_never_taken_for_the_checkout", a_linked_worktree_is_never_taken_for_the_checkout},
     {"a_move_killed_before_its_worktrees_are_mended_is_finished_by_the_next_run",
      a_move_killed_before_its_worktrees_are_mended_is_finished_by_the_next_run},
