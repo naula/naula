@@ -717,7 +717,7 @@ int chain_is_silence(naula_status status, const naula_refusal *refusal) {
 static void refuse_update(const preparation *run, const char *code, const char *why, const char *fix,
                           naula_refusal *refusal) {
     char reason[700];
-    snprintf(reason, sizeof reason, "%s", why);
+    snprintf(reason, sizeof reason, "%.699s", why);
     naula_refuse(refusal, code, fix, "%s; a person can finish it on a branch %s that starts at %.12s", reason,
                  run->update->branch, run->update->start);
 }
