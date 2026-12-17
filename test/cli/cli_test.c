@@ -37,8 +37,8 @@
 #ifndef NAULA_CMAKE
 #error "NAULA_CMAKE names cmake, which removes a case's folder"
 #endif
-#ifndef NAULA_STOPPED_MOVE
-#error "NAULA_STOPPED_MOVE names the helper that leaves an unfinished move"
+#ifndef NAULA_STOPPED_STEP
+#error "NAULA_STOPPED_STEP names the helper that leaves an unfinished step"
 #endif
 
 #define SNAPSHOT_SIZE (64 * 1024)
@@ -2672,7 +2672,7 @@ static int stop_between_move_and_bank(const char *root, const char *from, const 
         naula_memory_bank_key(from, key, sizeof key);
         snprintf(bank, sizeof bank, "%s/%s", banks, key);
         make_folder(bank);
-        const char *arguments[] = {NAULA_STOPPED_MOVE, root, from, to, banks, text, NULL};
+        const char *arguments[] = {NAULA_STOPPED_STEP, "move", root, from, to, banks, text, NULL};
         naula_run_result result;
         if (!run_in(NULL, arguments, NULL, &result)) {
             return 0;
@@ -10765,6 +10765,190 @@ static void a_repo_moved_by_hand_beside_a_home_no_org_holds_stays_where_it_is(vo
     expect_the_tool_where_it_was(root, checkout);
 }
 
+/** alpha has a repo named beta, so naula linked it at the root, where beta's folder goes once beta is held. */
+static void link_a_repo_where_beta_goes(const char *root) {
+    expect_exit(naula("init", root, "forge:101", NULL), 0, "init");
+    expect_path(root, "beta", 1, "alpha's repo named beta is linked");
+}
+
+static void make_orgs_and_a_repo_named_beta(void) {
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    char file[TEXT_SIZE];
+    make_orgs(alpha, beta_app, gamma);
+    app_file(file, "beta", "alpha", NULL);
+    const char *files[] = {"repo.json", file, NULL};
+    make_repo("alpha-beta", files);
+    serve(105, "alpha", "beta", "alpha-beta", NULL);
+}
+
+static int hold_beta(const char *root) {
+    return naula("hold", "forge:201", "--root", root, NULL);
+}
+
+static void checkout_of_served(unsigned number, const char *org, char *relative) {
+    char hex[65];
+    root_commit(served(number)->path, hex);
+    checkout_of(hex, relative, org);
+}
+
+static void expect_beta_laid_out(const char *root) {
+    char checkout[128];
+    char path[1100];
+    snprintf(path, sizeof path, "%s/beta", root);
+    CHECK(exists(path) && !is_link(path));
+    expect_path(root, "beta/app", 1, "beta's app is linked");
+    expect_path(root, "beta/docs", 1, "and its docs");
+    checkout_of_served(105, NULL, checkout);
+    expect_path(root, checkout, 0, "the checkout the link led to stays");
+    expect_path(root, "tools/tool", 1, "and so does the tool");
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync after it");
+    expect_output("unlink ", 0, "has nothing left to clear");
+    expect_output("clone ", 0, "nor to clone");
+}
+
+static void hold_clears_the_link_naula_made_where_the_org_goes(void) {
+    start_case();
+    char root[1024];
+    make_orgs_and_a_repo_named_beta();
+    path_in(root, "root");
+    link_a_repo_where_beta_goes(root);
+    expect_exit(hold_beta(root), 0, "hold beta");
+    expect_output("folder-not-made", 0, "its folder is made");
+    const char *unlinked = strstr(here.last.output, "unlink ");
+    const char *cloned = strstr(here.last.output, "clone ");
+    CHECK(unlinked != NULL && cloned != NULL && unlinked < cloned);
+    CHECK(output_count("unlink ") == 1);
+    expect_beta_laid_out(root);
+}
+
+static void hold_refuses_a_link_naula_did_not_make_where_the_org_goes(void) {
+    start_case();
+    char root[1024];
+    char link[1100];
+    char elsewhere[1024];
+    char held[TEXT_SIZE];
+    char after[TEXT_SIZE];
+    char file[1100];
+    unsigned long error = 0;
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    make_orgs(alpha, beta_app, gamma);
+    init_root(root);
+    path_in(elsewhere, "elsewhere");
+    make_folder(elsewhere);
+    snprintf(link, sizeof link, "%s/beta", root);
+    CHECK(disk_link_make(root, "beta", elsewhere, DISK_FOR_PLAN_STEP, &error) == NAULA_OK);
+    snprintf(file, sizeof file, "%s/.naula.json", root);
+    read_text(file, held, sizeof held);
+    expect_exit(hold_beta(root), 1, "hold beta");
+    expect_output("path-occupied", 1, "refuses");
+    expect_output(link, 1, "naming the link");
+    expect_output("replace that link with a real folder", 1, "and the fix");
+    CHECK(is_link(link));
+    expect_output("clone ", 0, "nothing is cloned");
+    read_text(file, after, sizeof after);
+    check_text(after, held, "the root file is as it was");
+}
+
+static void remove_lock_of(const char *root) {
+    char lock[1100];
+    snprintf(lock, sizeof lock, "%s/.naula-journal/lock", root);
+    remove_file(lock);
+}
+
+/** Kills the hold after its `change`-th change; 0 once it ends before that. */
+static int hold_dies_after(const char *root, unsigned change) {
+    static char die[64];
+    snprintf(die, sizeof die, "NAULA_TEST_DIE_AFTER_CHANGES=%u", change);
+    here.environment[0] = die;
+    int code = hold_beta(root);
+    here.environment[0] = NULL;
+    remove_lock_of(root);
+    return code == 70;
+}
+
+static void a_hold_killed_after_any_change_is_finished_by_the_next_run(void) {
+    start_case();
+    unsigned change = 1;
+    make_orgs_and_a_repo_named_beta();
+    for (int died = 1; died && change < 32; change += (unsigned)died) {
+        char root[1024];
+        char name[32];
+        snprintf(name, sizeof name, "r%u", change);
+        path_in(root, name);
+        link_a_repo_where_beta_goes(root);
+        died = hold_dies_after(root, change);
+        if (died) {
+            expect_exit(naula("sync", "--root", root, "--accept-org", "beta", NULL), 0, "a sync after the kill");
+        }
+        expect_beta_laid_out(root);
+    }
+    CHECK(change > 5);
+}
+
+/** Leaves the journal of the link's removal as a process that died at boundary `stop` would; 0 once there is none. */
+static int unlink_dies_at(const char *root, const char *target, unsigned stop) {
+    char link[1100];
+    char banks[1024];
+    char text[16];
+    snprintf(link, sizeof link, "%s/beta", root);
+    path_in(banks, "banks");
+    snprintf(text, sizeof text, "%u", stop);
+    const char *arguments[] = {NAULA_STOPPED_STEP, "unlink", root, link, target, banks, text, NULL};
+    naula_run_result result;
+    if (!run_in(NULL, arguments, NULL, &result)) {
+        return 0;
+    }
+    int stopped = result.exit_code == 0;
+    naula_run_result_release(&result);
+    remove_lock_of(root);
+    return stopped;
+}
+
+/** The kills inside the removal itself: its journal is resumed, and the org laid out after it. */
+static void a_hold_killed_inside_the_links_removal_is_finished_by_the_next_run(void) {
+    start_case();
+    unsigned stop = 1;
+    unsigned resumed = 0;
+    make_orgs_and_a_repo_named_beta();
+    for (int died = 1; died && stop < 16; stop += (unsigned)died) {
+        char root[1024];
+        char name[32];
+        char checkout[128];
+        char target[1200];
+        snprintf(name, sizeof name, "r%u", stop);
+        path_in(root, name);
+        link_a_repo_where_beta_goes(root);
+        checkout_of_served(105, NULL, checkout);
+        snprintf(target, sizeof target, "%s/%s", root, checkout);
+        CHECK(hold_dies_after(root, 1));
+        expect_path(root, "beta", 1, "beta is held and its link still there");
+        died = unlink_dies_at(root, target, stop);
+        expect_exit(naula("sync", "--root", root, "--accept-org", "beta", NULL), 0, "a sync after the kill");
+        resumed += output_count("resume ") > 0;
+        expect_beta_laid_out(root);
+    }
+    CHECK(stop > 5 && resumed > 3);
+}
+
+static void a_dry_run_says_the_link_goes_before_the_org_is_cloned(void) {
+    start_case();
+    char root[1024];
+    make_orgs_and_a_repo_named_beta();
+    path_in(root, "root");
+    link_a_repo_where_beta_goes(root);
+    CHECK(hold_dies_after(root, 1));
+    expect_exit(naula("sync", "--root", root, "--accept-org", "beta", "--dry-run", NULL), 0, "a dry run");
+    const char *unlinked = strstr(here.last.output, "would unlink ");
+    const char *cloned = strstr(here.last.output, "would clone ");
+    CHECK(unlinked != NULL && cloned != NULL && unlinked < cloned);
+    CHECK(output_count("would unlink ") == 1);
+    expect_path(root, "beta", 1, "the link is still there");
+}
+
 /** The owner of another person's org moved it: its repos answer at the new account, which is all a member can know. */
 static void an_org_moved_by_its_owner_is_done_for_a_member(void) {
     expect_a_finished_move_believed("member", FIXTURE_CREDENTIAL);
@@ -12777,6 +12961,14 @@ static const test_entry tests[] = {
     {"a_declaring_repo_moved_by_hand_changes_nothing", a_declaring_repo_moved_by_hand_changes_nothing},
     {"a_repo_moved_by_hand_beside_a_home_no_org_holds_stays_where_it_is",
      a_repo_moved_by_hand_beside_a_home_no_org_holds_stays_where_it_is},
+    {"hold_clears_the_link_naula_made_where_the_org_goes", hold_clears_the_link_naula_made_where_the_org_goes},
+    {"hold_refuses_a_link_naula_did_not_make_where_the_org_goes",
+     hold_refuses_a_link_naula_did_not_make_where_the_org_goes},
+    {"a_hold_killed_after_any_change_is_finished_by_the_next_run",
+     a_hold_killed_after_any_change_is_finished_by_the_next_run},
+    {"a_hold_killed_inside_the_links_removal_is_finished_by_the_next_run",
+     a_hold_killed_inside_the_links_removal_is_finished_by_the_next_run},
+    {"a_dry_run_says_the_link_goes_before_the_org_is_cloned", a_dry_run_says_the_link_goes_before_the_org_is_cloned},
     {"a_toggle_made_by_its_owner_is_done_for_a_member", a_toggle_made_by_its_owner_is_done_for_a_member},
     {"a_toggle_that_left_its_member_behind_is_not_done", a_toggle_that_left_its_member_behind_is_not_done},
     {"a_known_number_the_host_refuses_proves_no_move", a_known_number_the_host_refuses_proves_no_move},

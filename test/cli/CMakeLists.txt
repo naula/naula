@@ -9,19 +9,19 @@ set_target_properties(naula_cli_test PROPERTIES OUTPUT_NAME naula RUNTIME_OUTPUT
 naula_strict_warnings(naula_cli_test)
 
 # Leaves an unfinished journal the way a process that died would, through the applier's test hooks.
-add_executable(stopped_move EXCLUDE_FROM_ALL stopped_move.c)
-target_include_directories(stopped_move PRIVATE ${PROJECT_SOURCE_DIR}/src)
-target_compile_definitions(stopped_move PRIVATE NAULA_TEST_HOOKS)
-target_link_libraries(stopped_move PRIVATE naula_test_hooks naula_allocator)
-naula_strict_warnings(stopped_move)
+add_executable(stopped_step EXCLUDE_FROM_ALL stopped_step.c)
+target_include_directories(stopped_step PRIVATE ${PROJECT_SOURCE_DIR}/src)
+target_compile_definitions(stopped_step PRIVATE NAULA_TEST_HOOKS)
+target_link_libraries(stopped_step PRIVATE naula_test_hooks naula_allocator)
+naula_strict_warnings(stopped_step)
 
 add_executable(cli_test cli_test.c cli_fixture.c)
-add_dependencies(cli_test naula_cli_test stopped_move)
+add_dependencies(cli_test naula_cli_test stopped_step)
 target_include_directories(cli_test PRIVATE ${PROJECT_SOURCE_DIR}/src ${PROJECT_SOURCE_DIR}/test)
 target_link_libraries(cli_test PRIVATE naula_git naula naula_allocator)
 target_compile_definitions(cli_test PRIVATE NAULA_PROGRAM="$<TARGET_FILE:naula_cli_test>"
     NAULA_TEST_SCRATCH="${CMAKE_CURRENT_BINARY_DIR}" NAULA_CMAKE="${CMAKE_COMMAND}"
-    NAULA_STOPPED_MOVE="$<TARGET_FILE:stopped_move>")
+    NAULA_STOPPED_STEP="$<TARGET_FILE:stopped_step>")
 naula_strict_warnings(cli_test)
 # The driver builds paths and JSON in fixed buffers sized for its own fixtures; GCC cannot see those bounds.
 if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
@@ -310,6 +310,11 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         an_unheard_repo_that_confirms_an_account_lets_go_of_nothing
         a_declaring_repo_moved_by_hand_changes_nothing
         a_repo_moved_by_hand_beside_a_home_no_org_holds_stays_where_it_is
+        hold_clears_the_link_naula_made_where_the_org_goes
+        hold_refuses_a_link_naula_did_not_make_where_the_org_goes
+        a_hold_killed_after_any_change_is_finished_by_the_next_run
+        a_hold_killed_inside_the_links_removal_is_finished_by_the_next_run
+        a_dry_run_says_the_link_goes_before_the_org_is_cloned
         a_toggle_made_by_its_owner_is_done_for_a_member
         a_toggle_that_left_its_member_behind_is_not_done
         a_known_number_the_host_refuses_proves_no_move
@@ -425,6 +430,9 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
     add_test(NAME cli/${name} COMMAND cli_test ${name})
     set_tests_properties(cli/${name} PROPERTIES TIMEOUT 300 ENVIRONMENT "${NAULA_CLI_ENVIRONMENT}")
 endforeach()
+# Each lays a root out once for every place a run can be killed at.
+set_tests_properties(cli/a_hold_killed_after_any_change_is_finished_by_the_next_run
+    cli/a_hold_killed_inside_the_links_removal_is_finished_by_the_next_run PROPERTIES TIMEOUT 900)
 
 # naula status, by its functions and as the program, in case folders of its own.
 set(NAULA_STATUS_SCRATCH "${CMAKE_CURRENT_BINARY_DIR}/status")

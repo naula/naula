@@ -245,6 +245,8 @@ A C library and command line that lays out, identifies and renames git repos fro
   run holds: then it refuses (`empty-linked`) rather than remove that link. From the first write on, the run holds the
   root's lock: it writes
   `.naula.json`, clones what is missing straight into its `repos/<12 hex>` folder, then applies the plan journalled. A
+  link naula recorded making where a clone goes, or above it, as at the folder of an org just held, is removed right
+  before that clone, in a journal of its own; any other link there refuses the plan (`path-occupied`), naming it. A
   refusal after that point can leave `.naula.json` written and clones already in `repos/`, which the next run finds and
   keeps, and a journal the next run resumes; it never leaves a half-made link or move. `release` holds the lock for the
   whole command, and also removes the released org's `CLAUDE.md` while its bytes are exactly what naula's plan writes

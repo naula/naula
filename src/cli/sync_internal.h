@@ -272,7 +272,8 @@ void sync_model_release(sync_model *model);
 
 /**
  * Plans, clones what is missing, and applies, writing nothing when the plan is refused, all under the root's lock,
- * taken before the first write unless `root_held` says the command holds it already. `rules_files` ends holding every
+ * taken before the first write unless `root_held` says the command holds it already. A link naula made where a clone goes,
+ * or above it, is removed right before that clone, in a journal of its own. `rules_files` ends holding every
  * org `CLAUDE.md` the final plan writes and `rules_contents` what it writes there; with `plan_only` the run stops
  * there, having applied and cloned nothing. With `reconcile` the push half runs first, under the same lock, and a
  * checkout whose hosts it left unmatched refuses the run as `reconcile-incomplete` once the root is laid out.

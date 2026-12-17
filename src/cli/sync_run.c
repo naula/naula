@@ -1,7 +1,9 @@
 #include <ctype.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
+#include "layout_internal.h"
 #include "naula/git.h"
 #include "naula/memory.h"
 #include "repo_file_internal.h"
@@ -468,40 +470,24 @@ static naula_status clone_one(const char *root, sync_repo *repo, const char *che
     return status;
 }
 
+#if defined(NAULA_TEST_HOOKS)
 /**
- * Clones every placed repo that has no checkout yet straight into the checkout the plan gives it, so the plan made
- * afterwards moves nothing. The plan already refused every link at or above those folders.
+ * NAULA_TEST_DIE_AFTER_CHANGES ends the process after that many changes of the root, as a kill would: the root file, a
+ * clone and each applied step count one each. The root's lock and an unfinished journal are left behind.
  */
-static naula_status clone_missing(const sync_request *request, sync_model *model, const naula_layout_plan *plan,
-                                  int *cloned, naula_refusal *refusal) {
-    for (size_t index = 0; index < model->repo_count; index++) {
-        sync_repo *repo = &model->repos[index];
-        if (repo->layout.current_path != NULL || repo->layout.archived || repo->layout.id.kind != NAULA_ID_GIT) {
-            continue;
-        }
-        char *checkout = planned_checkout(plan, &repo->layout.id);
-        naula_status status = NAULA_OK;
-        if (checkout != NULL && may_clone_at(request, model->orgs[0].declaration, checkout)) {
-            int naula_remote = 0;
-            status = request->dry_run ? check_clone(request->root, repo, checkout, &naula_remote, refusal)
-                                      : clone_one(request->root, repo, checkout, refusal);
-            if (status == NAULA_OK && request->dry_run) {
-                printf("would clone %s %s\n", repo->layout.name, checkout);
-            }
-            if (status == NAULA_OK) {
-                repo->layout.current_path = checkout;
-                repo->layout.clean_and_pushed = 1;
-                checkout = NULL;
-                *cloned = 1;
-            }
-        }
-        naula_memory_release(checkout);
-        if (status != NAULA_OK) {
-            return status;
-        }
+static void count_change_for_test(naula_status status) {
+    static unsigned long changes;
+    char *last = cli_environment("NAULA_TEST_DIE_AFTER_CHANGES");
+    if (status == NAULA_OK && last != NULL && ++changes == strtoul(last, NULL, 10)) {
+        _Exit(70);
     }
-    return NAULA_OK;
+    naula_memory_release(last);
 }
+#else
+static void count_change_for_test(naula_status status) {
+    (void)status;
+}
+#endif
 
 /**
  * One line for each step that changes the disk, said once it is applied, or with `would ` before it by a dry run,
@@ -523,6 +509,9 @@ static void report_applied(void *context, const naula_layout_step *step, naula_s
         printf("%sunlink %s\n", prefix, step->path);
     } else if (step->kind == NAULA_REMOVE_CLONE) {
         printf("%sremove %s\n", prefix, step->path);
+    }
+    if (!*(const int *)context) {
+        count_change_for_test(status);
     }
 }
 
@@ -605,6 +594,83 @@ static void drop_step(naula_layout_plan *plan, size_t index) {
     naula_memory_release(step->content);
     memmove(step, step + 1, (plan->step_count - index - 1) * sizeof *step);
     plan->step_count--;
+}
+
+static void forget_link(sync_model *model, const char *path) {
+    for (size_t index = 0; index < model->links.count; index++) {
+        naula_layout_link *link = &model->links.links[index];
+        if (layout_path_equal(link->path, path)) {
+            naula_memory_release(link->path);
+            naula_memory_release(link->target);
+            memmove(link, link + 1, (model->links.count - index - 1) * sizeof *link);
+            model->links.count--;
+            return;
+        }
+    }
+}
+
+/**
+ * Removes the link naula made at `checkout` or above it before the clone needs the folder there, as the plan would once
+ * every repo is cloned. It is a plan of its own with its own journal, so a run killed here resumes as any other; only a
+ * step the plan holds is taken, so a link naula has no record of is never one.
+ */
+static naula_status clear_the_way(const sync_request *request, sync_model *model, naula_layout_plan *plan,
+                                  const char *checkout, naula_refusal *refusal) {
+    for (size_t index = 0; index < plan->step_count; index++) {
+        naula_layout_step *step = &plan->steps[index];
+        if (step->kind != NAULA_REMOVE_LINK || !layout_path_encloses(step->path, checkout)) {
+            continue;
+        }
+        naula_layout_plan removal = {sizeof removal, step, 1};
+        naula_status status = apply(request, &removal, refusal);
+        if (status == NAULA_OK) {
+            forget_link(model, step->path);
+            drop_step(plan, index);
+        }
+        return status;
+    }
+    return NAULA_OK;
+}
+
+/**
+ * Clones every placed repo that has no checkout yet straight into the checkout the plan gives it, so the plan made
+ * afterwards moves nothing. The plan already refused every link at or above those folders but one it removes itself.
+ */
+static naula_status clone_missing(const sync_request *request, sync_model *model, naula_layout_plan *plan,
+                                  int *cloned, naula_refusal *refusal) {
+    for (size_t index = 0; index < model->repo_count; index++) {
+        sync_repo *repo = &model->repos[index];
+        if (repo->layout.current_path != NULL || repo->layout.archived || repo->layout.id.kind != NAULA_ID_GIT) {
+            continue;
+        }
+        char *checkout = planned_checkout(plan, &repo->layout.id);
+        naula_status status = NAULA_OK;
+        if (checkout != NULL && may_clone_at(request, model->orgs[0].declaration, checkout)) {
+            int naula_remote = 0;
+            status = check_clone(request->root, repo, checkout, &naula_remote, refusal);
+            if (status == NAULA_OK) {
+                status = clear_the_way(request, model, plan, checkout, refusal);
+            }
+            if (status == NAULA_OK && !request->dry_run) {
+                status = clone_one(request->root, repo, checkout, refusal);
+                count_change_for_test(status);
+            }
+            if (status == NAULA_OK && request->dry_run) {
+                printf("would clone %s %s\n", repo->layout.name, checkout);
+            }
+            if (status == NAULA_OK) {
+                repo->layout.current_path = checkout;
+                repo->layout.clean_and_pushed = 1;
+                checkout = NULL;
+                *cloned = 1;
+            }
+        }
+        naula_memory_release(checkout);
+        if (status != NAULA_OK) {
+            return status;
+        }
+    }
+    return NAULA_OK;
 }
 
 /**
@@ -729,6 +795,7 @@ static naula_status lay_out(cli_context *context, sync_request *request, sync_mo
     }
     if (status == NAULA_OK && request->write_root_file && !request->dry_run) {
         status = naula_root_file_write(request->root, &request->root_file, refusal);
+        count_change_for_test(status);
     }
     int cloned = 0;
     if (status == NAULA_OK) {
