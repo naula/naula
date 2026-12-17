@@ -301,6 +301,12 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         a_run_asks_each_accounts_role_once
         a_listing_by_another_person_removes_nothing
         a_listing_by_a_member_removes_nothing
+        a_toggle_made_by_its_owner_is_done_for_a_member
+        a_toggle_that_left_its_member_behind_is_not_done
+        a_known_number_the_host_refuses_proves_no_move
+        another_orgs_refused_repo_holds_back_no_move
+        a_number_hidden_from_a_members_limited_token_only_warns
+        a_number_hidden_from_its_owners_limited_token_proves_no_move
         an_org_moved_by_its_owner_is_done_for_a_member
         an_org_moved_by_its_owner_is_done_for_who_holds_no_credential
         a_renamed_org_whose_old_name_is_taken_is_done

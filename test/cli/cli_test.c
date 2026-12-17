@@ -10670,6 +10670,123 @@ static void a_silence_about_the_credential_is_heard_once(void) {
     CHECK(first != NULL && strstr(first + 1, "listing_may_hide") == NULL);
 }
 
+/** alpha's docs, with its sub-org kit placed inside alpha or, taken out of it, in an account of kit's own. */
+static void toggle_file(char *out, const char *gear, int in_parent) {
+    snprintf(out, TEXT_SIZE,
+             "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\"}],"
+             "\"suborgs\":{\"kit\":{\"accounts\":[{\"provider\":\"forge\"%s}],\"members\":[\"git:%s\"]}}}}\n",
+             in_parent ? ",\"in\":\"parent\"" : "", gear);
+}
+
+/** A root holding alpha, somebody else's, with kit's gear at alpha; then alpha's file asks for kit's own account. */
+static void init_before_a_toggle(char *root) {
+    char gear_path[1024];
+    char gear[65];
+    char docs[TEXT_SIZE];
+    const char *gear_files[] = {"repo.json", "{\"format\":2,\"name\":\"gear\"}\n", NULL};
+    make_repo("alpha-gear", gear_files);
+    serve(103, "alpha", "gear", "alpha-gear", NULL);
+    path_in(gear_path, "alpha-gear");
+    root_commit(gear_path, gear);
+    toggle_file(docs, gear, 1);
+    const char *docs_files[] = {"repo.json", docs, NULL};
+    make_repo("alpha-docs", docs_files);
+    serve(101, "alpha", "docs", "alpha-docs", NULL);
+    const char *tool_files[] = {"repo.json", "{\"format\":2,\"name\":\"tool\"}\n", NULL};
+    make_repo("alpha-tool", tool_files);
+    serve(102, "alpha", "tool", "alpha-tool", NULL);
+    init_root(root);
+    expect_path(root, "kit/gear", 1, "gear is kit's");
+    toggle_file(docs, gear, 0);
+    commit_file("alpha-docs", "repo.json", docs);
+}
+
+/** alpha's owner took kit's gear out of alpha: the repos alpha keeps, its docs among them, are no part of that move. */
+static void a_toggle_made_by_its_owner_is_done_for_a_member(void) {
+    start_case();
+    char root[1024];
+    set_role("alpha", "member");
+    set_role("kit", "member");
+    init_before_a_toggle(root);
+    snprintf(served(103)->account, sizeof served(103)->account, "kit");
+    expect_exit(naula("sync", "--root", root, "--accept-account", "forge:kit", NULL), 0, "a member's accepted sync");
+    expect_output("warning org-move-unproven: ", 1, "the move counts as made");
+    expect_output("still answers there", 0, "alpha's own repos are not asked about");
+    expect_path(root, "kit/gear", 1, "gear stays laid out");
+    expect_exit(naula("sync", "--root", root, NULL), 0, "the next sync");
+    expect_output("org-change-pending", 0, "has the change behind it");
+}
+
+/** gear is private and still at alpha: a member of kit that stayed behind is asked about, whatever alpha keeps. */
+static void a_toggle_that_left_its_member_behind_is_not_done(void) {
+    start_case();
+    char root[1024];
+    init_before_a_toggle(root);
+    served(103)->is_private = 1;
+    here.environment[0] = NO_CREDENTIAL;
+    expect_exit(naula("sync", "--root", root, "--accept-account", "forge:kit", NULL), 1, "a toggle not made");
+    expect_output("forge:103 still answers there", 1, "gear is named");
+    expect_path(root, "kit/gear", 1, "its link stays");
+}
+
+/** A host that refuses a known number says nothing of where the repo is. */
+static void a_known_number_the_host_refuses_proves_no_move(void) {
+    start_case();
+    char root[1024];
+    hold_kit(root, "owner");
+    move_kit_by_hand();
+    snprintf(served(502)->account, sizeof served(502)->account, "kit");
+    served(502)->is_private = 1;
+    served(502)->forbidden = 1;
+    here.environment[0] = NO_CREDENTIAL;
+    expect_exit(sync_moved_kit(root), 1, "a move whose gear answers 403");
+    expect_output("naula: org kit: home-unheard", 1, "is not found done");
+    expect_output("org-move-unproven", 0, "nor believed");
+}
+
+/** beta's app answers 403, and beta names neither of kit's accounts. */
+static void another_orgs_refused_repo_holds_back_no_move(void) {
+    start_case();
+    char root[1024];
+    hold_kit(root, "owner");
+    expect_exit(naula("hold", "forge:201", "--root", root, NULL), 0, "hold beta");
+    move_kit_by_hand();
+    served(202)->is_private = 1;
+    served(202)->forbidden = 1;
+    here.environment[0] = NO_CREDENTIAL;
+    sync_moved_kit(root);
+    expect_output("warning org-move-unproven: kit ", 1, "kit's move counts as made");
+    expect_output("naula: org kit:", 0, "and is not refused");
+}
+
+/** kit moved, and gear is a 404 to a token that may not see every repo. */
+static void sync_moved_kit_with_a_limited_token(const char *role, int expected) {
+    start_case();
+    char root[1024];
+    hold_kit(root, role);
+    move_kit_by_hand();
+    served(502)->gone = 1;
+    here.environment[0] = FIXTURE_CREDENTIAL;
+    here.environment[1] = "NAULA_TEST_FORGE_TOKEN_HIDES=1";
+    expect_exit(sync_moved_kit(root), expected, "a move whose gear answers 404");
+}
+
+static void a_number_hidden_from_its_owners_limited_token_proves_no_move(void) {
+    sync_moved_kit_with_a_limited_token("owner", 1);
+    expect_output("naula: org kit: listing-may-hide", 1, "the move is refused");
+    expect_output("forge:502", 1, "with the repo named");
+    const char *fix = here.last.error == NULL ? NULL : strstr(here.last.error, "listing-may-hide");
+    CHECK(fix != NULL && strstr(fix, "fix: use a credential that sees every repo of the account, on GitHub a classic "
+                                     "token with the repo scope") != NULL);
+    expect_output("org-move-unproven", 0, "and not believed");
+}
+
+/** Nobody but the account's owner has a better credential to give. */
+static void a_number_hidden_from_a_members_limited_token_only_warns(void) {
+    sync_moved_kit_with_a_limited_token("member", 0);
+    expect_output("warning org-move-unproven: ", 1, "the move counts as made");
+}
+
 /** Naming a move may lack repos, carrying one may not: what the listing hides would stay behind. */
 static void an_org_move_is_never_carried_from_a_listing_that_may_hide_repos(void) {
     start_case();
@@ -12353,6 +12470,13 @@ static const test_entry tests[] = {
     {"a_release_leaves_a_project_of_the_same_name_alone", a_release_leaves_a_project_of_the_same_name_alone},
     {"a_repo_naming_another_org_lets_go_of_its_account", a_repo_naming_another_org_lets_go_of_its_account},
     {"a_silence_about_the_credential_is_heard_once", a_silence_about_the_credential_is_heard_once},
+    {"a_toggle_made_by_its_owner_is_done_for_a_member", a_toggle_made_by_its_owner_is_done_for_a_member},
+    {"a_toggle_that_left_its_member_behind_is_not_done", a_toggle_that_left_its_member_behind_is_not_done},
+    {"a_known_number_the_host_refuses_proves_no_move", a_known_number_the_host_refuses_proves_no_move},
+    {"another_orgs_refused_repo_holds_back_no_move", another_orgs_refused_repo_holds_back_no_move},
+    {"a_number_hidden_from_a_members_limited_token_only_warns", a_number_hidden_from_a_members_limited_token_only_warns},
+    {"a_number_hidden_from_its_owners_limited_token_proves_no_move",
+     a_number_hidden_from_its_owners_limited_token_proves_no_move},
     {"a_listing_by_a_member_removes_nothing", a_listing_by_a_member_removes_nothing},
     {"a_listing_whose_owner_is_refused_removes_nothing", a_listing_whose_owner_is_refused_removes_nothing},
     {"a_listing_whose_owner_is_silent_removes_nothing", a_listing_whose_owner_is_silent_removes_nothing},
