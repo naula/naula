@@ -100,7 +100,9 @@ naula_status sync_judge_unsettled(sync_model *model) {
         if (repo->unsettled == NULL) {
             return NAULA_OUT_OF_MEMORY;
         }
-        repo->layout.unsettled = repo->unsettled;
+        if (sync_leave_unsettled(repo) != NAULA_OK) {
+            return NAULA_OUT_OF_MEMORY;
+        }
         if (others_rest_on(repo, verdict)) {
             record_unread(model, repo, verdict);
         }

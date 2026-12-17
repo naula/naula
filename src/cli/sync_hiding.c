@@ -171,7 +171,7 @@ static int may_belong(const sync_model *model, const char *checkout, const naula
 static naula_status is_unsettled(cli_context *context, const sync_model *model, const char *checkout, int *unsettled) {
     const sync_repo *repo = repo_of(model, checkout);
     if (repo != NULL) {
-        *unsettled = repo->unsettled != NULL;
+        *unsettled = repo->layout.left_code != NULL;
         return NAULA_OK;
     }
     char *reason = NULL;

@@ -9,6 +9,7 @@
 #include "repo_file_internal.h"
 #include "naula/org.h"
 #include "sync_internal.h"
+#include "worktrees.h"
 
 static const char *const note_codes[] = {"unadopted", "not-held", "path-outside-root", "suborg-declares-itself"};
 
@@ -274,7 +275,8 @@ static naula_status propose_members(const sync_model *model) {
         naula_org_chain chain = {sizeof chain, levels, 1};
         for (size_t index = 0; index < model->repo_count; index++) {
             const naula_layout_repo *repo = &model->repos[index].layout;
-            if (repo->id.kind != NAULA_ID_GIT || repo->home_count == 0 || declares_an_org(model, &repo->id)) {
+            if (repo->id.kind != NAULA_ID_GIT || repo->home_count == 0 || repo->left_code != NULL ||
+                declares_an_org(model, &repo->id)) {
                 continue;
             }
             char id[80];
@@ -540,6 +542,11 @@ static char *memory_banks(void) {
     return banks;
 }
 
+static naula_status mend_worktrees(void *context, const char *from, const char *to, naula_refusal *refusal) {
+    (void)context;
+    return cli_worktrees_settle(from, to, refusal);
+}
+
 static naula_status apply(const sync_request *request, const naula_layout_plan *plan, naula_refusal *refusal) {
     char *banks = memory_banks();
     naula_apply_options options;
@@ -549,6 +556,7 @@ static naula_status apply(const sync_request *request, const naula_layout_plan *
     options.memory_banks = banks;
     options.dry_run = request->dry_run;
     options.report = report_applied;
+    options.moved = mend_worktrees;
     options.context = (void *)(request->dry_run ? &applying_dry : &applying_for_real);
     naula_status status = naula_layout_apply(plan, &options, refusal);
     naula_memory_release(banks);
@@ -579,6 +587,7 @@ static naula_status resume_unfinished(const sync_request *request, naula_refusal
         options.root = request->root;
         options.memory_banks = banks;
         options.report = report_applied;
+        options.moved = mend_worktrees;
         options.context = (void *)&applying_for_real;
         status = naula_journal_resume(journal, &options, refusal);
         naula_memory_release(banks);
@@ -640,7 +649,8 @@ static naula_status clone_missing(const sync_request *request, sync_model *model
                                   int *cloned, naula_refusal *refusal) {
     for (size_t index = 0; index < model->repo_count; index++) {
         sync_repo *repo = &model->repos[index];
-        if (repo->layout.current_path != NULL || repo->layout.archived || repo->layout.id.kind != NAULA_ID_GIT) {
+        if (repo->layout.current_path != NULL || repo->layout.archived || repo->layout.id.kind != NAULA_ID_GIT ||
+            repo->layout.left_code != NULL) {
             continue;
         }
         char *checkout = planned_checkout(plan, &repo->layout.id);
@@ -697,7 +707,8 @@ static naula_status keep_to_relinking(const sync_request *request, const naula_o
     return NAULA_OK;
 }
 
-static naula_status make_plan(cli_context *context, const sync_request *request, sync_model *model,
+/** One plan over the model as it stands, every link that has to stay kept. */
+static naula_status plan_once(cli_context *context, const sync_request *request, sync_model *model,
                               naula_layout_plan *plan, naula_refusal *refusal) {
     naula_layout_input input;
     memset(plan, 0, sizeof *plan);
@@ -714,6 +725,22 @@ static naula_status make_plan(cli_context *context, const sync_request *request,
         }
         if (status == NAULA_OK && kept > 0) {
             status = naula_layout_plan_make(&input, plan, refusal);
+        }
+    }
+    return status;
+}
+
+static naula_status make_plan(cli_context *context, const sync_request *request, sync_model *model,
+                              naula_layout_plan *plan, naula_refusal *refusal) {
+    size_t left = 1;
+    naula_status status = NAULA_OK;
+    while (status == NAULA_OK && left > 0) {
+        status = plan_once(context, request, model, plan, refusal);
+        if (status == NAULA_OK) {
+            status = sync_leave_unmovable(model, plan, &left);
+        }
+        if (status != NAULA_OK || left > 0) {
+            naula_layout_plan_release(plan);
         }
     }
     return status;
@@ -780,6 +807,9 @@ static naula_status lay_out(cli_context *context, sync_request *request, sync_mo
     }
     if (status != NAULA_OK) {
         return status;
+    }
+    if (!request->plan_only && !request->relink_only) {
+        sync_say_passed_over(model);
     }
     if (request->plan_only) {
         status = collect_rules_files(request, &plan);

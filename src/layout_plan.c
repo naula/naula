@@ -12,7 +12,7 @@ static const char PATH_FIX[] = "pass every path absolute and resolved, as the fo
 static const char OCCUPIED_FIX[] = "move that checkout out of the org folder's path, then lay the root out again";
 static const char LINKED_FIX[] = "replace that link with a real folder, then lay the root out again";
 static const char HIDDEN_FIX[] = "run naula sync with a credential of the account's owner, or remove the link by hand if "
-                                 "the repo it is for is gone, then run again; a repo named unsettled is settled first";
+                                 "the repo it is for is gone, then run again";
 
 static char *copy_or_null(const char *text, int *failed) {
     if (text == NULL) {
@@ -516,12 +516,11 @@ static naula_status report_notes(const layout_placement *placement, layout_build
                              "is left alone until a version drops one",
                              name);
     }
-    if (placement->notes & LAYOUT_NOTE_UNSETTLED) {
-        return layout_report(builder, "repo-unsettled", layout_placement_reported_at(placement), NULL,
-                             "custody settles no home for %s, so %s: %s", name,
-                             repo->current_path == NULL ? "it is not cloned"
-                                                        : "its checkout and its link stay where they are",
-                             layout_repo_unsettled(repo));
+    if (placement->notes & LAYOUT_NOTE_LEFT) {
+        const char *why = repo->left_why == NULL ? "it is left as it is" : repo->left_why;
+        return repo->current_path == NULL
+                   ? layout_report(builder, repo->left_code, layout_placement_reported_at(placement), NULL, "%s", why)
+                   : layout_report(builder, repo->left_code, repo->current_path, NULL, "%s: %s", name, why);
     }
     if (placement->org == LAYOUT_NONE) {
         return repo->current_path == NULL
@@ -546,7 +545,8 @@ static naula_status report_notes(const layout_placement *placement, layout_build
     }
     if (status == NAULA_OK && repo->archived && !repo->clean_and_pushed && repo->current_path != NULL) {
         status = layout_report(builder, "archived-kept-dirty", at, NULL,
-                               "%s is archived but holds changes or commits no home has, so it is kept", name);
+                               "%s is archived but holds changes, a linked worktree or commits no home has, so it is kept",
+                               name);
     }
     if (status == NAULA_OK && !layout_repo_is_adopted(repo)) {
         status = layout_report(builder, "unadopted", at, NULL,
@@ -753,7 +753,7 @@ static naula_status mark_removable_links(const naula_layout_input *input, layout
 static naula_status report_confirmation(const layout_tree *tree, const layout_placement *placement,
                                         layout_builder *builder) {
     const char *problem = layout_tree_confirmation_problem(tree, placement->repo);
-    if (problem == NULL || (placement->notes & LAYOUT_NOTE_UNSETTLED) != 0) {
+    if (problem == NULL || (placement->notes & LAYOUT_NOTE_LEFT) != 0) {
         return NAULA_OK;
     }
     const char *why = strcmp(problem, "member-of-unknown") == 0 ? "names no repo declaring an org this root holds"

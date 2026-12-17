@@ -55,7 +55,7 @@ typedef struct sync_request {
  * it was resolved with, in its normal text form, which a checkout naula clones keeps as its remote's `naula-at`.
  * `declares_an_org` and `names_an_org` (its `memberOf`) are what the file of its listed home says, which outlives an
  * answer from the cache alone. `unsettled` is what custody left open about a repo it admits no home of in an account of
- * the root's orgs, else NULL.
+ * the root's orgs, else NULL; `left_why` is the text the layout leaves the repo as it is for.
  */
 typedef struct sync_repo {
     naula_layout_repo layout;
@@ -70,6 +70,7 @@ typedef struct sync_repo {
     int declares_an_org;
     int names_an_org;
     char *unsettled;
+    char *left_why;
 } sync_repo;
 
 /** A checkout found under the root, by the id its history gives. */
@@ -113,6 +114,12 @@ typedef struct sync_empty {
     char detail[1024];
 } sync_empty;
 
+/** A folder the scan passed over, since its `.git` leads to another git folder, and what it is. */
+typedef struct sync_passed {
+    char *path;
+    char *why;
+} sync_passed;
+
 typedef struct sync_model {
     sync_org *orgs;
     size_t org_count;
@@ -144,7 +151,30 @@ typedef struct sync_model {
     size_t denied_count;
     const naula_home **hiding;
     size_t hiding_count;
+    sync_passed *passed;
+    size_t passed_count;
 } sync_model;
+
+/** Leaves the repo as it is under `code`, for `why`, which the repo takes over; a NULL `why` is memory that ran out. */
+naula_status sync_leave(sync_repo *repo, const char *code, char *why);
+
+/** sync_leave for what `repo->unsettled` says. */
+naula_status sync_leave_unsettled(sync_repo *repo);
+
+/** Keeps `path`, whose `.git` leads elsewhere, among the folders passed over, which sync_say_passed_over names. */
+naula_status sync_pass_over(sync_model *model, const char *path);
+
+/** Names every folder passed over, and every clone beside the one that is a repo's checkout. */
+void sync_say_passed_over(const sync_model *model);
+
+/** Gives each repo its checkout: the one where naula keeps it, else the only one; several elsewhere are all left. */
+naula_status sync_place_checkouts(sync_model *model);
+
+/**
+ * Leaves every repo whose checkout `plan` moves although a linked worktree would break for good, `left` receiving how
+ * many, so a plan made again moves none of them.
+ */
+naula_status sync_leave_unmovable(sync_model *model, const naula_layout_plan *plan, size_t *left);
 
 /**
  * Reads everything the plan needs: the orgs the root holds, every repo of their accounts, the extra repos, the

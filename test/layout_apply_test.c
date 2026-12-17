@@ -919,6 +919,66 @@ static void remove_clone_refuses_a_folder_that_is_no_checkout(void) {
     finish("clone-plain");
 }
 
+static void remove_clone_refuses_a_linked_worktree(void) {
+    fresh("clone-worktree");
+    make_folder(at("worktree"));
+    write_text(at("worktree/.git"), "gitdir: /elsewhere/.git/worktrees/worktree\n");
+    write_text(at("worktree/work.txt"), "work");
+    plan_start();
+    plan_add(NAULA_REMOVE_CLONE, at("worktree"), NULL, NULL);
+    CHECK(refused_with(apply_plan(), "not-a-clone"));
+    CHECK(file_holds(at("worktree/work.txt"), "work"));
+    finish("clone-worktree");
+}
+
+typedef struct moves_told {
+    unsigned count;
+    int refuses;
+} moves_told;
+
+static naula_status tell_of_move(void *context, const char *from, const char *to, naula_refusal *why) {
+    moves_told *told = context;
+    told->count++;
+    CHECK(strcmp(from, at("old")) == 0 && strcmp(to, at("new")) == 0);
+    CHECK(kind_at(at("old")) == 0 && kind_at(at("new")) == 1);
+    if (told->refuses) {
+        naula_refuse(why, "not-mended", "mend it", "what led to the old place is not mended");
+        return NAULA_REFUSED;
+    }
+    return NAULA_OK;
+}
+
+/** What the caller mends after a move belongs to the step: refused or killed before it, the next run mends it. */
+static void a_move_is_done_once_its_caller_mended_what_led_there(void) {
+    for (int killed = 0; killed < 2; killed++) {
+        fresh("move-mended");
+        make_checkout(at("old"), "checkout");
+        plan_start();
+        plan_add(NAULA_MOVE_CHECKOUT, at("old"), at("new"), NULL);
+        moves_told told = {0, !killed};
+        naula_apply_options options = options_for(banks);
+        options.moved = tell_of_move;
+        options.context = &told;
+        memset(&refusal, 0, sizeof refusal);
+        refusal.size = sizeof refusal;
+        naula_apply_test_stop_at(killed ? 4 : 0);
+        CHECK(refused_with(naula_layout_apply(&plans.plan, &options, &refusal), killed ? "test-stopped" : "not-mended"));
+        CHECK(told.count == (killed ? 0u : 1u));
+        CHECK(kind_at(at("new")) == 1);
+        if (killed) {
+            after_a_simulated_crash();
+        }
+        char *journal_file = unfinished_journal();
+        CHECK(journal_file != NULL);
+        told.refuses = 0;
+        unsigned before = told.count;
+        CHECK(naula_journal_resume(journal_file, &options, &refusal) == NAULA_OK);
+        CHECK(told.count == before + 1);
+        naula_memory_release(journal_file);
+        finish("move-mended");
+    }
+}
+
 static void a_step_through_a_link_below_the_root_is_refused(void) {
     fresh("through");
     make_folder(at("real"));
@@ -3579,6 +3639,8 @@ static const named_test TESTS[] = {
     {"remove_clone_refuses_a_link", remove_clone_refuses_a_link},
     {"removing_a_clone_never_follows_a_link_inside_it", removing_a_clone_never_follows_a_link_inside_it},
     {"remove_clone_refuses_a_folder_that_is_no_checkout", remove_clone_refuses_a_folder_that_is_no_checkout},
+    {"remove_clone_refuses_a_linked_worktree", remove_clone_refuses_a_linked_worktree},
+    {"a_move_is_done_once_its_caller_mended_what_led_there", a_move_is_done_once_its_caller_mended_what_led_there},
     {"a_step_through_a_link_below_the_root_is_refused", a_step_through_a_link_below_the_root_is_refused},
     {"make_link_replaces_only_a_link", make_link_replaces_only_a_link},
     {"the_record_holds_a_link_only_once_it_is_made_and_until_it_is_removed", the_record_holds_a_link_only_once_it_is_made_and_until_it_is_removed},

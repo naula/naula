@@ -55,6 +55,9 @@ naula_status naula_git_run_without_lazy_fetch(const char *repository, const char
  */
 naula_status naula_git_check_version(naula_refusal *refusal);
 
+/** The version the `git` on PATH says it is. */
+naula_status naula_git_version(int *major, int *minor, naula_refusal *refusal);
+
 /** The full object id of the root commit reached from `ref` by following first parents only, 40 or 64 lowercase hex. */
 naula_status naula_git_first_parent_root(const char *repository, const char *ref, char root[65],
                                          naula_refusal *refusal);

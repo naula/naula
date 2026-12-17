@@ -42,11 +42,11 @@ extern "C" {
  * every commit of the checkout, stashed, detached and tagged ones too, is on a home and nothing in it is uncommitted or
  * ignored; only then may an archived clone be removed.
  * `member_of` is the `org.memberOf` of its repo.json, NULL when it states none: it confirms the accounts of `homes`,
- * and no other, for the org the referenced repo declares. `unsettled`, NULL for every other repo, says why custody could
- * not tell the repo's homes (a number that changed account, a home not heard): it is never taken for one with no home,
- * its checkout is neither moved, cloned nor removed, and it is reported `repo-unsettled` with that reason; the caller
- * keeps its links, marked as `kept_for_hidden`. First shape ends at `current_path`; a struct without `adopted` is read as
- * adopted, one without `member_of` confirms nothing, and one without `unsettled` is settled.
+ * and no other, for the org the referenced repo declares. `left_code`, NULL for every other repo, leaves the repo as it
+ * is, for the reason `left_why`, as when custody cannot tell its homes: it is never taken for one with no home, it is
+ * neither moved, cloned nor removed, gets no link, and is reported under that code; the caller keeps the links it has,
+ * marked as `kept_for_hidden`. First shape ends at `current_path`; a struct without `adopted` is read as adopted, one
+ * without `member_of` confirms nothing, and one without `left_why` is laid out.
  */
 typedef struct naula_layout_repo {
     uint32_t size;
@@ -61,7 +61,8 @@ typedef struct naula_layout_repo {
     char *current_path;
     int adopted;
     const naula_reference *member_of;
-    const char *unsettled;
+    const char *left_code;
+    const char *left_why;
 } naula_layout_repo;
 
 /**

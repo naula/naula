@@ -8,6 +8,7 @@
 #include "naula/home.h"
 #include "naula/memory.h"
 #include "sync_internal.h"
+#include "worktrees.h"
 
 #define ACCOUNT_LIMIT 256
 #define SCAN_DEPTH 8
@@ -111,6 +112,7 @@ static void release_repo(sync_repo *repo) {
     naula_resolution_release(&repo->resolution);
     naula_cache_release_texts(repo->at, repo->at_count);
     naula_memory_release(repo->unsettled);
+    naula_memory_release(repo->left_why);
     memset(repo, 0, sizeof *repo);
 }
 
@@ -152,6 +154,11 @@ void sync_model_release(sync_model *model) {
     }
     naula_memory_release(model->empties);
     naula_memory_release(model->held_ids);
+    for (size_t index = 0; index < model->passed_count; index++) {
+        naula_memory_release(model->passed[index].path);
+        naula_memory_release(model->passed[index].why);
+    }
+    naula_memory_release(model->passed);
     memset(model, 0, sizeof *model);
 }
 
@@ -1076,7 +1083,10 @@ static naula_status add_checkout(sync_model *model, const char *path) {
     if (status != NAULA_OK) {
         return status == NAULA_OUT_OF_MEMORY ? status : NAULA_OK;
     }
-    found.clean_and_pushed = is_clean_and_pushed(path);
+    cli_worktrees living;
+    status = cli_worktrees_of(path, &living);
+    found.clean_and_pushed = status == NAULA_OK && living.count == 0 && is_clean_and_pushed(path);
+    cli_worktrees_release(&living);
     found.path = copy_text(path);
     if (found.path == NULL || model->checkout_count == model->checkout_capacity) {
         size_t capacity = model->checkout_capacity == 0 ? 16 : model->checkout_capacity * 2;
@@ -1094,7 +1104,10 @@ static naula_status add_checkout(sync_model *model, const char *path) {
     return NAULA_OK;
 }
 
-/** Every checkout under `folder`, never entering a link, a checkout or naula's own files. */
+/**
+ * Every clone under `folder`, never entering a link, a clone or naula's own files. A folder whose `.git` leads elsewhere,
+ * a linked worktree or a submodule's, is passed over: the clone it belongs to is the checkout.
+ */
 static naula_status scan_checkouts(sync_model *model, const char *folder, unsigned depth) {
     char **names = NULL;
     size_t count = 0;
@@ -1108,15 +1121,16 @@ static naula_status scan_checkouts(sync_model *model, const char *folder, unsign
             continue;
         }
         char *path = cli_join(folder, names[index]);
-        char *git = path == NULL ? NULL : cli_join(path, ".git");
-        if (git == NULL) {
-            status = NAULA_OUT_OF_MEMORY;
-        } else if (cli_is_folder(path) && cli_exists(git)) {
+        cli_git_kind kind = CLI_GIT_NONE;
+        int is_folder = path != NULL && cli_is_folder(path);
+        status = path == NULL ? NAULA_OUT_OF_MEMORY : is_folder ? cli_git_kind_of(path, &kind) : NAULA_OK;
+        if (status == NAULA_OK && kind == CLI_GIT_CLONE) {
             status = add_checkout(model, path);
-        } else if (cli_is_folder(path) && depth < SCAN_DEPTH) {
+        } else if (status == NAULA_OK && kind == CLI_GIT_LEADS_ELSEWHERE) {
+            status = sync_pass_over(model, path);
+        } else if (status == NAULA_OK && is_folder && depth < SCAN_DEPTH) {
             status = scan_checkouts(model, path, depth + 1);
         }
-        naula_memory_release(git);
         naula_memory_release(path);
     }
     disk_names_release(names, count);
@@ -1266,7 +1280,7 @@ static int is_cloned_from(const sync_checkout *checkout, const sync_repo *repo) 
 
 static const sync_repo *laid_out_repo_of(const sync_model *model, const naula_id *id) {
     for (size_t index = 0; index < model->repo_count; index++) {
-        if (naula_id_compare(&model->repos[index].layout.id, id) == 0) {
+        if (model->repos[index].layout.left_code == NULL && naula_id_compare(&model->repos[index].layout.id, id) == 0) {
             return &model->repos[index];
         }
     }
@@ -1367,6 +1381,9 @@ static naula_status list_carriers(const sync_model *model, id_carrier **carriers
     }
     for (size_t index = 0; index < model->repo_count; index++) {
         const sync_repo *repo = &model->repos[index];
+        if (repo->layout.left_code != NULL) {
+            continue;
+        }
         id_carrier carrier = {&repo->layout.id, repo->layout.name, naula_place_text(&repo->place)};
         if (carrier.place == NULL) {
             return NAULA_OUT_OF_MEMORY;
@@ -1486,23 +1503,6 @@ static void drop_held(sync_model *model) {
     }
 }
 
-static naula_status place_checkouts(sync_model *model) {
-    for (size_t index = 0; index < model->repo_count; index++) {
-        sync_repo *repo = &model->repos[index];
-        for (size_t checkout = 0; checkout < model->checkout_count; checkout++) {
-            if (naula_id_compare(&model->checkouts[checkout].id, &repo->layout.id) == 0) {
-                repo->layout.current_path = copy_text(model->checkouts[checkout].path);
-                repo->layout.clean_and_pushed = model->checkouts[checkout].clean_and_pushed;
-                if (repo->layout.current_path == NULL) {
-                    return NAULA_OUT_OF_MEMORY;
-                }
-                break;
-            }
-        }
-    }
-    return NAULA_OK;
-}
-
 naula_status sync_gather(cli_context *context, const sync_request *request, sync_model *model,
                          naula_refusal *refusal) {
     memset(model, 0, sizeof *model);
@@ -1544,7 +1544,7 @@ naula_status sync_gather(cli_context *context, const sync_request *request, sync
         drop_held(model);
     }
     if (status == NAULA_OK) {
-        status = place_checkouts(model);
+        status = sync_place_checkouts(model);
     }
     if (status == NAULA_OK && model->unread_count > 0) {
         if (refusal != NULL) {

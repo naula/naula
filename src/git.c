@@ -142,23 +142,37 @@ static size_t object_id_length(const char *text) {
     return (length == SHA1_HEX_LENGTH || length == SHA256_HEX_LENGTH) && is_lowercase_hex(text, length) ? length : 0;
 }
 
-naula_status naula_git_check_version(naula_refusal *refusal) {
+static naula_status refuse_version(const char *said, naula_refusal *refusal) {
+    naula_refuse(refusal, "git-too-old", "install git 2.24 or newer", "this git is too old or unreadable: %.200s", said);
+    return NAULA_REFUSED;
+}
+
+naula_status naula_git_version(int *major, int *minor, naula_refusal *refusal) {
     const char *arguments[] = {"--version", NULL};
     naula_run_result result;
+    *major = 0;
+    *minor = 0;
     naula_status status = run_git(NULL, arguments, &result, refusal);
     if (status != NAULA_OK) {
         return status;
     }
-    int major = 0;
-    int minor = 0;
-    int read = result.exit_code == 0 ? sscanf(result.output, "git version %d.%d", &major, &minor) : 0;
-    int recent = major > MINIMUM_GIT_MAJOR || (major == MINIMUM_GIT_MAJOR && minor >= MINIMUM_GIT_MINOR);
-    if (read != 2 || !recent) {
-        naula_refuse(refusal, "git-too-old", "install git 2.24 or newer", "this git is too old or unreadable: %.200s",
-                     result.output);
-        status = NAULA_REFUSED;
+    if (result.exit_code != 0 || sscanf(result.output, "git version %d.%d", major, minor) != 2) {
+        status = refuse_version(result.output, refusal);
     }
     naula_run_result_release(&result);
+    return status;
+}
+
+naula_status naula_git_check_version(naula_refusal *refusal) {
+    int major = 0;
+    int minor = 0;
+    naula_status status = naula_git_version(&major, &minor, refusal);
+    int recent = major > MINIMUM_GIT_MAJOR || (major == MINIMUM_GIT_MAJOR && minor >= MINIMUM_GIT_MINOR);
+    if (status == NAULA_OK && !recent) {
+        char said[64];
+        snprintf(said, sizeof said, "git version %d.%d", major, minor);
+        status = refuse_version(said, refusal);
+    }
     return status;
 }
 

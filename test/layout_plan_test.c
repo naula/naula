@@ -1148,12 +1148,13 @@ static void a_homeless_repo_is_kept_local_without_a_link(void) {
     naula_layout_plan_release(&plan);
 }
 
-static void an_unsettled_repo_is_never_taken_for_a_homeless_one(void) {
+static void a_repo_left_as_it_is_is_never_taken_for_a_homeless_one(void) {
     scenario world;
     start_world(&world);
     naula_layout_repo *moved = add_repo(&world, repo_at(hex_of('1'), "moved", "spisor", ROOT "/spisor/repos/111111111111"));
     moved->home_count = 0;
-    moved->unsettled = "its number answers another account";
+    moved->left_code = "repo-unsettled";
+    moved->left_why = "its number answers another account";
     naula_layout_plan plan;
     naula_refusal refusal;
     CHECK(plan_world(&world, &plan, &refusal) == NAULA_OK);
@@ -1163,7 +1164,7 @@ static void an_unsettled_repo_is_never_taken_for_a_homeless_one(void) {
     CHECK(find_report(&plan, "not-held", ROOT "/spisor/repos/111111111111") == NULL);
     naula_layout_plan_release(&plan);
 
-    moved->size = (uint32_t)offsetof(naula_layout_repo, unsettled);
+    moved->size = (uint32_t)offsetof(naula_layout_repo, left_code);
     CHECK(plan_world(&world, &plan, &refusal) == NAULA_OK);
     CHECK(find_step(&plan, NAULA_MOVE_CHECKOUT, ROOT "/spisor/repos/111111111111") != NULL);
     naula_layout_plan_release(&plan);
@@ -2628,7 +2629,7 @@ int main(void) {
     a_dropped_org_is_not_laid_out();
     an_extra_repo_is_kept_in_its_named_org();
     a_homeless_repo_is_kept_local_without_a_link();
-    an_unsettled_repo_is_never_taken_for_a_homeless_one();
+    a_repo_left_as_it_is_is_never_taken_for_a_homeless_one();
     a_homeless_repo_outside_the_root_is_left_alone();
     two_repos_claiming_one_checkout_are_left_alone();
     moves_a_checkout_out_of_its_link_path_before_linking();

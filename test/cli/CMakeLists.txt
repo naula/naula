@@ -315,6 +315,15 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         a_hold_killed_after_any_change_is_finished_by_the_next_run
         a_hold_killed_inside_the_links_removal_is_finished_by_the_next_run
         a_dry_run_says_the_link_goes_before_the_org_is_cloned
+        a_linked_worktree_is_never_taken_for_the_checkout
+        a_move_killed_before_its_worktrees_are_mended_is_finished_by_the_next_run
+        a_clone_whose_worktrees_git_could_not_mend_is_not_moved
+        a_clone_whose_worktree_holds_a_submodule_is_not_moved
+        a_clone_holding_another_clones_worktree_is_not_moved
+        an_archived_clone_with_a_living_worktree_is_never_removed
+        a_second_clone_beside_the_checkout_stops_no_sync
+        worktrees_held_by_relative_paths_are_mended_too
+        several_clones_of_a_repo_all_stay_until_one_is_left
         a_toggle_made_by_its_owner_is_done_for_a_member
         a_toggle_that_left_its_member_behind_is_not_done
         a_known_number_the_host_refuses_proves_no_move
@@ -432,7 +441,23 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
 endforeach()
 # Each lays a root out once for every place a run can be killed at.
 set_tests_properties(cli/a_hold_killed_after_any_change_is_finished_by_the_next_run
+    cli/a_move_killed_before_its_worktrees_are_mended_is_finished_by_the_next_run
     cli/a_hold_killed_inside_the_links_removal_is_finished_by_the_next_run PROPERTIES TIMEOUT 900)
+
+# A root as a person has it before the first run, laid out and held against what it held.
+add_executable(root_shape_test root_shape_test.c cli_fixture.c)
+add_dependencies(root_shape_test naula_cli_test)
+target_include_directories(root_shape_test PRIVATE ${PROJECT_SOURCE_DIR}/src ${PROJECT_SOURCE_DIR}/test)
+target_link_libraries(root_shape_test PRIVATE naula_git naula naula_allocator)
+target_compile_definitions(root_shape_test PRIVATE NAULA_PROGRAM="$<TARGET_FILE:naula_cli_test>"
+    NAULA_TEST_SCRATCH="${CMAKE_CURRENT_BINARY_DIR}/shape" NAULA_CMAKE="${CMAKE_COMMAND}")
+naula_strict_warnings(root_shape_test)
+if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
+    target_compile_options(root_shape_test PRIVATE -Wno-format-truncation -Wno-restrict)
+endif()
+file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/shape")
+add_test(NAME root_shape_test COMMAND root_shape_test)
+set_tests_properties(root_shape_test PROPERTIES TIMEOUT 900 ENVIRONMENT "${NAULA_CLI_ENVIRONMENT}")
 
 # naula status, by its functions and as the program, in case folders of its own.
 set(NAULA_STATUS_SCRATCH "${CMAKE_CURRENT_BINARY_DIR}/status")

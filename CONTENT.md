@@ -240,7 +240,15 @@ A C library and command line that lays out, identifies and renames git repos fro
   version before: the repo goes back on its host, its `homes` then state the new account, and `naula sync` moves it. A
   repo of such a move that never stated `homes` is admitted by its number and laid out where it now is. An unsettled
   repo others rest on, one that declares an org or whose `memberOf` goes unheard, refuses the run. A checkout in
-  `repos/local-<12 hex>` goes back to its own folder, with its link, once custody settles its repo. An
+  `repos/local-<12 hex>` goes back to its own folder, with its link, once custody settles its repo.
+  **Only a clone is a checkout**: a folder whose `.git` is a file, as a linked worktree's or a submodule's, is passed over
+  and named (`note passed-over`), never moved, linked, counted or removed. Of several clones of one repo the one where
+  naula keeps it counts and the others are named (`note second-clone`); with none there, all stay (`several-clones`). A
+  move of a clone breaks its linked worktrees, whose paths are absolute, so naula mends both sides with `git worktree
+  repair` in the same journalled step, and a run killed in between is finished by the next. Where git cannot mend them
+  the clone is not moved and the worktree is named (`worktree-in-the-way`): below git 2.29, below 2.31 for a worktree
+  inside the clone, for one holding submodules, one locked and away, one of a submodule's repo, one reached through a
+  link, and another clone's worktree lying inside. An archived clone is never removed while a linked worktree of it lives. An
   empty repo with no branch is unadopted, a note, unless naula linked a repo of its name to a checkout no repo of the
   run holds: then it refuses (`empty-linked`) rather than remove that link. From the first write on, the run holds the
   root's lock: it writes

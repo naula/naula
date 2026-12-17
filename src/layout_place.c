@@ -17,8 +17,8 @@ int layout_repo_is_adopted(const naula_layout_repo *repo) {
     return repo->size >= offsetof(naula_layout_repo, adopted) + sizeof repo->adopted ? repo->adopted : 1;
 }
 
-const char *layout_repo_unsettled(const naula_layout_repo *repo) {
-    return repo->size >= offsetof(naula_layout_repo, unsettled) + sizeof repo->unsettled ? repo->unsettled : NULL;
+int layout_repo_is_left(const naula_layout_repo *repo) {
+    return repo->size >= offsetof(naula_layout_repo, left_why) + sizeof repo->left_why && repo->left_code != NULL;
 }
 
 int layout_placement_moves(const layout_placement *placement) {
@@ -301,8 +301,8 @@ static naula_status place_one(const naula_layout_input *input, const layout_tree
                      "repos[%zu] is smaller than its first shape or holds no id", (size_t)(repo - input->repos));
         return NAULA_REFUSED;
     }
-    if (layout_repo_unsettled(repo) != NULL) {
-        placement->notes |= LAYOUT_NOTE_UNSETTLED;
+    if (layout_repo_is_left(repo)) {
+        placement->notes |= LAYOUT_NOTE_LEFT;
         placement->stays = 1;
         return NAULA_OK;
     }

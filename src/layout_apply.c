@@ -35,6 +35,7 @@ typedef struct applier {
     char *memory_banks;
     void (*report)(void *context, const naula_layout_step *step, naula_status status);
     void *context;
+    naula_status (*moved)(void *context, const char *from, const char *to, naula_refusal *refusal);
     journal journal;
     link_record record;
     disk_owned_file *lock;
@@ -612,6 +613,10 @@ static naula_status decide_remove_clone(applier *applying, const naula_layout_st
     if (status == NAULA_OK && kind == DISK_MISSING) {
         return refuse_not_a_checkout(applying, step->path);
     }
+    if (status == NAULA_OK && kind != DISK_FOLDER) {
+        return refuse_kind(applying, "not-a-clone", OCCUPIED_FIX, step->path,
+                           "has a .git that leads to another folder, as a linked worktree has, so naula never removes it");
+    }
     decided->change = status == NAULA_OK;
     return status;
 }
@@ -869,6 +874,12 @@ static naula_status run_change(applier *applying, size_t index, const naula_layo
     if (status == NAULA_OK) {
         status = perform(applying, step, &decided);
     }
+    if (status == NAULA_OK && step->kind == NAULA_MOVE_CHECKOUT && applying->moved != NULL) {
+        applying->step_changed = 1;
+        status = stops_here(applying->refusal)
+                     ? NAULA_REFUSED
+                     : applying->moved(applying->context, step->path, step->target, applying->refusal);
+    }
     release_decision(&decided);
     if (status != NAULA_OK) {
         return stop_refused(applying, index, step, status);
@@ -921,6 +932,7 @@ static void start_applier(applier *applying, const naula_apply_options *options,
     applying->root = options->root;
     applying->report = options->report;
     applying->context = options->context;
+    applying->moved = options->size >= offsetof(naula_apply_options, moved) + sizeof options->moved ? options->moved : NULL;
     applying->refusal = refusal;
 }
 
