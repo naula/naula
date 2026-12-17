@@ -31,7 +31,7 @@ typedef struct naula_run_result {
  * On Windows the folder of each drive, an entry whose name starts with `=`, stays whatever is removed. The program gets the
  * three standard handles and no other this process holds.
  * The program is looked for on PATH only, never in the current directory. No shell is involved, so an argument reaches the program as written, and no
- * console window opens. NAULA_NOT_FOUND with code `program-not-found` says the program does not exist; a program
+ * console window opens, nor a dialog of Windows about a file that is no program. NAULA_NOT_FOUND with code `program-not-found` says the program does not exist; a program
  * that ran and failed is NAULA_OK with its `exit_code`. Release the result with naula_run_result_release.
  */
 naula_status naula_run(const char *const *arguments, const char *directory, const char *const *environment,
