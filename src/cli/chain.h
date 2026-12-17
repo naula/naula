@@ -13,11 +13,15 @@ typedef struct chain_move {
     char to[65];
 } chain_move;
 
-/** What moving the pin `pin` forward answered: the newest commit that passed, or why none is there. */
+/**
+ * What moving the pin `pin` forward answered: the newest commit that passed, or why none is there. `is_of_this_pin`: the
+ * true tip has no CI, so whether it was taken hangs on the pin.
+ */
 typedef struct chain_passed {
     char pin[65];
     char found[65];
     char *reason;
+    int is_of_this_pin;
 } chain_passed;
 
 /**

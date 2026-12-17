@@ -90,9 +90,13 @@ static const judge_case judge_cases[] = {
      {report("app/x/a", SKIPPED), report("app/y/a", PASSED)}, COMMIT_PASSED, 1},
     {"a neutral reporter beside a red one", {0}, {0}, {0}, 0, 0, 0,
      {report("app/x/a", SKIPPED), report("app/y/a", FAILED)}, COMMIT_FAILED, 1},
-    {"a neutral reporter alone", {0}, {0}, {0}, 0, 0, 0, {report("app/x/a", SKIPPED)}, COMMIT_UNTESTED, NO_CHECK},
+    {"a neutral reporter alone", {0}, {0}, {0}, 0, 0, 0, {report("app/x/a", SKIPPED)}, COMMIT_WITHOUT_CI, NO_CHECK},
     {"a neutral reporter beside a green scheduled run", {0}, {0}, {0}, 0, 0, 0,
-     {report("app/x/a", SKIPPED), other(RELEASE, PASSED)}, COMMIT_UNTESTED, NO_CHECK},
+     {report("app/x/a", SKIPPED), other(RELEASE, PASSED)}, COMMIT_WITHOUT_CI, NO_CHECK},
+    {"a neutral reporter beside one still running", {0}, {0}, {0}, 0, 0, 0,
+     {report("app/x/a", SKIPPED), report("app/y/a", RUNNING)}, COMMIT_RUNNING, 1},
+    {"a neutral reporter where only some paths start something", {0}, {0}, {0}, 1, 0, 0, {report("app/x/a", SKIPPED)},
+     COMMIT_UNTESTED, NO_CHECK},
     {"a neutral reporter beside a workflow without a run", {TEST}, {0}, {0}, 0, 0, 0, {report("app/x/a", SKIPPED)},
      COMMIT_UNTESTED, NO_CHECK},
     {"a push run skipped whole of a workflow not listed", {TEST}, {0}, {0}, 0, 0, 0,
@@ -377,7 +381,8 @@ static void lose_object(const char *repository, const char *name) {
 }
 
 static void what_cannot_be_read_is_an_error(void) {
-    static const char *const lost[] = {"main:" TEST, "main:.github/workflows", "main:.github", "main^{tree}"};
+    static const char *const lost[] = {"main:.github/workflows/test.yml", "main:.github/workflows", "main:.github",
+                                       "main^{tree}"};
     const char *const files[] = {TEST, ON_PUSH, NULL};
     for (size_t at = 0; at < sizeof lost / sizeof lost[0]; at++) {
         char folder[32];

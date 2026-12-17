@@ -131,33 +131,55 @@ static const char *why_ci_is_silent(const commit_workflows *workflows) {
                                       : "its CI runs for named branches or other events alone, so it is never landed";
 }
 
-/** Why no update of the repo can land whatever it holds, or NULL: nothing there would judge it, or take it. */
-static naula_status find_obstacle(chain *chain, const chain_repo *repo, char **obstacle) {
-    const naula_place *home = &repo->resolution.homes[cli_serving_home(&repo->resolution)];
-    naula_refusal refusal = cli_fresh_refusal();
+/** Why an update pushed to one home is judged by nothing there; `*why` NULL where a push starts CI that answers. */
+static naula_status find_silence(chain *chain, const chain_repo *repo, const naula_place *home, const char **why,
+                                 naula_refusal *refusal) {
     commit_workflows workflows;
-    const char *why = NULL;
     int tells = 0;
-    *obstacle = NULL;
-    naula_status status = passed_commit_host_tells(chain->context, home, &tells, &refusal);
-    if (cli_serving_repository(&repo->resolution)->archived) {
-        why = "archived on its host, so nothing can be pushed to it";
-    } else if (status == NAULA_OK && !tells) {
-        why = "its host says nothing of CI, so it is never landed";
-    } else if (status == NAULA_OK) {
-        status = commit_workflows_read(chain->context, home, repo->resolution.true_tip, UPDATE_BRANCH, &workflows,
-                                       &refusal);
+    naula_status status = passed_commit_host_tells(chain->context, home, &tells, refusal);
+    *why = status == NAULA_OK && !tells ? "its host says nothing of CI, so it is never landed" : NULL;
+    if (status == NAULA_OK && tells) {
+        status = commit_workflows_read(chain->context, home, repo->resolution.true_tip, UPDATE_BRANCH, &workflows, refusal);
         if (status == NAULA_OK) {
-            why = why_ci_is_silent(&workflows);
+            *why = why_ci_is_silent(&workflows);
             commit_workflows_release(&workflows);
         }
     }
-    if (status == NAULA_OUT_OF_MEMORY || (status == NAULA_OK && why == NULL)) {
-        return status;
+    return status;
+}
+
+/**
+ * Why no update of the repo can land whatever it holds, or NULL: none of the homes that serve its true tip would judge it,
+ * or the one that serves it takes no push.
+ */
+static naula_status find_obstacle(chain *chain, const chain_repo *repo, char **obstacle) {
+    const naula_resolution *resolution = &repo->resolution;
+    *obstacle = NULL;
+    if (cli_serving_repository(resolution)->archived) {
+        *obstacle = cli_format("archived on its host, so nothing can be pushed to it");
+        return *obstacle == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
     }
-    chain->is_incomplete |= why == NULL;
-    *obstacle = why != NULL ? cli_format("%s", why) : chain_reason(chain->context, repo->id, &refusal);
-    return *obstacle == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+    for (size_t index = 0; index < resolution->home_count; index++) {
+        naula_refusal refusal = cli_fresh_refusal();
+        const char *why = NULL;
+        if (resolution->repositories[index].clone_url == NULL || !cli_serves_true_tip(resolution, index)) {
+            continue;
+        }
+        naula_status status = find_silence(chain, repo, &resolution->homes[index], &why, &refusal);
+        if (status == NAULA_OUT_OF_MEMORY || (status == NAULA_OK && why == NULL)) {
+            naula_memory_release(*obstacle);
+            *obstacle = NULL;
+            return status;
+        }
+        if (*obstacle == NULL) {
+            chain->is_incomplete |= status != NAULA_OK;
+            *obstacle = status == NAULA_OK ? cli_format("%s", why) : chain_reason(chain->context, repo->id, &refusal);
+        }
+        if (*obstacle == NULL) {
+            return NAULA_OUT_OF_MEMORY;
+        }
+    }
+    return NAULA_OK;
 }
 
 /** The repo the waiting one waits for: one left out itself, or waiting too. */

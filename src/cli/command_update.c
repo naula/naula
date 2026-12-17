@@ -138,13 +138,6 @@ static naula_status widen(naula_dependency *dependency, const naula_resolution *
     return NAULA_OK;
 }
 
-/** The admitted home that serves the true tip and holds the pin too; the pin is then an ancestor of that tip. */
-static naula_status count_ahead(update_run *run, const naula_dependency *dependency, const naula_resolution *resolution,
-                                int *is_ahead, size_t *count, naula_refusal *refusal) {
-    const naula_place *home = &resolution->homes[cli_serving_home(resolution)];
-    return cli_history_count(run->context.history, home, dependency->commit, resolution->true_tip, is_ahead, count, refusal);
-}
-
 static void leave(const update_run *run, size_t index, const char *why) {
     printf("left %s: %s\n", title(run, index), why);
 }
@@ -164,19 +157,41 @@ static int is_contradicted(const naula_refusal *refusal) {
 }
 
 /**
+ * Counts from the pin at the first home that serves the true tip and can be read, `*home`; the pin is an ancestor of the
+ * tip where `*is_ahead`. A home whose host is spent or silent by now speaks for no other.
+ */
+static naula_status count_ahead(update_run *run, const naula_dependency *dependency, const naula_resolution *resolution,
+                                size_t *home, int *is_ahead, size_t *count, naula_refusal *refusal) {
+    naula_status status = NAULA_UNREACHABLE;
+    for (size_t index = cli_serving_home(resolution); index < resolution->home_count; index++) {
+        if (resolution->repositories[index].clone_url == NULL || !cli_serves_true_tip(resolution, index)) {
+            continue;
+        }
+        *home = index;
+        status = cli_history_count(run->context.history, &resolution->homes[index], dependency->commit,
+                                   resolution->true_tip, is_ahead, count, refusal);
+        if (!is_silence(status) && !is_spent(status, refusal)) {
+            return status;
+        }
+    }
+    return status;
+}
+
+/**
  * Refuses `rate_limited`, with what the host said, where a home of the dependency is on a host whose request budget is
  * spent: what custody then answers is of a home heard in part, and says nothing of the dependency.
  *
- * @implNote A lookup here costs nothing: a spent host is asked no more, and one that answered is remembered. A home that
- * was silent is left out, since asking it again would only wait again.
+ * @implNote A lookup here sends nothing: a spent host is asked no more, and a home that answered is remembered. One that
+ * was silent, gone or refused the credential is not, so it is left out.
  */
 static naula_status refuse_spent_host(update_run *run, const naula_resolution *resolution, naula_refusal *refusal) {
     for (size_t index = 0; index < resolution->verdict_count; index++) {
-        const naula_place *place = &resolution->verdicts[index].home;
+        const naula_verdict *verdict = &resolution->verdicts[index];
+        const naula_place *place = &verdict->home;
         naula_repository repository;
         naula_refusal why = cli_fresh_refusal();
-        if (place->kind != NAULA_HOME_PROVIDER || place->number == 0 ||
-            strcmp(resolution->verdicts[index].code, "home-unheard") == 0) {
+        if (place->kind != NAULA_HOME_PROVIDER || place->number == 0 || verdict->hidden ||
+            strcmp(verdict->code, "home-unheard") == 0) {
             continue;
         }
         naula_status status = cli_history_lookup(run->context.history, place, &repository, &why);
@@ -238,27 +253,16 @@ static naula_status weigh_nested(update_run *run, const naula_dependency *depend
     return NAULA_OK;
 }
 
-/** Writes down the folder of a dependency without a `path` whose import name is another at its new commit. */
-static naula_status keep_folder(update_run *run, size_t index) {
+/** Writes down the folder of a dependency without a `path` whose import name is `name`, or NULL for none, by now. */
+static naula_status keep_folder(update_run *run, size_t index, const char *name) {
     naula_dependency *dependency = &run->file.dependencies[index];
     const char *place = run->items[index].place;
-    if (dependency->path != NULL || place == NULL) {
+    if (dependency->path != NULL || place == NULL || (name != NULL && strcmp(folder_of(place), name) == 0)) {
         return NAULA_OK;
     }
-    naula_refusal why = cli_fresh_refusal();
-    char *name = NULL;
-    naula_status status = nested_import_name(&run->context, &run->nested, dependency, &name, &why);
-    if (status == NAULA_OUT_OF_MEMORY) {
-        return status;
-    }
-    int is_same = name != NULL && strcmp(folder_of(place), name) == 0;
-    if (!is_same) {
-        const char *unnamed = strcmp(why.code, "missing_file_or_ref") == 0 ? "not stated" : "not readable";
-        printf("keep %s at %s: its import name is %s now\n", folder_of(place), place, name == NULL ? unnamed : name);
-        dependency->path = naula_memory_duplicate_text(place);
-    }
-    naula_memory_release(name);
-    return is_same || dependency->path != NULL ? NAULA_OK : NAULA_OUT_OF_MEMORY;
+    printf("keep %s at %s: its import name is %s now\n", folder_of(place), place, name == NULL ? "not stated" : name);
+    dependency->path = naula_memory_duplicate_text(place);
+    return dependency->path == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
 }
 
 /** What the line of a moved dependency says of its CI, "" where the newest commit passed. NULL when memory ran out. */
@@ -274,32 +278,58 @@ static char *note_on(const passed_commit *taken) {
     return note;
 }
 
-static naula_status repin(update_run *run, size_t index, const passed_commit *taken) {
-    naula_dependency *dependency = &run->file.dependencies[index];
-    naula_refusal why = cli_fresh_refusal();
-    char *before = dependency->commit;
-    char *after = naula_memory_duplicate_text(taken->id);
-    char *note = note_on(taken);
-    naula_status status = after == NULL || note == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
-    if (status == NAULA_OK) {
-        dependency->commit = after;
-        status = weigh_nested(run, dependency, &why);
+/**
+ * Why the dependency cannot be pinned as it is now, "" when it can: its file there cannot be read, or lists no more what
+ * its `nested` names. `*name` is the import name that file states, NULL where the commit holds none.
+ */
+static naula_status weigh_commit(update_run *run, const naula_dependency *dependency, char **name, naula_refusal *why) {
+    *why = cli_fresh_refusal();
+    naula_status status = nested_import_name(&run->context, &run->nested, dependency, name, why);
+    if (status != NAULA_OK && strcmp(why->code, "missing_file_or_ref") != 0) {
+        run->is_incomplete = 1;
+        return status == NAULA_OUT_OF_MEMORY ? status : NAULA_OK;
     }
+    return weigh_nested(run, dependency, why);
+}
+
+static naula_status move_pin(update_run *run, size_t index, const passed_commit *taken, char *after, const char *note) {
+    naula_dependency *dependency = &run->file.dependencies[index];
+    naula_refusal why;
+    char *before = dependency->commit;
+    char *name = NULL;
+    int is_passed = !taken->is_unheard_of && (taken->newest != COMMIT_WITHOUT_CI || taken->not_passed > 0);
+    dependency->commit = after;
+    naula_status status = weigh_commit(run, dependency, &name, &why);
     if (status != NAULA_OK || why.code[0] != '\0') {
         dependency->commit = before;
-        naula_memory_release(after);
-        naula_memory_release(note);
         if (status == NAULA_OK) {
-            leave(run, index, why.detail);
+            printf("left %s: %.12s %s%s, but %s\n", title(run, index), after,
+                   is_passed ? "passed CI" : "is its newest commit", note, why.detail);
         }
+        naula_memory_release(after);
+        naula_memory_release(name);
         return status;
     }
     printf("update %s %.12s to %.12s, %zu commit%s%s\n", title(run, index), before, after, taken->count,
            taken->count == 1 ? "" : "s", note);
-    naula_memory_release(note);
     naula_memory_release(before);
     run->is_changed = 1;
-    return keep_folder(run, index);
+    status = keep_folder(run, index, name);
+    naula_memory_release(name);
+    return status;
+}
+
+static naula_status repin(update_run *run, size_t index, const passed_commit *taken) {
+    char *after = naula_memory_duplicate_text(taken->id);
+    char *note = note_on(taken);
+    naula_status status = NAULA_OUT_OF_MEMORY;
+    if (after != NULL && note != NULL) {
+        status = move_pin(run, index, taken, after, note);
+    } else {
+        naula_memory_release(after);
+    }
+    naula_memory_release(note);
+    return status;
 }
 
 static naula_status leave_unpassed(const update_run *run, size_t index, const passed_commit *found) {
@@ -307,18 +337,23 @@ static naula_status leave_unpassed(const update_run *run, size_t index, const pa
     if (reason == NULL) {
         return NAULA_OUT_OF_MEMORY;
     }
-    printf("left %s: none of its %zu %s commits passed CI%s (%s)\n", title(run, index), found->not_passed,
-           found->is_cut ? "newest" : "newer", found->is_cut ? ", and naula looks at no more" : "", reason);
+    if (found->not_passed == 1) {
+        printf("left %s: its newer commit did not pass CI (%s)\n", title(run, index), reason);
+    } else {
+        printf("left %s: none of the %zu %s commits on its branch's own line passed CI%s (%s)\n", title(run, index),
+               found->not_passed, found->is_cut ? "newest" : "newer",
+               found->is_cut ? ", and naula looks at no more" : "", reason);
+    }
     naula_memory_release(reason);
     return NAULA_OK;
 }
 
 /** Moves the pin to the newest commit that passed its CI, and leaves it where none did or where that cannot be read. */
-static naula_status take_passed(update_run *run, size_t index, const naula_resolution *resolution) {
+static naula_status take_passed(update_run *run, size_t index, const naula_resolution *resolution, size_t home) {
     passed_commit found;
     naula_refusal why = cli_fresh_refusal();
     naula_status status =
-        passed_commit_find(&run->context, resolution, run->file.dependencies[index].commit, &found, &why);
+        passed_commit_find(&run->context, resolution, home, run->file.dependencies[index].commit, &found, &why);
     if (status == NAULA_OUT_OF_MEMORY) {
         return status;
     }
@@ -337,7 +372,8 @@ static naula_status move(update_run *run, size_t index, const naula_resolution *
     int is_ahead = 0;
     int is_wider = 0;
     size_t count = 0;
-    naula_status status = count_ahead(run, dependency, resolution, &is_ahead, &count, refusal);
+    size_t home = 0;
+    naula_status status = count_ahead(run, dependency, resolution, &home, &is_ahead, &count, refusal);
     if (status != NAULA_OK) {
         return status;
     }
@@ -358,7 +394,7 @@ static naula_status move(update_run *run, size_t index, const naula_resolution *
     } else if (status == NAULA_OK && count == 0) {
         printf("current %s\n", title(run, index));
     }
-    return status == NAULA_OK && count > 0 ? take_passed(run, index, resolution) : status;
+    return status == NAULA_OK && count > 0 ? take_passed(run, index, resolution, home) : status;
 }
 
 static naula_status update_one(update_run *run, size_t index, naula_refusal *refusal) {

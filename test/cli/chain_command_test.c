@@ -617,6 +617,35 @@ static void a_start_gives_its_newest_commit_that_passed(void) {
     CHECK(cJSON_IsFalse(member(whole, "complete")));
 }
 
+/** base lost its CI: its tip is taken for a pin that had none either, and never for one whose commit CI had judged. */
+static void a_start_that_lost_its_ci_is_taken_only_for_a_pin_without_one(void) {
+    char base[512];
+    char list[1100];
+    char judged[65];
+    char path[1024];
+    start_case();
+    publish_with(401, "base", NULL, NULL, NULL);
+    pin(base, sizeof base, "base", 401, NULL);
+    depend(list, sizeof list, base, NULL);
+    publish(402, "early", list);
+    commit_file("forge/base", WORKFLOW, ANY_PUSH);
+    tip_of("base", judged);
+    answer_for(401, judged, "passed");
+    pin(base, sizeof base, "base", 401, NULL);
+    depend(list, sizeof list, base, NULL);
+    publish(403, "late", list);
+    folder_of("base", path);
+    git(path, "rm", "--quiet", WORKFLOW, NULL);
+    git(path, "commit", "--quiet", "-m", "drop the CI", NULL);
+    const cJSON *whole = json_plan("base", 0, "a start that lost its CI");
+    const cJSON *early = named(step_at(whole, 1), "org/early");
+    char tip[65];
+    tip_of("base", tip);
+    check_text(text_at(named(member(early, "moves"), "org/base"), "to"), tip, "the tip, for a pin that had no CI");
+    expect_step(whole, "org/late", 0);
+    expect_entry(whole, "not_moved", "org/base", "reason", "no newer commit passed CI");
+}
+
 /** A start that has a pin to move itself lands first, so what depends on it waits for a commit not made yet. */
 static void a_start_that_moves_itself_has_no_commit_yet(void) {
     make_diamond();
@@ -758,6 +787,7 @@ static const struct {
     CASE(a_dependency_outside_the_chain_is_listed_where_it_is_behind),
     CASE(a_dependency_named_by_url_is_listed),
     CASE(a_start_gives_its_newest_commit_that_passed),
+    CASE(a_start_that_lost_its_ci_is_taken_only_for_a_pin_without_one),
     CASE(a_start_that_moves_itself_has_no_commit_yet),
     CASE(a_pin_the_branch_does_not_hold_stays),
     CASE(a_cycle_is_refused_and_named),

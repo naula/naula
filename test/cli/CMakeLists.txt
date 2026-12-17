@@ -71,6 +71,14 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         update_goes_by_the_file_of_the_commit_it_takes
         update_keeps_the_folder_by_the_name_of_the_commit_it_takes
         update_looks_at_no_more_than_fifty_commits
+        update_asks_every_home_that_serves_the_tip
+        update_judges_each_home_on_its_own_development_branch
+        update_moves_by_another_host_where_one_is_spent
+        update_counts_the_commits_of_the_branchs_own_line
+        update_names_the_commit_whose_nested_names_fail
+        update_never_takes_a_tip_that_dropped_its_ci
+        update_never_takes_a_commit_whose_file_cannot_be_read
+        update_asks_a_home_that_is_gone_no_more_than_resolving_does
         update_asks_a_spent_host_once_and_leaves_the_rest
         update_says_why_a_copy_stays sync_is_a_no_op_on_a_laid_out_root
         hold_adds_an_org_and_lays_it_out init_keeps_the_quiet_list_of_a_root_not_yet_made release_removes_an_orgs_links_but_never_a_dirty_clone

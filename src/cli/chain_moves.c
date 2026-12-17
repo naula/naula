@@ -114,16 +114,18 @@ static const chain_passed *recall(const chain_repo *target, const char *pin) {
 /** An answer found for another pin, which is the newest commit that passed whatever pin it was looked for from. */
 static const chain_passed *recall_found(const chain_repo *target) {
     for (size_t index = 0; index < target->passed_count; index++) {
-        if (target->passed[index].found[0] != '\0') {
+        if (target->passed[index].found[0] != '\0' && !target->passed[index].is_of_this_pin) {
             return &target->passed[index];
         }
     }
     return NULL;
 }
 
-static naula_status keep(chain_repo *target, const char *pin, const char *found, const char *reason) {
+static naula_status keep(chain_repo *target, const char *pin, const char *found, const char *reason,
+                         int is_of_this_pin) {
     chain_passed kept;
     memset(&kept, 0, sizeof kept);
+    kept.is_of_this_pin = is_of_this_pin;
     snprintf(kept.pin, sizeof kept.pin, "%s", pin);
     snprintf(kept.found, sizeof kept.found, "%s", found);
     kept.reason = reason == NULL ? NULL : naula_memory_duplicate_text(reason);
@@ -140,12 +142,13 @@ static naula_status keep(chain_repo *target, const char *pin, const char *found,
 
 static naula_status look_for_passed(chain *chain, chain_repo *target, const char *pin, naula_refusal *refusal) {
     passed_commit found;
-    naula_status status = passed_commit_find(chain->context, &target->resolution, pin, &found, refusal);
+    naula_status status = passed_commit_find(chain->context, &target->resolution, cli_serving_home(&target->resolution),
+                                             pin, &found, refusal);
     if (status != NAULA_OK) {
         return status;
     }
     char *reason = passed_commit_reason(&found);
-    status = keep(target, pin, found.id, reason);
+    status = keep(target, pin, found.id, reason, found.newest == COMMIT_WITHOUT_CI);
     naula_memory_release(reason);
     passed_commit_release(&found);
     return status;
@@ -155,7 +158,8 @@ static naula_status look_for_passed(chain *chain, chain_repo *target, const char
  * The newest commit of `target` that passed and holds `pin`, which its true tip holds and is not.
  *
  * @implNote The line looked along is the first-parent line of the true tip for every pin, so the newest that passed for
- * one pin is the answer for each pin it holds, and no newer one is there for a pin it does not hold.
+ * one pin is the answer for each pin it holds, and no newer one is there for a pin it does not hold. Only a true tip
+ * without CI is looked at anew, since it is taken for a pin that has none either.
  */
 static naula_status find_passed(chain *chain, chain_repo *target, const char *pin, const chain_passed **passed,
                                 naula_refusal *refusal) {
@@ -167,7 +171,7 @@ static naula_status find_passed(chain *chain, chain_repo *target, const char *pi
         int holds = 0;
         status = cli_history_count(chain->context->history, home, pin, other->found, &holds, &count, refusal);
         if (status == NAULA_OK) {
-            status = keep(target, pin, holds && count > 0 ? other->found : "", other->reason);
+            status = keep(target, pin, holds && count > 0 ? other->found : "", other->reason, 0);
         }
     } else if (recall(target, pin) == NULL) {
         status = look_for_passed(chain, target, pin, refusal);
