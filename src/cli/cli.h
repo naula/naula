@@ -150,6 +150,12 @@ naula_status cli_subfolders(const char *folder, char ***names, size_t *count, ch
 /** When the file at `path` was last written, in seconds since 1970; NAULA_NOT_FOUND when there is none. */
 naula_status cli_modified_time(const char *path, int64_t *seconds);
 
+/**
+ * Lets Windows open no dialog about a missing DLL, a drive without a disk or a program that failed, neither here nor
+ * in what it starts, which inherits it: nobody may be there to close one. Call it first in a program; nothing elsewhere.
+ */
+void cli_forbid_dialogs(void);
+
 /** Waits `milliseconds` before returning. */
 void cli_pause_milliseconds(unsigned milliseconds);
 

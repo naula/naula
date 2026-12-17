@@ -476,6 +476,22 @@ add_executable(fake_old_git fake_old_git.c)
 set_target_properties(fake_old_git PROPERTIES OUTPUT_NAME git RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/old-git)
 naula_strict_warnings(fake_old_git)
 
+if(WIN32)
+    add_executable(error_mode_git EXCLUDE_FROM_ALL error_mode_git.c)
+    set_target_properties(error_mode_git PROPERTIES OUTPUT_NAME git RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/error-mode-git)
+    naula_strict_warnings(error_mode_git)
+    add_executable(error_mode_test error_mode_test.c)
+    add_dependencies(error_mode_test error_mode_git naula_command git_remote_naula)
+    target_include_directories(error_mode_test PRIVATE ${PROJECT_SOURCE_DIR}/test)
+    target_link_libraries(error_mode_test PRIVATE naula_git naula naula_allocator)
+    target_compile_definitions(error_mode_test PRIVATE NAULA_COMMAND="$<TARGET_FILE:naula_command>"
+        NAULA_HELPER="$<TARGET_FILE:git_remote_naula>" NAULA_FAKE_GIT_FOLDER="$<TARGET_FILE_DIR:error_mode_git>"
+        NAULA_MODE_FILE="${CMAKE_CURRENT_BINARY_DIR}/error-mode.txt")
+    naula_strict_warnings(error_mode_test)
+    add_test(NAME error_mode_test COMMAND error_mode_test)
+    set_tests_properties(error_mode_test PROPERTIES TIMEOUT 60 ENVIRONMENT "${NAULA_CLI_ENVIRONMENT}")
+endif()
+
 function(naula_expect_exit name expected)
     cmake_parse_arguments(PARSE_ARGV 2 expect "" "HAS;HAS_ALSO;SEARCH_PATH" "ARGUMENTS")
     list(JOIN expect_ARGUMENTS "|" arguments)
