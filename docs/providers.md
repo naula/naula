@@ -110,6 +110,91 @@ docs.gitea.com/api (rename-org, org-create, org-get-user-permissions), the merge
   `NAULA_OP_ACCOUNT_ROLE` alone of the three, and `create_account` and `rename_account` refuse
   `unsupported_operation` with the fix to do it on the website.
 
+## A commit's checks, on every provider
+
+`read_checks` and `rerun` are appended after the account calls and offered only when the provider's `size` covers `rerun`
+(`naula_provider_offers_checks`). The registry gives a smaller provider two calls that refuse `unsupported_operation`.
+`describe` answers `NAULA_OP_READ_CHECKS` and `NAULA_OP_RERUN` for what the host offers; `web` offers neither.
+
+- **`read_checks` takes a whole commit id**, 40 or 64 lowercase hex, and refuses anything else `invalid_request` before any
+  request: GitHub answers a shortened id with no runs, which would read as a commit without CI.
+- **The answer is whole or refused.** A list the token may not read, a page out of shape or a run that does not name the
+  commit refuses everything read so far, so a missing part is never taken for a pass.
+- **Names**: a check with number 0 is `app/<slug>/<name>` or `status/<context>` on GitHub, so two reporters of one name stay
+  two checks. Gitea and Forgejo hold statuses alone and keep the context. Where one name still comes twice, both are
+  answered, and a judge must take the worst.
+- **It is never remembered**, neither by a run's memo nor by a rehearsal. A host whose budget is spent still answers
+  `rate_limited` from the memo. A rehearsed `rerun` sends nothing.
+- **States.** `success` is passed, `skipped` and GitHub's `neutral` skipped, anything not ended running, and everything else
+  failed, a state naula does not know among them. Gitea's `warning` is failed, as Gitea's own combined state counts it.
+
+| | GitHub | Gitea and Forgejo |
+|---|---|---|
+| `read_checks` | `GET repositories/{id}/actions/runs?head_sha=`, one check for each run; `GET .../commits/{sha}/check-suites`, then `GET .../check-suites/{suite}/check-runs?filter=latest` for each that holds any and is not of the app `github-actions`; `GET .../commits/{sha}/status` | `GET repos/{owner}/{repo}/commits/{sha}/status`, one check for each context, its number 0 |
+| pages | 100 an answer, or 10 where 100 are more than is read, until as many came as the first page states | 50 an answer, until one is empty |
+| unclaimed | `GET .../actions/runs/{run}/jobs?filter=latest`, asked only for a run that ended `failure` | not told apart |
+| `rerun` | `POST .../actions/runs/{run}/rerun-failed-jobs`, 201 | **absent** |
+
+| Code | Meaning |
+|---|---|
+| `forbidden` | a 403 with budget to spare; on GitHub the fix names the permission, Actions, Checks or Commit statuses |
+| `missing_commit_or_ref` | the repository is live and does not hold the commit |
+| `missing_run` | GitHub: a run was deleted between the list and its jobs |
+| `not_permitted` | `rerun` answered 404 while the repository is live |
+| `checks-incomplete` | GitHub: a list came out shorter than its first page states, never read the same twice in a row in three reads, or holds more than is read: 1000 runs, GitHub's own limit, or 10000 of anything else, naula's |
+| `missing_check_suite` | GitHub: a suite was deleted between the list and its check runs |
+| `too_many_checks` | Gitea and Forgejo: more pages than are read |
+| `checks_moving` | Gitea and Forgejo: the statuses changed during each of three reads |
+
+**GitHub**, measured 2026-12-16 on `naula/naula` and `vercel/next.js`:
+
+- The runs answer each run once, as its latest attempt. Its `path` may carry `@<ref>`, which is cut. Runs for
+  `pull_request` and `pull_request_target` are left out, since they test a merge and not the commit.
+- A job no machine took is cancelled after 15 minutes with `runner_id` 0, and its run ends `failure`. Such a run is
+  unclaimed when that is true of every job that is not success, skipped or neutral, and of at least one. A skipped job has
+  `runner_id` null. A run somebody cancelled first has the same job and ends `cancelled` (`cli/cli` run 34473891330), so
+  `cancelled`, `timed_out`, `action_required` and any word naula does not know are failed without asking for the jobs.
+- **GitHub answers the newest 1000 runs of a commit and no more**, its first page stating more (2500 for
+  `jxeeno/nsw-service-alerts-historical` at c6ba14b) and page 11 stating 0. Past 1000 the runs are asked for again with
+  `event=push`, the only runs a verdict counts. Past 1000 of those it is `checks-incomplete`.
+- **The check runs of a commit are those of its newest 1000 suites**, and the list states no more than it answers: 1000 for
+  that commit of 16450 suites, which the list of suites states and answers to its last page, oldest first. Every workflow
+  run is a suite, so the check runs are read by suite. Each installed app has an empty suite, which is not asked for.
+  naula stops at 10000 suites (1000 where a page had to be made smaller) and refuses that commit; a schedule every five
+  minutes gets there in 35 days, and a push, whose commit starts with none, ends it.
+- An item that changes between two pages moves past the reader; the statuses of `python/cpython` came oldest first, and so
+  do check runs, where one requested again comes back at the end under a new id. So a list of more than one page is read
+  until two readings in a row hold the same, three times at most.
+- A page is read up to 8 MiB. The largest check run seen in ten busy repositories was 23 KB and the largest page of 100
+  2.2 MB, but GitHub's reference allows 65535 characters each of `summary` and `text`, 13 MB for a hundred. Ten fit
+  whatever they hold.
+- A commit the repository lacks is answered 200 with no runs and 200 with no statuses; only the check suites refuse it
+  (422).
+- A check run or status of another reporter names no event, so it counts as speaking for the commit (`is_push`).
+- `rerun` was not sent to a real repository by naula; the 201 was measured by hand.
+
+**Gitea and Forgejo**, measured 2026-12-16 on `codeberg.org` with anonymous reads, and read in go-gitea/gitea at `v1.20.0`:
+
+- The route is older than the minimum host (in `api.go` at `v1.9.0`). `limit` is clamped, and `total_count` counts the
+  page alone.
+- A commit the repository lacks is answered 200 with `statuses` null, as one without checks is, so without any status the
+  commit itself is read.
+- A context ends in the event, `testing / lint (push)`. `is_push` is whether it ends in `(push)`, which is cut from the
+  name. The rest is the workflow's name and the job, never the workflow's file.
+- Forgejo's `target_url` is a path on the host, answered as a whole address.
+- Gitea before 1.25 and Forgejo to 11.0 post a skipped job as `success` with the description `Has been skipped`, which is
+  answered as skipped (read in their sources, 2026-12-17).
+- **A verdict looks for workflow files in the folders a host reads by default**: the first that exists of `.gitea/workflows`
+  and `.github/workflows`, on Forgejo `.forgejo/workflows` before both. Gitea from 1.26 lets its administrator name others
+  (`WORKFLOW_DIRS`) and does not tell a caller. On such a host naula sees no workflow file, and a commit without any status
+  reads as one without CI.
+- **Only the newest status of a context is answered**, so of two jobs posted under one name the later hides the earlier.
+  Where two workflow files state one name, or could, a green job under it is no pass. Two jobs of one file with the same
+  `name:` collide in the same way, and naula does not read jobs: there a red one can stay hidden behind the other's green.
+  Give the jobs of a file different names.
+- The list is ordered by the newest status, so a context that reports between two pages can move past the reader. One
+  answered twice shows it; the list is then read again, three times at most, and refused `checks_moving` after that.
+
 ## GitHub
 
 `contains` reads `GET repositories/{id}/compare/{commit}...{ref}?per_page=1` and answers contained when `status` is

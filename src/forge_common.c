@@ -93,6 +93,11 @@ int naula_forge_is_commit_text(const char *text) {
     return 1;
 }
 
+int naula_forge_is_whole_commit(const char *text) {
+    size_t length = text == NULL ? 0 : strlen(text);
+    return (length == 40 || length == 64) && strspn(text, "0123456789abcdef") == length;
+}
+
 int naula_forge_equals_ignoring_case(const char *left, const char *right) {
     for (; *left != '\0' && *right != '\0'; left++, right++) {
         if (*left != *right && !(((*left | 0x20) == (*right | 0x20)) && ((*left | 0x20) >= 'a' && (*left | 0x20) <= 'z'))) {

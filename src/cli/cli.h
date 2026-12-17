@@ -177,6 +177,13 @@ naula_status cli_history_count(cli_history *history, const naula_place *place, c
                                int *holds_from, size_t *count, naula_refusal *refusal);
 
 /**
+ * The commits of the first-parent line of `to` that hold `from`, newest first from `to` itself and without `from`, released
+ * with naula_memory_release. None where `to` does not hold `from`. Both are whole commits.
+ */
+naula_status cli_history_line(cli_history *history, const naula_place *place, const char *from, const char *to,
+                              char (**commits)[65], size_t *count, naula_refusal *refusal);
+
+/**
  * The command line's history reader: each home's branches are fetched once in a run, commits only, into a bare repo
  * under `<cache>/history`, and every question is answered there by git.
  */
@@ -184,6 +191,14 @@ naula_status cli_history_open(const char *cache_directory, naula_providers *prov
                               cli_history **history, naula_refusal *refusal);
 const naula_history *cli_history_reader(cli_history *history);
 void cli_history_close(cli_history *history);
+
+/**
+ * The bare repo that holds the whole commit id `commit` with its trees and files, fetched once in a run, or refused
+ * `missing_commit_or_ref` where no branch of the home at `place` holds it. The history's own, good until it is closed or
+ * its fetches are forgotten.
+ */
+naula_status cli_history_holding(cli_history *history, const naula_place *place, const char *commit,
+                                 const char **repository, naula_refusal *refusal);
 
 /** Forgets every fetch of this run, so a home that took a push since is read again. */
 void cli_history_forget_fetches(cli_history *history);
