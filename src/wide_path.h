@@ -16,6 +16,9 @@ naula_status wide_text(const char *text, wchar_t **wide);
  */
 naula_status wide_path(const char *path, wchar_t **wide);
 
+/** wide_path of a path that is UTF-16 already. */
+naula_status wide_path_from(const wchar_t *plain, wchar_t **wide);
+
 /** UTF-16 to UTF-8. Release with naula_memory_release. */
 naula_status narrow_text(const wchar_t *wide, char **text);
 

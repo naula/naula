@@ -6,6 +6,7 @@
 
 #include "naula/memory.h"
 #include "run_internal.h"
+#include "wide_path.h"
 
 #define POLL_MILLISECONDS 10
 #define PIPE_BYTES (1024 * 1024)
@@ -356,6 +357,16 @@ static int collect(HANDLE process, run_handles *handles, run_buffer *output, run
     return (int)code;
 }
 
+/** The longest folder a program is started in, which no prefix lengthens as it does other paths. */
+#define LONGEST_DIRECTORY (MAX_PATH - 2)
+
+static naula_status refuse_long_directory(const char *directory, naula_refusal *refusal) {
+    naula_refuse(refusal, "run-directory-too-long", "use a folder with a shorter path",
+                 "Windows starts no program in a folder whose path is longer than %d characters, as %s is",
+                 LONGEST_DIRECTORY, directory);
+    return NAULA_REFUSED;
+}
+
 static naula_status refuse_create_failure(DWORD error, const char *program, const char *directory, naula_refusal *refusal) {
     if (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND) {
         naula_refuse(refusal, "program-not-found", "install it and put it on PATH", "%s was not found", program);
@@ -442,6 +453,22 @@ static wchar_t *copy_wide(const wchar_t *text) {
     return copy;
 }
 
+static wchar_t *copy_or_fail(const wchar_t *text, int *out_of_memory) {
+    wchar_t *copy = copy_wide(text);
+    *out_of_memory = copy == NULL;
+    return copy;
+}
+
+/** The path in the `\\?\` form, the only one CreateProcessW takes past MAX_PATH; as given where it cannot be made. */
+static wchar_t *long_form(const wchar_t *path, int *out_of_memory) {
+    wchar_t *wide = NULL;
+    if (wide_path_from(path, &wide) == NAULA_REFUSED) {
+        return copy_or_fail(path, out_of_memory);
+    }
+    *out_of_memory = wide == NULL;
+    return wide;
+}
+
 static wchar_t *search_path(const wchar_t *path, const wchar_t *name, int *out_of_memory) {
     DWORD capacity = MAX_PATH;
     for (;;) {
@@ -470,9 +497,7 @@ static wchar_t *search_path(const wchar_t *path, const wchar_t *name, int *out_o
  */
 static wchar_t *resolve_program(const wchar_t *name, int *out_of_memory) {
     if (has_separator(name)) {
-        wchar_t *copy = copy_wide(name);
-        *out_of_memory = copy == NULL;
-        return copy;
+        return wcslen(name) < MAX_PATH ? copy_or_fail(name, out_of_memory) : long_form(name, out_of_memory);
     }
     DWORD path_length = GetEnvironmentVariableW(L"PATH", NULL, 0);
     wchar_t *path = path_length == 0 ? NULL : naula_memory_allocate(path_length * sizeof *path);
@@ -678,6 +703,9 @@ naula_status naula_run_limited(const char *const *arguments, const char *directo
     }
     run_inputs inputs;
     status = build_inputs(arguments, directory, environment, &inputs, refusal);
+    if (status == NAULA_OK && inputs.wide_directory != NULL && wcslen(inputs.wide_directory) > LONGEST_DIRECTORY) {
+        status = refuse_long_directory(directory, refusal);
+    }
     if (status == NAULA_OK) {
         run_handles handles;
         if (prepare(&handles, input, input_length)) {
