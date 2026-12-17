@@ -14,7 +14,8 @@ typedef struct chain_pin {
 } chain_pin;
 
 /**
- * NOTHING: the repo holds every pin already, or a newer commit. READY: the home's update branch holds the commit made now.
+ * NOTHING: no pin goes forward, as each is there already, is at a newer commit or lies beside its dependency's branch,
+ * which `has_pin_beside` tells from a repo that is up to date. READY: the home's update branch holds the commit made now.
  * TAKEN_UP: it held the pins before, with whatever a person put on top. FOREIGN_BRANCH: a branch below `naula-update/`
  * holds a commit that neither the working branch nor this update holds, and it is no update naula itself left there, so
  * nothing was pushed.
@@ -31,7 +32,7 @@ typedef enum chain_prepared {
  * `branch_url` where the host shows it; both NULL for NOTHING.
  * `commit` is the newest commit of the update, empty where there is none. It starts at `start`, the tip of
  * `working_branch`, the branch custody reads. `clone` is naula's own clone, which holds `commit`, and `url` what it is
- * of. Release with chain_update_release.
+ * of. `has_pin_beside`: a pin stayed though its dependency's branch does not hold it. Release with chain_update_release.
  */
 typedef struct chain_update {
     chain_prepared prepared;
@@ -43,6 +44,7 @@ typedef struct chain_update {
     char *home;
     char *url;
     char *clone;
+    int has_pin_beside;
 } chain_update;
 
 /**

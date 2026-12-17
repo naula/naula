@@ -1670,6 +1670,7 @@ static void a_pin_never_goes_back_or_aside(void) {
     const char *back[] = {"base", old, NULL};
     expect_exit(prepare_repo("left", LEFT, NULL, back), 0, "an older commit than the pin");
     expect_answer("nothing", "a newer pin stays");
+    check_text(said("beside"), "0", "a newer pin is no pin beside the branch");
     expect_refs("left", NULL, NULL, "no branch was pushed");
     tip_of("base", newest);
     fill_in(file, sizeof file, newest, aside);
@@ -1677,6 +1678,7 @@ static void a_pin_never_goes_back_or_aside(void) {
     const char *beside_it[] = {"base", newest, NULL};
     expect_exit(prepare_repo("left", LEFT, NULL, beside_it), 0, "a pin beside the branch");
     expect_answer("nothing", "a pin beside the branch stays");
+    check_text(said("beside"), "1", "it is said to be beside the branch");
 }
 
 static void a_pin_its_task_holds_and_a_copy_stay(void) {
@@ -1882,7 +1884,8 @@ static void a_leftover_whose_name_is_not_its_content_stops(void) {
     expect_in_the_way(earlier, "more of repo.json than the pins in its one commit");
     amend_leftover(earlier, NULL, "repo.json", "\"homes\"", "  \"homes\"");
     expect_in_the_way(earlier, "bytes naula would not have written");
-    amend_leftover(earlier, NULL, "repo.json", "\"forge:401\"", "\"forge:401\", \"forge:999\"");
+    amend_leftover(earlier, NULL, "repo.json", "\"forge:401\"", "\"forge:401\", \"forge:499\"");
+    fork_repo(499, "base", "base-fork", 401);
     expect_in_the_way(earlier, "a home nobody admits in its one commit");
 }
 
@@ -2076,6 +2079,10 @@ static void every_admitted_home_is_named_beside_a_moved_pin(void) {
     go_on("left");
     expect_exit(prepare_left(NULL), 0, "past a leftover that names a home more");
     expect_answer("ready", "a home naula named itself is nobody's work");
+    served(411)->gone = 1;
+    go_on("left");
+    expect_exit(prepare_left(NULL), 0, "past a leftover that names a home gone since");
+    expect_answer("ready", "a home that is gone is nobody's work either");
 }
 
 static void a_repo_with_development_starts_there(void) {
@@ -2139,6 +2146,22 @@ static void a_push_follows_no_redirect(void) {
 }
 
 /** The host takes push options and signed pushes, and says what it was sent. */
+/** More settings than naula can overrule, all but nine of which follow no redirect already; those nine are listed twice. */
+static void settings_that_follow_no_redirect_stop_no_push(void) {
+    static char config[TEXT_SIZE];
+    size_t length = (size_t)snprintf(config, sizeof config, IDENTITY "[core]\n\tlongpaths = true\n");
+    for (unsigned index = 0; index < 35; index++) {
+        static const char *const off[] = {"false", "no", "off", "0", "FALSE"};
+        length += (size_t)snprintf(config + length, sizeof config - length,
+                                   "[http \"https://%u.example.invalid\"]\n\tfollowRedirects = %s\n",
+                                   index < 17 ? index : 100 + index % 9, index < 17 ? off[index % 5] : "true");
+    }
+    make_plain_pair();
+    configure_git(config);
+    expect_exit(prepare_left(NULL), 0, "settings that follow no redirect");
+    expect_answer("ready", "settings that follow no redirect");
+}
+
 static void a_push_carries_nothing_of_the_configuration(void) {
     char path[1024];
     char mark[1024];
@@ -2699,6 +2722,7 @@ static const struct {
     CASE(a_repo_with_development_starts_there),
     CASE(a_branch_the_host_protects_is_a_refusal),
     CASE(a_push_follows_no_redirect),
+    CASE(settings_that_follow_no_redirect_stop_no_push),
     CASE(a_push_carries_nothing_of_the_configuration),
     CASE(a_file_the_home_deleted_is_gone_from_the_clone),
     CASE(a_branch_of_no_concern_is_not_fetched),

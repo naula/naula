@@ -45,7 +45,8 @@ typedef struct preparation {
     chain_update *update;
 } preparation;
 
-typedef enum pin_way { PIN_STAYS = 0, PIN_GOES_FORWARD = 1, PIN_IS_UNKNOWN = 2 } pin_way;
+/** PIN_STAYS: it is at a newer commit. PIN_IS_BESIDE: no commit of the dependency's development branch is newer. */
+typedef enum pin_way { PIN_STAYS = 0, PIN_GOES_FORWARD = 1, PIN_IS_BESIDE = 2, PIN_IS_UNKNOWN = 3 } pin_way;
 
 #if defined(NAULA_TEST_HOOKS)
 static chain_test_hook test_hook;
@@ -264,7 +265,11 @@ static naula_status find_way(cli_context *context, const naula_dependency *depen
         return status;
     }
     status = holds(context, home, dependency->commit, to, &is_held, refusal);
-    *way = is_held ? PIN_GOES_FORWARD : PIN_STAYS;
+    *way = is_held ? PIN_GOES_FORWARD : PIN_IS_UNKNOWN;
+    if (status == NAULA_OK && !is_held) {
+        status = holds(context, home, dependency->commit, resolution->true_tip, &is_held, refusal);
+        *way = status != NAULA_OK ? PIN_IS_UNKNOWN : is_held ? PIN_STAYS : PIN_IS_BESIDE;
+    }
     return status;
 }
 
@@ -324,6 +329,7 @@ static naula_status set_pins(preparation *run, naula_refusal *refusal) {
         if (status == NAULA_OK && way == PIN_GOES_FORWARD) {
             status = move_pin(run, index, pin->commit, &resolution);
         }
+        run->update->has_pin_beside |= status == NAULA_OK && way == PIN_IS_BESIDE;
         naula_resolution_release(&resolution);
     }
     return status;
@@ -558,7 +564,31 @@ static naula_status is_that_update(const char *start, const held_file *before, c
     return status == NAULA_OUT_OF_MEMORY ? status : NAULA_OK;
 }
 
-/** Whether every home `after` names beyond those of `before`, at the same entry, is one custody admits. */
+/**
+ * Whether naula may have named the home, as custody admitted it: it does now, or the home is gone, when nobody can tell any
+ * more and there is nothing of anybody's work in naming it.
+ */
+static naula_status is_home_of_naulas(const preparation *run, const naula_reference *admitted, const naula_place *place,
+                                      int *is_it, naula_refusal *refusal) {
+    naula_repository repository;
+    *is_it = cli_reference_names(admitted, place);
+    if (*is_it || place->kind != NAULA_HOME_PROVIDER || place->number == 0) {
+        return NAULA_OK;
+    }
+    naula_status status = cli_history_lookup(run->context->history, place, &repository, refusal);
+    if (status == NAULA_OK) {
+        naula_repository_release(&repository);
+    }
+    *is_it = status == NAULA_NOT_FOUND;
+    return status;
+}
+
+static int is_unanswered(naula_status status, const naula_refusal *refusal) {
+    return status == NAULA_OUT_OF_MEMORY || status == NAULA_TIMED_OUT || status == NAULA_UNREACHABLE ||
+           pin_is_spent(status, refusal);
+}
+
+/** Whether every home `after` names beyond those of `before`, at the same entry, is one naula may have named. */
 static naula_status adds_admitted_homes(const preparation *run, const naula_dependency *before,
                                         const naula_dependency *after, int *does, naula_refusal *refusal) {
     naula_resolution resolution;
@@ -571,10 +601,10 @@ static naula_status adds_admitted_homes(const preparation *run, const naula_depe
     naula_reference admitted = {sizeof admitted, NULL, NULL, resolution.homes, resolution.home_count};
     *does = status == NAULA_OK;
     for (size_t index = before->reference.at_count; *does && index < after->reference.at_count; index++) {
-        *does = cli_reference_names(&admitted, &after->reference.at[index]);
+        status = is_home_of_naulas(run, &admitted, &after->reference.at[index], does, &why);
     }
     naula_resolution_release(&resolution);
-    if (status == NAULA_OUT_OF_MEMORY || status == NAULA_TIMED_OUT || status == NAULA_UNREACHABLE) {
+    if (is_unanswered(status, &why)) {
         *refusal = why;
         return status;
     }
@@ -1019,6 +1049,7 @@ static naula_status make_update(preparation *run, naula_refusal *refusal) {
 static naula_status prepare_once(preparation *run, naula_refusal *refusal) {
     int is_settled = 0;
     run->update->commit[0] = '\0';
+    run->update->has_pin_beside = 0;
     naula_status status = read_start(run, refusal);
     if (status != NAULA_OK || run->has_moved_on) {
         return status;

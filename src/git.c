@@ -151,8 +151,39 @@ static int ends_with(const char *text, size_t length, const char *ending) {
     return length >= ending_length && memcmp(text + length - ending_length, ending, ending_length) == 0;
 }
 
+/** Whether `value` turns a setting off, as git reads one: a name for no in any case, a zero, or nothing at all. */
+static int is_off(const char *value) {
+    static const char *const words[] = {"", "0", "no", "off", "false"};
+    for (size_t index = 0; index < sizeof words / sizeof words[0]; index++) {
+        const char *word = words[index];
+        const char *letter = value;
+        while (*word != '\0' && (*letter == *word || *letter == *word - 'a' + 'A')) {
+            word++;
+            letter++;
+        }
+        if (*word == '\0' && *letter == '\0') {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int is_overruled(const push_configuration *configuration, const char *key, size_t length) {
+    for (size_t index = 0; index < configuration->setting_count; index++) {
+        const char *setting = configuration->settings[index];
+        if (strncmp(setting, key, length) == 0 && setting[length] == '=') {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 /** Turns redirects off under the key `key`, which beats the general setting at the address it names. */
 static naula_status overrule(push_configuration *configuration, const char *key, size_t length, naula_refusal *refusal) {
+    int is_following = key[length] != '\n' || !is_off(key + length + 1);
+    if (!is_following || is_overruled(configuration, key, length)) {
+        return NAULA_OK;
+    }
     if (configuration->setting_count == REDIRECT_SETTING_LIMIT || memchr(key, '=', length) != NULL) {
         naula_refuse(refusal, "redirects-configured", "remove http.<address>.followRedirects from git's configuration",
                      "git's configuration lets redirects be followed at addresses where naula cannot overrule it");
