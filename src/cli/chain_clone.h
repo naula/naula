@@ -37,8 +37,8 @@ naula_status chain_clone_open(const char *cache_directory, const char *url, int 
 naula_status chain_clone_renew(chain_clone *clone, naula_refusal *refusal);
 void chain_clone_close(chain_clone *clone);
 
-/** Fetches every branch of the home, forgetting those it has no more. */
-naula_status chain_clone_fetch(const chain_clone *clone, naula_refusal *refusal);
+/** Fetches `branch` and every `naula-update/` branch of the home, forgetting those of these it has no more. */
+naula_status chain_clone_fetch(const chain_clone *clone, const char *branch, naula_refusal *refusal);
 
 /**
  * Git in the clone and never in a repo around it, with `variables` as naula_run takes them, NULL for none. A git that

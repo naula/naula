@@ -13,6 +13,7 @@
 #include "naula/json.h"
 #include "naula/memory.h"
 #include "parallel.h"
+#include "redirecting_home.h"
 
 #define ANY_PUSH "on: push\n"
 #define DEVELOPMENT_ALONE "on:\n  push:\n    branches: [main, development]\n"
@@ -823,20 +824,6 @@ static void make_plain_pair(void) {
     make_pair(ODD_FILE, "notes.txt", "notes\n");
 }
 
-/** Gives the case a git configuration of its own in place of the one all cases share. */
-static void configure(const char *text) {
-    static char home[1100];
-    static char profile[1100];
-    char path[1024];
-    path_in(path, "home/.gitconfig");
-    write_text(path, text);
-    path_in(path, "home");
-    snprintf(home, sizeof home, "HOME=%s", path);
-    snprintf(profile, sizeof profile, "USERPROFILE=%s", path);
-    here.environment[0] = home;
-    here.environment[1] = profile;
-}
-
 /** Prepares `name` at `place` for `pins`, pairs of a repo's name and a commit, after the words of `interruption`. */
 static int prepare_repo(const char *name, const char *place, const char *const *interruption, const char *const *pins) {
     char id[80];
@@ -1057,6 +1044,7 @@ static void a_pin_never_goes_back_or_aside(void) {
     char path[1024];
     char old[65];
     char aside[65];
+    char newest[65];
     char file[TEXT_SIZE];
     char now[512];
     char list[1100];
@@ -1078,6 +1066,12 @@ static void a_pin_never_goes_back_or_aside(void) {
     expect_exit(prepare_repo("left", LEFT, NULL, back), 0, "an older commit than the pin");
     expect_answer("nothing", "a newer pin stays");
     expect_refs("left", NULL, NULL, "no branch was pushed");
+    tip_of("base", newest);
+    fill_in(file, sizeof file, newest, aside);
+    commit_file("forge/left", "repo.json", file);
+    const char *beside_it[] = {"base", newest, NULL};
+    expect_exit(prepare_repo("left", LEFT, NULL, beside_it), 0, "a pin beside the branch");
+    expect_answer("nothing", "a pin beside the branch stays");
 }
 
 static void a_pin_its_task_holds_and_a_copy_stay(void) {
@@ -1242,9 +1236,9 @@ static void a_leftover_with_a_persons_commit_on_top_stops(void) {
 
 /**
  * Takes the earlier update's branch to `name`, or keeps it where that is NULL, with `file` in its one commit changed to
- * `text`, which in repo.json takes the place of `"homes"`.
+ * `text`, which takes the place of `mark` alone where that is given.
  */
-static void amend_leftover(char earlier[32], const char *name, const char *file, const char *text) {
+static void amend_leftover(char earlier[32], const char *name, const char *file, const char *mark, const char *text) {
     char path[1024];
     char changed[1200];
     make_plain_pair();
@@ -1254,10 +1248,10 @@ static void amend_leftover(char earlier[32], const char *name, const char *file,
     git(path, "checkout", "--quiet", earlier, NULL);
     if (file != NULL) {
         snprintf(changed, sizeof changed, "%s/%s", path, file);
-        if (strcmp(file, "repo.json") == 0) {
+        if (mark != NULL) {
             char held[TEXT_SIZE];
             read_text(changed, held, sizeof held);
-            fill_in(held, sizeof held, "\"homes\"", text);
+            fill_in(held, sizeof held, mark, text);
             write_text(changed, held);
         } else {
             write_text(changed, text);
@@ -1275,14 +1269,16 @@ static void amend_leftover(char earlier[32], const char *name, const char *file,
 
 static void a_leftover_whose_name_is_not_its_content_stops(void) {
     char earlier[32];
-    amend_leftover(earlier, "naula-update/0123456789ab", NULL, NULL);
+    amend_leftover(earlier, "naula-update/0123456789ab", NULL, NULL, NULL);
     expect_in_the_way(earlier, "a name of another update");
-    amend_leftover(earlier, NULL, "notes.txt", "theirs\n");
+    amend_leftover(earlier, NULL, "notes.txt", NULL, "theirs\n");
     expect_in_the_way(earlier, "another file in its one commit");
-    amend_leftover(earlier, NULL, "repo.json", "\"description\": \"theirs\", \"homes\"");
+    amend_leftover(earlier, NULL, "repo.json", "\"homes\"", "\"description\": \"theirs\", \"homes\"");
     expect_in_the_way(earlier, "more of repo.json than the pins in its one commit");
-    amend_leftover(earlier, NULL, "repo.json", "  \"homes\"");
+    amend_leftover(earlier, NULL, "repo.json", "\"homes\"", "  \"homes\"");
     expect_in_the_way(earlier, "bytes naula would not have written");
+    amend_leftover(earlier, NULL, "repo.json", "\"forge:401\"", "\"forge:401\", \"forge:999\"");
+    expect_in_the_way(earlier, "a home nobody admits in its one commit");
 }
 
 /** Another machine made the update on a commit that was taken back from the working branch, and is held by it alone. */
@@ -1300,6 +1296,92 @@ static void a_leftover_that_starts_at_lost_work_stops(void) {
     here.environment[0] = NULL;
     git(path, "reset", "--quiet", "--hard", "HEAD~1", NULL);
     expect_in_the_way(earlier, "a start no working branch holds");
+}
+
+/** The repo asks git to say nothing of its submodule, and the person moves it in naula's own commit. */
+static void a_submodule_moved_in_a_leftover_stops(void) {
+    char path[1024];
+    char base[1024];
+    char earlier[32];
+    char first[65];
+    char second[65];
+    char entry[100];
+    make_pair(ODD_FILE, ".gitmodules",
+              "[submodule \"lib\"]\n\tpath = lib\n\turl = https://example.invalid/lib\n\tignore = all\n");
+    folder_of("left", path);
+    folder_of("base", base);
+    revision(base, "HEAD~1", first);
+    revision(base, "HEAD", second);
+    snprintf(entry, sizeof entry, "160000,%s,lib", first);
+    git(path, "update-index", "--add", "--cacheinfo", entry, NULL);
+    git(path, "commit", "--quiet", "-m", "lib", NULL);
+    expected_branch(earlier);
+    expect_exit(prepare_left(NULL), 0, "the earlier update");
+    git(path, "checkout", "--quiet", earlier, NULL);
+    snprintf(entry, sizeof entry, "160000,%s,lib", second);
+    git(path, "update-index", "--cacheinfo", entry, NULL);
+    git(path, "commit", "--quiet", "--amend", "--no-edit", NULL);
+    git(path, "checkout", "--quiet", "--force", "main", NULL);
+    go_on("base");
+    expect_in_the_way(earlier, "a submodule moved beside the pin");
+}
+
+#define SAME_REPO(commit, more) "{\"id\":\"<ID>\",\"at\":[\"forge:401\"],\"commit\":\"" commit "\"" more "}"
+
+/** Four entries of one repo: one moves, one its task holds, one is ahead of the pin and one beside the branch. */
+static void an_entry_that_stays_stays_in_every_run(void) {
+    char path[1024];
+    char left[1024];
+    char id[80];
+    char old[65];
+    char wanted[65];
+    char ahead[65];
+    char aside[65];
+    char branch[32];
+    char start[65];
+    char theirs[65];
+    char file[TEXT_SIZE];
+    make_plain_pair();
+    folder_of("base", path);
+    folder_of("left", left);
+    id_of("base", id);
+    revision(path, "HEAD~1", old);
+    revision(path, "HEAD", wanted);
+    go_on("base");
+    revision(path, "HEAD", ahead);
+    git(path, "checkout", "--quiet", "-b", "aside", old, NULL);
+    commit_file("forge/base", "aside.txt", "aside\n");
+    revision(path, "HEAD", aside);
+    git(path, "checkout", "--quiet", "main", NULL);
+    app_file(file, "left", "org",
+             ",\"dependencies\":[" SAME_REPO("<OLD>", "") "," SAME_REPO("<OLD>",
+             ",\"path\":\"siblings/held\",\"pinned\":\"S-1\"") "," SAME_REPO("<AHEAD>", ",\"path\":\"siblings/ahead\"") ","
+             SAME_REPO("<ASIDE>", ",\"path\":\"siblings/aside\"") "]");
+    fill_in(file, sizeof file, "<ID>", id);
+    fill_in(file, sizeof file, "<OLD>", old);
+    fill_in(file, sizeof file, "<AHEAD>", ahead);
+    fill_in(file, sizeof file, "<ASIDE>", aside);
+    commit_file("forge/left", "repo.json", file);
+    tip_of("left", start);
+    branch_for(start, "base", wanted, branch);
+    const char *pins[] = {"base", wanted, NULL};
+    const char *const words[] = {"ready", "taken-up", "taken-up"};
+    for (size_t run = 0; run < 3; run++) {
+        expect_exit(prepare_repo("left", LEFT, NULL, pins), 0, "one entry of four moves");
+        expect_answer(words[run], "the same in every run");
+        check_text(said("branch"), branch, "the same branch in every run");
+        if (run == 1) {
+            work_on(branch, NULL, "fixed.txt");
+        }
+    }
+    const char *changed[] = {"git", "diff", "--shortstat", "main", branch, "--", "repo.json", NULL};
+    expect_git(left, changed, " 1 file changed, 1 insertion(+), 1 deletion(-)\n", "one line, where the first entry is");
+    git(left, "checkout", "--quiet", branch, NULL);
+    commit_file("forge/left", "repo.json", file);
+    git(left, "checkout", "--quiet", "main", NULL);
+    revision(left, branch, theirs);
+    expect_exit(prepare_repo("left", LEFT, NULL, pins), 0, "the pin taken back on the branch");
+    expect_answer("foreign", "the pin taken back on the branch");
 }
 
 static void a_branch_is_shown_where_its_host_shows_it(void) {
@@ -1386,6 +1468,9 @@ static void every_admitted_home_is_named_beside_a_moved_pin(void) {
         expect_text(result.output, "\"at\":[\"forge:401\", \"forge:411\"]", 1, "both homes");
         naula_run_result_release(&result);
     }
+    go_on("left");
+    expect_exit(prepare_left(NULL), 0, "past a leftover that names a home more");
+    expect_answer("ready", "a home naula named itself is nobody's work");
 }
 
 static void a_repo_with_development_starts_there(void) {
@@ -1439,6 +1524,68 @@ static void a_branch_the_host_protects_is_a_refusal(void) {
     check_text(after, tip, "main stays");
 }
 
+static void a_push_follows_no_redirect(void) {
+    make_plain_pair();
+    redirecting_home_start("forge/left");
+    expect_exit(prepare_left(NULL), 1, "a home that answers a push with a redirect");
+    redirecting_home_stop("a home that answers a push with a redirect");
+    expect_output("push-refused", 1, "the code");
+    expect_refs("left", NULL, NULL, "nothing was pushed");
+}
+
+/** The host takes push options and signed pushes, and says what it was sent. */
+static void a_push_carries_nothing_of_the_configuration(void) {
+    char path[1024];
+    char mark[1024];
+    char script[1200];
+    char text[TEXT_SIZE];
+    char branch[32];
+    make_plain_pair();
+    folder_of("left", path);
+    path_in(mark, "sent");
+    expected_branch(branch);
+    git(path, "config", "receive.advertisePushOptions", "true", NULL);
+    git(path, "config", "receive.certNonceSeed", "seed", NULL);
+    snprintf(script, sizeof script,
+             "#!/bin/sh\necho \"options ${GIT_PUSH_OPTION_COUNT:-0} signed ${GIT_PUSH_CERT:-no}\" >> '%s'\n", mark);
+    write_hook(path, ".git/hooks/pre-receive", script);
+    configure_git(IDENTITY "[core]\n\tlongpaths = true\n[push]\n\tpushOption = ci.skip\n\tgpgSign = true\n"
+                           "[gpg]\n\tprogram = no-such-program\n");
+    expect_exit(prepare_left(NULL), 0, "a configuration that adds to every push");
+    expect_answer("ready", "a configuration that adds to every push");
+    read_text(mark, text, sizeof text);
+    check_text(text, "options 0 signed no\n", "what the host was sent");
+    expect_refs("left", branch, NULL, "one branch");
+}
+
+static void a_file_the_home_deleted_is_gone_from_the_clone(void) {
+    char path[1024];
+    char file[1200];
+    make_plain_pair();
+    folder_of("left", path);
+    expect_exit(prepare_left(NULL), 0, "the first run");
+    git(path, "rm", "--quiet", "notes.txt", NULL);
+    git(path, "commit", "--quiet", "-m", "drop", NULL);
+    expect_exit(prepare_left(NULL), 0, "the run after it");
+    snprintf(file, sizeof file, "%s/notes.txt", said("clone"));
+    CHECK(!exists(file));
+}
+
+/** Another branch may have a name this system cannot hold, or be as large as it likes. */
+static void a_branch_of_no_concern_is_not_fetched(void) {
+    char branch[32];
+    make_plain_pair();
+    expected_branch(branch);
+    work_on("unrelated", "main", "work.txt");
+    expect_exit(prepare_left(NULL), 0, "a repo with another branch");
+    expect_exit(prepare_left(NULL), 0, "the same again");
+    expect_answer("taken-up", "the same again");
+    char wanted[200];
+    snprintf(wanted, sizeof wanted, "refs/naula/home/main\nrefs/naula/home/%s\n", branch);
+    const char *kept[] = {"git", "for-each-ref", "--format=%(refname)", NULL};
+    expect_git(said("clone"), kept, wanted, "what the clone holds");
+}
+
 static void no_credential_is_said_or_kept(void) {
     static const char *const kept[] = {".git/config", ".git/FETCH_HEAD", ".git/logs/HEAD"};
     char path[1200];
@@ -1455,7 +1602,7 @@ static void no_credential_is_said_or_kept(void) {
         expect_text(text, "hunter2", 0, kept[index]);
     }
     make_plain_pair();
-    configure(IDENTITY "[core]\n\tlongpaths = true\n[url \"https://someone:hunter2@127.0.0.1:1/\"]\n"
+    configure_git(IDENTITY "[core]\n\tlongpaths = true\n[url \"https://someone:hunter2@127.0.0.1:1/\"]\n"
                        "\tpushInsteadOf = file://\n");
     here.environment[2] = "NAULA_TEST_FORGE_TOKEN=hunter2";
     expect_exit(prepare_left(NULL), 1, "a push address with a password that fails");
@@ -1622,7 +1769,7 @@ static void a_killed_run_is_gone_on_from(void) {
 
 static void without_an_identity_nothing_is_pushed(void) {
     make_plain_pair();
-    configure("[core]\n\tlongpaths = true\n");
+    configure_git("[core]\n\tlongpaths = true\n");
     here.environment[2] = "GIT_AUTHOR_EMAIL=somebody@example.invalid";
     here.environment[3] = "EMAIL=somebody@example.invalid";
     expect_exit(prepare_left(NULL), 1, "no identity");
@@ -1637,7 +1784,7 @@ static void signing_follows_the_configuration(void) {
     char branch[32];
     naula_run_result result;
     make_plain_pair();
-    configure(IDENTITY "[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = no-such-program\n");
+    configure_git(IDENTITY "[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = no-such-program\n");
     expect_exit(prepare_left(NULL), 1, "a signature that cannot be made");
     expect_output("commit-unsignable", 1, "the code");
     expect_refs("left", NULL, NULL, "nothing was pushed");
@@ -1649,7 +1796,7 @@ static void signing_follows_the_configuration(void) {
     naula_run_result_release(&result);
     snprintf(config, sizeof config,
              IDENTITY "\tsigningkey = %s.pub\n[commit]\n\tgpgsign = true\n[gpg]\n\tformat = ssh\n", key);
-    configure(config);
+    configure_git(config);
     expect_exit(prepare_left(NULL), 0, "a signature that can be made");
     expected_branch(branch);
     folder_of("left", path);
@@ -1692,7 +1839,7 @@ static void nothing_of_the_users_runs_or_is_pushed_along(void) {
                       "\tclean = \"echo cleaned in $PWD >> '%s'; cat\"\n\trequired = true\n"
                       "[push]\n\tfollowTags = true\n\tdefault = matching\n",
              home, home, home, mark, mark, mark);
-    configure(config);
+    configure_git(config);
     expect_exit(prepare_left(NULL), 0, "a configuration full of programs");
     expect_answer("ready", "a configuration full of programs");
     read_text(mark, config, sizeof config);
@@ -1809,12 +1956,18 @@ static const struct {
     CASE(a_leftover_with_a_persons_commit_on_top_stops),
     CASE(a_leftover_whose_name_is_not_its_content_stops),
     CASE(a_leftover_that_starts_at_lost_work_stops),
+    CASE(a_submodule_moved_in_a_leftover_stops),
+    CASE(an_entry_that_stays_stays_in_every_run),
     CASE(a_branch_is_shown_where_its_host_shows_it),
     CASE(what_check_refuses_is_never_pushed),
     CASE(a_nested_name_the_new_commit_lost_is_refused),
     CASE(every_admitted_home_is_named_beside_a_moved_pin),
     CASE(a_repo_with_development_starts_there),
     CASE(a_branch_the_host_protects_is_a_refusal),
+    CASE(a_push_follows_no_redirect),
+    CASE(a_push_carries_nothing_of_the_configuration),
+    CASE(a_file_the_home_deleted_is_gone_from_the_clone),
+    CASE(a_branch_of_no_concern_is_not_fetched),
     CASE(no_credential_is_said_or_kept),
     CASE(a_tip_that_moved_is_started_on_again),
     CASE(a_tip_that_keeps_moving_is_left),

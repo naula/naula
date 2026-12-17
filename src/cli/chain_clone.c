@@ -9,7 +9,7 @@
 
 #define WAIT_MILLISECONDS (10u * 60u * 1000u)
 #define POLL_MILLISECONDS 100u
-#define ARGUMENT_LIMIT 32
+#define ARGUMENT_LIMIT 70
 
 /** The attributes no file of the repo can override, so a file is in the work tree as it is in the commit. */
 static const char ATTRIBUTES[] = "* -text !eol -filter -ident !working-tree-encoding\n";
@@ -46,7 +46,10 @@ void chain_clone_hash(const char *text, size_t digits, char *hex) {
     hex[digits] = '\0';
 }
 
-/** @implNote Named outright, the repository is never looked for: a broken clone fails and no repo around it answers. */
+/**
+ * @implNote Named outright, the repository is never looked for: a broken clone fails and no repo around it answers. More
+ * arguments than git is ever given are refused where git is run, so none is left out here unsaid.
+ */
 naula_status chain_clone_try(const chain_clone *clone, const char *const *arguments, const char *const *variables,
                              const naula_run_limits *limits, naula_run_result *result, naula_refusal *refusal) {
     static const char *const none[] = {NULL};
@@ -269,10 +272,10 @@ void chain_clone_close(chain_clone *clone) {
     memset(clone, 0, sizeof *clone);
 }
 
-naula_status chain_clone_fetch(const chain_clone *clone, naula_refusal *refusal) {
+static naula_status fetch(const chain_clone *clone, const char *refspec, naula_refusal *refusal) {
     const char *arguments[] = {"-c", "http.lowSpeedLimit=1", "-c", "http.lowSpeedTime=60", "fetch", "--quiet", "--no-tags",
-                               "--prune", "--no-recurse-submodules", "--end-of-options", clone->url,
-                               "+refs/heads/*:" CHAIN_CLONE_BRANCHES "*", NULL};
+                               "--prune", "--no-recurse-submodules", "--end-of-options", clone->url, refspec,
+                               "+refs/heads/naula-update/*:" CHAIN_CLONE_BRANCHES "naula-update/*", NULL};
     naula_run_limits limits = {sizeof limits, CHAIN_CLONE_TIME_LIMIT_MILLISECONDS, NULL, NULL};
     naula_run_result result;
     naula_status status = silence_hooks(clone, refusal);
@@ -288,6 +291,13 @@ naula_status chain_clone_fetch(const chain_clone *clone, naula_refusal *refusal)
         status = NAULA_REFUSED;
     }
     naula_run_result_release(&result);
+    return status;
+}
+
+naula_status chain_clone_fetch(const chain_clone *clone, const char *branch, naula_refusal *refusal) {
+    char *refspec = cli_format("+refs/heads/%s:" CHAIN_CLONE_BRANCHES "%s", branch, branch);
+    naula_status status = refspec == NULL ? NAULA_OUT_OF_MEMORY : fetch(clone, refspec, refusal);
+    naula_memory_release(refspec);
     return status;
 }
 
@@ -335,5 +345,7 @@ naula_status chain_clone_file(const chain_clone *clone, const char *commit, char
 
 naula_status chain_clone_check_out(const chain_clone *clone, const char *commit, naula_refusal *refusal) {
     const char *arguments[] = {"checkout", "--quiet", "--force", "--detach", commit, NULL};
-    return chain_clone_ask(clone, arguments, NULL, refusal);
+    const char *clean[] = {"clean", "--quiet", "-ffdx", NULL};
+    naula_status status = chain_clone_ask(clone, arguments, NULL, refusal);
+    return status == NAULA_OK ? chain_clone_ask(clone, clean, NULL, refusal) : status;
 }
