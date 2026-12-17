@@ -171,6 +171,12 @@ void cli_write_time(char text[CLI_TIME_SIZE]);
 /** Milliseconds on a clock nobody sets, so the difference of two is the time between them. */
 int64_t cli_steady_milliseconds(void);
 
+/**
+ * Lets Windows open no dialog about a missing DLL, a drive without a disk or a program that failed, neither here nor
+ * in what it starts, which inherits it: nobody may be there to close one. Call it first in a program; nothing elsewhere.
+ */
+void cli_forbid_dialogs(void);
+
 /** Waits `milliseconds` before returning. */
 void cli_pause_milliseconds(unsigned milliseconds);
 

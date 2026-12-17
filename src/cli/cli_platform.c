@@ -335,6 +335,12 @@ int64_t cli_steady_milliseconds(void) {
 #endif
 }
 
+void cli_forbid_dialogs(void) {
+#if defined(_WIN32)
+    SetErrorMode(GetErrorMode() | SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
+#endif
+}
+
 void cli_pause_milliseconds(unsigned milliseconds) {
 #if defined(_WIN32)
     Sleep(milliseconds);
