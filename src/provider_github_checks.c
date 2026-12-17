@@ -399,7 +399,7 @@ static naula_status take_job(const checks_read *at, const cJSON *job, void *into
 
 /**
  * @implNote GitHub cancels a job no machine took after 15 minutes and ends its run `failure`: the job is `cancelled` with
- * `runner_id` 0, where a skipped one has null (measured 2026-12-16, naula/naula run 49881826728). A run somebody cancelled
+ * `runner_id` 0, where a skipped one has null (measured 2026-12-16, run 49881826728 of this repo). A run somebody cancelled
  * shows the same job and ends `cancelled` (measured on cli/cli run 34473891330), so it is never asked for here.
  */
 static naula_status tell_unclaimed(const checks_read *at, naula_check *check, naula_refusal *refusal) {
@@ -542,7 +542,7 @@ static naula_status take_status(const checks_read *at, const cJSON *item, void *
 
 /**
  * @implNote GitHub answers the newest 1000 runs of a commit and no more, and an hourly schedule passes that in six weeks.
- * The push runs are then read alone: a dispatched run left out can lose the commit a green answer and never hide a red one.
+ * The push runs are then read alone, which are all a verdict counts.
  */
 static naula_status take_runs(const checks_read *at, naula_refusal *refusal) {
     char query[FORGE_ROUTE_SIZE / 2];

@@ -156,8 +156,7 @@ docs.gitea.com/api (rename-org, org-create, org-get-user-permissions), the merge
   `cancelled`, `timed_out`, `action_required` and any word naula does not know are failed without asking for the jobs.
 - **GitHub answers the newest 1000 runs of a commit and no more**, its first page stating more (2500 for
   `jxeeno/nsw-service-alerts-historical` at c6ba14b) and page 11 stating 0. Past 1000 the runs are asked for again with
-  `event=push`: a dispatched run left out can lose a green answer, never hide a red one. Past 1000 of those it is
-  `checks-incomplete`.
+  `event=push`, the only runs a verdict counts. Past 1000 of those it is `checks-incomplete`.
 - **The check runs of a commit are those of its newest 1000 suites**, and the list states no more than it answers: 1000 for
   that commit of 16450 suites, which the list of suites states and answers to its last page, oldest first. Every workflow
   run is a suite, so the check runs are read by suite. Each installed app has an empty suite, which is not asked for.
@@ -183,6 +182,16 @@ docs.gitea.com/api (rename-org, org-create, org-get-user-permissions), the merge
 - A context ends in the event, `testing / lint (push)`. `is_push` is whether it ends in `(push)`, which is cut from the
   name. The rest is the workflow's name and the job, never the workflow's file.
 - Forgejo's `target_url` is a path on the host, answered as a whole address.
+- Gitea before 1.25 and Forgejo to 11.0 post a skipped job as `success` with the description `Has been skipped`, which is
+  answered as skipped (read in their sources, 2026-12-17).
+- **A verdict looks for workflow files in the folders a host reads by default**: the first that exists of `.gitea/workflows`
+  and `.github/workflows`, on Forgejo `.forgejo/workflows` before both. Gitea from 1.26 lets its administrator name others
+  (`WORKFLOW_DIRS`) and does not tell a caller. On such a host naula sees no workflow file, and a commit without any status
+  reads as one without CI.
+- **Only the newest status of a context is answered**, so of two jobs posted under one name the later hides the earlier.
+  Where two workflow files state one name, or could, a green job under it is no pass. Two jobs of one file with the same
+  `name:` collide in the same way, and naula does not read jobs: there a red one can stay hidden behind the other's green.
+  Give the jobs of a file different names.
 - The list is ordered by the newest status, so a context that reports between two pages can move past the reader. One
   answered twice shows it; the list is then read again, three times at most, and refused `checks_moving` after that.
 

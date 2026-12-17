@@ -146,6 +146,27 @@ static void each_context_is_one_check_on_every_page(void) {
     release(&answer);
 }
 
+#define DESCRIBED(context, status, description) \
+    "{\"status\":\"" status "\",\"context\":\"" context "\",\"description\":\"" description "\"}"
+
+/** Gitea before 1.25 and Forgejo to 11.0 post a skipped job as a success and say otherwise in its description alone. */
+static void a_success_described_as_skipped_is_skipped(void) {
+    http_route routes[4] = {
+        route(REPOSITORY_ROUTE, 200, LIVE), route("/version", 200, VERSION),
+        route(STATUSES_PAGE("1"), 200,
+              "{\"statuses\":[" DESCRIBED("CI / a (push)", "success", "Has been skipped") ","
+              DESCRIBED("CI / b (push)", "success", "Skipped") "," DESCRIBED("CI / c (push)", "success", "Successful in 3s")
+              "," DESCRIBED("CI / d (push)", "failure", "Has been skipped") "]}"),
+        route(STATUSES_PAGE("2"), 200, NOTHING)};
+    checks_answer answer = answered(routes, 4);
+    CHECK(answer.status == NAULA_OK && answer.count == 4);
+    expect(&answer, 0, "CI / a", 1, NAULA_CHECK_SKIPPED);
+    expect(&answer, 1, "CI / b", 1, NAULA_CHECK_SKIPPED);
+    expect(&answer, 2, "CI / c", 1, NAULA_CHECK_PASSED);
+    expect(&answer, 3, "CI / d", 1, NAULA_CHECK_FAILED);
+    release(&answer);
+}
+
 /**
  * Between the first two pages `late` fails and moves to the front unseen, which pushes `lint` onto the second page. Only a
  * list that stood still is answered.
@@ -278,6 +299,7 @@ int main(void) {
     naula_json_use_allocator();
     download_allow_plain_http(1);
     each_context_is_one_check_on_every_page();
+    a_success_described_as_skipped_is_skipped();
     a_list_that_moved_between_two_pages_is_read_again();
     no_checks_are_told_from_no_commit();
     what_cannot_be_read_is_refused_whole();

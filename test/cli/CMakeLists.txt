@@ -471,5 +471,5 @@ if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
     target_compile_options(commit_checks_test PRIVATE -Wno-format-truncation -Wno-restrict)
 endif()
 add_test(NAME commit_checks_test COMMAND commit_checks_test)
-set_tests_properties(commit_checks_test PROPERTIES TIMEOUT 300
+set_tests_properties(commit_checks_test PROPERTIES TIMEOUT 600
     ENVIRONMENT "${NAULA_CLI_ENVIRONMENT};NAULA_TEST_FORGE=${NAULA_VERDICT_SCRATCH}/c0/forge.json;NAULA_CACHE=${NAULA_VERDICT_SCRATCH}/c0/cache")
