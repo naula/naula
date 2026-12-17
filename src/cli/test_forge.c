@@ -15,34 +15,34 @@
 #include "naula/memory.h"
 #include "shape.h"
 
+#define SPENT_SECONDS 3
+
 /**
- * A provider named `forge` whose repositories a test describes in the JSON file `NAULA_TEST_FORGE`: `{ "repos": [
- * { "number", "account", "name", "path", "default_branch"?, "archived"?, "fork_parent"?, "gone"?, "topics"?,
- * "timed_out"?, "forbidden"?, "contents_forbidden"?, "refuse_rename"?, "refuse_transfer"?, "topics_shown_for_reads"?,
- * "private"?, "checks"?, "checks_forbidden"?, "refuse_rerun"? } ], "log"?: [] }`, each served from the local git
- * repository at `path`.
- * Every write it takes is applied to the file and appended to `log`, and a repo it creates is a bare repository beside
- * the file. A run's listing numbered `NAULA_TEST_LIST_FAILS_AT` (from 1) times out, and so does every find of the
+ * A provider named `forge` whose repositories a test describes in the JSON file `NAULA_TEST_FORGE`: `{ "repos": [ {
+ * "number", "account", "name", "path", "default_branch"?, "archived"?, "fork_parent"?, "gone"?, "topics"?, "timed_out"?,
+ * "forbidden"?, "contents_forbidden"?, "refuse_rename"?, "refuse_transfer"?, "topics_shown_for_reads"?, "private"?,
+ * "checks"?, "checks_forbidden"?, "refuse_rerun"? } ], "log"?: [] }`, each served from the local git repository at `path`.
+ * Every write it takes is applied to the file and appended to `log`, and a repo it creates is a bare repository beside the
+ * file. A run's listing numbered `NAULA_TEST_LIST_FAILS_AT` (from 1) times out, and so does every find of the
  * `<account>/<name>` `NAULA_TEST_FIND_TIMES_OUT_FOR` names. Every read it answers appends one line `<operation> <subject>`
  * to the file `NAULA_TEST_FORGE_READS` when that is set, so a test counts what a run asks a host, and while
  * `NAULA_TEST_FORGE_RATE_LIMITED` is set every read past the number it names is refused `rate_limited`, as a host whose
- * budget ran out answers; while `NAULA_TEST_FORGE_SPENT_AT` names a number, the first read of that number is refused so.
- * While `NAULA_TEST_FORGE_TOKEN_HIDES` is set the credential says it may not see every repo, and while
- * `NAULA_TEST_FORGE_HIDING_SILENT` is set it answers nothing about that; while `NAULA_TEST_FORGE_NO_ROLES` is set the
- * forge tells no account's role. `NAULA_TEST_FORGE_WITHOUT_CHECKS` makes it a provider built before a commit's checks could
- * be read, and so before it could say what a credential hides, and `NAULA_TEST_FORGE_QUIET` adds such a one beside it,
- * named `quiet`, which serves the same repositories.
- * `checks` is `{ "<whole commit or *>": [ [ { "workflow", "branch"?, "event", "state", "number"? } ], ... ] }`, `state`
- * one of `running`, `passed`, `failed`, `skipped` and `unclaimed`. A commit's reads answer its lists one after the other,
- * the last repeating; an answer may also be the word `silent`, which times out, or `spent`, which is `rate_limited` for the
- * next three seconds. `attempt` is what the host says of a check whose rerun it does not show yet. Under `*` every commit has
- * reads of its own. A rerun passes one list over, so a test sees that it happened. What was read and rerun is kept in `<forge>.checks`, a line each, so each program a test starts goes on where
+ * budget ran out answers; while `NAULA_TEST_FORGE_SPENT_AT` names a number, the first read of that number is refused so. So
+ * is every one while the file `NAULA_TEST_FORGE_SPENT_WHILE` names is there, until `NAULA_TEST_FORGE_RESET`. While
+ * `NAULA_TEST_FORGE_TOKEN_HIDES` is set the credential says it may not see every repo, and while
+ * `NAULA_TEST_FORGE_HIDING_SILENT` is set it answers nothing about that; while `NAULA_TEST_FORGE_NO_ROLES` is set the forge
+ * tells no account's role. `NAULA_TEST_FORGE_WITHOUT_CHECKS` makes it a provider built before a commit's checks could be
+ * read, and so before it could say what a credential hides, and `NAULA_TEST_FORGE_QUIET` adds such a one beside it, named
+ * `quiet`, which serves the same repositories. `checks` is `{ "<whole commit or *>": [ [ { "workflow", "branch"?, "event",
+ * "state", "number"? } ], ... ] }`, `state` one of `running`, `passed`, `failed`, `skipped` and `unclaimed`. A commit's
+ * reads answer its lists one after the other, the last repeating; an answer may also be the word `silent`, which times out,
+ * or `spent`, which is `rate_limited` for the next three seconds. `attempt` is what the host says of a check whose rerun it
+ * does not show yet. Under `*` every commit has reads of its own. A rerun passes one list over, so a test sees that it
+ * happened. What was read and rerun is kept in `<forge>.checks`, a line each, so each program a test starts goes on where
  * the last one stopped. A check without a `number` gets one from its place, so one keeps its number by keeping its place
- * from list to list; `number` 0 is another reporter's.
- * It lets a test drive the naula program end to end with no host, and exists only in a test build.
+ * from list to list; `number` 0 is another reporter's. It lets a test drive the naula program end to end with no host, and
+ * exists only in a test build.
  */
-#define SPENT_SECONDS 3
-
 static cJSON *forge;
 static char *forge_path;
 
@@ -106,9 +106,15 @@ static naula_status take_read(const char *operation, const char *subject, uint64
     char *spent_at = cli_environment("NAULA_TEST_FORGE_SPENT_AT");
     int spent_here = spent_at != NULL && number != 0 && strtoull(spent_at, NULL, 10) == number;
     naula_memory_release(spent_at);
+    char *while_there = cli_environment("NAULA_TEST_FORGE_SPENT_WHILE");
+    spent_here |= while_there != NULL && cli_exists(while_there);
+    naula_memory_release(while_there);
     if ((spent != NULL && ++taken > budget) || spent_here) {
+        char *reset = cli_environment("NAULA_TEST_FORGE_RESET");
         naula_refuse(refusal, "rate_limited", "wait for the host's rate limit to reset, then try again",
-                     "the test forge's request budget is spent; it resets at 2026-12-05T13:00:00Z");
+                     "the test forge's request budget is spent; it resets at %s",
+                     reset == NULL ? "2026-12-05T13:00:00Z" : reset);
+        naula_memory_release(reset);
         return NAULA_REFUSED;
     }
     return NAULA_OK;
@@ -819,8 +825,10 @@ static naula_status add_described(const cJSON *repo, const cJSON *answers, const
         return refuse(refusal, NAULA_MALFORMED, "malformed_answer", "a check with no workflow, event or known state");
     }
     check.number = check_number(repo, answers, described, list->count);
-    check.url = cli_format("https://forge.example/%llu/checks/%llu", (unsigned long long)number_of(repo, "number"),
-                           (unsigned long long)check.number);
+    const char *url = text_of(described, "url");
+    check.url = url != NULL ? copy(url)
+                            : cli_format("https://forge.example/%llu/checks/%llu",
+                                         (unsigned long long)number_of(repo, "number"), (unsigned long long)check.number);
     naula_status status = check.url == NULL ? NAULA_OUT_OF_MEMORY : naula_forge_add_check(list, &check);
     naula_memory_release(check.url);
     return status;

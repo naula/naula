@@ -36,6 +36,8 @@ typedef enum chain_ground {
  * `verdict` is read only where the ground is STANDS or HELD. `failed_reruns` counts the reruns of the check the verdict
  * hangs on after a failure; `is_rerunnable` says that it can be run again at all, and `is_rerun_pending` that it was asked
  * for and the host still shows the attempt before it. `failed_pushes` are landings the home did not take though it stood.
+ * `is_skipped` says of an untested commit that nothing more is to come for it. `refused_looks` counts how often in a row
+ * the host refused the caller what it asked, and `is_resting` that naula gives the home a pause before its next push.
  */
 typedef struct chain_wait {
     int64_t waited_ms;
@@ -47,6 +49,9 @@ typedef struct chain_wait {
     unsigned failed_reruns;
     unsigned restarts;
     unsigned failed_pushes;
+    int is_skipped;
+    unsigned refused_looks;
+    int is_resting;
 } chain_wait;
 
 typedef enum chain_action {
@@ -55,7 +60,8 @@ typedef enum chain_action {
     CHAIN_LAND = 2,
     CHAIN_START_AGAIN = 3,
     CHAIN_FAIL = 4,
-    CHAIN_UNANSWERED = 5
+    CHAIN_UNANSWERED = 5,
+    CHAIN_LEAVE_OUT = 6
 } chain_action;
 
 /** What one look at a waiting update asks for. Nothing but a commit that passed, where the look found it, is landed. */
@@ -73,9 +79,20 @@ chain_turn chain_decide_turn(int is_begun, int is_stopped, size_t open_needs);
 int64_t chain_elapsed(int64_t since, int64_t now);
 
 /**
- * How long a host that refused `rate_limited` with `detail` is not to be asked, from `now` in seconds since 1970: until the
- * time named there, and 0 where none is named or it is over.
+ * How much of a pause that took `paused_ms` was no waiting, as the machine slept or stood still: what it took beyond two
+ * polls, since nobody was asked anything then.
  */
-int64_t chain_budget_wait(const char *detail, int64_t now);
+int64_t chain_lost_time(int64_t paused_ms, int64_t poll_ms);
+
+/**
+ * Until when a host that refused `rate_limited` with `detail` is not to be asked, both times in seconds since 1970: the
+ * time named there, but an hour from `now` at most, as a host or a clock may be wrong. 0 where none is named or it is over.
+ */
+int64_t chain_budget_until(const char *detail, int64_t now);
+
+/**
+ * Whether a host is still to be left alone. A time more than an hour ahead is of a clock that went back, and holds no more.
+ */
+int chain_is_left_alone(int64_t until, int64_t now);
 
 #endif

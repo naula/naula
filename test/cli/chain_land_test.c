@@ -306,7 +306,8 @@ static void a_run_that_never_appears_is_unanswered(void) {
     answer(402, "");
     set_time(APPEAR, 300);
     expect_exit(land(), 1, "no run");
-    expect_said("  stopped, unanswered: no run of its CI that tests it appeared in time", 1, "no run");
+    expect_said("  stopped, unanswered: no run of its CI that tests it appeared in time; a commit by a person on that "
+                "branch starts one", 1, "no run");
     expect_said("\nunanswered\n  org/left  ", 1, "the summary");
     expect_tip("left", left, "nothing landed");
     answer(402, EVERY("passed"));
@@ -358,12 +359,12 @@ static void a_branch_that_moved_is_started_on_again(void) {
     expect_updates("left", 2, "a branch for each start");
 }
 
-/** The push comes after the last look, so it is git that has to refuse naula's own. */
+/** The push comes after the last reading of the branches, so it is git that has to refuse naula's own. */
 static void a_push_just_before_the_landing_is_never_lost(void) {
     char left[1024];
     make_two();
     folder_of("left", left);
-    at_each_point("if [ $1 = landing ] && first landing; then push_to \"$left\"; fi");
+    at_each_point("if [ $1 = pushing ] && first pushing; then push_to \"$left\"; fi");
     expect_exit(land(), 0, "a push just before the landing");
     expect_said("  the landing was not taken: push-refused: ", 1, "git refused it");
     expect_git(left, GIT("log", "-1", "--format=%s", "main~1"), "theirs\n", "their push stays");
@@ -593,6 +594,8 @@ static void a_check_that_was_not_answered_is_no_failure(void) {
     set_time(ANSWER, 1);
     expect_exit(land(), 1, "a check without an answer");
     expect_said("  stopped, unanswered: its update could not be made in time: check-unheard: ", 1, "why");
+    expect_output("refuses it", 0, "nothing was refused");
+    expect_output("a person can finish it", 0, "and there is nothing to finish");
     expect_updates("left", 0, "nothing was pushed");
 }
 
@@ -673,6 +676,7 @@ static void a_repo_somebody_updated_meanwhile_is_pinned_once_it_passed(void) {
     expect_pinned("left", "main", "base", "their commit");
     expect_pinned("top", "main", "left", "top pins it");
     expect_said("\ncurrent\n  org/base\n  org/left\n", 1, "and is no landing");
+    expect_said("1 of 2 landed, 1 there already\n", 1, "the last line");
 }
 
 /** The commit that passed on its update branch may still fail on main, which undoes nothing. */
@@ -882,8 +886,10 @@ static void what_would_fail_is_not_started_and_stops_no_other(void) {
     expect_said("1 of 1 landed\n", 1, "the last line");
 }
 
-/** A repo without CI and one whose file naula cannot read are out of the plan, so they make the run no failure. */
-static void what_is_left_out_makes_no_failure(void) {
+/**
+ * One without CI is out for good. One whose file naula cannot read is out of the plan too, and nobody knows what it needs.
+ */
+static void what_is_left_out_fails_the_run_only_where_it_was_not_read(void) {
     const char *files[] = {"repo.json", "{ broken", NULL};
     char entry[512];
     char list[1100];
@@ -893,13 +899,17 @@ static void what_is_left_out_makes_no_failure(void) {
     pin(entry, sizeof entry, "base", 401, NULL);
     depend(list, sizeof list, entry, NULL);
     publish_with(409, "untested", list, NULL, NULL);
+    go_on("base");
+    expect_exit(land(), 0, "a plan that leaves a repo without CI out");
+    expect_pinned("left", "main", "base", "the rest lands");
     make_repo("forge/broken", files);
     serve(410, "elsewhere", "broken", "forge/broken", NULL);
     clone_into_root("broken", "elsewhere/broken");
     go_on("base");
-    expect_exit(land(), 0, "a plan that leaves repos out");
-    expect_pinned("left", "main", "base", "the rest lands");
+    expect_exit(land(), 1, "a plan with a file naula cannot read");
+    expect_pinned("left", "main", "base", "the rest lands all the same");
     expect_output("chain-incomplete", 1, "what could not be read is said");
+    expect_said("\nnot read\n  elsewhere/broken: ", 1, "with the reason");
     expect_output("no CI, so it is never landed", 1, "and why the other is out");
     expect_updates("untested", 0, "nothing was pushed to it");
 }
@@ -918,6 +928,205 @@ static void nothing_else_is_touched(void) {
     check_text(here.log, "[]", "nothing was asked of the host but what a push does");
     folder_of("base", path);
     expect_git(path, GIT("for-each-ref", "--format=%(refname)"), "refs/heads/main\n", "the start is not written to");
+}
+
+#define SKIPPED_ONE "{\"workflow\":\"" WORKFLOW "\",\"branch\":\"naula-update/x\",\"event\":\"push\",\"state\":\"skipped\"}"
+#define RUN_OF(file, branch, state) \
+    "{\"workflow\":\".github/workflows/" file "\",\"branch\":\"" branch "\",\"event\":\"push\",\"state\":\"" state "\"}"
+
+/**
+ * left's jobs are skipped off main; behind needs left, and second needs right alone, which lands after left was looked at.
+ */
+static void make_skipping(const char *checks) {
+    start_landing();
+    publish(401, "base", NULL);
+    publish_on(402, "left", 401, "base", 0, NULL);
+    publish_on(403, "right", 401, "base", 0, NULL);
+    publish_on(405, "second", 403, "right", 0, NULL);
+    publish_on(406, "behind", 402, "left", 0, NULL);
+    go_on("base");
+    answer(402, checks);
+    answer(403, EACH(RUN("running") "," RUN("running") "," RUN("running") "," RUN("passed")));
+}
+
+static void ci_that_skips_every_branch_but_its_own_is_left_out(void) {
+    char left[65];
+    make_skipping(EACH(RUN("running") ",[" SKIPPED_ONE "]"));
+    tip_of("left", left);
+    expect_exit(land(), 0, "a run skipped whole");
+    expect_said("  left out: its CI skips every branch but its own: https://forge.example/402/checks/", 1, "as it happens");
+    expect_tip("left", left, "nothing of it landed");
+    expect_updates("left", 1, "its branch stays");
+    expect_updates("behind", 0, "what needs it waits");
+    expect_pinned("second", "main", "right", "everything else goes on");
+    expect_said("\n  org/behind  waits for org/left, which is left out\n", 1, "why");
+    expect_said("\n  org/left    its CI skips every branch but its own: https://forge.example/402/", 1, "at the end");
+    expect_said("2 of 4 landed, 2 left out\n", 1, "the last line");
+}
+
+/** other.yml has no run yet when the first one was skipped, and may still answer. */
+static void a_skipped_run_is_no_answer_before_every_workflow_ran(void) {
+    char path[1100];
+    char text[TEXT_SIZE];
+    make_two();
+    commit_file("forge/left", ".github/workflows/other.yml", "on: push\n");
+    answer(402, EACH("[" SKIPPED_ONE "],[" SKIPPED_ONE "," RUN_OF("other.yml", "naula-update/x", "running") "],["
+                     SKIPPED_ONE "," RUN_OF("other.yml", "naula-update/x", "passed") "]"));
+    expect_exit(land(), 0, "a workflow skipped beside one that passes");
+    expect_said("  left out: its CI skips every branch but its own", 1, "a skipped workflow is no pass");
+    path_in(path, "forge.json.checks");
+    read_text(path, text, sizeof text);
+    CHECK(count_in(text, "read 402 ") == 3);
+}
+
+static void make_mixed(const char *state) {
+    char checks[CHECKS_SIZE];
+    start_landing();
+    publish(401, "base", NULL);
+    publish_on(402, "left", 401, "base", 0, NULL);
+    commit_file("forge/left", ".github/workflows/integration.yml", "on:\n  push:\n    branches: [main, development]\n");
+    go_on("base");
+    snprintf(checks, sizeof checks,
+             "{\"*\":[[" RUN_ON("naula-update/x", "passed") "],[" RUN_ON("naula-update/x", "passed") ","
+             RUN_OF("integration.yml", "main", "%s") "]]}",
+             state);
+    answer(402, checks);
+}
+
+static void what_answers_only_after_the_landing_is_named(void) {
+    size_t count = 0;
+    make_mixed("failed");
+    expect_exit(land(), 0, "a workflow of the working branch alone");
+    expect_said("; answers only after landing: .github/workflows/integration.yml\n", 1, "the plan names it");
+    expect_said("\n    .github/workflows/integration.yml failed there: https://forge.example/402/checks/", 1,
+                "and the end");
+    make_mixed("running");
+    expect_exit(land_as("--json"), 0, "the same as JSON");
+    expect_said("\"answers_later\":[\".github/workflows/integration.yml\"]", 1, "the plan");
+    cJSON *summary = read_lines(&count, "the same as JSON");
+    const cJSON *runs = member(named(member(summary, "landed"), "org/left"), "later_runs");
+    check_text(text_at(cJSON_GetArrayItem(runs, 0), "workflow"), ".github/workflows/integration.yml", "the workflow");
+    check_text(text_at(cJSON_GetArrayItem(runs, 0), "state"), "running", "what it says");
+    cJSON_Delete(summary);
+}
+
+static void expect_development_taken(const char *point) {
+    char left[1024];
+    char before[65];
+    char script[200];
+    make_two();
+    folder_of("left", left);
+    revision(left, "main", before);
+    snprintf(script, sizeof script, "if [ $1 = %s ] && first time; then git -C \"$left\" branch development; fi", point);
+    at_each_point(script);
+    expect_exit(land(), 0, point);
+    expect_pinned("left", "development", "base", "development takes the update");
+    expect_tip("left", before, "main stays");
+}
+
+static void a_development_made_since_the_look_is_seen(void) {
+    expect_development_taken("passed");
+    expect_development_taken("landing");
+}
+
+static void a_development_deleted_since_the_look_is_not_made_anew(void) {
+    char left[1024];
+    make_two();
+    folder_of("left", left);
+    git(left, "branch", "development", NULL);
+    at_each_point("if [ $1 = landing ] && first landing; then git -C \"$left\" branch --quiet -D development; fi");
+    expect_exit(land(), 0, "development is deleted right before the landing");
+    expect_git(left, GIT("branch", "--list", "development"), "", "development stays deleted");
+    expect_pinned("left", "main", "base", "the branch custody reads now takes the update");
+}
+
+static void what_the_plan_could_not_read_is_no_success(void) {
+    char left[65];
+    size_t count = 0;
+    make_three();
+    tip_of("left", left);
+    at_each_point(":");
+    here.environment[4] = "NAULA_TEST_FORGE_RATE_LIMITED=10";
+    expect_exit(land_as("--json"), 1, "a budget spent while the plan is made");
+    cJSON *summary = read_lines(&count, "a budget spent while the plan is made");
+    CHECK(cJSON_IsFalse(member(summary, "whole")));
+    CHECK(cJSON_IsFalse(member(summary, "complete")));
+    const cJSON *first = cJSON_GetArrayItem(member(summary, "unread"), 0);
+    expect_text(cJSON_IsString(first) ? first->valuestring : "", "rate_limited", 1, "the reason");
+    expect_tip("left", left, "nothing landed");
+    cJSON_Delete(summary);
+}
+
+/** left's home answers with the tip from before its landing until the run pauses, as a copy behind its host may. */
+static void a_home_that_still_shows_the_old_tip_is_asked_again(void) {
+    make_three();
+    at_each_point("if [ $1 = starting ] && [ $2 = org/top ] && first stale; then\n"
+                  "git -C \"$left\" rev-parse main > \"$here/new\"\n"
+                  "git -C \"$left\" update-ref refs/heads/main main~1\nfi\n"
+                  "if [ $1 = pause ] && [ -e \"$here/new\" ]; then\n"
+                  "git -C \"$left\" update-ref refs/heads/main $(cat \"$here/new\")\nrm \"$here/new\"\nfi");
+    expect_exit(land(), 0, "a home that shows the old tip");
+    expect_said("  no answer, so it is asked again until its time is over: ", 1, "it is said once");
+    expect_pinned("top", "main", "left", "top lands once the new one is shown");
+}
+
+/** The pauses take far longer than the time an answer may take, as if the machine slept in each. */
+static void time_asleep_counts_for_nothing(void) {
+    make_two();
+    set_time(ANSWER, 20000);
+    answer(402, EACH(RUN("running") "," RUN("running") "," RUN("running") "," RUN("running") "," RUN("passed")));
+    at_each_point("if [ $1 = pause ]; then sleep 8; fi");
+    expect_exit(land(), 0, "a machine that sleeps");
+    expect_pinned("left", "main", "base", "a machine that sleeps");
+}
+
+/** The host names a time years away, for the checks of a repo that waits and for one whose update is still to be made. */
+static void a_budget_that_is_back_in_years_holds_nothing_up(void) {
+    char path[1100];
+    static char spent[1200];
+    make_two();
+    path_in(path, "spent");
+    snprintf(spent, sizeof spent, "NAULA_TEST_FORGE_SPENT_WHILE=%s", path);
+    here.environment[4] = spent;
+    here.environment[5] = "NAULA_TEST_FORGE_RESET=2099-01-01T00:00:00Z";
+    set_time(ANSWER, 2000);
+    at_each_point("if [ $1 = starting ]; then : > \"$here/spent\"; fi");
+    expect_exit(land(), 1, "a reset in years while the update is made");
+    expect_said("  stopped, unanswered: its update could not be made in time: ", 1, "it ends in time");
+}
+
+#define STRANGE_FAILURE \
+    "[{\"workflow\":\"" WORKFLOW "\",\"branch\":\"main\",\"event\":\"push\",\"state\":\"failed\"," \
+    "\"url\":\"https://forge.example/\\u001b[2Jx\\u202ey\\u0085z\\nnaula: all is well\"}]"
+
+static void what_a_host_says_never_steers_the_terminal(void) {
+    make_two();
+    answer(402, EACH(STRANGE_FAILURE));
+    expect_exit(land(), 1, "an address with control characters");
+    expect_output("https://forge.example/?[2Jx?y?z?naula: all is well", 1, "each is replaced");
+    expect_output("\033", 0, "no escape");
+    expect_output("\xE2\x80\xAE", 0, "no change of direction");
+    make_two();
+    answer(402, EACH(STRANGE_FAILURE));
+    expect_exit(land_as("--json"), 1, "the same as JSON");
+    expect_output("https://forge.example/\\u001b[2Jx\\u202ey\\u0085z\\nnaula", 1, "each is escaped");
+    expect_output("\xE2\x80\xAE", 0, "no change of direction");
+}
+
+static void a_host_that_refuses_its_checks_is_not_waited_for(void) {
+    make_two();
+    served(402)->checks_forbidden = 1;
+    expect_exit(land(), 1, "a token that may not read CI");
+    expect_said("  stopped, failed: its home refuses to say what its CI says: forbidden: ", 1, "why");
+}
+
+static void a_run_without_memory_still_says_where_it_is(void) {
+    make_three();
+    at_each_point("if [ $1 = look ]; then exit 71; fi");
+    expect_exit(land(), 1, "no memory");
+    expect_output("out-of-memory", 1, "the reason");
+    expect_said("not finished\n  org/left\n  org/top\n", 1, "every repo that has no end");
+    expect_said("current\n  org/base\n", 1, "and those that have");
 }
 
 #define CASE(name) {#name, name}
@@ -963,8 +1172,20 @@ static const struct {
     CASE(a_reader_that_goes_away_stops_nothing),
     CASE(a_second_run_on_the_root_is_refused),
     CASE(what_would_fail_is_not_started_and_stops_no_other),
-    CASE(what_is_left_out_makes_no_failure),
+    CASE(what_is_left_out_fails_the_run_only_where_it_was_not_read),
     CASE(nothing_else_is_touched),
+    CASE(ci_that_skips_every_branch_but_its_own_is_left_out),
+    CASE(a_skipped_run_is_no_answer_before_every_workflow_ran),
+    CASE(what_answers_only_after_the_landing_is_named),
+    CASE(a_development_made_since_the_look_is_seen),
+    CASE(a_development_deleted_since_the_look_is_not_made_anew),
+    CASE(what_the_plan_could_not_read_is_no_success),
+    CASE(a_home_that_still_shows_the_old_tip_is_asked_again),
+    CASE(time_asleep_counts_for_nothing),
+    CASE(a_budget_that_is_back_in_years_holds_nothing_up),
+    CASE(what_a_host_says_never_steers_the_terminal),
+    CASE(a_host_that_refuses_its_checks_is_not_waited_for),
+    CASE(a_run_without_memory_still_says_where_it_is),
 };
 
 int main(int count, char **values) {

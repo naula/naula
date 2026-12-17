@@ -36,10 +36,12 @@ typedef struct chain_rerun {
 /**
  * One repo on its way to an end. `is_begun` once its home holds something of it, and `is_waiting` while `commit` there
  * waits for its CI, which the working branch held before where `is_there`, with nothing left to move. `since`, once
- * `is_timed`, is when the wait for it began, and `answered_since`, once `is_answered`, when its host first answered. A
- * host that asked to be left alone is asked nothing before `not_before`. The repos that need it pin `commit`. `later` is
- * what its runs on the working branch say, where `is_later_read`. `moved` is the branch that moved last, a literal,
- * `refused` the last words of a host that did not do something, and `reason` with `url` why it stopped.
+ * `is_timed`, is when the wait for it began, and `answered_since`, once `is_answered`, when its host first answered, by the
+ * run's own clock. A push its home did not take is not tried again before `not_before`. A host that asked to be left alone
+ * is asked nothing before `budget_until`, in seconds since 1970, and refused the caller `refused_looks` times in a row. The
+ * repos that need it pin `commit`. `later` is what its runs on the working branch say, where `is_later_read`, and
+ * `later_runs` what each workflow the plan names as one of that branch alone does. `moved` is the branch that moved last, a
+ * literal, `refused` the last words of a host that did not do something, and `reason` with `url` why it stopped.
  */
 typedef struct chain_landing {
     chain_end end;
@@ -52,6 +54,8 @@ typedef struct chain_landing {
     int64_t since;
     int64_t answered_since;
     int64_t not_before;
+    int64_t budget_until;
+    unsigned refused_looks;
     chain_update update;
     char commit[65];
     unsigned restarts;
@@ -61,6 +65,7 @@ typedef struct chain_landing {
     commit_answer answer;
     commit_answer later;
     int is_later_read;
+    workflow_answer *later_runs;
     const char *moved;
     char *refused;
     char *reason;
@@ -75,7 +80,8 @@ naula_status chain_land_lock(const char *cache_directory, const char *root, disk
 
 /**
  * Carries the plan out, saying each step as it happens and at the end what became of every repo. `*is_whole` says that
- * everything planned landed. An error is of this machine alone: what a host did is said of its repo.
+ * everything was read and everything planned landed, but what turned out to have CI for its own branch alone. An error is
+ * of this machine alone: what a host did is said of its repo.
  *
  * Whatever ends the process, each repo is at its home as a branch that waits or as a commit that landed, and the next run
  * goes on from there.

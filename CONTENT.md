@@ -164,22 +164,32 @@ A C library and command line that lays out, identifies and renames git repos fro
   `--json`, and is a dependency like any outside one, unless another home of it still takes them. A folder whose `.git` git cannot read is a
   warning. Everything is sorted by name. `--json` holds the same. Exit 1 where something could not be read. A cycle is
   refused.
-- **Landing** (`update --chain --land`, `src/cli/chain_land.h`): each repo, once all it needs has landed, gets its pins moved
-  on a branch `naula-update/<12 hex>` of its home (`src/cli/chain_prepare.h`), and its working branch, the one custody reads,
-  moves to that commit by a plain push once the CI passed for it there. Nothing is ever forced or deleted, and `main` is
-  never pushed to where there is a `development`. What to do with a repo is one pure function of what the last look found
-  (`chain_decide`): a failed run is run again once, one no machine took as often as the time allows, a run has ten minutes to
-  appear and three hours to answer, and only a commit that passed lands. All that waits is looked at once a minute, each
-  time with nothing remembered; a host that does not answer is waited for within the three hours and said once, and one
-  that names a time is asked nothing before it. Where the working branch or the update branch moved meanwhile the repo is
-  started on again, three times at most; a deleted update branch stops it, as does a push its host refuses three times.
-  After the first stop nothing new starts and what waits is finished. A commit another run landed counts as landed, and one
-  a person put the pins in is pinned once it passed. Nothing is stored: a run that ended in whatever way, a kill included,
-  is gone on from by the next, which finds each repo as a branch that waits or as a commit that landed. A second landing on
-  one root is refused `chain-running`. Each event is a line with its time, or an object of its own in `--json`, the plan
-  first and the summary last, which names for every repo of the plan one end: landed, current, failed, unanswered, not
-  reached, would fail or left out, and of each landed commit what its run on the working branch said by then. Exit 0 only
-  when everything planned landed; a reader of the output that goes away stops nothing and is answered `output-closed`.
+- **Landing** (`update --chain --land`, `src/cli/chain_land.h`): each repo, once all it needs has landed, gets its pins
+  moved on a branch `naula-update/<12 hex>` of its home (`src/cli/chain_prepare.h`), and its working branch, the one
+  custody reads, moves to that commit by a plain push once the CI passed for it there. Nothing is ever forced or deleted.
+  Right before that push the home is asked once more that its working branch is still the one custody reads and neither
+  moved nor went; git itself refuses one that moves in the exchange that is left, while a `development` made or deleted in
+  it goes unseen. What to do with a repo is one pure function of what the last look found (`chain_decide`): a failed run
+  is run again once, one no machine took as often as the time allows, a run has ten minutes to appear and three hours to
+  answer, and only a commit that passed lands. All that waits is looked at once a minute, each time with nothing
+  remembered; a host that does not answer is waited for within the three hours and said once, and one that names a time is
+  asked nothing before it. Where the working branch or the update branch moved meanwhile the repo is started on again,
+  three times at most; a deleted update branch stops it, as does a push its host refuses three times. After the first stop
+  nothing new starts and what waits is finished. CI that ran on the update branch and skipped every job there can never
+  answer: the repo ends left out with its branch kept, what needs it waits, and nothing else stops. A job's own `if` on
+  the branch is not read beforehand, so the plan cannot say so; a workflow whose `on` starts it for the working branch
+  alone is named in the plan as `answers only after landing`, with what its run said at the end. The machine's sleep
+  counts for none of the times, a budget is waited for an hour at most before it is asked for again, and a home that does
+  not show yet what landed there is asked again. A commit another run landed counts as landed, and one a person put the
+  pins in is pinned once it passed. Nothing is stored: a run that ended in whatever way, a kill included, is gone on from
+  by the next, which finds each repo as a branch that waits or as a commit that landed. A second landing on one root is
+  refused `chain-running`. Each event is a line with its time, or an object of its own in `--json`, the plan first and the
+  summary last, which names for every repo of the plan one end: landed, current, failed, unanswered, not reached, would
+  fail or left out, and of each landed commit what its run on the working branch said by then. Exit 0 and `whole` only
+  when everything was read and everything planned landed; `unread` says what was not. A reader of the output that goes
+  away stops nothing and is answered `output-closed`.
+- **What a person reads** (`cli_print_plain`): in text, `status`, `update --chain` and every refusal print what came from a
+  host, a repo or git with `?` for each control character and change of direction; `update --chain --json` escapes them.
 - **Where a clone is from** (`cli_home_for_url`): a remote of github.com or codeberg.org names its home over https and over
   ssh, as `git@<host>:<account>/<name>` or `ssh://[user@]<host>[:port]/<account>/<name>`. `adopt`, `stamp` and
   `update --chain` read it; what naula fetches from and pushes to is the url the home's host gives.

@@ -699,7 +699,7 @@ static int is_passing(const char *code) {
         "rate_limited",      "forbidden_or_rate_limited", "unexpected_status", "checks-incomplete",     "home-unheard",
         "fetch-failed",      "true-tip-unreadable",       "fetch-too-slow",    "timed_out",             "unreachable",
         "host_not_resolved", "cut_off",                   "cache-busy",        "update-busy",           "check-unheard",
-        "standard-unverifiable", "naming-unverifiable"};
+        "tip-moving",        "standard-unverifiable",     "naming-unverifiable"};
     for (size_t index = 0; index < sizeof codes / sizeof codes[0]; index++) {
         if (strcmp(codes[index], code) == 0) {
             return 1;
@@ -744,13 +744,16 @@ static naula_status check_commit(preparation *run, const char *commit, naula_ref
     if (status == NAULA_OK) {
         status = check_first_error(&arguments, &is_refused, &error);
     }
-    if (status == NAULA_OK && is_refused) {
+    if (status == NAULA_OK && is_refused && is_unheard_error(&error)) {
+        naula_refuse(refusal, "check-unheard", error.fix, "naula check could not read all it asks for: %s: %.700s",
+                     error.code, error.detail);
+        status = NAULA_UNREACHABLE;
+    } else if (status == NAULA_OK && is_refused) {
         char why[700];
         snprintf(why, sizeof why, "naula check refuses it as a push to %.100s: %s: %.480s", update->working_branch,
                  error.code, error.detail);
-        int is_unheard = is_unheard_error(&error);
-        refuse_update(run, is_unheard ? "check-unheard" : "check-failed", why, error.fix, refusal);
-        status = is_unheard ? NAULA_UNREACHABLE : NAULA_REFUSED;
+        refuse_update(run, "check-failed", why, error.fix, refusal);
+        status = NAULA_REFUSED;
     }
     naula_memory_release(ref);
     return status;

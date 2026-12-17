@@ -368,10 +368,13 @@ static naula_status list_where_behind(chain *chain, size_t repo, const naula_dep
     int holds = 0;
     naula_status status = count_behind(chain, resolution, dependency->commit, &holds, &count, &refusal);
     if (status != NAULA_OK) {
-        chain->is_incomplete = 1;
         status = status == NAULA_OUT_OF_MEMORY ? status : say_unread(chain, id, &refusal, &unread);
     }
+    if (status == NAULA_OK && unread != NULL) {
+        status = chain_note_unread(chain, name, unread);
+    }
     if (status != NAULA_OK || (unread == NULL && holds && count == 0)) {
+        naula_memory_release(unread);
         return status;
     }
     staying stays = {id, name, CHAIN_STAYS_FOR_A_REASON, unread == NULL ? NOT_HELD : unread, NULL, 0};
@@ -388,8 +391,10 @@ static naula_status list_reason(chain *chain, size_t repo, const char *id, const
 
 static naula_status list_unheard(chain *chain, size_t repo, const char *id, const char *name, const char *unheard) {
     char *reason = cli_format("%s, so it may be further ahead", unheard);
-    chain->is_incomplete = 1;
     naula_status status = reason == NULL ? NAULA_OUT_OF_MEMORY : list_reason(chain, repo, id, name, reason);
+    if (status == NAULA_OK) {
+        status = chain_note_unread(chain, name, reason);
+    }
     naula_memory_release(reason);
     return status;
 }
@@ -402,8 +407,8 @@ static naula_status list_outsider(chain *chain, size_t repo, const naula_depende
         return status;
     }
     if (outsider->unread != NULL) {
-        chain->is_incomplete = 1;
-        return list_reason(chain, repo, id, word_for(dependency, NULL), outsider->unread);
+        status = chain_note_unread(chain, word_for(dependency, NULL), outsider->unread);
+        return status == NAULA_OK ? list_reason(chain, repo, id, word_for(dependency, NULL), outsider->unread) : status;
     }
     const naula_repository *serving = cli_serving_repository(&outsider->resolution);
     char *name = cli_format("%s/%s", serving->account, serving->name);
@@ -418,8 +423,8 @@ static naula_status list_outsider(chain *chain, size_t repo, const naula_depende
 
 /** Holds the repo back for what could not be told of one of its pins, the first such being the one that is said. */
 static naula_status hold_back(chain *chain, chain_repo *repo, const char *why) {
-    chain->is_incomplete = 1;
-    return repo->doubt == NULL ? copy_text(&repo->doubt, why) : NAULA_OK;
+    naula_status status = chain_note_unread(chain, repo->name, why);
+    return status == NAULA_OK && repo->doubt == NULL ? copy_text(&repo->doubt, why) : status;
 }
 
 /** Weighs the pin to a repo of the chain that was read. */
@@ -618,7 +623,10 @@ naula_status chain_list_urls(chain *chain) {
 
 naula_status chain_list_unproven(chain *chain, size_t repo, const naula_dependency *dependency, const char *reason) {
     size_t known = chain_find(chain, dependency->reference.id);
-    chain->is_incomplete = 1;
+    naula_status noted = chain_note_unread(chain, cli_dependency_label(dependency), reason);
+    if (noted != NAULA_OK) {
+        return noted;
+    }
     for (size_t index = 0; index < chain->outsider_count; index++) {
         const chain_outsider *outsider = &chain->outsiders[index];
         if (!same_text(outsider->reference->id, dependency->reference.id)) {

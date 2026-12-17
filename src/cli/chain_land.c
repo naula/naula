@@ -20,7 +20,10 @@
 #define MINUTE_MILLISECONDS (60 * 1000)
 #define LOCK_DIGITS 16
 
-/** One run of a landing. `landings` has one for each repo of the chain, at its index there. */
+/**
+ * One run of a landing. `landings` has one for each repo of the chain, at its index there. `lost_ms` is the time the
+ * machine stood still, which its clock leaves out.
+ */
 typedef struct chain_run {
     const chain *chain;
     const cli_arguments *arguments;
@@ -28,6 +31,7 @@ typedef struct chain_run {
     chain_landing *landings;
     chain_limits limits;
     int64_t poll_ms;
+    int64_t lost_ms;
     size_t stopped_by;
     int is_stopped;
     chain_report report;
@@ -111,6 +115,11 @@ static void forget_answer(commit_answer *answer) {
     answer->verdict = COMMIT_UNTESTED;
 }
 
+/** The run's own clock, which stands still while the machine does. */
+static int64_t clock_of(const chain_run *run) {
+    return cli_steady_milliseconds() - run->lost_ms;
+}
+
 static int is_planned(const chain_run *run, size_t repo) {
     return run->chain->repos[repo].step > 0;
 }
@@ -165,13 +174,17 @@ static naula_status hear_nothing(chain_run *run, size_t repo, const naula_refusa
     chain_landing *landing = &run->landings[repo];
     int is_news = !landing->is_silent && !is_host_silent_already(run, repo);
     landing->is_silent = 1;
-    landing->not_before = cli_steady_milliseconds() + chain_budget_wait(refusal->detail, (int64_t)time(NULL));
+    landing->budget_until = chain_budget_until(refusal->detail, (int64_t)time(NULL));
     naula_status status = put_refusal(&landing->refused, refusal);
     return status == NAULA_OK && is_news ? say(run, repo, CHAIN_EVENT_SILENT, landing->refused, NULL) : status;
 }
 
 static int is_left_alone(const chain_landing *landing) {
-    return cli_steady_milliseconds() < landing->not_before;
+    return chain_is_left_alone(landing->budget_until, (int64_t)time(NULL));
+}
+
+static int is_resting(const chain_run *run, size_t repo) {
+    return clock_of(run) < run->landings[repo].not_before;
 }
 
 /** Whether a repo of the plan is to pin this one at a commit that was not known when it was made. */
@@ -198,11 +211,12 @@ static chain_pin *pins_of(const chain_run *run, const chain_repo *repo) {
     return pins;
 }
 
-static void begin_waiting(chain_landing *landing, const char *commit) {
+static void begin_waiting(const chain_run *run, size_t repo, const char *commit) {
+    chain_landing *landing = &run->landings[repo];
     landing->is_begun = 1;
     landing->is_waiting = 1;
     landing->failed_pushes = 0;
-    landing->since = cli_steady_milliseconds();
+    landing->since = clock_of(run);
     snprintf(landing->commit, sizeof landing->commit, "%s", commit);
 }
 
@@ -216,7 +230,7 @@ static naula_status take_current(chain_run *run, size_t repo) {
         return stop(run, repo, CHAIN_END_FAILED,
                     cli_format("a pin of it is at a commit its dependency's development branch does not hold"), NULL);
     }
-    begin_waiting(landing, landing->update.start);
+    begin_waiting(run, repo, landing->update.start);
     if (is_awaited(run, repo)) {
         landing->is_there = 1;
         return say(run, repo, CHAIN_EVENT_WAITING, NULL, NULL);
@@ -238,15 +252,16 @@ static naula_status take_update(chain_run *run, size_t repo) {
                                update->branch),
                     update->branch_url);
     }
-    begin_waiting(landing, update->commit);
+    begin_waiting(run, repo, update->commit);
     chain_event event = update->prepared == CHAIN_READY ? CHAIN_EVENT_PREPARED : CHAIN_EVENT_TAKEN_UP;
     naula_status status = say(run, repo, event, NULL, update->branch_url);
     return status == NAULA_OK ? say(run, repo, CHAIN_EVENT_WAITING, NULL, NULL) : status;
 }
 
 /** What a look found, for the decision on it. */
-static chain_wait wait_of(const chain_landing *landing, chain_ground ground) {
-    int64_t now = cli_steady_milliseconds();
+static chain_wait wait_of(const chain_run *run, size_t repo, chain_ground ground) {
+    const chain_landing *landing = &run->landings[repo];
+    int64_t now = clock_of(run);
     chain_wait wait;
     memset(&wait, 0, sizeof wait);
     wait.waited_ms = chain_elapsed(landing->since, now);
@@ -255,6 +270,9 @@ static chain_wait wait_of(const chain_landing *landing, chain_ground ground) {
     wait.verdict = landing->answer.verdict;
     wait.restarts = landing->restarts;
     wait.failed_pushes = landing->failed_pushes;
+    wait.is_skipped = landing->answer.is_skipped;
+    wait.refused_looks = landing->refused_looks;
+    wait.is_resting = is_resting(run, repo);
     return wait;
 }
 
@@ -262,23 +280,50 @@ static chain_wait wait_of(const chain_landing *landing, chain_ground ground) {
 static naula_status count_failed_push(chain_run *run, size_t repo, const naula_refusal *refusal) {
     chain_landing *landing = &run->landings[repo];
     landing->failed_pushes++;
-    landing->not_before = cli_steady_milliseconds() + run->poll_ms;
+    landing->not_before = clock_of(run) + run->poll_ms;
     naula_status status = put_refusal(&landing->refused, refusal);
     return status == NAULA_OK ? say(run, repo, CHAIN_EVENT_REFUSED, landing->refused, NULL) : status;
 }
 
-/** Whether the update's own push is to be tried again: by the rule for a landing, as it is the same home that takes both. */
+/**
+ * Whether the update's own push is to be tried again: by the rule for a landing, as it is the same home that takes both.
+ */
 static int may_push_again(const chain_run *run, size_t repo) {
-    chain_wait wait = wait_of(&run->landings[repo], CHAIN_GROUND_STANDS);
+    chain_wait wait = wait_of(run, repo, CHAIN_GROUND_STANDS);
     wait.verdict = COMMIT_PASSED;
+    wait.is_resting = 0;
     wait.failed_pushes++;
     return chain_decide(&wait, &run->limits) == CHAIN_LAND;
+}
+
+/**
+ * Whether the pin that was not found is one this run landed. Its home took the commit then, and only shows it later, as a
+ * copy behind the host may.
+ */
+static int is_not_shown_yet(const chain_run *run, size_t repo, const naula_refusal *refusal) {
+    const chain_repo *of = &run->chain->repos[repo];
+    int is_landed = 0;
+    for (size_t index = 0; index < of->move_count; index++) {
+        const chain_landing *target = &run->landings[of->moves[index].target];
+        is_landed |= target->end == CHAIN_END_LANDED && strstr(refusal->detail, target->commit) != NULL;
+    }
+    return is_landed && strcmp(refusal->code, "pin-not-on-branch") == 0;
+}
+
+/** Ends a repo whose update could not be made in the time there is, which is the rule for one that waits. */
+static naula_status stop_in_time(chain_run *run, size_t repo) {
+    chain_wait wait = wait_of(run, repo, CHAIN_GROUND_UNHEARD);
+    if (chain_decide(&wait, &run->limits) == CHAIN_WAIT) {
+        return NAULA_OK;
+    }
+    return stop(run, repo, CHAIN_END_UNANSWERED,
+                cli_format("its update could not be made in time: %s", run->landings[repo].refused), NULL);
 }
 
 /** Stops a repo whose update was refused, and asks again later for one that was only not answered. Takes `reason` over. */
 static naula_status take_refusal(chain_run *run, size_t repo, naula_status prepared, const naula_refusal *refusal,
                                  char *reason) {
-    int is_silence = chain_is_silence(prepared, refusal);
+    int is_silence = chain_is_silence(prepared, refusal) || is_not_shown_yet(run, repo, refusal);
     if (!is_silence && (strcmp(refusal->code, "push-refused") != 0 || !may_push_again(run, repo))) {
         return stop(run, repo, CHAIN_END_FAILED, reason, NULL);
     }
@@ -287,12 +332,7 @@ static naula_status take_refusal(chain_run *run, size_t repo, naula_status prepa
         return count_failed_push(run, repo, refusal);
     }
     naula_status status = hear_nothing(run, repo, refusal);
-    chain_wait wait = wait_of(&run->landings[repo], CHAIN_GROUND_UNHEARD);
-    if (status != NAULA_OK || chain_decide(&wait, &run->limits) == CHAIN_WAIT) {
-        return status;
-    }
-    return stop(run, repo, CHAIN_END_UNANSWERED,
-                cli_format("its update could not be made in time: %s", run->landings[repo].refused), NULL);
+    return status == NAULA_OK ? stop_in_time(run, repo) : status;
 }
 
 static naula_status prepare(chain_run *run, size_t repo, char **reason, naula_refusal *refusal) {
@@ -327,9 +367,9 @@ static naula_status start(chain_run *run, size_t repo) {
     chain_update_release(&landing->update);
     if (!landing->is_timed) {
         landing->is_timed = 1;
-        landing->since = cli_steady_milliseconds();
+        landing->since = clock_of(run);
     }
-    CHAIN_REACH("starting", run->chain->repos[repo].name);
+    (void)CHAIN_REACH("starting", run->chain->repos[repo].name);
     naula_status status = prepare(run, repo, &reason, &refusal);
     if (status == NAULA_OUT_OF_MEMORY) {
         naula_memory_release(reason);
@@ -339,7 +379,7 @@ static naula_status start(chain_run *run, size_t repo) {
         return take_refusal(run, repo, status, &refusal, reason);
     }
     landing->is_silent = 0;
-    CHAIN_REACH("prepared", run->chain->repos[repo].name);
+    (void)CHAIN_REACH("prepared", run->chain->repos[repo].name);
     return take_update(run, repo);
 }
 
@@ -350,7 +390,8 @@ static naula_status home_of(const chain_landing *landing, naula_place *home, nau
     return naula_place_parse(landing->update.home, home, refusal);
 }
 
-static naula_status read_answer(cli_context *context, chain_landing *landing, naula_refusal *refusal) {
+static naula_status read_answer(const chain_run *run, size_t repo, cli_context *context, naula_refusal *refusal) {
+    chain_landing *landing = &run->landings[repo];
     const chain_update *update = &landing->update;
     const char *branch = landing->is_there ? update->working_branch : update->branch;
     naula_place home;
@@ -363,7 +404,7 @@ static naula_status read_answer(cli_context *context, chain_landing *landing, na
     naula_place_release(&home);
     if (status == NAULA_OK && !landing->is_answered) {
         landing->is_answered = 1;
-        landing->answered_since = cli_steady_milliseconds();
+        landing->answered_since = clock_of(run);
     }
     return status;
 }
@@ -460,7 +501,7 @@ static naula_status finish(chain_run *run, size_t repo) {
     landing->is_waiting = 0;
     landing->end = landing->is_there ? CHAIN_END_CURRENT : CHAIN_END_LANDED;
     naula_status status = say(run, repo, landing->is_there ? CHAIN_EVENT_CURRENT : CHAIN_EVENT_LANDED, NULL, NULL);
-    CHAIN_REACH("landed", run->chain->repos[repo].name);
+    (void)CHAIN_REACH("landed", run->chain->repos[repo].name);
     return status;
 }
 
@@ -482,13 +523,25 @@ static naula_status land(chain_run *run, size_t repo, chain_ground ground) {
         return status;
     }
     if (status == NAULA_OK && pushed == CHAIN_PUSH_LANDED) {
-        CHAIN_REACH("pushed", run->chain->repos[repo].name);
+        (void)CHAIN_REACH("pushed", run->chain->repos[repo].name);
         return finish(run, repo);
     }
     if (status == NAULA_OK && pushed == CHAIN_PUSH_CHANGED) {
         naula_refuse(&refusal, "branch-changed", NULL, "its branches are not where they were a moment ago");
     }
     return count_failed_push(run, repo, &refusal);
+}
+
+/** Ends the repo without a stop: its CI has said all it ever will there, and that is neither a pass nor a failure. */
+static naula_status leave_out(chain_run *run, size_t repo) {
+    chain_landing *landing = &run->landings[repo];
+    naula_status status = put(&landing->reason, cli_format("its CI skips every branch but its own"));
+    if (status == NAULA_OK && landing->answer.url != NULL) {
+        status = put(&landing->url, naula_memory_duplicate_text(landing->answer.url));
+    }
+    landing->is_waiting = 0;
+    landing->end = CHAIN_END_LEFT_OUT;
+    return status == NAULA_OK ? say(run, repo, CHAIN_EVENT_LEFT_OUT, landing->reason, landing->url) : status;
 }
 
 /** Forgets the update, so that it is made anew from where the branches are now. */
@@ -509,6 +562,9 @@ static char *word_failure(const chain_landing *landing, const chain_wait *wait) 
     const char *words = landing->refused == NULL ? "" : landing->refused;
     if (wait->ground == CHAIN_GROUND_DROPPED) {
         return cli_format("its update branch was deleted while it waited");
+    }
+    if (wait->ground == CHAIN_GROUND_UNHEARD) {
+        return cli_format("its home refuses to say what its CI says: %s", words);
     }
     if (wait->ground == CHAIN_GROUND_MOVED) {
         return cli_format("%s, and it was started on again %u times already", landing->moved, wait->restarts);
@@ -533,7 +589,8 @@ static char *word_silence(const chain_landing *landing, const chain_wait *wait) 
             return cli_format("no machine took a job of its CI in time");
         case COMMIT_UNTESTED:
         case COMMIT_WITHOUT_CI:
-            return cli_format("no run of its CI that tests it appeared in time");
+            return cli_format("no run of its CI that tests it appeared in time; a commit by a person on that branch "
+                              "starts one");
         default:
             return cli_format("its CI did not end in time");
     }
@@ -550,6 +607,8 @@ static naula_status act(chain_run *run, size_t repo, const chain_wait *wait, cli
             return land(run, repo, wait->ground);
         case CHAIN_START_AGAIN:
             return start_again(run, repo);
+        case CHAIN_LEAVE_OUT:
+            return leave_out(run, repo);
         case CHAIN_FAIL:
             return stop(run, repo, CHAIN_END_FAILED, word_failure(landing, wait), url);
         case CHAIN_UNANSWERED:
@@ -563,11 +622,18 @@ static naula_status act(chain_run *run, size_t repo, const chain_wait *wait, cli
 static naula_status ask_home(chain_run *run, size_t repo, cli_context *context, chain_ground *ground,
                              naula_refusal *refusal) {
     chain_landing *landing = &run->landings[repo];
-    CHAIN_REACH("look", run->chain->repos[repo].name);
-    naula_status status =
-        chain_ground_find(run->cache, &landing->update, landing->commit, ground, &landing->moved, refusal);
+    naula_status status = CHAIN_REACH("look", run->chain->repos[repo].name);
+    if (status == NAULA_OK) {
+        status = chain_ground_find(run->cache, &landing->update, landing->commit, ground, &landing->moved, refusal);
+    }
     int is_waiting_still = *ground == CHAIN_GROUND_STANDS || *ground == CHAIN_GROUND_HELD;
-    return status == NAULA_OK && is_waiting_still ? read_answer(context, landing, refusal) : status;
+    return status == NAULA_OK && is_waiting_still ? read_answer(run, repo, context, refusal) : status;
+}
+
+/** Whether the host knows the caller and does not let it ask, which no time changes. */
+static int is_refusal_of_caller(naula_status status, const naula_refusal *refusal) {
+    return status == NAULA_REFUSED &&
+           (strcmp(refusal->code, "forbidden") == 0 || strcmp(refusal->code, "token_needed") == 0);
 }
 
 /**
@@ -579,20 +645,24 @@ static naula_status look(chain_run *run, size_t repo, cli_context *context, cons
     chain_ground ground = CHAIN_GROUND_UNHEARD;
     naula_refusal refusal = *unopened;
     naula_status read = NAULA_REFUSED;
+    if (is_resting(run, repo)) {
+        return NAULA_OK;
+    }
     if (is_left_alone(landing)) {
-        chain_wait wait = wait_of(landing, CHAIN_GROUND_UNHEARD);
+        chain_wait wait = wait_of(run, repo, CHAIN_GROUND_UNHEARD);
         return act(run, repo, &wait, context);
     }
     if (context != NULL) {
         read = ask_home(run, repo, context, &ground, &refusal);
     }
+    landing->refused_looks = is_refusal_of_caller(read, &refusal) ? landing->refused_looks + 1 : 0;
     if (read != NAULA_OK) {
         naula_status status = read == NAULA_OUT_OF_MEMORY ? read : hear_nothing(run, repo, &refusal);
-        chain_wait wait = wait_of(landing, CHAIN_GROUND_UNHEARD);
+        chain_wait wait = wait_of(run, repo, CHAIN_GROUND_UNHEARD);
         return status == NAULA_OK ? act(run, repo, &wait, context) : status;
     }
     landing->is_silent = 0;
-    chain_wait wait = wait_of(landing, ground);
+    chain_wait wait = wait_of(run, repo, ground);
     weigh_reruns(run, landing, &wait);
     return act(run, repo, &wait, context);
 }
@@ -616,7 +686,9 @@ static int is_to_start(const chain_run *run, size_t repo) {
 static naula_status start_ready(chain_run *run) {
     naula_status status = NAULA_OK;
     for (size_t index = 0; status == NAULA_OK && index < run->chain->repo_count; index++) {
-        if (is_to_start(run, index) && !is_left_alone(&run->landings[index])) {
+        if (is_to_start(run, index) && is_left_alone(&run->landings[index])) {
+            status = stop_in_time(run, index);
+        } else if (is_to_start(run, index) && !is_resting(run, index)) {
             status = start(run, index);
         }
     }
@@ -652,9 +724,17 @@ static int goes_on(const chain_run *run, int *is_now) {
     for (size_t index = 0; index < run->chain->repo_count; index++) {
         int is_next = is_to_start(run, index);
         goes |= is_next || run->landings[index].is_waiting;
-        *is_now |= is_next && !run->landings[index].is_silent && !is_left_alone(&run->landings[index]);
+        *is_now |= is_next && !run->landings[index].is_silent && !is_resting(run, index);
     }
     return goes;
+}
+
+/** Waits for the next look. A machine that slept meanwhile loses none of the time an answer has. */
+static void pause(chain_run *run) {
+    int64_t before = cli_steady_milliseconds();
+    (void)CHAIN_REACH("pause", "-");
+    cli_pause_milliseconds((unsigned)run->poll_ms);
+    run->lost_ms += chain_lost_time(chain_elapsed(before, cli_steady_milliseconds()), run->poll_ms);
 }
 
 static naula_status carry_out(chain_run *run) {
@@ -666,8 +746,7 @@ static naula_status carry_out(chain_run *run) {
             status = look_at_all(run);
         }
         if (status == NAULA_OK && goes_on(run, &is_now) && !is_now) {
-            CHAIN_REACH("pause", "-");
-            cli_pause_milliseconds((unsigned)run->poll_ms);
+            pause(run);
         }
     }
     return status;
@@ -693,8 +772,40 @@ static int is_unreached(const chain_run *run, size_t repo) {
     return is_planned(run, repo) && (end == CHAIN_END_NONE || end == CHAIN_END_NOT_REACHED);
 }
 
-static naula_status name_unreached(chain_run *run) {
+/**
+ * The repo it needs that turned out not to land without being a failure, or that waits for such a one; none: `repo_count`.
+ */
+static size_t left_out_need(const chain_run *run, size_t repo) {
+    const chain_repo *of = &run->chain->repos[repo];
+    for (size_t index = 0; index < of->need_count; index++) {
+        if (run->landings[of->needs[index]].end == CHAIN_END_LEFT_OUT) {
+            return of->needs[index];
+        }
+    }
+    return run->chain->repo_count;
+}
+
+/** Leaves out what waits for a repo left out, however many are in between. */
+static naula_status leave_out_waiting(chain_run *run) {
     naula_status status = NAULA_OK;
+    int is_changed = 1;
+    while (status == NAULA_OK && is_changed) {
+        is_changed = 0;
+        for (size_t index = 0; status == NAULA_OK && index < run->chain->repo_count; index++) {
+            size_t need = left_out_need(run, index);
+            if (is_unreached(run, index) && need < run->chain->repo_count) {
+                const char *name = run->chain->repos[need].name;
+                status = put(&run->landings[index].reason, cli_format("waits for %s, which is left out", name));
+                run->landings[index].end = CHAIN_END_LEFT_OUT;
+                is_changed = 1;
+            }
+        }
+    }
+    return status;
+}
+
+static naula_status name_unreached(chain_run *run) {
+    naula_status status = leave_out_waiting(run);
     for (size_t index = 0; status == NAULA_OK && index < run->chain->repo_count; index++) {
         if (is_unreached(run, index)) {
             status = put(&run->landings[index].reason, word_not_reached(run, index));
@@ -704,13 +815,29 @@ static naula_status name_unreached(chain_run *run) {
     return status;
 }
 
-static naula_status read_later_of(cli_context *context, chain_landing *landing) {
+static naula_status read_later_runs(const chain_repo *repo, cli_context *context, const naula_place *home,
+                                    chain_landing *landing, naula_refusal *refusal) {
+    if (repo->later_count == 0) {
+        return NAULA_OK;
+    }
+    landing->later_runs = naula_memory_allocate(repo->later_count * sizeof *landing->later_runs);
+    if (landing->later_runs == NULL) {
+        return NAULA_OUT_OF_MEMORY;
+    }
+    return workflow_answers_read(context, home, landing->commit, landing->update.working_branch, repo->later,
+                                 repo->later_count, landing->later_runs, refusal);
+}
+
+static naula_status read_later_of(const chain_repo *repo, cli_context *context, chain_landing *landing) {
     naula_place home;
     naula_refusal ignored = cli_fresh_refusal();
     naula_status status = home_of(landing, &home, &ignored);
     if (status == NAULA_OK) {
         status = commit_answer_read_on(context, &home, landing->commit, landing->update.working_branch, &landing->later,
                                        &ignored);
+        if (status == NAULA_OK) {
+            status = read_later_runs(repo, context, &home, landing, &ignored);
+        }
         naula_place_release(&home);
     }
     landing->is_later_read = status == NAULA_OK;
@@ -725,7 +852,7 @@ static naula_status read_later(chain_run *run) {
     naula_status status = opened == NAULA_OUT_OF_MEMORY ? opened : NAULA_OK;
     for (size_t index = 0; opened == NAULA_OK && status == NAULA_OK && index < run->chain->repo_count; index++) {
         if (run->landings[index].end == CHAIN_END_LANDED) {
-            status = read_later_of(&context, &run->landings[index]);
+            status = read_later_of(&run->chain->repos[index], &context, &run->landings[index]);
         }
     }
     if (opened == NAULA_OK) {
@@ -791,10 +918,20 @@ static naula_status settle_by_plan(const chain *chain, size_t index, chain_landi
     return NAULA_OK;
 }
 
+/**
+ * Whether a repo of the plan ended as a run without fault leaves it: one whose CI answers for its own branch alone does.
+ */
+static int is_without_fault(const chain_landing *landing) {
+    return is_done(landing) || landing->end == CHAIN_END_LEFT_OUT;
+}
+
 static int has_landed_whole(const chain_run *run) {
+    if (run->chain->is_incomplete) {
+        return 0;
+    }
     for (size_t index = 0; index < run->chain->repo_count; index++) {
         const chain_landing *landing = &run->landings[index];
-        if ((is_planned(run, index) && !is_done(landing)) || landing->end == CHAIN_END_WOULD_FAIL) {
+        if ((is_planned(run, index) && !is_without_fault(landing)) || landing->end == CHAIN_END_WOULD_FAIL) {
             return 0;
         }
     }
@@ -808,6 +945,10 @@ static void release(chain_run *run) {
         naula_memory_release(landing->reruns);
         naula_memory_release(landing->answer.url);
         naula_memory_release(landing->later.url);
+        for (size_t each = 0; landing->later_runs != NULL && each < run->chain->repos[index].later_count; each++) {
+            naula_memory_release(landing->later_runs[each].url);
+        }
+        naula_memory_release(landing->later_runs);
         naula_memory_release(landing->refused);
         naula_memory_release(landing->reason);
         naula_memory_release(landing->url);
@@ -880,6 +1021,9 @@ naula_status chain_land(const chain *chain, const cli_arguments *arguments, int 
     }
     if (status == NAULA_OK) {
         status = end_run(&run, is_whole, refusal);
+    }
+    if (status == NAULA_OUT_OF_MEMORY && run.landings != NULL) {
+        chain_report_without_memory(&run.report);
     }
     release(&run);
     return status;

@@ -14,7 +14,8 @@ typedef struct chain_report {
 /**
  * PREPARED, TAKEN_UP: its update is at its home, made now or found there. WAITING: for its CI. RERUN: a job runs again.
  * SILENT: its host does not answer, said once for all the repos of one host. REFUSED: the home did not take a push.
- * AGAIN: a branch moved, so the repo is started on again.
+ * AGAIN: a branch moved, so the repo is started on again. LEFT_OUT: its CI answers for its own branch alone, which stops
+ * nothing.
  */
 typedef enum chain_event {
     CHAIN_EVENT_PREPARED = 0,
@@ -26,7 +27,8 @@ typedef enum chain_event {
     CHAIN_EVENT_AGAIN = 6,
     CHAIN_EVENT_LANDED = 7,
     CHAIN_EVENT_CURRENT = 8,
-    CHAIN_EVENT_STOPPED = 9
+    CHAIN_EVENT_STOPPED = 9,
+    CHAIN_EVENT_LEFT_OUT = 10
 } chain_event;
 
 /**
@@ -37,6 +39,12 @@ naula_status chain_report_event(chain_report *report, size_t repo, chain_event e
 
 /** Says what became of every repo of the plan, each under its one end. */
 naula_status chain_report_summary(chain_report *report, int is_whole);
+
+/**
+ * The summary of a run that memory ran out for, by name alone and without any of its own: what it was still at is `not
+ * finished`, and the next run goes on with it.
+ */
+void chain_report_without_memory(chain_report *report);
 
 /** Hands what was printed so far to the reader. */
 void chain_report_flush(chain_report *report);

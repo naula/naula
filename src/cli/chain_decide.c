@@ -4,6 +4,7 @@
 #include <string.h>
 
 #define SECONDS_A_DAY 86400
+#define LONGEST_BUDGET_SECONDS 3600
 
 static chain_action wait_for_answer(const chain_wait *wait, const chain_limits *limits) {
     return wait->waited_ms >= limits->answer_ms ? CHAIN_UNANSWERED : CHAIN_WAIT;
@@ -37,6 +38,9 @@ static chain_action decide_by_verdict(const chain_wait *wait, const chain_limits
             return decide_unclaimed(wait, limits);
         case COMMIT_UNTESTED:
         case COMMIT_WITHOUT_CI:
+            if (wait->is_skipped) {
+                return CHAIN_LEAVE_OUT;
+            }
             return wait->answered_ms >= limits->appear_ms ? CHAIN_UNANSWERED : wait_for_answer(wait, limits);
         default:
             return wait_for_answer(wait, limits);
@@ -44,6 +48,9 @@ static chain_action decide_by_verdict(const chain_wait *wait, const chain_limits
 }
 
 chain_action chain_decide(const chain_wait *wait, const chain_limits *limits) {
+    if (wait->is_resting) {
+        return CHAIN_WAIT;
+    }
     switch (wait->ground) {
         case CHAIN_GROUND_STANDS:
         case CHAIN_GROUND_HELD:
@@ -53,7 +60,7 @@ chain_action chain_decide(const chain_wait *wait, const chain_limits *limits) {
         case CHAIN_GROUND_DROPPED:
             return CHAIN_FAIL;
         default:
-            return wait_for_answer(wait, limits);
+            return wait->refused_looks >= limits->tries ? CHAIN_FAIL : wait_for_answer(wait, limits);
     }
 }
 
@@ -74,6 +81,10 @@ int64_t chain_elapsed(int64_t since, int64_t now) {
     return since < 0 && now > INT64_MAX + since ? INT64_MAX : now - since;
 }
 
+int64_t chain_lost_time(int64_t paused_ms, int64_t poll_ms) {
+    return paused_ms / 2 > poll_ms ? paused_ms - 2 * poll_ms : 0;
+}
+
 /** The days from 1970 to the first of March of `year`, and from there on, so that a leap day is the last of its year. */
 static int64_t days_since_1970(int64_t year, int month, int day) {
     int64_t from_march = month > 2 ? month - 3 : month + 9;
@@ -82,7 +93,7 @@ static int64_t days_since_1970(int64_t year, int month, int day) {
 }
 
 /** @implNote A refusal has no member for the time, so it is read from the one form naula's providers write it in. */
-int64_t chain_budget_wait(const char *detail, int64_t now) {
+int64_t chain_budget_until(const char *detail, int64_t now) {
     static const char before[] = "resets at ";
     const char *at = strstr(detail, before);
     int year = 0;
@@ -97,5 +108,10 @@ int64_t chain_budget_wait(const char *detail, int64_t now) {
         return 0;
     }
     int64_t time = days_since_1970(year, month, day) * SECONDS_A_DAY + hour * 3600 + minute * 60 + second;
-    return chain_elapsed(now, time) * 1000;
+    int64_t left = chain_elapsed(now, time);
+    return left == 0 ? 0 : now + (left < LONGEST_BUDGET_SECONDS ? left : LONGEST_BUDGET_SECONDS);
+}
+
+int chain_is_left_alone(int64_t until, int64_t now) {
+    return now < until && until - now <= LONGEST_BUDGET_SECONDS;
 }

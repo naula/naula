@@ -7,6 +7,13 @@
 
 #define SHORT_COMMIT 7
 
+#define say(...) cli_print_plain_format(stdout, __VA_ARGS__)
+
+static void say_line(int width, const char *name, const char *words) {
+    say("  %-*s  %s", width, name, words);
+    putchar('\n');
+}
+
 static const char *plural(size_t count) {
     return count == 1 ? "" : "s";
 }
@@ -53,7 +60,7 @@ static void print_heading(const chain *chain) {
     printf("chain %s", chain->has_starts ? "from " : "of every repo");
     for (size_t index = 0; index < chain->repo_count; index++) {
         if (chain->repos[index].is_start) {
-            printf("%s%s", named++ == 0 ? "" : " and ", chain->repos[index].name);
+            say("%s%s", named++ == 0 ? "" : " and ", chain->repos[index].name);
         }
     }
     if (chain->landing_count == 0) {
@@ -84,10 +91,17 @@ static void print_moves(const chain *chain, const chain_repo *repo) {
         if (is_said(repo, index)) {
             continue;
         }
-        printf("%s%s", index == 0 ? "" : ", ", chain_called(chain, chain->repos[move->target].name));
+        say("%s%s", index == 0 ? "" : ", ", chain_called(chain, chain->repos[move->target].name));
         if (move->to[0] != '\0') {
             printf(" %.*s to %.*s", SHORT_COMMIT, move->from, SHORT_COMMIT, move->to);
         }
+    }
+}
+
+/** Names the CI that no update branch starts, so nobody takes the landing for tested by it, and ends the line. */
+static void print_later(const chain_repo *repo) {
+    for (size_t index = 0; index < repo->later_count; index++) {
+        say("%s%s", index == 0 ? "; answers only after landing: " : ", ", repo->later[index]);
     }
     putchar('\n');
 }
@@ -103,8 +117,9 @@ static void print_step(const chain *chain, size_t step, int width) {
         } else {
             printf("     ");
         }
-        printf("%-*s  ", width, chain->repos[index].name);
+        say("%-*s  ", width, chain->repos[index].name);
         print_moves(chain, &chain->repos[index]);
+        print_later(&chain->repos[index]);
         is_first = 0;
     }
 }
@@ -128,7 +143,7 @@ static void print_reasons(const chain *chain, const char *heading, const chain_l
         puts(heading);
     }
     for (size_t index = 0; index < count; index++) {
-        printf("  %-*s  %s\n", width, chain->repos[list[index].repo].name, list[index].reason);
+        say_line(width, chain->repos[list[index].repo].name, list[index].reason);
     }
 }
 
@@ -142,7 +157,7 @@ static void print_unmoved(const chain *chain, char *const *words) {
         puts("not moved");
     }
     for (size_t index = 0; index < chain->unmoved_count; index++) {
-        printf("  %-*s  %s\n", width, chain_called(chain, chain->unmoved[index].name), words[index]);
+        say_line(width, chain_called(chain, chain->unmoved[index].name), words[index]);
     }
 }
 
@@ -155,7 +170,7 @@ static void print_failures(const chain *chain) {
         puts("would fail");
     }
     for (size_t index = 0; index < chain->failure_count; index++) {
-        printf("  %-*s  %s\n", width, chain->repos[chain->failures[index].repo].name, chain->failures[index].detail);
+        say_line(width, chain->repos[chain->failures[index].repo].name, chain->failures[index].detail);
     }
 }
 
@@ -199,6 +214,15 @@ static int add_moves(const chain *chain, cJSON *object, const chain_repo *repo) 
     return made;
 }
 
+static int add_texts(cJSON *whole, const char *name, char *const *list, size_t count) {
+    cJSON *array = cJSON_AddArrayToObject(whole, name);
+    int made = array != NULL;
+    for (size_t index = 0; made && index < count; index++) {
+        made = add_item(array, cJSON_CreateString(list[index]), 1);
+    }
+    return made;
+}
+
 static int add_steps(const chain *chain, cJSON *whole) {
     cJSON *steps = cJSON_AddArrayToObject(whole, "steps");
     int made = steps != NULL;
@@ -209,7 +233,8 @@ static int add_steps(const chain *chain, cJSON *whole) {
             const chain_repo *repo = &chain->repos[index];
             if (repo->step == step) {
                 cJSON *item = cJSON_CreateObject();
-                made = add_item(list, item, add_repo(item, repo) && add_moves(chain, item, repo));
+                made = add_item(list, item, add_repo(item, repo) && add_moves(chain, item, repo) &&
+                                                add_texts(item, "answers_later", repo->later, repo->later_count));
             }
         }
     }
@@ -223,15 +248,6 @@ static int add_reasons(const chain *chain, cJSON *whole, const char *name, const
         cJSON *item = cJSON_CreateObject();
         made = add_item(array, item,
                         add_repo(item, &chain->repos[list[index].repo]) && add_text(item, "reason", list[index].reason));
-    }
-    return made;
-}
-
-static int add_texts(cJSON *whole, const char *name, char *const *list, size_t count) {
-    cJSON *array = cJSON_AddArrayToObject(whole, name);
-    int made = array != NULL;
-    for (size_t index = 0; made && index < count; index++) {
-        made = add_item(array, cJSON_CreateString(list[index]), 1);
     }
     return made;
 }
@@ -304,13 +320,14 @@ static naula_status print_json(const chain *chain, char *const *words, int is_la
                cJSON_AddNumberToObject(whole, "current", (double)chain->current_count) != NULL &&
                add_texts(whole, "passed_over", chain->archived, chain->archived_count) &&
                add_texts(whole, "unreadable", chain->unreadable, chain->unreadable_count) &&
+               add_texts(whole, "unread", chain->unread, chain->unread_count) &&
                cJSON_AddBoolToObject(whole, "complete", !chain->is_incomplete) != NULL;
     char *printed = made ? cJSON_PrintUnformatted(whole) : NULL;
     cJSON_Delete(whole);
     if (printed == NULL) {
         return NAULA_OUT_OF_MEMORY;
     }
-    puts(printed);
+    cli_print_json_line(stdout, printed);
     cJSON_free(printed);
     return NAULA_OK;
 }

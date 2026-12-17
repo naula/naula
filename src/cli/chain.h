@@ -60,6 +60,9 @@ typedef struct chain_repo {
     size_t move_count;
     chain_passed *passed;
     size_t passed_count;
+    /** The workflows a push to its working branch starts and one to an update branch does not. */
+    char **later;
+    size_t later_count;
 } chain_repo;
 
 /**
@@ -138,6 +141,9 @@ typedef struct chain {
     size_t landing_count;
     size_t current_count;
     int is_incomplete;
+    /** What could not be read, which makes it incomplete, each with the reason. */
+    char **unread;
+    size_t unread_count;
 } chain;
 
 /** Whether the words after `update` ask for the chain, which takes other options. */
@@ -166,6 +172,8 @@ char *chain_reason(const cli_context *context, const char *id, const naula_refus
 /** Takes `reason` over, NULL being a reason no memory was left for. */
 naula_status chain_leave_out(chain *chain, size_t repo, char *reason);
 void chain_repo_release(chain_repo *repo);
+/** Makes the plan incomplete, as what `why` says of `name` could not be read; the same is kept once. */
+naula_status chain_note_unread(chain *chain, const char *name, const char *why);
 /** Adds a copy of `text` to a list of texts. */
 naula_status chain_add_text(char ***list, size_t *count, const char *text);
 /** Says in `*words` which home of the resolution was not heard and so may know a newer commit, NULL where all were. */

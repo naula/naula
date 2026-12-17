@@ -515,7 +515,8 @@ static naula_status find_repos(chain_reading *reading, int is_watched, naula_ref
     }
     for (const chain_probe *each = probes; status == NAULA_OK && each->path != NULL; each++) {
         if (is_watched && !each->is_without_file) {
-            fprintf(stderr, "look at %s\n", each->path);
+            cli_print_plain_format(stderr, "look at %s", each->path);
+            fputc('\n', stderr);
         }
         status = each->is_without_file ? NAULA_OK : look_at(reading, each->path);
     }
@@ -705,7 +706,9 @@ static naula_status settle_repos(chain *chain) {
     naula_status status = chain_sort(chain->repos, chain->repo_count, sizeof *chain->repos, compare_repos);
     for (size_t index = 0; status == NAULA_OK && index < chain->repo_count; index++) {
         if (chain->repos[index].unread != NULL) {
-            chain->is_incomplete = 1;
+            status = chain_note_unread(chain, chain->repos[index].name, chain->repos[index].unread);
+        }
+        if (status == NAULA_OK && chain->repos[index].unread != NULL) {
             status = chain_leave_out(chain, index, naula_memory_duplicate_text(chain->repos[index].unread));
         }
     }
@@ -735,7 +738,8 @@ naula_status chain_read(chain *chain, naula_refusal *refusal) {
             status = say(&chain->repos[index].name, chain->repos[index].folders[0]);
         }
         if (status == NAULA_OK && is_watched) {
-            fprintf(stderr, "read %s\n", chain->repos[index].name);
+            cli_print_plain_format(stderr, "read %s", chain->repos[index].name);
+            fputc('\n', stderr);
         }
         index++;
     }

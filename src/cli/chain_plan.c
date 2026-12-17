@@ -213,9 +213,8 @@ static naula_status find_obstacle(chain *chain, const chain_repo *repo, char **o
         return status;
     }
     if (status != NAULA_OK) {
-        chain->is_incomplete = 1;
         *obstacle = chain_reason(chain->context, repo->id, &refusal);
-        return *obstacle == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+        return *obstacle == NULL ? NAULA_OUT_OF_MEMORY : chain_note_unread(chain, repo->name, *obstacle);
     }
     size_t other = 0;
     status = find_other_judge(chain, repo, serving, &other);
@@ -272,9 +271,8 @@ static naula_status keep_failure(chain *chain, size_t repo, const check_finding 
         return NAULA_OUT_OF_MEMORY;
     }
     chain->failure_count++;
-    chain->is_incomplete |= is_unproven(finding->code);
     chain->repos[repo].would_fail = 1;
-    return NAULA_OK;
+    return is_unproven(finding->code) ? chain_note_unread(chain, chain->repos[repo].name, added->detail) : NAULA_OK;
 }
 
 static naula_status keep_errors(chain *chain, size_t repo, const check_findings *findings) {
@@ -388,6 +386,47 @@ static naula_status judge_file(chain *chain, size_t index) {
     return status;
 }
 
+static int is_among(char *const *names, size_t count, const char *name) {
+    for (size_t index = 0; index < count; index++) {
+        if (strcmp(names[index], name) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/**
+ * Keeps the workflows a push to the working branch starts and one to an update branch does not, so that a person knows what
+ * a landing is not tested by.
+ *
+ * @implNote Where a job skips itself on other branches, only its run tells, so nothing is said of that here.
+ */
+static naula_status find_later(chain *chain, chain_repo *repo, naula_refusal *refusal) {
+    const naula_resolution *resolution = &repo->resolution;
+    size_t serving = cli_serving_home(resolution);
+    const naula_place *home = &resolution->homes[serving];
+    const char *branch = NULL;
+    commit_workflows own;
+    commit_workflows update;
+    memset(&own, 0, sizeof own);
+    memset(&update, 0, sizeof update);
+    naula_status status = passed_commit_branch(chain->context, resolution, serving, &branch, refusal);
+    if (status == NAULA_OK) {
+        status = commit_workflows_read(chain->context, home, resolution->true_tip, branch, &own, refusal);
+    }
+    if (status == NAULA_OK) {
+        status = commit_workflows_read(chain->context, home, resolution->true_tip, UPDATE_BRANCH, &update, refusal);
+    }
+    for (size_t index = 0; status == NAULA_OK && index < own.starting_count; index++) {
+        if (!is_among(update.starting, update.starting_count, own.starting[index])) {
+            status = chain_add_text(&repo->later, &repo->later_count, own.starting[index]);
+        }
+    }
+    commit_workflows_release(&own);
+    commit_workflows_release(&update);
+    return status;
+}
+
 /** The repo the waiting one waits for: one that is left out, would fail, or waits too. */
 static size_t awaited_by(const chain_graph *graph, const chain_node *node) {
     for (size_t need = 0; need < node->need_count; need++) {
@@ -421,6 +460,18 @@ static naula_status settle(chain *chain, const chain_graph *graph, size_t index)
     return NAULA_OK;
 }
 
+/** find_later, with a repo of which that cannot be read left out as any other. */
+static naula_status name_later(chain *chain, size_t repo, chain_node *node, char **obstacle) {
+    naula_refusal refusal = cli_fresh_refusal();
+    naula_status status = find_later(chain, &chain->repos[repo], &refusal);
+    if (status == NAULA_OK || status == NAULA_OUT_OF_MEMORY) {
+        return status;
+    }
+    *obstacle = chain_reason(chain->context, chain->repos[repo].id, &refusal);
+    node->blocked = *obstacle;
+    return *obstacle == NULL ? NAULA_OUT_OF_MEMORY : chain_note_unread(chain, chain->repos[repo].name, *obstacle);
+}
+
 /** Why the repo is not started, NULL for one that is or that only has to be there for what waits for it. */
 static naula_status block(chain *chain, size_t repo, chain_node *node, char **obstacle) {
     const chain_repo *blocked = &chain->repos[repo];
@@ -437,7 +488,7 @@ static naula_status block(chain *chain, size_t repo, chain_node *node, char **ob
         status = judge_file(chain, repo);
         node->blocked = chain->repos[repo].would_fail ? "it would fail" : NULL;
     }
-    return status;
+    return status == NAULA_OK && node->blocked == NULL ? name_later(chain, repo, node, obstacle) : status;
 }
 
 /** Settles by steps, so that what a repo waits for is named by what became of it. */

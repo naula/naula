@@ -496,6 +496,23 @@ static size_t put_first(naula_check *checks, size_t count, const char *branch) {
     return kept;
 }
 
+/**
+ * Whether nothing more is to come for a commit that is untested: each workflow a push starts has a run, and the only ones
+ * that did not pass were skipped whole. `*skipped` is one of these.
+ */
+static int is_skipped_for_good(const commit_workflows *workflows, const naula_check *checks, size_t count,
+                               const naula_check **skipped) {
+    *skipped = NULL;
+    for (size_t index = 0; index < workflows->starting_count; index++) {
+        judgement found = judge_one(workflows, workflows->starting[index], checks, count);
+        if (!found.is_made) {
+            return 0;
+        }
+        *skipped = found.verdict == COMMIT_UNTESTED ? found.decisive : *skipped;
+    }
+    return *skipped != NULL && workflows->unreadable_count == 0 && workflows->untold_count == 0;
+}
+
 static naula_status keep_answer(commit_verdict verdict, const naula_check *decisive, commit_answer *answer) {
     if (decisive != NULL && decisive->url != NULL) {
         answer->url = naula_memory_duplicate_text(decisive->url);
@@ -524,10 +541,37 @@ static naula_status read_answer(cli_context *context, const naula_place *home, c
         const naula_check *decisive = NULL;
         size_t judged = is_of_branch_alone ? put_first(checks, count, branch) : count;
         commit_verdict verdict = commit_judge(&workflows, checks, judged, &decisive);
-        status = keep_answer(verdict, decisive, answer);
+        const naula_check *skipped = NULL;
+        int is_skipped = verdict == COMMIT_UNTESTED && is_skipped_for_good(&workflows, checks, judged, &skipped);
+        status = keep_answer(verdict, is_skipped ? skipped : decisive, answer);
+        answer->is_skipped = is_skipped;
     }
     naula_check_list_release(checks, count);
     commit_workflows_release(&workflows);
+    return status;
+}
+
+naula_status workflow_answers_read(cli_context *context, const naula_place *home, const char *commit, const char *branch,
+                                   char *const *names, size_t name_count, workflow_answer *answers,
+                                   naula_refusal *refusal) {
+    commit_workflows told;
+    naula_check *checks = NULL;
+    size_t count = 0;
+    memset(answers, 0, name_count * sizeof *answers);
+    naula_status status = commit_workflows_read(context, home, commit, branch, &told, refusal);
+    if (status == NAULA_OK) {
+        status = read_checks(context, home, commit, &checks, &count, refusal);
+    }
+    size_t judged = status == NAULA_OK ? put_first(checks, count, branch) : 0;
+    for (size_t index = 0; status == NAULA_OK && index < name_count; index++) {
+        judgement found = judge_one(&told, names[index], checks, judged);
+        const char *url = found.decisive == NULL ? NULL : found.decisive->url;
+        answers[index].verdict = found.verdict;
+        answers[index].url = url == NULL ? NULL : naula_memory_duplicate_text(url);
+        status = url != NULL && answers[index].url == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+    }
+    naula_check_list_release(checks, count);
+    commit_workflows_release(&told);
     return status;
 }
 

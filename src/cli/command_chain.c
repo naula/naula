@@ -210,6 +210,20 @@ naula_status chain_add_text(char ***list, size_t *count, const char *text) {
     return NAULA_OK;
 }
 
+naula_status chain_note_unread(chain *chain, const char *name, const char *why) {
+    char *words = cli_format("%s: %s", name, why);
+    int is_known = 0;
+    chain->is_incomplete = 1;
+    for (size_t index = 0; words != NULL && index < chain->unread_count; index++) {
+        is_known |= strcmp(chain->unread[index], words) == 0;
+    }
+    naula_status status = words == NULL ? NAULA_OUT_OF_MEMORY
+                          : is_known    ? NAULA_OK
+                                        : chain_add_text(&chain->unread, &chain->unread_count, words);
+    naula_memory_release(words);
+    return status;
+}
+
 static void release_texts(char **list, size_t count) {
     for (size_t index = 0; index < count; index++) {
         naula_memory_release(list[index]);
@@ -256,6 +270,7 @@ void chain_repo_release(chain_repo *repo) {
         checkout_places_release(&repo->origins[index]);
     }
     naula_memory_release(repo->origins);
+    release_texts(repo->later, repo->later_count);
     naula_resolution_release(&repo->resolution);
 }
 
@@ -263,6 +278,7 @@ static void release(chain *chain) {
     chain_moves_release(chain);
     release_texts(chain->archived, chain->archived_count);
     release_texts(chain->unreadable, chain->unreadable_count);
+    release_texts(chain->unread, chain->unread_count);
     for (size_t index = 0; index < chain->repo_count; index++) {
         chain_repo_release(&chain->repos[index]);
     }
@@ -302,7 +318,8 @@ static naula_status run(chain *chain, const cli_arguments *arguments, int *is_wh
         status = chain_print(chain, arguments->json, arguments->land);
     }
     for (size_t index = 0; index < chain->unreadable_count; index++) {
-        fprintf(stderr, "naula: warning: %s, so it is passed over\n", chain->unreadable[index]);
+        cli_print_plain_format(stderr, "naula: warning: %s, so it is passed over", chain->unreadable[index]);
+        fputc('\n', stderr);
     }
     *is_whole = !chain->is_incomplete;
     if (status == NAULA_OK && arguments->land) {

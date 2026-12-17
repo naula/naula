@@ -14,7 +14,8 @@ static const char *const end_words[] = {"",           "landed",      "current", 
 static const char *const end_keys[] = {"",           "landed",      "current",    "failed",
                                        "unanswered", "not_reached", "would_fail", "left_out"};
 static const char *const event_names[] = {"prepared", "taken_up", "waiting", "rerun",   "silent",
-                                          "refused",  "again",    "landed",  "current", "stopped"};
+                                          "refused",  "again",    "landed",  "current", "stopped",
+                                          "left_out"};
 
 void chain_report_flush(chain_report *report) {
     if (fflush(stdout) != 0 || ferror(stdout)) {
@@ -53,6 +54,8 @@ static char *word_event(const chain_landing *landing, chain_event event, const c
                               landing->commit);
         case CHAIN_EVENT_CURRENT:
             return cli_format("holds every pin already at %.*s", SHORT_COMMIT, landing->commit);
+        case CHAIN_EVENT_LEFT_OUT:
+            return cli_format("left out: %s%s%s", why, before_link, link);
         default:
             return cli_format("stopped, %s: %s%s%s", end_words[landing->end], why, before_link, link);
     }
@@ -95,7 +98,7 @@ static naula_status print_object(cJSON *object, int is_made) {
     if (line == NULL) {
         return NAULA_OUT_OF_MEMORY;
     }
-    puts(line);
+    cli_print_json_line(stdout, line);
     cJSON_free(line);
     return NAULA_OK;
 }
@@ -105,7 +108,7 @@ static naula_status print_event_json(const chain_report *report, size_t repo, ch
     const chain_landing *landing = &report->landings[repo];
     cJSON *object = open_event(event_names[event]);
     int is_made = object != NULL && add_repo(object, &report->chain->repos[repo]) && add_commits(object, landing) &&
-                  add_text(object, "end", event == CHAIN_EVENT_STOPPED ? end_keys[landing->end] : NULL) &&
+                  add_text(object, "end", event >= CHAIN_EVENT_STOPPED ? end_keys[landing->end] : NULL) &&
                   add_text(object, "reason", reason) && add_text(object, "url", url);
     return print_object(object, is_made);
 }
@@ -118,7 +121,8 @@ static naula_status print_event_text(const chain_report *report, size_t repo, ch
         return NAULA_OUT_OF_MEMORY;
     }
     cli_write_time(now);
-    printf("%s  %s  %s\n", now, report->chain->repos[repo].name, words);
+    cli_print_plain_format(stdout, "%s  %s  %s", now, report->chain->repos[repo].name, words);
+    putchar('\n');
     naula_memory_release(words);
     return NAULA_OK;
 }
@@ -131,6 +135,21 @@ naula_status chain_report_event(chain_report *report, size_t repo, chain_event e
                                           : print_event_text(report, repo, event, reason, url);
     chain_report_flush(report);
     return status;
+}
+
+/** What a workflow of the working branch alone says of a landed commit, in commit_verdict's order. */
+static const char *const run_words[] = {"passed there",           "still runs there",     "failed there",
+                                        "found no machine there", "has no run there yet", "has no run there yet"};
+static const char *const verdict_keys[] = {"passed", "running", "failed", "unclaimed", "untested", "without_ci"};
+
+static void print_later_runs(const chain_repo *repo, const chain_landing *landing) {
+    for (size_t index = 0; landing->end == CHAIN_END_LANDED && index < repo->later_count; index++) {
+        const workflow_answer *answer = landing->later_runs == NULL ? NULL : &landing->later_runs[index];
+        const char *words = answer == NULL ? "could not be read there" : run_words[answer->verdict];
+        const char *url = answer == NULL ? NULL : answer->url;
+        cli_print_plain_format(stdout, "    %s %s%s%s", repo->later[index], words, url == NULL ? "" : ": ", text_of(url));
+        putchar('\n');
+    }
 }
 
 /** What is to say of a landed commit's runs on the working branch, NULL where they passed or there are none to wait for. */
@@ -202,13 +221,50 @@ static naula_status print_end(const chain_report *report, chain_end end) {
             return NAULA_OUT_OF_MEMORY;
         }
         if (words != NULL && words[0] == '\0') {
-            printf("  %s\n", report->chain->repos[index].name);
+            cli_print_plain_format(stdout, "  %s", report->chain->repos[index].name);
+            putchar('\n');
         } else if (words != NULL) {
-            printf("  %-*s  %s\n", width, report->chain->repos[index].name, words);
+            cli_print_plain_format(stdout, "  %-*s  %s", width, report->chain->repos[index].name, words);
+            putchar('\n');
+        }
+        if (words != NULL) {
+            print_later_runs(&report->chain->repos[index], &report->landings[index]);
         }
         naula_memory_release(words);
     }
     return NAULA_OK;
+}
+
+static size_t count_planned(const chain_report *report, chain_end end) {
+    size_t count = 0;
+    for (size_t index = 0; index < report->chain->repo_count; index++) {
+        count += report->chain->repos[index].step > 0 && report->landings[index].end == end;
+    }
+    return count;
+}
+
+/** How many of the repos planned landed, and how many needed no landing or turned out to get none. */
+static void print_count(const chain_report *report) {
+    size_t there = count_planned(report, CHAIN_END_CURRENT);
+    size_t left_out = count_planned(report, CHAIN_END_LEFT_OUT);
+    printf("%zu of %zu landed", count_planned(report, CHAIN_END_LANDED), report->chain->landing_count);
+    if (there > 0) {
+        printf(", %zu there already", there);
+    }
+    if (left_out > 0) {
+        printf(", %zu left out", left_out);
+    }
+    putchar('\n');
+}
+
+static void print_unread(const chain *chain) {
+    if (chain->unread_count > 0) {
+        puts("not read");
+    }
+    for (size_t index = 0; index < chain->unread_count; index++) {
+        cli_print_plain_format(stdout, "  %s", chain->unread[index]);
+        putchar('\n');
+    }
 }
 
 static naula_status print_summary_text(const chain_report *report) {
@@ -217,14 +273,30 @@ static naula_status print_summary_text(const chain_report *report) {
         status = print_end(report, (chain_end)end);
     }
     if (status == NAULA_OK) {
-        printf("%zu of %zu landed\n", count_end(report, CHAIN_END_LANDED), report->chain->landing_count);
+        print_unread(report->chain);
+        print_count(report);
     }
     return status;
 }
 
 static const char *key_of_later(const chain_landing *landing) {
-    static const char *const keys[] = {"passed", "running", "failed", "unclaimed", "untested", "without_ci"};
-    return landing->is_later_read ? keys[landing->later.verdict] : "unread";
+    return landing->is_later_read ? verdict_keys[landing->later.verdict] : "unread";
+}
+
+static int add_later_runs(cJSON *object, const chain_repo *repo, const chain_landing *landing) {
+    cJSON *list = landing->end == CHAIN_END_LANDED ? cJSON_AddArrayToObject(object, "later_runs") : NULL;
+    int is_made = landing->end != CHAIN_END_LANDED || list != NULL;
+    for (size_t index = 0; list != NULL && is_made && index < repo->later_count; index++) {
+        const workflow_answer *answer = landing->later_runs == NULL ? NULL : &landing->later_runs[index];
+        cJSON *item = cJSON_CreateObject();
+        is_made = item != NULL && add_text(item, "workflow", repo->later[index]) &&
+                  add_text(item, "state", answer == NULL ? "unread" : verdict_keys[answer->verdict]) &&
+                  add_text(item, "url", answer == NULL ? NULL : answer->url) && cJSON_AddItemToArray(list, item);
+        if (!is_made) {
+            cJSON_Delete(item);
+        }
+    }
+    return is_made;
 }
 
 static cJSON *end_json(const chain_report *report, size_t index) {
@@ -234,7 +306,8 @@ static cJSON *end_json(const chain_report *report, size_t index) {
     if (object != NULL && add_repo(object, &report->chain->repos[index]) && add_commits(object, landing) &&
         add_text(object, "reason", landing->reason) && add_text(object, "url", landing->url) &&
         add_text(object, "later", is_landed ? key_of_later(landing) : NULL) &&
-        add_text(object, "later_url", is_landed ? landing->later.url : NULL)) {
+        add_text(object, "later_url", is_landed ? landing->later.url : NULL) &&
+        add_later_runs(object, &report->chain->repos[index], landing)) {
         return object;
     }
     cJSON_Delete(object);
@@ -257,13 +330,26 @@ static int add_end(const chain_report *report, cJSON *summary, chain_end end) {
     return is_made;
 }
 
+static int add_unread(cJSON *summary, const chain *chain) {
+    cJSON *list = cJSON_AddArrayToObject(summary, "unread");
+    int is_made = list != NULL && cJSON_AddBoolToObject(summary, "complete", !chain->is_incomplete) != NULL;
+    for (size_t index = 0; is_made && index < chain->unread_count; index++) {
+        cJSON *text = cJSON_CreateString(chain->unread[index]);
+        is_made = text != NULL && cJSON_AddItemToArray(list, text);
+        if (!is_made) {
+            cJSON_Delete(text);
+        }
+    }
+    return is_made;
+}
+
 static naula_status print_summary_json(const chain_report *report, int is_whole) {
     cJSON *summary = open_event("summary");
     int is_made = summary != NULL;
     for (int end = CHAIN_END_LANDED; is_made && end <= CHAIN_END_LEFT_OUT; end++) {
         is_made = add_end(report, summary, (chain_end)end);
     }
-    is_made = is_made && cJSON_AddBoolToObject(summary, "whole", is_whole) != NULL;
+    is_made = is_made && add_unread(summary, report->chain) && cJSON_AddBoolToObject(summary, "whole", is_whole) != NULL;
     return print_object(summary, is_made);
 }
 
@@ -274,4 +360,30 @@ naula_status chain_report_summary(chain_report *report, int is_whole) {
     naula_status status = report->as_json ? print_summary_json(report, is_whole) : print_summary_text(report);
     chain_report_flush(report);
     return status;
+}
+
+void chain_report_without_memory(chain_report *report) {
+    if (report->is_closed) {
+        return;
+    }
+    if (report->as_json) {
+        puts("{\"event\":\"summary\",\"reason\":\"out-of-memory\",\"complete\":false,\"whole\":false}");
+    }
+    for (int end = CHAIN_END_NONE; !report->as_json && end <= CHAIN_END_LEFT_OUT; end++) {
+        int is_first = 1;
+        for (size_t index = 0; index < report->chain->repo_count; index++) {
+            const chain_repo *repo = &report->chain->repos[index];
+            if ((int)report->landings[index].end != end || (end == CHAIN_END_NONE && repo->step == 0)) {
+                continue;
+            }
+            if (is_first) {
+                puts(end == CHAIN_END_NONE ? "not finished" : end_words[end]);
+                is_first = 0;
+            }
+            fputs("  ", stdout);
+            cli_print_plain(stdout, repo->name, strlen(repo->name));
+            putchar('\n');
+        }
+    }
+    chain_report_flush(report);
 }

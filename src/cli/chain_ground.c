@@ -13,15 +13,17 @@
 #define BELOW "refs/heads/"
 
 #if defined(NAULA_TEST_HOOKS)
-/** A script that ends with anything but 0 ends this process with the same, at once, as a kill would. */
-void chain_test_reach(const char *point, const char *name) {
+/** A script that ends with anything but 0 and 71 ends this process with the same, at once, as a kill would. */
+naula_status chain_test_reach(const char *point, const char *name) {
     char *script = cli_environment("NAULA_TEST_CHAIN_SCRIPT");
     char *alias = script == NULL ? NULL : cli_format("alias.reach=!sh '%s'", script);
     const char *command[] = {"git", "-c", alias, "reach", point, name, NULL};
     naula_run_result result;
     naula_refusal refusal = cli_fresh_refusal();
+    int is_without_memory = 0;
     if (alias != NULL && naula_run(command, NULL, NULL, &result, &refusal) == NAULA_OK) {
-        if (result.exit_code != 0) {
+        is_without_memory = result.exit_code == 71;
+        if (result.exit_code != 0 && !is_without_memory) {
             fprintf(stderr, "the script ended with %d at %s: %s\n", result.exit_code, point, result.error);
             fflush(NULL);
             _Exit(result.exit_code);
@@ -30,6 +32,7 @@ void chain_test_reach(const char *point, const char *name) {
     }
     naula_memory_release(alias);
     naula_memory_release(script);
+    return is_without_memory ? NAULA_OUT_OF_MEMORY : NAULA_OK;
 }
 #endif
 
@@ -116,6 +119,20 @@ static naula_status is_on_working_branch(const char *cache, const chain_update *
     return status;
 }
 
+/** Why the branches do not stand as they have to for a landing, NULL where they do. */
+static const char *find_change(const chain_update *update, const char *commit, const home_tips *tips) {
+    if (strcmp(update->working_branch, DEVELOPMENT) != 0 && tips->development[0] != '\0') {
+        return "its home has a " DEVELOPMENT " branch now";
+    }
+    if (tips->working[0] == '\0') {
+        return "its working branch is gone";
+    }
+    if (strcmp(tips->working, update->start) != 0) {
+        return "its working branch took another push";
+    }
+    return strcmp(tips->update, commit) != 0 ? "its update branch was moved" : NULL;
+}
+
 naula_status chain_ground_find(const char *cache, const chain_update *update, const char *commit, chain_ground *ground,
                                const char **moved, naula_refusal *refusal) {
     home_tips tips;
@@ -125,21 +142,17 @@ naula_status chain_ground_find(const char *cache, const chain_update *update, co
     if (status != NAULA_OK) {
         return status;
     }
-    if (strcmp(update->working_branch, DEVELOPMENT) != 0 && tips.development[0] != '\0') {
-        *moved = "its home has a " DEVELOPMENT " branch now";
-    } else if (tips.working[0] == '\0') {
-        *moved = "its working branch is gone";
-    } else if (strcmp(tips.working, commit) == 0) {
+    int is_custodys = strcmp(update->working_branch, DEVELOPMENT) == 0 || tips.development[0] == '\0';
+    int is_at_start = strcmp(tips.working, update->start) == 0;
+    if (is_custodys && tips.working[0] != '\0' && strcmp(tips.working, commit) == 0) {
         is_held = 1;
-    } else if (strcmp(tips.working, update->start) != 0) {
+    } else if (is_custodys && tips.working[0] != '\0' && !is_at_start) {
         status = is_on_working_branch(cache, update, commit, &is_held, refusal);
-        *moved = is_held ? NULL : "its working branch took another push";
-    } else if (tips.update[0] == '\0') {
+    } else if (is_custodys && is_at_start && tips.update[0] == '\0') {
         *ground = CHAIN_GROUND_DROPPED;
         return NAULA_OK;
-    } else if (strcmp(tips.update, commit) != 0) {
-        *moved = "its update branch was moved";
     }
+    *moved = is_held ? NULL : find_change(update, commit, &tips);
     *ground = is_held ? CHAIN_GROUND_HELD : *moved != NULL ? CHAIN_GROUND_MOVED : CHAIN_GROUND_STANDS;
     return status;
 }
@@ -180,13 +193,21 @@ naula_status chain_ground_land(const char *cache, const chain_update *update, co
     chain_clone clone;
     int is_so = 0;
     *pushed = CHAIN_PUSH_CHANGED;
-    CHAIN_REACH("passed", update->home);
+    (void)CHAIN_REACH("passed", update->home);
     naula_status status = open_clone(cache, update, &clone, refusal);
     if (status == NAULA_OK) {
         status = is_as_found(&clone, update, commit, &is_so, refusal);
     }
     if (status == NAULA_OK && is_so) {
-        CHAIN_REACH("landing", update->home);
+        status = CHAIN_REACH("landing", update->home);
+    }
+    if (status == NAULA_OK && is_so) {
+        home_tips tips;
+        status = ask_for_tips(update, &tips, refusal);
+        is_so = status == NAULA_OK && find_change(update, commit, &tips) == NULL;
+    }
+    if (status == NAULA_OK && is_so) {
+        (void)CHAIN_REACH("pushing", update->home);
         status = push(&clone, update, commit, pushed, refusal);
     }
     chain_clone_close(&clone);
