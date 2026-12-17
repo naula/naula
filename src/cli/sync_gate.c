@@ -273,17 +273,20 @@ static void print_outcome(FILE *say, const sync_gate_org *org, const naula_org_c
                       : change->outcome == NAULA_ORG_CHANGE_ACCEPTED ? "accepted"
                                                                      : "hosts already match";
     if (change->outcome == NAULA_ORG_CHANGE_PENDING) {
-        fprintf(say, "note org-change-pending: org %s: %s%s%s\n", org->name == NULL ? org->id : org->name,
-                change->pending == NULL ? "" : change->pending,
-                suborg_accounts[0] == '\0' ? "" : "; accepting it holds these sub-org accounts: ", suborg_accounts);
+        cli_print_plain_lines_format(say, "note org-change-pending: org %s: %s%s%s\n",
+                                     org->name == NULL ? org->id : org->name,
+                                     change->pending == NULL ? "" : change->pending,
+                                     suborg_accounts[0] == '\0' ? "" : "; accepting it holds these sub-org accounts: ",
+                                     suborg_accounts);
     } else if (carries && (change->outcome == NAULA_ORG_CHANGE_SIGNED || change->outcome == NAULA_ORG_CHANGE_ACCEPTED ||
                            change->outcome == NAULA_ORG_CHANGE_HOSTS_MATCH)) {
-        fprintf(say, "org %s: applying %s (%s)\n", org->name == NULL ? org->id : org->name, change->tip, why);
+        cli_print_plain_lines_format(say, "org %s: applying %s (%s)\n",
+                                     org->name == NULL ? org->id : org->name, change->tip, why);
     } else if (change->outcome == NAULA_ORG_CHANGE_SIGNED || change->outcome == NAULA_ORG_CHANGE_ACCEPTED ||
                change->outcome == NAULA_ORG_CHANGE_HOSTS_MATCH) {
-        fprintf(say, "note org-change-uncarried: org %s: %s (%s) applies once naula sync carries it; this works from "
-                     "the applied state\n",
-                org->name == NULL ? org->id : org->name, change->tip, why);
+        cli_print_plain_lines_format(say, "note org-change-uncarried: org %s: %s (%s) applies once naula sync carries "
+                                     "it; this works from the applied state\n",
+                                     org->name == NULL ? org->id : org->name, change->tip, why);
     }
 }
 
@@ -939,8 +942,8 @@ naula_status sync_gate_accept_suborg_accounts(sync_gate *gate, const cli_context
                                         home->host == NULL ? "" : home->host, home->account);
                 status = text == NULL ? NAULA_OUT_OF_MEMORY : add_accepted(org, suborg->name, text);
                 if (status == NAULA_OK) {
-                    fprintf(gate->say, "accepted %s for sub-org %s of org %s\n", text, suborg->name,
-                            org->name == NULL ? org->id : org->name);
+                    cli_print_plain_lines_format(gate->say, "accepted %s for sub-org %s of org %s\n",
+                                                 text, suborg->name, org->name == NULL ? org->id : org->name);
                 }
                 naula_memory_release(text);
             }
@@ -1023,8 +1026,8 @@ naula_status sync_gate_record(sync_gate *gate, const sync_request *request, int 
             naula_memory_release(lines);
         }
         if (status == NAULA_OK && org->unjudged && org->tip[0] != 0) {
-            fprintf(gate->say, "trust on first use: org %s applied at %s (%s)\n", org->name == NULL ? "?" : org->name,
-                    org->tip, org->id);
+            cli_print_plain_lines_format(gate->say, "trust on first use: org %s applied at %s (%s)\n",
+                                         org->name == NULL ? "?" : org->name, org->tip, org->id);
         }
     }
     return status;

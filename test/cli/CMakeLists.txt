@@ -746,6 +746,17 @@ naula_strict_warnings(repo_file_edit_test)
 add_test(NAME repo_file_edit_test COMMAND repo_file_edit_test)
 set_tests_properties(repo_file_edit_test PROPERTIES TIMEOUT 60)
 
+add_executable(raw_printing_test raw_printing_test.c)
+target_include_directories(raw_printing_test PRIVATE ${PROJECT_SOURCE_DIR}/src ${PROJECT_SOURCE_DIR}/test)
+target_link_libraries(raw_printing_test PRIVATE naula naula_allocator)
+target_compile_definitions(raw_printing_test PRIVATE NAULA_SOURCE_FOLDER="${PROJECT_SOURCE_DIR}/src")
+naula_strict_warnings(raw_printing_test)
+if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
+    target_compile_options(raw_printing_test PRIVATE -Wno-format-truncation)
+endif()
+add_test(NAME raw_printing_test COMMAND raw_printing_test)
+set_tests_properties(raw_printing_test PROPERTIES TIMEOUT 60)
+
 # The git.exe Git for Windows puts on the PATH only starts another one, which is nearly half of what a short git run takes,
 # and a case starts hundreds. That one fails without its own sh, which the first puts on the PATH for it. CMake before 3.22
 # does not know the property and leaves the PATH as it is.

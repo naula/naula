@@ -181,9 +181,10 @@ static naula_status remove_rules_file(const char *root, const char *path, const 
     naula_status status = disk_file_remove_if_holding(root, path + root_length + 1, (const uint8_t *)content,
                                                       strlen(content), DISK_FOR_PLAN_STEP, &holding, &error);
     if (status == NAULA_OK && holding) {
-        printf("remove %s\n", path);
+        cli_print_plain_lines_format(stdout, "remove %s\n", path);
     } else if (status == NAULA_OK) {
-        printf("left-alone rules-file-edited: %s: it is not the import naula wrote, so it stays\n", path);
+        cli_print_plain_lines_format(stdout, "left-alone rules-file-edited: %s: it is not the import naula wrote, so "
+                                     "it stays\n", path);
     } else if (status == NAULA_REFUSED) {
         char text[256];
         disk_error_text(error, text, sizeof text);
@@ -230,7 +231,7 @@ static void report_lock_for_test(const char *root) {
     snprintf(expected, sizeof expected, "%lu\n", disk_process_id());
     int held = lock != NULL && disk_file_read(lock, &bytes, &length, &error) == NAULA_OK && length == strlen(expected) &&
                memcmp(bytes, expected, length) == 0;
-    fprintf(stderr, "naula-test: root lock %s as the rules are removed\n", held ? "held" : "free");
+    cli_print_plain_lines_format(stderr, "naula-test: root lock %s as the rules are removed\n", held ? "held" : "free");
     naula_memory_release(bytes);
     naula_memory_release(lock);
 }

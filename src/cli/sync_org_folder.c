@@ -53,7 +53,7 @@ static naula_status remove_empty_folder(const sync_request *request, const char 
                      "cannot remove %s, which was empty a moment ago: %s", path, text);
         return status;
     }
-    printf("remove %s\n", path);
+    cli_print_plain_lines_format(stdout, "remove %s\n", path);
     return NAULA_OK;
 }
 
@@ -76,7 +76,7 @@ static naula_status remove_old_rules(const sync_request *request, const char *ol
                                                             (const uint8_t *)content, strlen(content),
                                                             DISK_FOR_PLAN_STEP, &holding, &error);
     if (status == NAULA_OK && holding) {
-        printf("remove %s\n", path);
+        cli_print_plain_lines_format(stdout, "remove %s\n", path);
     } else if (status == NAULA_REFUSED) {
         char text[256];
         disk_error_text(error, text, sizeof text);
@@ -106,8 +106,8 @@ static naula_status clear_left_folder(const sync_request *request, const char *o
         if (status == NAULA_OK && is_empty_folder(old)) {
             status = remove_empty_folder(request, old, refusal);
         } else if (status == NAULA_OK) {
-            printf("left-alone org-folder-kept: %s: the org moved to %s, and what naula did not make here stays\n", old,
-                   new_folder);
+            cli_print_plain_lines_format(stdout, "left-alone org-folder-kept: %s: the org moved to %s, and what naula "
+                                         "did not make here stays\n", old, new_folder);
         }
     }
     naula_memory_release(repos);
