@@ -174,7 +174,7 @@ A C library and command line that lays out, identifies and renames git repos fro
   root, `hold` for the one org it adds when the root has no applied state of it). Every layout run, `new`, `adopt
   <sub-org>` and the helper run the gate for every org the root holds, a sub-org declared by its own repo included,
   fetching each declaring repo's working branch into its own repo under `<cache>/org-gate/<hex>`, so no checkout is
-  needed, and requiring the true tip on that branch; one it cannot fetch refuses the run (`org-gate-unread`) rather
+  needed, and requiring the true tip on that branch; one it cannot fetch refuses the run (`org-gate-unread`, and `number-changed` with the way out for one moved by hand) rather
   than being trusted, and the helper then writes to no home but the one git pushes to. The gate keeps its own copy of
   each declaring repo's file at the commit it judged, and the whole run works from it, never from a tip that moved
   since. A pending org is laid out and written from its applied state's `accounts`, placements, `hold`, `rules` and
@@ -234,7 +234,7 @@ A C library and command line that lays out, identifies and renames git repos fro
   in different accounts are left where they are (`id-collision`), and the plan never removes a recorded link to a
   checkout two repos' ids name. A repo custody cannot settle (its number answers an account its `repo.json` does not
   state, as after a move by hand, or its host went silent) is never taken for one with no home: its checkout and its
-  link stay as they are, it is named `repo-unsettled` with what settles it, and
+  link stay as they are, it is named `repo-unsettled` with what settles it, as its file and its host stand now, and
   everything else is laid out.
   To a root that already knew the repo, stating the new account settles nothing by itself, since the home is not
   admitted at the version before: the repo goes back on its host, and `naula sync` moves it where its `homes` say,

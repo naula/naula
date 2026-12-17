@@ -11077,6 +11077,31 @@ static void a_clone_made_by_hand_keeps_its_link_when_its_repo_is_moved(void) {
     }
 }
 
+/** He stated beta after he had moved the repo there, so to send it back to the account its file states says nothing. */
+static void the_way_back_follows_what_the_file_says_now(void) {
+    start_case();
+    char root[1024];
+    char checkout[128];
+    char moved[160];
+    char file[TEXT_SIZE];
+    hold_alpha_and_beta(root, checkout);
+    move_by_hand(102, "beta");
+    expect_exit(naula("sync", "--root", root, NULL), 1, "a sync after the tool was moved");
+    expect_output("move the repo back to alpha", 1, "names the account it came from");
+    expect_output("state that account in its repo.json's homes as well", 1, "and what to state");
+    app_file(file, "tool", "beta", ",\"topics\":[\"tools\"]");
+    commit_file("alpha-tool", "repo.json", file);
+    expect_exit(naula("sync", "--root", root, NULL), 1, "a sync once the file states beta");
+    expect_output("move the repo back to alpha", 1, "still names the account it came from");
+    expect_output("which then moves it to beta itself", 1, "and that nothing is left to state");
+    expect_output("state that account", 0, "so it asks for no more");
+    move_by_hand(102, "alpha");
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync once it is back");
+    snprintf(moved, sizeof moved, "beta/%s", checkout);
+    expect_path(root, moved, 0, "the checkout went to beta");
+    expect_path(root, "beta/tool", 1, "with its link");
+}
+
 static void an_unsettled_repo_keeps_its_link_while_its_org_is_renamed(void) {
     start_case();
     char root[1024];
@@ -13399,6 +13424,7 @@ static const test_entry tests[] = {
     {"an_archived_clone_with_a_living_worktree_is_never_removed",
      an_archived_clone_with_a_living_worktree_is_never_removed},
     {"a_second_clone_beside_the_checkout_stops_no_sync", a_second_clone_beside_the_checkout_stops_no_sync},
+    {"the_way_back_follows_what_the_file_says_now", the_way_back_follows_what_the_file_says_now},
     {"worktrees_held_by_relative_paths_are_mended_too", worktrees_held_by_relative_paths_are_mended_too},
     {"several_clones_of_a_repo_all_stay_until_one_is_left", several_clones_of_a_repo_all_stay_until_one_is_left},
     {"a_toggle_made_by_its_owner_is_done_for_a_member", a_toggle_made_by_its_owner_is_done_for_a_member},

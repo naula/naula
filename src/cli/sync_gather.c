@@ -1151,7 +1151,7 @@ static naula_status gather_accounts(cli_context *context, const sync_request *re
     }
     naula_memory_release(accounts);
     if (status == NAULA_OK) {
-        status = sync_judge_unsettled(model);
+        status = sync_judge_unsettled(context, model);
     }
     return status == NAULA_OK ? settle_unjudged(model) : status;
 }

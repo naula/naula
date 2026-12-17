@@ -328,6 +328,7 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         a_clone_holding_another_clones_worktree_is_not_moved
         an_archived_clone_with_a_living_worktree_is_never_removed
         a_second_clone_beside_the_checkout_stops_no_sync
+        the_way_back_follows_what_the_file_says_now
         worktrees_held_by_relative_paths_are_mended_too
         several_clones_of_a_repo_all_stay_until_one_is_left
         a_toggle_made_by_its_owner_is_done_for_a_member

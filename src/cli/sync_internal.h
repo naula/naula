@@ -248,12 +248,12 @@ naula_status sync_keep_hidden_links(cli_context *context, const sync_request *re
  * letting go of it would let go of every repo it speaks for. Run once every account is gathered, since an org found in
  * one may name another.
  */
-naula_status sync_judge_unsettled(sync_model *model);
+naula_status sync_judge_unsettled(cli_context *context, sync_model *model);
 
 const naula_verdict *sync_verdict_on(const naula_resolution *resolution, const naula_place *place);
 
-/** What custody left open about the home and what settles it; NULL without memory. */
-char *sync_reason_of(const naula_verdict *verdict);
+/** What custody left open about the home and what settles it, as its file and host stand now; NULL without memory. */
+char *sync_reason_of(cli_context *context, const naula_verdict *verdict);
 
 /**
  * Why no other repo of its id may take the checkout: custody leaves its own repo open, or it lives where this run showed
