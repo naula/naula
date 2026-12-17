@@ -461,3 +461,10 @@ endif()
 add_test(NAME commit_checks_test COMMAND commit_checks_test)
 set_tests_properties(commit_checks_test PROPERTIES TIMEOUT 600
     ENVIRONMENT "${NAULA_CLI_ENVIRONMENT};NAULA_TEST_FORGE=${NAULA_VERDICT_SCRATCH}/c0/forge.json;NAULA_CACHE=${NAULA_VERDICT_SCRATCH}/c0/cache")
+
+add_executable(chain_order_test chain_order_test.c)
+target_include_directories(chain_order_test PRIVATE ${PROJECT_SOURCE_DIR}/test)
+target_link_libraries(chain_order_test PRIVATE naula_cli_testing naula_allocator_counting)
+naula_strict_warnings(chain_order_test)
+add_test(NAME chain_order_test COMMAND chain_order_test)
+set_tests_properties(chain_order_test PROPERTIES TIMEOUT 60)
