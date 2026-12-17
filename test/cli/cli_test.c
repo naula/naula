@@ -10474,6 +10474,297 @@ static void expect_a_finished_move_believed(const char *role, const char *creden
     expect_path(root, "kit/gear", 1, "gear is still there");
 }
 
+/** alpha and beta held and settled; the tool, whose file states alpha, is laid out in alpha as number 102. */
+static void hold_alpha_and_beta(char *root, char *checkout) {
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    char tool[1024];
+    char tool_root[65];
+    make_orgs(alpha, beta_app, gamma);
+    init_root(root);
+    expect_exit(naula("hold", "forge:201", "--root", root, NULL), 0, "hold beta");
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a settled sync");
+    path_in(tool, "alpha-tool");
+    root_commit(tool, tool_root);
+    checkout_of(tool_root, checkout, NULL);
+}
+
+static void move_by_hand(unsigned number, const char *account) {
+    snprintf(served(number)->account, sizeof served(number)->account, "%s", account);
+}
+
+static void expect_the_tool_where_it_was(const char *root, const char *checkout) {
+    expect_path(root, "tools/tool", 1, "the tool's link stays");
+    expect_path(root, checkout, 0, "and its checkout");
+}
+
+static void expect_the_tool_left_alone(const char *root, const char *checkout) {
+    char file[TEXT_SIZE];
+    app_file(file, "other", "alpha", NULL);
+    const char *files[] = {"repo.json", file, NULL};
+    make_repo("alpha-other", files);
+    serve(103, "alpha", "other", "alpha-other", NULL);
+    for (int run = 0; run < 2; run++) {
+        expect_exit(naula("sync", "--root", root, NULL), 1, run == 0 ? "a sync after the tool was moved" : "the next");
+        expect_output("left-alone repo-unsettled: ", 1, "names the tool");
+        expect_output("repository 102 answers account", 1, "says where its number answers");
+        expect_output("move the repo back, on its host", 1, "says what to do");
+        expect_output("home-unheard", 0, "and not that a host is silent");
+        expect_output("unlink ", 0, "nothing is unlinked");
+        expect_the_tool_where_it_was(root, checkout);
+        expect_path(root, "other", 1, "everything else is laid out");
+        expect_path(root, "beta/app", 1, "in every org");
+    }
+}
+
+static void a_repo_moved_by_hand_to_another_held_org_stays_where_it_is(void) {
+    start_case();
+    char root[1024];
+    char checkout[128];
+    hold_alpha_and_beta(root, checkout);
+    move_by_hand(102, "beta");
+    expect_the_tool_left_alone(root, checkout);
+    expect_absent(root, "beta/tool", "custody admits no home of it in beta");
+    check_text(served(102)->account, "beta", "nothing is written to its host");
+}
+
+static void a_repo_moved_by_hand_to_an_account_no_org_holds_stays_where_it_is(void) {
+    start_case();
+    char root[1024];
+    char checkout[128];
+    hold_alpha_and_beta(root, checkout);
+    move_by_hand(102, "gamma");
+    expect_the_tool_left_alone(root, checkout);
+}
+
+/** What the run tells him to do: the repo goes back, its file states beta, and naula sync moves it there. */
+static void a_repo_moved_by_hand_reaches_its_new_org_the_way_the_run_says(void) {
+    start_case();
+    char root[1024];
+    char checkout[128];
+    char moved[160];
+    char file[TEXT_SIZE];
+    hold_alpha_and_beta(root, checkout);
+    move_by_hand(102, "beta");
+    expect_exit(naula("sync", "--root", root, NULL), 1, "a sync after the tool was moved");
+    move_by_hand(102, "alpha");
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync once it is back");
+    expect_output("repo-unsettled", 0, "nothing is left open");
+    expect_the_tool_where_it_was(root, checkout);
+    app_file(file, "tool", "beta", NULL);
+    commit_file("alpha-tool", "repo.json", file);
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync once its file states beta");
+    snprintf(moved, sizeof moved, "beta/%s", checkout);
+    expect_path(root, moved, 0, "the checkout moved into beta");
+    expect_path(root, "beta/tool", 1, "and its link");
+    expect_absent(root, "tools/tool", "alpha let go of it");
+}
+
+/** No version of the gadget ever stated homes, so custody keeps it by its number, in whichever account it answers. */
+static void a_repo_stating_no_homes_moved_by_hand_is_laid_out_in_its_new_org(void) {
+    start_case();
+    char root[1024];
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    char gadget[1024];
+    char gadget_root[65];
+    char moved[128];
+    make_orgs(alpha, beta_app, gamma);
+    commit_file("alpha-docs", "repo.json", PLACED_ORG("alpha", "alpha"));
+    commit_file("beta-docs", "repo.json", PLACED_ORG("beta", "beta"));
+    const char *files[] = {"repo.json", "{\"format\":2,\"name\":\"gadget\"}\n", NULL};
+    make_repo("alpha-gadget", files);
+    serve(104, "alpha", "gadget", "alpha-gadget", NULL);
+    init_root(root);
+    expect_exit(naula("hold", "forge:201", "--root", root, NULL), 0, "hold beta");
+    expect_path(root, "gadget", 1, "the gadget is laid out in alpha");
+    path_in(gadget, "alpha-gadget");
+    root_commit(gadget, gadget_root);
+    checkout_of(gadget_root, moved, "beta");
+    move_by_hand(104, "beta");
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync after it was moved");
+    expect_path(root, moved, 0, "its checkout moved into beta");
+    expect_path(root, "beta/gadget", 1, "and its link");
+    expect_absent(root, "gadget", "alpha let go of it");
+}
+
+/** What the fault left behind: no link, and the checkout in the folder of a repo with no home. */
+static void put_aside(const char *root, const char *checkout, char *local) {
+    char from[1200];
+    char to[1200];
+    unsigned long error = 0;
+    snprintf(local, 160, "repos/local-%s", checkout + strlen("repos/"));
+    snprintf(from, sizeof from, "%s/%s", root, checkout);
+    snprintf(to, sizeof to, "%s/%s", root, local);
+    CHECK(disk_link_remove(root, "tools/tool", DISK_FOR_PLAN_STEP, &error) == NAULA_OK);
+    const char *rename_folder[] = {NAULA_CMAKE, "-E", "rename", from, to, NULL};
+    naula_run_result result;
+    if (run_in(NULL, rename_folder, NULL, &result)) {
+        naula_run_result_release(&result);
+    }
+    expect_path(root, local, 0, "the harmed root");
+}
+
+static void a_checkout_the_fault_put_aside_comes_back_once_custody_settles_it(void) {
+    start_case();
+    char root[1024];
+    char checkout[128];
+    char local[160];
+    hold_alpha_and_beta(root, checkout);
+    put_aside(root, checkout, local);
+    move_by_hand(102, "beta");
+    expect_exit(naula("sync", "--root", root, NULL), 1, "a sync while custody settles nothing");
+    expect_output("left-alone repo-unsettled: ", 1, "names it");
+    expect_path(root, local, 0, "its checkout stays");
+    move_by_hand(102, "alpha");
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync once it settles again");
+    expect_absent(root, local, "nothing is left aside");
+    expect_the_tool_where_it_was(root, checkout);
+}
+
+/** Which read of a run asks first for the repo numbered `number`, counted from 1; 0 for none. */
+static unsigned first_lookup_of(const char *reads, unsigned number) {
+    static char text[SNAPSHOT_SIZE];
+    char wanted[64];
+    snprintf(wanted, sizeof wanted, "lookup - %u\n", number);
+    read_text(reads, text, sizeof text);
+    const char *found = strstr(text, wanted);
+    unsigned line = 1;
+    for (const char *each = text; found != NULL && each < found; each++) {
+        line += *each == '\n';
+    }
+    return found == NULL ? 0 : line;
+}
+
+/** Lays alpha out once more from its declaring repo, which reconciles nothing first. */
+static int init_again(const char *root) {
+    char file[1100];
+    snprintf(file, sizeof file, "%s/.naula.json", root);
+    remove_file(file);
+    return naula("init", root, "forge:101", NULL);
+}
+
+/** The reads such a run takes before it first asks for the number `number`. */
+static unsigned reads_before(const char *root, unsigned number) {
+    static char reading[1100];
+    char reads[1024];
+    path_in(reads, "reads");
+    snprintf(reading, sizeof reading, "NAULA_TEST_FORGE_READS=%s", reads);
+    here.environment[0] = reading;
+    expect_exit(init_again(root), 0, "a run that is counted");
+    here.environment[0] = NULL;
+    unsigned asked = first_lookup_of(reads, number);
+    CHECK(asked > 1);
+    return asked - 1;
+}
+
+/** Such a run with a forge that answers `budget` reads and is spent for the rest. */
+static void run_on_a_budget(const char *root, unsigned budget) {
+    static char spent[64];
+    snprintf(spent, sizeof spent, "NAULA_TEST_FORGE_RATE_LIMITED=%u", budget);
+    here.environment[0] = spent;
+    init_again(root);
+    here.environment[0] = NULL;
+    expect_output("out_of_memory", 0, "a silent host is no failure of this machine");
+}
+
+/** The forge shows the tool's file and is spent at one of the questions about its number that follow. */
+static void a_repo_whose_number_goes_unheard_stays_where_it_is(void) {
+    start_case();
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    char root[1024];
+    char tool[1024];
+    char tool_root[65];
+    char checkout[128];
+    make_orgs(alpha, beta_app, gamma);
+    init_root(root);
+    path_in(tool, "alpha-tool");
+    root_commit(tool, tool_root);
+    checkout_of(tool_root, checkout, NULL);
+    unsigned before = reads_before(root, 102);
+    int named = 0;
+    for (unsigned budget = before; budget < before + 3; budget++) {
+        run_on_a_budget(root, budget);
+        named += strstr(here.last.output, "left-alone repo-unsettled: ") != NULL &&
+                 strstr(here.last.output, "run naula sync again") != NULL;
+        expect_the_tool_where_it_was(root, checkout);
+    }
+    CHECK(named > 0);
+}
+
+/** gamma is alpha's by the memberOf of its thing alone: while that goes unheard, gamma's other repo keeps its link. */
+static void an_unheard_repo_that_confirms_an_account_lets_go_of_nothing(void) {
+    start_case();
+    char root[1024];
+    char path[1024];
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    char extra[TEXT_SIZE];
+    char text[TEXT_SIZE];
+    make_orgs(alpha, beta_app, gamma);
+    commit_file("alpha-docs", "repo.json", ORG_LISTING("alpha", "gamma"));
+    path_in(path, "alpha-docs");
+    root_commit(path, alpha);
+    snprintf(extra, sizeof extra, ",\"org\":{\"memberOf\":{\"id\":\"git:%s\",\"at\":[\"forge:101\"]}}", alpha);
+    app_file(text, "thing", "gamma", extra);
+    commit_file("gamma-thing", "repo.json", text);
+    const char *files[] = {"repo.json", "{\"format\":2,\"name\":\"more\"}\n", NULL};
+    make_repo("gamma-more", files);
+    serve(302, "gamma", "more", "gamma-more", NULL);
+    set_role("gamma", "none");
+    init_root(root);
+    expect_path(root, "more", 1, "more is laid out");
+    unsigned before = reads_before(root, 301);
+    for (unsigned budget = before; budget < before + 3; budget++) {
+        run_on_a_budget(root, budget);
+        expect_path(root, "thing", 1, "the thing's link stays");
+        expect_path(root, "more", 1, "and more's");
+    }
+}
+
+/** beta's own declaring repo left beta: without it nothing says which accounts beta holds. */
+static void a_declaring_repo_moved_by_hand_changes_nothing(void) {
+    start_case();
+    char root[1024];
+    char checkout[128];
+    hold_alpha_and_beta(root, checkout);
+    move_by_hand(201, "gamma");
+    expect_exit(naula("sync", "--root", root, NULL), 1, "a sync after beta's docs were moved");
+    expect_output("unlink ", 0, "unlinks nothing");
+    expect_path(root, "beta/app", 1, "beta's app stays linked");
+    expect_path(root, "beta/docs", 1, "and its docs");
+    expect_the_tool_where_it_was(root, checkout);
+}
+
+/** The tool's second home is in an account no org of the root holds, and the run does not reconcile the hosts first. */
+static void a_repo_moved_by_hand_beside_a_home_no_org_holds_stays_where_it_is(void) {
+    start_case();
+    char root[1024];
+    char checkout[128];
+    char file[TEXT_SIZE];
+    char thing[1024];
+    char thing_root[65];
+    char id[80];
+    hold_alpha_and_beta(root, checkout);
+    homes_file(file, "tool", "alpha", "delta", ",\"topics\":[\"tools\"]");
+    commit_file("alpha-tool", "repo.json", file);
+    bare_clone("alpha-tool", "delta-tool.git");
+    serve(402, "delta", "tool", "delta-tool.git", NULL);
+    expect_exit(naula("sync", "--root", root, "--accept-home", "forge:delta", NULL), 0, "a sync with both homes");
+    move_by_hand(102, "beta");
+    path_in(thing, "gamma-thing");
+    root_commit(thing, thing_root);
+    snprintf(id, sizeof id, "git:%s", thing_root);
+    expect_exit(naula("clone", id, "--at", "forge:301", "--root", root, NULL), 0, "a clone after the tool was moved");
+    expect_output("left-alone repo-unsettled: ", 1, "names the tool");
+    expect_the_tool_where_it_was(root, checkout);
+}
+
 /** The owner of another person's org moved it: its repos answer at the new account, which is all a member can know. */
 static void an_org_moved_by_its_owner_is_done_for_a_member(void) {
     expect_a_finished_move_believed("member", FIXTURE_CREDENTIAL);
@@ -12470,6 +12761,22 @@ static const test_entry tests[] = {
     {"a_release_leaves_a_project_of_the_same_name_alone", a_release_leaves_a_project_of_the_same_name_alone},
     {"a_repo_naming_another_org_lets_go_of_its_account", a_repo_naming_another_org_lets_go_of_its_account},
     {"a_silence_about_the_credential_is_heard_once", a_silence_about_the_credential_is_heard_once},
+    {"a_repo_moved_by_hand_to_another_held_org_stays_where_it_is",
+     a_repo_moved_by_hand_to_another_held_org_stays_where_it_is},
+    {"a_repo_moved_by_hand_to_an_account_no_org_holds_stays_where_it_is",
+     a_repo_moved_by_hand_to_an_account_no_org_holds_stays_where_it_is},
+    {"a_repo_moved_by_hand_reaches_its_new_org_the_way_the_run_says",
+     a_repo_moved_by_hand_reaches_its_new_org_the_way_the_run_says},
+    {"a_repo_stating_no_homes_moved_by_hand_is_laid_out_in_its_new_org",
+     a_repo_stating_no_homes_moved_by_hand_is_laid_out_in_its_new_org},
+    {"a_checkout_the_fault_put_aside_comes_back_once_custody_settles_it",
+     a_checkout_the_fault_put_aside_comes_back_once_custody_settles_it},
+    {"a_repo_whose_number_goes_unheard_stays_where_it_is", a_repo_whose_number_goes_unheard_stays_where_it_is},
+    {"an_unheard_repo_that_confirms_an_account_lets_go_of_nothing",
+     an_unheard_repo_that_confirms_an_account_lets_go_of_nothing},
+    {"a_declaring_repo_moved_by_hand_changes_nothing", a_declaring_repo_moved_by_hand_changes_nothing},
+    {"a_repo_moved_by_hand_beside_a_home_no_org_holds_stays_where_it_is",
+     a_repo_moved_by_hand_beside_a_home_no_org_holds_stays_where_it_is},
     {"a_toggle_made_by_its_owner_is_done_for_a_member", a_toggle_made_by_its_owner_is_done_for_a_member},
     {"a_toggle_that_left_its_member_behind_is_not_done", a_toggle_that_left_its_member_behind_is_not_done},
     {"a_known_number_the_host_refuses_proves_no_move", a_known_number_the_host_refuses_proves_no_move},

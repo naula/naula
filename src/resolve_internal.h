@@ -184,6 +184,10 @@ size_t naula_resolver_lineage_numbers(const resolver *subject, const naula_home 
 
 /** The fix a refusal names when a lineage holds another number for an account that was not accepted. */
 #define NAULA_NUMBER_FIX "accept the new number through the session's accept_number to admit the home again"
+/** A version stating the new account is no way out: the home is not admitted at the version before it. */
+#define NAULA_MOVED_BY_HAND_FIX                                                                                        \
+    "move the repo back, on its host, to the account its repo.json states; to keep it in the new one, then state that "  \
+    "account in its homes and push, and naula sync moves it there"
 
 naula_status naula_resolver_copy_place(const naula_place *from, naula_place *to);
 

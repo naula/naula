@@ -12,7 +12,7 @@ static const char PATH_FIX[] = "pass every path absolute and resolved, as the fo
 static const char OCCUPIED_FIX[] = "move that checkout out of the org folder's path, then lay the root out again";
 static const char LINKED_FIX[] = "replace that link with a real folder, then lay the root out again";
 static const char HIDDEN_FIX[] = "run naula sync with a credential of the account's owner, or remove the link by hand if "
-                                 "the repo it is for is gone, then run again";
+                                 "the repo it is for is gone, then run again; a repo named unsettled is settled first";
 
 static char *copy_or_null(const char *text, int *failed) {
     if (text == NULL) {
@@ -157,7 +157,7 @@ static int is_kept_for_hidden(const naula_layout_link *link) {
 /** What naula has to do with a link the plan does not remove, as it follows "a link naula". */
 static const char *standing_of(const naula_layout_link *link) {
     return link->made_by_naula        ? "recorded making but cannot remove first"
-           : is_kept_for_hidden(link) ? "keeps for a repo it cannot see or tell the owner of"
+           : is_kept_for_hidden(link) ? "keeps for a repo it cannot see, settle or tell the owner of"
                                       : "has no record of making";
 }
 
@@ -516,6 +516,13 @@ static naula_status report_notes(const layout_placement *placement, layout_build
                              "is left alone until a version drops one",
                              name);
     }
+    if (placement->notes & LAYOUT_NOTE_UNSETTLED) {
+        return layout_report(builder, "repo-unsettled", layout_placement_reported_at(placement), NULL,
+                             "custody settles no home for %s, so %s: %s", name,
+                             repo->current_path == NULL ? "it is not cloned"
+                                                        : "its checkout and its link stay where they are",
+                             layout_repo_unsettled(repo));
+    }
     if (placement->org == LAYOUT_NONE) {
         return repo->current_path == NULL
                    ? NAULA_OK
@@ -746,7 +753,7 @@ static naula_status mark_removable_links(const naula_layout_input *input, layout
 static naula_status report_confirmation(const layout_tree *tree, const layout_placement *placement,
                                         layout_builder *builder) {
     const char *problem = layout_tree_confirmation_problem(tree, placement->repo);
-    if (problem == NULL) {
+    if (problem == NULL || (placement->notes & LAYOUT_NOTE_UNSETTLED) != 0) {
         return NAULA_OK;
     }
     const char *why = strcmp(problem, "member-of-unknown") == 0 ? "names no repo declaring an org this root holds"

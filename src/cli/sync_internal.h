@@ -53,6 +53,9 @@ typedef struct sync_request {
 /**
  * One repo of a held account, as its host and its checkout show it, owning every text it points at. `at` is the `at`
  * it was resolved with, in its normal text form, which a checkout naula clones keeps as its remote's `naula-at`.
+ * `declares_an_org` and `names_an_org` (its `memberOf`) are what the file of its listed home says, which outlives an
+ * answer from the cache alone. `unsettled` is what custody left open about a repo it admits no home of in an account of
+ * the root's orgs, else NULL.
  */
 typedef struct sync_repo {
     naula_layout_repo layout;
@@ -64,6 +67,9 @@ typedef struct sync_repo {
     char **at;
     size_t at_count;
     int unjudged;
+    int declares_an_org;
+    int names_an_org;
+    char *unsettled;
 } sync_repo;
 
 /** A checkout found under the root, by the id its history gives. */
@@ -162,11 +168,26 @@ naula_status sync_note_hiding(cli_context *context, sync_model *model, const nau
 
 /**
  * Counts each link the plan takes from a checkout it no longer knows as one naula keeps and never removes, where the
- * repo may only be hidden by the listing of an account its org names, or nobody told who owns the account it was found
- * in, so a plan made again keeps it; `kept` receives how many. The links of an org being released go.
+ * repo may only be hidden by the listing of an account its org names, nobody told who owns the account it was found in,
+ * or custody could not settle its homes, so a plan made again keeps it; `kept` receives how many. A repo no listing of
+ * the run showed is asked of custody then, and named. The links of an org being released go.
  */
-naula_status sync_keep_hidden_links(const sync_request *request, sync_model *model, const naula_layout_plan *plan,
-                                    size_t *kept);
+naula_status sync_keep_hidden_links(cli_context *context, const sync_request *request, sync_model *model,
+                                    const naula_layout_plan *plan, size_t *kept);
+
+/**
+ * Marks every repo custody admits no home of in an account the root's orgs name, and whose listed home it did not call a
+ * copy or gone, as `unsettled`. One an org of the root rests on is recorded unread instead, which refuses the gather:
+ * letting go of it would let go of every repo it speaks for. Run once every account is gathered, since an org found in
+ * one may name another.
+ */
+naula_status sync_judge_unsettled(sync_model *model);
+
+/**
+ * What custody leaves open about the homes the checkout at `path` keeps as its `naula-at`, for the caller to release;
+ * NULL where it settles every one of them, dead ones included, or the checkout keeps none.
+ */
+naula_status sync_why_unsettled(cli_context *context, const sync_model *model, const char *path, char **reason);
 
 /**
  * Asks the hosts which extra accounts of the orgs this root still holds their owner vouches for (naula_layout_input's

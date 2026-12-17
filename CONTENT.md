@@ -232,7 +232,15 @@ A C library and command line that lays out, identifies and renames git repos fro
   on standard error with both places, every other repo of the root is laid out as usual, and the run then refuses with
   `id-contested`, so a fork or copy of our id never takes our checkout or link. With no such link two repos of one id
   in different accounts are left where they are (`id-collision`), and the plan never removes a recorded link to a
-  checkout two repos' ids name. An
+  checkout two repos' ids name. A repo custody cannot settle (its number answers an account its `repo.json` does not
+  state, as after a move by hand, or its host went silent) is never taken for one with no home: its checkout and its
+  link stay as they are, it is named `repo-unsettled` with what settles it, and everything else is laid out. A checkout
+  no listing shows the repo of is asked of custody before its link goes, so a repo moved into an account no org of the
+  root names keeps it too. Stating the new account settles nothing by itself, since the home is not admitted at the
+  version before: the repo goes back on its host, its `homes` then state the new account, and `naula sync` moves it. A
+  repo of such a move that never stated `homes` is admitted by its number and laid out where it now is. An unsettled
+  repo others rest on, one that declares an org or whose `memberOf` goes unheard, refuses the run. A checkout in
+  `repos/local-<12 hex>` goes back to its own folder, with its link, once custody settles its repo. An
   empty repo with no branch is unadopted, a note, unless naula linked a repo of its name to a checkout no repo of the
   run holds: then it refuses (`empty-linked`) rather than remove that link. From the first write on, the run holds the
   root's lock: it writes

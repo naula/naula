@@ -42,8 +42,11 @@ extern "C" {
  * every commit of the checkout, stashed, detached and tagged ones too, is on a home and nothing in it is uncommitted or
  * ignored; only then may an archived clone be removed.
  * `member_of` is the `org.memberOf` of its repo.json, NULL when it states none: it confirms the accounts of `homes`,
- * and no other, for the org the referenced repo declares. First shape ends at `current_path`; a struct without
- * `adopted` is read as adopted, and one without `member_of` confirms nothing.
+ * and no other, for the org the referenced repo declares. `unsettled`, NULL for every other repo, says why custody could
+ * not tell the repo's homes (a number that changed account, a home not heard): it is never taken for one with no home,
+ * its checkout is neither moved, cloned nor removed, and it is reported `repo-unsettled` with that reason; the caller
+ * keeps its links, marked as `kept_for_hidden`. First shape ends at `current_path`; a struct without `adopted` is read as
+ * adopted, one without `member_of` confirms nothing, and one without `unsettled` is settled.
  */
 typedef struct naula_layout_repo {
     uint32_t size;
@@ -58,6 +61,7 @@ typedef struct naula_layout_repo {
     char *current_path;
     int adopted;
     const naula_reference *member_of;
+    const char *unsettled;
 } naula_layout_repo;
 
 /**
@@ -102,8 +106,8 @@ typedef struct naula_layout_repo {
  * journal or root file), never inferred from where the link sits or what it points at: a link without it is never
  * removed, so a first sync with no record removes nothing. First shape ends at `made_by_naula`; `kept_for_hidden`,
  * appended, says that a link not marked so is one naula made and the caller keeps, since the repo it is for may only be
- * hidden from the credential in use, or who owns its account is unknown: what it is in the way of is then told that,
- * not that naula never made it.
+ * hidden from the credential in use, who owns its account is unknown, or custody could not settle its homes: what it is
+ * in the way of is then told that, not that naula never made it.
  */
 typedef struct naula_layout_link {
     uint32_t size;

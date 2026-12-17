@@ -164,7 +164,29 @@ static int may_belong(const sync_model *model, const char *checkout, const naula
     return 0;
 }
 
-static naula_status judge_link(const sync_request *request, const sync_model *model,
+/**
+ * Whether custody leaves open where the repo the checkout is of belongs. One no listing of this run showed is asked of
+ * custody now: its number may answer in an account no org of the root names, or not at all.
+ */
+static naula_status is_unsettled(cli_context *context, const sync_model *model, const char *checkout, int *unsettled) {
+    const sync_repo *repo = repo_of(model, checkout);
+    if (repo != NULL) {
+        *unsettled = repo->unsettled != NULL;
+        return NAULA_OK;
+    }
+    char *reason = NULL;
+    naula_status status = sync_why_unsettled(context, model, checkout, &reason);
+    *unsettled = reason != NULL;
+    if (reason != NULL) {
+        printf("left-alone repo-unsettled: %s: custody settles no home for it, so its checkout and its link stay where "
+               "they are: %s\n",
+               checkout, reason);
+    }
+    naula_memory_release(reason);
+    return status;
+}
+
+static naula_status judge_link(cli_context *context, const sync_request *request, const sync_model *model,
                                const naula_org_declaration *const *orgs, const char *checkout, int *keeps) {
     *keeps = 0;
     char *folder = sync_org_folder_of(checkout);
@@ -179,13 +201,16 @@ static naula_status judge_link(const sync_request *request, const sync_model *mo
                                          &accounts, &count);
     }
     *keeps = status == NAULA_OK && count > 0 && may_belong(model, checkout, accounts, count);
+    if (status == NAULA_OK && count > 0 && !*keeps) {
+        status = is_unsettled(context, model, checkout, keeps);
+    }
     naula_memory_release(accounts);
     naula_memory_release(folder);
     return status;
 }
 
-naula_status sync_keep_hidden_links(const sync_request *request, sync_model *model, const naula_layout_plan *plan,
-                                    size_t *kept) {
+naula_status sync_keep_hidden_links(cli_context *context, const sync_request *request, sync_model *model,
+                                    const naula_layout_plan *plan, size_t *kept) {
     *kept = 0;
     const naula_org_declaration **orgs = naula_memory_allocate(model->org_count * sizeof *orgs);
     if (orgs == NULL) {
@@ -200,7 +225,7 @@ naula_status sync_keep_hidden_links(const sync_request *request, sync_model *mod
         int keeps = 0;
         if (link->made_by_naula && link->target != NULL && plan_takes(plan, link->path) &&
             !plan_knows(plan, link->target)) {
-            status = judge_link(request, model, orgs, link->target, &keeps);
+            status = judge_link(context, request, model, orgs, link->target, &keeps);
         }
         if (keeps) {
             link->made_by_naula = 0;

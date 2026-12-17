@@ -110,6 +110,7 @@ static void release_repo(sync_repo *repo) {
     naula_memory_release(repo->working_branch);
     naula_resolution_release(&repo->resolution);
     naula_cache_release_texts(repo->at, repo->at_count);
+    naula_memory_release(repo->unsettled);
     memset(repo, 0, sizeof *repo);
 }
 
@@ -401,14 +402,17 @@ static naula_status homes_from_resolution(sync_repo *repo) {
     return status;
 }
 
-/** Fills the layout from the true version's file; `member_of` points into the resolution, which the repo owns. */
-static naula_status fill_from_resolution(sync_repo *repo) {
+/**
+ * Fills the layout from the true version's file; `member_of` points into the resolution, which the repo owns. An answer
+ * from the cache alone holds no file, so the repo then keeps `listed_name`.
+ */
+static naula_status fill_from_resolution(sync_repo *repo, const char *listed_name) {
     const naula_repo_file *file = &repo->resolution.file;
     repo->layout.adopted = 1;
     const naula_repository *serving = cli_serving_repository(&repo->resolution);
     repo->layout.archived = serving != NULL && serving->archived;
     repo->layout.member_of = file->member_of;
-    repo->layout.name = copy_text(file->name);
+    repo->layout.name = copy_text(file->name == NULL ? listed_name : file->name);
     if (repo->layout.name == NULL) {
         return NAULA_OUT_OF_MEMORY;
     }
@@ -791,7 +795,10 @@ static naula_status gather_listed(cli_context *context, const sync_request *requ
     }
     if (status == NAULA_OK && !skipped) {
         repo->unjudged = !judged;
-        status = repo->resolved ? fill_from_resolution(repo) : fill_from_host(context, provider, listed, &file, repo);
+        repo->declares_an_org = file.org != NULL;
+        repo->names_an_org = file.member_of != NULL;
+        status = repo->resolved ? fill_from_resolution(repo, file.name)
+                                : fill_from_host(context, provider, listed, &file, repo);
     }
     if (status == NAULA_OK && !skipped && repo->resolved) {
         status = add_found_org(context, model, request, repo, accounts, refusal);
@@ -897,6 +904,33 @@ static naula_status settle_unjudged(sync_model *model) {
     return status;
 }
 
+static int is_settled_elsewhere(const sync_model *model, size_t index) {
+    for (size_t other = 0; other < model->repo_count; other++) {
+        const sync_repo *repo = &model->repos[other];
+        if (other != index && !repo->unjudged && repo->unsettled == NULL &&
+            naula_id_compare(&repo->layout.id, &model->repos[index].layout.id) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/** An unsettled listing of an id another listing settles yields to it: it is that repo's home no more, never a rival. */
+static naula_status yield_unsettled(sync_model *model) {
+    naula_status status = NAULA_OK;
+    size_t index = 0;
+    while (status == NAULA_OK && index < model->repo_count) {
+        const sync_repo *repo = &model->repos[index];
+        if (repo->unsettled == NULL || is_admitted(repo) || !is_settled_elsewhere(model, index)) {
+            index++;
+            continue;
+        }
+        status = skip_unadmitted(model, &model->repos[index], repo->layout.name, 1);
+        remove_repo(model, index);
+    }
+    return status;
+}
+
 static naula_status list_account(cli_context *context, const sync_request *request, sync_model *model,
                                  account_list *accounts, size_t which, naula_refusal *refusal) {
     const naula_home *account = accounts->items[which];
@@ -977,7 +1011,7 @@ naula_status sync_gather_extra(cli_context *context, sync_model *model, const na
     }
     if (status == NAULA_OK) {
         repo->clone_url = copy_text(repo->resolution.repositories[serving].clone_url);
-        status = fill_from_resolution(repo);
+        status = fill_from_resolution(repo, NULL);
     }
     if (status != NAULA_OK) {
         cli_print_verdicts(&repo->resolution);
@@ -1119,6 +1153,12 @@ static naula_status gather_accounts(cli_context *context, const sync_request *re
         status = list_account(context, request, model, accounts, index, refusal);
     }
     naula_memory_release(accounts);
+    if (status == NAULA_OK) {
+        status = sync_judge_unsettled(model);
+    }
+    if (status == NAULA_OK) {
+        status = yield_unsettled(model);
+    }
     return status == NAULA_OK ? settle_unjudged(model) : status;
 }
 

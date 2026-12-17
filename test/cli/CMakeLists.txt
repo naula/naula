@@ -301,6 +301,15 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         a_run_asks_each_accounts_role_once
         a_listing_by_another_person_removes_nothing
         a_listing_by_a_member_removes_nothing
+        a_repo_moved_by_hand_to_another_held_org_stays_where_it_is
+        a_repo_moved_by_hand_to_an_account_no_org_holds_stays_where_it_is
+        a_repo_moved_by_hand_reaches_its_new_org_the_way_the_run_says
+        a_repo_stating_no_homes_moved_by_hand_is_laid_out_in_its_new_org
+        a_checkout_the_fault_put_aside_comes_back_once_custody_settles_it
+        a_repo_whose_number_goes_unheard_stays_where_it_is
+        an_unheard_repo_that_confirms_an_account_lets_go_of_nothing
+        a_declaring_repo_moved_by_hand_changes_nothing
+        a_repo_moved_by_hand_beside_a_home_no_org_holds_stays_where_it_is
         a_toggle_made_by_its_owner_is_done_for_a_member
         a_toggle_that_left_its_member_behind_is_not_done
         a_known_number_the_host_refuses_proves_no_move

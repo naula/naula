@@ -631,8 +631,8 @@ static naula_status keep_to_relinking(const sync_request *request, const naula_o
     return NAULA_OK;
 }
 
-static naula_status make_plan(const sync_request *request, sync_model *model, naula_layout_plan *plan,
-                              naula_refusal *refusal) {
+static naula_status make_plan(cli_context *context, const sync_request *request, sync_model *model,
+                              naula_layout_plan *plan, naula_refusal *refusal) {
     naula_layout_input input;
     memset(plan, 0, sizeof *plan);
     plan->size = sizeof *plan;
@@ -642,7 +642,7 @@ static naula_status make_plan(const sync_request *request, sync_model *model, na
     }
     size_t kept = 1;
     while (status == NAULA_OK && kept > 0) {
-        status = sync_keep_hidden_links(request, model, plan, &kept);
+        status = sync_keep_hidden_links(context, request, model, plan, &kept);
         if (status != NAULA_OK || kept > 0) {
             naula_layout_plan_release(plan);
         }
@@ -710,7 +710,7 @@ static naula_status lay_out(cli_context *context, sync_request *request, sync_mo
     }
     naula_layout_plan plan;
     if (status == NAULA_OK) {
-        status = make_plan(request, model, &plan, refusal);
+        status = make_plan(context, request, model, &plan, refusal);
     }
     if (status != NAULA_OK) {
         return status;
@@ -736,7 +736,7 @@ static naula_status lay_out(cli_context *context, sync_request *request, sync_mo
     }
     if (status == NAULA_OK && cloned) {
         naula_layout_plan_release(&plan);
-        status = make_plan(request, model, &plan, refusal);
+        status = make_plan(context, request, model, &plan, refusal);
     }
     if (status == NAULA_OK && request->relink_only) {
         status = keep_to_relinking(request, model->orgs[0].declaration, &plan, refusal);
