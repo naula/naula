@@ -44,8 +44,8 @@ typedef struct commit_workflows {
     size_t unread_name_count;
     size_t may_start_count;
     size_t untold_count;
-    size_t file_count;
     int are_named;
+    size_t file_count;
 } commit_workflows;
 
 /**

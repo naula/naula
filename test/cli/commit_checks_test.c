@@ -174,7 +174,8 @@ static void judge_one(const judge_case *item) {
                                   0,
                                   item->may_start,
                                   item->untold,
-                                  item->are_named};
+                                  item->are_named,
+                                  0};
     size_t count = 0;
     while (count < CASE_CHECKS && item->checks[count].workflow != NULL) {
         count++;
