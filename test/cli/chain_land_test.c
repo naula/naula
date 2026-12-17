@@ -282,6 +282,23 @@ static void a_second_failure_stops_what_hangs_on_it(void) {
     expect_said("4 of 4 landed\n", 1, "the last line");
 }
 
+/** other needs right alone, which lands after left stopped, so only the stop keeps it from its turn. */
+static void nothing_new_starts_after_a_stop(void) {
+    start_landing();
+    publish(401, "base", NULL);
+    publish_on(402, "left", 401, "base", 0, NULL);
+    publish_on(403, "right", 401, "base", 0, NULL);
+    publish_on(405, "other", 403, "right", 0, NULL);
+    go_on("base");
+    answer(402, EVERY("failed"));
+    answer(403, EACH(RUN("running") "," RUN("running") "," RUN("running") "," RUN("running") "," RUN("running") ","
+                     RUN("passed")));
+    expect_exit(land(), 1, "a stop before another repo's turn");
+    expect_pinned("right", "main", "base", "what waited is finished");
+    expect_updates("other", 0, "what waited for that is not started");
+    expect_said("  org/other  nothing new was started once org/left stopped\n", 1, "why");
+}
+
 static void a_run_that_never_appears_is_unanswered(void) {
     char left[65];
     make_two();
@@ -457,7 +474,8 @@ static void an_update_its_home_did_not_take_is_pushed_again(void) {
     make_two();
     folder_of("left", path);
     path_in(mark, "refused");
-    snprintf(hook, sizeof hook, "#!/bin/sh\nif [ -e '%s' ]; then exit 0; fi\n: > '%s'\necho 'not now'\nexit 1\n", mark, mark);
+    snprintf(hook, sizeof hook, "#!/bin/sh\nif [ -e '%s' ]; then exit 0; fi\n: > '%s'\necho 'not now'\nexit 1\n", mark,
+             mark);
     write_hook(path, ".git/hooks/pre-receive", hook);
     expect_exit(land(), 0, "an update refused once");
     expect_said("  the push of its update was not taken: push-refused: ", 1, "it is said");
@@ -532,11 +550,14 @@ static void a_host_that_stays_silent_ends_its_repo_unanswered(void) {
     expect_tip("left", left, "nothing landed");
 }
 
-/** The forge says that its budget is back in a second, and a run that looks twenty times a second asks nothing. */
+/** The forge says that its budget is back in three seconds, and a run that looks twenty times a second asks nothing. */
 static void a_spent_budget_is_left_alone(void) {
     char path[1100];
     char text[TEXT_SIZE];
+    long first = 0;
+    long second = 0;
     make_two();
+    at_each_point("if [ $1 = look ]; then date +%s >> \"$here/looks\"; fi");
     answer(402, EACH("\"spent\"," RUN("passed")));
     expect_exit(land(), 0, "a spent budget");
     expect_said("  no answer, so it is asked again until its time is over: rate_limited: ", 1, "it is said once");
@@ -545,6 +566,12 @@ static void a_spent_budget_is_left_alone(void) {
     read_text(path, text, sizeof text);
     if (count_in(text, "read 402 ") != 3) {
         fprintf(stderr, "it is asked once for each answer, and once at the end:\n%s\n", text);
+        check_failures++;
+    }
+    path_in(path, "looks");
+    read_text(path, text, sizeof text);
+    if (sscanf(text, "%ld %ld", &first, &second) != 2 || second - first < 2) {
+        fprintf(stderr, "the second look came before the budget was back:\n%s\n", text);
         check_failures++;
     }
 }
@@ -641,6 +668,7 @@ static void a_repo_somebody_updated_meanwhile_is_pinned_once_it_passed(void) {
     answer(402, EACH(RUN("running") "," RUN("running") "," RUN("passed")));
     expect_exit(land(), 0, "a repo somebody updated meanwhile");
     expect_said("  holds every pin already at ", 1, "it is current");
+    expect_said("  waits for the CI of ", 2, "once its commit passed");
     expect_updates("left", 0, "nothing of naula's is there");
     expect_pinned("left", "main", "base", "their commit");
     expect_pinned("top", "main", "left", "top pins it");
@@ -902,6 +930,7 @@ static const struct {
     CASE(a_failure_is_run_again_once),
     CASE(an_old_failure_still_shown_is_no_second_one),
     CASE(a_second_failure_stops_what_hangs_on_it),
+    CASE(nothing_new_starts_after_a_stop),
     CASE(a_run_that_never_appears_is_unanswered),
     CASE(a_run_that_never_ends_is_unanswered),
     CASE(a_job_no_machine_takes_is_no_failure),

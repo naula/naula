@@ -2438,6 +2438,7 @@ static void a_remote_naula_cannot_place_is_never_lost_beside_another(void) {
     add_remote("left", "upstream", "right");
     hide_behind_an_alias("left", "origin");
     expect_top_waits_for_left("base", "an alias beside the remote of another repo");
+    naula_run_result_release(&here.last);
     make_diamond();
     serve_foreign();
     add_remote("left", "upstream", "foreign");

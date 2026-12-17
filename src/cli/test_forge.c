@@ -35,12 +35,14 @@
  * `checks` is `{ "<whole commit or *>": [ [ { "workflow", "branch"?, "event", "state", "number"? } ], ... ] }`, `state`
  * one of `running`, `passed`, `failed`, `skipped` and `unclaimed`. A commit's reads answer its lists one after the other,
  * the last repeating; an answer may also be the word `silent`, which times out, or `spent`, which is `rate_limited` for the
- * next second. `attempt` is what the host says of a check whose rerun it does not show yet. Under `*` every commit has
+ * next three seconds. `attempt` is what the host says of a check whose rerun it does not show yet. Under `*` every commit has
  * reads of its own. A rerun passes one list over, so a test sees that it happened. What was read and rerun is kept in `<forge>.checks`, a line each, so each program a test starts goes on where
  * the last one stopped. A check without a `number` gets one from its place, so one keeps its number by keeping its place
  * from list to list; `number` 0 is another reporter's.
  * It lets a test drive the naula program end to end with no host, and exists only in a test build.
  */
+#define SPENT_SECONDS 3
+
 static cJSON *forge;
 static char *forge_path;
 
@@ -827,7 +829,7 @@ static naula_status add_described(const cJSON *repo, const cJSON *answers, const
 /** What a host that is down or has enough of the caller answers in place of its checks; NAULA_OK where it answers them. */
 static naula_status refuse_by_word(const cJSON *answer, naula_refusal *refusal) {
     char reset[CLI_TIME_SIZE];
-    time_t next = time(NULL) + 1;
+    time_t next = time(NULL) + SPENT_SECONDS;
     if (!cJSON_IsString(answer)) {
         return NAULA_OK;
     }
