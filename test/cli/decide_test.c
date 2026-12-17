@@ -128,6 +128,8 @@ static void a_script_without_an_end_is_ended_in_time_and_named(void) {
     }
 }
 
+#define HOLD_55_MB "local keep = {} for i = 1, 55 do keep[i] = ('y'):rep(1 << 20) end\n"
+
 typedef struct failing_script {
     const char *script;
     const char *code;
@@ -178,6 +180,10 @@ static const failing_script failing_scripts[] = {
      "script-out-of-memory", "more than 64 MB"},
     {FUNCTION("return tostring(xpcall(error, function() return ('x'):rep(1e9) end))"), "script-out-of-memory",
      "more than 64 MB"},
+    {FUNCTION(HOLD_55_MB "return tostring(pcall(table.unpack, {}, 1, 900000))"), "script-out-of-memory", "more than 64 MB"},
+    {FUNCTION(HOLD_55_MB "return tostring(pcall(string.byte, keep[1], 1, 900000))"), "script-out-of-memory",
+     "more than 64 MB"},
+    {FUNCTION(HOLD_55_MB "pcall(table.unpack, {}, 1, 900000) return 'caught'"), "script-out-of-memory", "more than 64 MB"},
 };
 
 static void code_nested_too_deep_is_named_with_its_line(void) {
@@ -269,6 +275,40 @@ static void no_way_around_tells_an_unread_fact(void) {
         check_text(outcome, probes[index].heard, probes[index].script);
         ask_of_middle_fact(probes[index].script, DECIDE_FACT_UNREAD, 1, outcome, sizeof outcome);
         check_text(outcome, probes[index].unread, probes[index].script);
+    }
+}
+
+/**
+ * An unread list before a list the script reads must not change what the state holds by a byte. The numbers are the ones a
+ * reviewer found for this script, where the few bytes decided whether the last request was met.
+ */
+static void an_unread_list_before_a_list_changes_nothing(void) {
+    static const char script[] =
+        FUNCTION("local a = repo.topics[1] local keep = {} for i = 1, 50 do keep[i] = ('y'):rep(1 << 20) end\n"
+                 "local z = ('z'):rep(100)\n"
+                 "return pcall(function() return table.unpack({}, 1, NUMBER) end) and 'host-was-silent' or 'host-answered'");
+    for (int number = 916352; number <= 916364; number++) {
+        char text[512];
+        char outcomes[2][64];
+        const char *place = strstr(script, "NUMBER");
+        snprintf(text, sizeof text, "%.*s%d%s", (int)(place - script), script, number, place + strlen("NUMBER"));
+        for (int is_unread = 0; is_unread < 2; is_unread++) {
+            const decide_fact facts[] = {
+                {"name", "rootflow", NULL, 0, 0, 0, DECIDE_FACT_TEXT},
+                {"org_projects", NULL, topics, 3, 0, 0, is_unread ? DECIDE_FACT_UNREAD : DECIDE_FACT_LIST},
+                {"topics", NULL, topics, 3, 0, 0, DECIDE_FACT_LIST}};
+            const decide_subject subject = {"asked", facts, COUNT(facts)};
+            decide_answer *answers = NULL;
+            naula_refusal refusal = cli_fresh_refusal();
+            naula_status status =
+                run_limited(text, strlen(text), "{}", &subject, 1, PATIENT_LIMIT, &answers, &refusal);
+            snprintf(outcomes[is_unread], sizeof outcomes[0], "%s", status == NAULA_OK ? answers[0].text : refusal.code);
+            decide_answers_release(answers, 1);
+        }
+        if (strcmp(outcomes[0], outcomes[1]) != 0) {
+            fprintf(stderr, "%d values told an unread fact: %s or %s\n", number, outcomes[0], outcomes[1]);
+            check_failures++;
+        }
     }
 }
 
@@ -813,6 +853,7 @@ int main(int count, char **values) {
     RUN(code_nested_too_deep_is_named_with_its_line);
     RUN(nothing_tells_an_unread_fact_but_reading_it);
     RUN(no_way_around_tells_an_unread_fact);
+    RUN(an_unread_list_before_a_list_changes_nothing);
     RUN(repo_takes_no_write);
     RUN(settings_read_like_tables_and_take_no_write);
     RUN(one_long_list_is_read_in_time);

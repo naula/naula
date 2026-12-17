@@ -13,12 +13,21 @@
 #define MESSAGE_SIZE 1024
 #define UNREAD_MESSAGE "the fact %s could not be read now"
 
+/** A request over the limit that Lua has not repeated yet, as it does at once after it collected; `size` 0 for none. */
+typedef struct refused_request {
+    const void *block;
+    size_t old_size;
+    size_t size;
+} refused_request;
+
 typedef struct sandbox {
     const decide_question *question;
     const decide_data *settings;
     const decide_data *repo;
     int is_asking;
     size_t memory_used;
+    refused_request refused;
+    int ran_out_of_memory;
     int system_memory_ran_out;
     int touched_an_unread_fact;
     size_t answers_size;
@@ -33,6 +42,34 @@ static sandbox *sandbox_of(lua_State *state) {
     return *(sandbox **)lua_getextraspace(state);
 }
 
+/**
+ * Whether a script asked for more than it may hold, once a request to grow has been judged.
+ *
+ * @implNote Lua does not always raise a memory error for it: where it grows its stack on request it answers that it cannot,
+ * and the caller raises an error like any other. So the request itself is remembered, and only Lua's own retry, the next
+ * request to grow, can make good for it.
+ */
+static int has_run_out(const sandbox *box) {
+    return box->ran_out_of_memory || box->refused.size != 0;
+}
+
+/** Judges a request to grow: 1 where there is room. */
+static int take_room(sandbox *box, const void *block, size_t old_size, size_t held, size_t new_size) {
+    refused_request before = box->refused;
+    int is_retry = before.size == new_size && before.block == block && before.old_size == old_size;
+    int has_room = new_size - held <= DECIDE_MEMORY_LIMIT - box->memory_used;
+    memset(&box->refused, 0, sizeof box->refused);
+    if (before.size != 0 && !(is_retry && has_room)) {
+        box->ran_out_of_memory = 1;
+    }
+    if (!has_room) {
+        box->refused.block = block;
+        box->refused.old_size = old_size;
+        box->refused.size = new_size;
+    }
+    return has_room;
+}
+
 /** @implNote For a new block Lua passes the kind of object in `old_size`, not a size. */
 static void *allocate_within_limit(void *context, void *block, size_t old_size, size_t new_size) {
     sandbox *box = context;
@@ -42,7 +79,7 @@ static void *allocate_within_limit(void *context, void *block, size_t old_size, 
         box->memory_used -= held;
         return NULL;
     }
-    if (new_size > held && new_size - held > DECIDE_MEMORY_LIMIT - box->memory_used) {
+    if (new_size > held && !take_room(box, block, old_size, held, new_size)) {
         return NULL;
     }
     void *moved = naula_memory_reallocate(block, new_size);
@@ -141,6 +178,9 @@ static int script_rawlen(lua_State *state) {
 static int answer_protected(lua_State *state, int status, int first) {
     if (status == LUA_ERRMEM) {
         return lua_error(state);
+    }
+    if (has_run_out(sandbox_of(state))) {
+        return luaL_error(state, "not enough memory");
     }
     if (status != LUA_OK) {
         lua_pushboolean(state, 0);
@@ -427,7 +467,7 @@ static decide_failure failure_of(lua_State *state, sandbox *box, int status) {
     if (box->touched_an_unread_fact) {
         return DECIDE_FACTS_UNREAD;
     }
-    if (status == LUA_ERRMEM) {
+    if (status == LUA_ERRMEM || has_run_out(box)) {
         note(box, "it needs more than 64 MB of memory");
         return DECIDE_OUT_OF_MEMORY;
     }
@@ -441,6 +481,8 @@ static decide_failure failure_of(lua_State *state, sandbox *box, int status) {
 static naula_status ask_in_fresh_state(sandbox *box, decide_answer *answer, decide_failure *failure) {
     box->is_asking = 0;
     box->memory_used = 0;
+    box->ran_out_of_memory = 0;
+    memset(&box->refused, 0, sizeof box->refused);
     lua_State *state = lua_newstate(allocate_within_limit, box);
     if (state == NULL) {
         return NAULA_OUT_OF_MEMORY;
