@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #if defined(_WIN32)
 #include <windows.h>
@@ -53,10 +54,26 @@ static void expect_refusal(naula_status status, const naula_refusal *refusal, co
     }
 }
 
+/** Prints one script and how long it took, for the attacks, which must each end in time. */
+static void print_attack(const char *script, double seconds) {
+    printf("\n  %6.2f s  ", seconds);
+    for (const char *cursor = script; *cursor != '\0' && cursor < script + 100; cursor++) {
+        fputc((unsigned char)*cursor < 0x20 ? ' ' : *cursor, stdout);
+    }
+}
+
+static double seconds_now(void) {
+    struct timespec now;
+    timespec_get(&now, TIME_UTC);
+    return (double)now.tv_sec + (double)now.tv_nsec / 1e9;
+}
+
 static void expect_failure(const char *script, const char *settings, uint64_t limit, const char *code, const char *words) {
     decide_answer *answers = NULL;
     naula_refusal refusal = cli_fresh_refusal();
+    double started = seconds_now();
     naula_status status = run_limited(script, strlen(script), settings, &plain_subject, 1, limit, &answers, &refusal);
+    print_attack(script, seconds_now() - started);
     expect_refusal(status, &refusal, code, words, script);
     expect_refusal(status, &refusal, code, "the script " NAME, script);
     CHECK(answers == NULL);
@@ -736,6 +753,7 @@ static void running_out_of_memory_is_never_an_answer(void) {
             return;
         }
     }
+    printf(" %llu allocations failed in turn,", (unsigned long long)attempt);
     CHECK(attempt > 10 && attempt < 5000);
 }
 
@@ -771,40 +789,51 @@ static void decide_run_gives_a_script_ten_seconds(void) {
     expect_refusal(status, &refusal, "script-out-of-time", "within 10000 ms", "decide_run");
 }
 
+/** Says what runs before it does, so a run that is cut off shows where it was. */
+static void run_timed(const char *name, void (*run)(void)) {
+    double started = seconds_now();
+    printf("%s ...", name);
+    run();
+    printf(" %.2f s\n", seconds_now() - started);
+}
+
+#define RUN(test) run_timed(#test, test)
+
 int main(int count, char **values) {
     naula_json_use_allocator();
+    setvbuf(stdout, NULL, _IONBF, 0);
     if (count > 1 && strcmp(values[1], "real-limits") == 0) {
         an_orphaned_naula_decide_ends_by_itself();
         decide_run_gives_a_script_ten_seconds();
         return check_summary("decide_test real-limits");
     }
-    a_script_answers_a_text_yes_no_or_nothing();
-    a_script_without_an_end_is_ended_in_time_and_named();
-    a_failing_script_is_named_with_its_repo_and_line();
-    code_nested_too_deep_is_named_with_its_line();
-    nothing_tells_an_unread_fact_but_reading_it();
-    no_way_around_tells_an_unread_fact();
-    repo_takes_no_write();
-    settings_read_like_tables_and_take_no_write();
-    one_long_list_is_read_in_time();
-    many_repos_with_many_settings_are_answered();
-    a_script_finds_no_door_out();
-    a_script_answers_the_same_each_run_and_everywhere();
-    no_answer_depends_on_the_repos_asked_before();
-    a_fact_is_data_and_never_code();
-    a_scripts_words_never_reach_a_terminal_raw();
-    a_script_failing_at_one_repo_is_refused_whole();
-    many_repos_share_one_limit();
-    a_wrong_naula_decide_is_refused_by_its_place();
-    decide_run_finds_the_program_beside_this_one();
+    RUN(a_script_answers_a_text_yes_no_or_nothing);
+    RUN(a_script_without_an_end_is_ended_in_time_and_named);
+    RUN(a_failing_script_is_named_with_its_repo_and_line);
+    RUN(code_nested_too_deep_is_named_with_its_line);
+    RUN(nothing_tells_an_unread_fact_but_reading_it);
+    RUN(no_way_around_tells_an_unread_fact);
+    RUN(repo_takes_no_write);
+    RUN(settings_read_like_tables_and_take_no_write);
+    RUN(one_long_list_is_read_in_time);
+    RUN(many_repos_with_many_settings_are_answered);
+    RUN(a_script_finds_no_door_out);
+    RUN(a_script_answers_the_same_each_run_and_everywhere);
+    RUN(no_answer_depends_on_the_repos_asked_before);
+    RUN(a_fact_is_data_and_never_code);
+    RUN(a_scripts_words_never_reach_a_terminal_raw);
+    RUN(a_script_failing_at_one_repo_is_refused_whole);
+    RUN(many_repos_share_one_limit);
+    RUN(a_wrong_naula_decide_is_refused_by_its_place);
+    RUN(decide_run_finds_the_program_beside_this_one);
 #if defined(_WIN32)
-    a_cache_path_too_long_is_said_to_be();
+    RUN(a_cache_path_too_long_is_said_to_be);
 #else
-    a_cache_others_can_change_is_refused();
-    the_folders_naula_makes_are_private();
+    RUN(a_cache_others_can_change_is_refused);
+    RUN(the_folders_naula_makes_are_private);
 #endif
-    no_cut_or_changed_byte_is_read_past();
-    no_exchange_folder_is_left_behind();
-    running_out_of_memory_is_never_an_answer();
+    RUN(no_cut_or_changed_byte_is_read_past);
+    RUN(no_exchange_folder_is_left_behind);
+    RUN(running_out_of_memory_is_never_an_answer);
     return check_summary("decide_test");
 }
