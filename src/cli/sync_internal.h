@@ -7,6 +7,7 @@
 #include "cli.h"
 #include "naula/layout.h"
 #include "naula/layout_apply.h"
+#include "worktrees.h"
 
 typedef struct sync_gate sync_gate;
 
@@ -117,10 +118,11 @@ typedef struct sync_empty {
     char detail[1024];
 } sync_empty;
 
-/** A folder the scan passed over, since its `.git` leads to another git folder, and what it is. */
+/** A place to name under `code`: a folder the scan passed over, or one where a worktree is no more. */
 typedef struct sync_passed {
     char *path;
     char *why;
+    const char *code;
 } sync_passed;
 
 /**
@@ -168,6 +170,9 @@ typedef struct sync_model {
     size_t hiding_count;
     sync_passed *passed;
     size_t passed_count;
+    cli_paths movable;
+    cli_paths stale_records;
+    cli_paths true_folders;
 } sync_model;
 
 /** An empty repo at the end of the model, NULL when memory ran out. Every sync_repo pointer taken before is void. */
@@ -200,9 +205,16 @@ naula_status sync_place_checkouts(sync_model *model);
 
 /**
  * Leaves every repo whose checkout `plan` moves although a linked worktree would break for good, `left` receiving how
- * many, so a plan made again moves none of them.
+ * many, so a plan made again moves none of them. What the other moves need corrected first is kept for
+ * sync_correct_records.
  */
 naula_status sync_leave_unmovable(sync_model *model, const naula_layout_plan *plan, size_t *left);
+
+/** Makes each record a move rests on name its worktree, which was moved by hand, right before the plan is applied. */
+naula_status sync_correct_records(sync_model *model, naula_refusal *refusal);
+
+/** Counts no clone as removable while a worktree the scan found leads to it, whatever the clone's own record says. */
+naula_status sync_keep_worktrees_clones(sync_model *model);
 
 /**
  * Holds the plan against what stands on the disk before anything is written: a file where a folder goes refuses it, and a

@@ -857,6 +857,51 @@ static void release_decision(decision *decided) {
     naula_memory_release(decided->bank_to);
 }
 
+static naula_status ignored_moved(applier *applying, const char *from, const char *to) {
+    naula_refusal ignored;
+    memset(&ignored, 0, sizeof ignored);
+    ignored.size = sizeof ignored;
+    return applying->moved(applying->context, from, to, &ignored);
+}
+
+/**
+ * Puts a checkout whose move the caller refused back where it was, its memory bank with it, and has the caller mend what
+ * leads there. 0 where something stands in the way, or a resumed run cannot tell whether a bank is the move's: then the
+ * step stays part done, its journal unfinished.
+ */
+static int move_back(applier *applying, const naula_layout_step *step, const decision *decided, int resuming) {
+    disk_kind from = DISK_MISSING;
+    disk_kind bank = DISK_MISSING;
+    unsigned long error = 0;
+    int held = 0;
+    int bank_is_known = decided->bank_to == NULL || decided->moves_bank || !resuming ||
+                        (disk_kind_of(decided->bank_to, &bank, &error) == NAULA_OK && bank == DISK_MISSING);
+    if (!bank_is_known || disk_kind_of(step->path, &from, &error) != NAULA_OK || from != DISK_MISSING) {
+        return 0;
+    }
+    if (decided->moves_bank &&
+        disk_move(applying->memory_banks, apply_below(applying->memory_banks, decided->bank_to),
+                  apply_below(applying->memory_banks, decided->bank_from), DISK_FOR_PLAN_STEP, &held, &error) != NAULA_OK) {
+        return 0;
+    }
+    return disk_move(applying->root, below_root(applying, step->target), below_root(applying, step->path),
+                     DISK_FOR_PLAN_STEP, &held, &error) == NAULA_OK &&
+           ignored_moved(applying, step->target, step->path) == NAULA_OK;
+}
+
+/** Has the caller mend what led to the moved checkout; where it refuses, the checkout goes back and the step never was. */
+static naula_status settle_move(applier *applying, const naula_layout_step *step, const decision *decided, int resuming) {
+    applying->step_changed = 1;
+    if (stops_here(applying->refusal)) {
+        return NAULA_REFUSED;
+    }
+    naula_status status = applying->moved(applying->context, step->path, step->target, applying->refusal);
+    if (status == NAULA_REFUSED && move_back(applying, step, decided, resuming)) {
+        applying->step_changed = 0;
+    }
+    return status;
+}
+
 /** A resumed step whose `intended` line was written may already be part done, so a refusal never stops it cleanly. */
 static naula_status run_change(applier *applying, size_t index, const naula_layout_step *step, int resuming) {
     decision decided;
@@ -875,10 +920,7 @@ static naula_status run_change(applier *applying, size_t index, const naula_layo
         status = perform(applying, step, &decided);
     }
     if (status == NAULA_OK && step->kind == NAULA_MOVE_CHECKOUT && applying->moved != NULL) {
-        applying->step_changed = 1;
-        status = stops_here(applying->refusal)
-                     ? NAULA_REFUSED
-                     : applying->moved(applying->context, step->path, step->target, applying->refusal);
+        status = settle_move(applying, step, &decided, resuming);
     }
     release_decision(&decided);
     if (status != NAULA_OK) {

@@ -926,16 +926,44 @@ static naula_status clear_stale_temporary(const disk_walk *walk, const wchar_t *
     return status;
 }
 
+/** Whether the walked name is a hidden file, as git makes the `.git` file of a worktree. */
+static int is_hidden(const disk_walk *walk) {
+    HANDLE file = INVALID_HANDLE_VALUE;
+    unsigned long ignored = 0;
+    FILE_BASIC_INFO facts;
+    if (disk_open_at(&walk->opener, walk->parent, walk->name, walk->name_bytes, FILE_READ_ATTRIBUTES | SYNCHRONIZE,
+                     FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, FILE_OPEN,
+                     FILE_NON_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT | FILE_OPEN_REPARSE_POINT, &file,
+                     &ignored) != NAULA_OK) {
+        return 0;
+    }
+    int hidden = GetFileInformationByHandleEx(file, FileBasicInfo, &facts, sizeof facts) &&
+                 (facts.FileAttributes & FILE_ATTRIBUTE_HIDDEN) != 0;
+    CloseHandle(file);
+    return hidden;
+}
+
+static void hide(HANDLE file) {
+    FILE_BASIC_INFO facts;
+    if (GetFileInformationByHandleEx(file, FileBasicInfo, &facts, sizeof facts)) {
+        facts.FileAttributes |= FILE_ATTRIBUTE_HIDDEN;
+        SetFileInformationByHandle(file, FileBasicInfo, &facts, sizeof facts);
+    }
+}
+
 /** Writes and flushes the new temporary file, then renames it over the walked name by its handle. */
 static naula_status write_and_rename(const disk_walk *walk, const wchar_t *temporary, const uint8_t *bytes,
                                      size_t length, unsigned long *error) {
     HANDLE file = INVALID_HANDLE_VALUE;
     naula_status status = disk_open_at(&walk->opener, walk->parent, temporary,
-                                       (DWORD)(wcslen(temporary) * sizeof(wchar_t)), GENERIC_WRITE | DELETE | SYNCHRONIZE,
-                                       0, FILE_CREATE, FILE_NON_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT, &file,
+                                       (DWORD)(wcslen(temporary) * sizeof(wchar_t)),
+                                       GENERIC_WRITE | FILE_READ_ATTRIBUTES | DELETE | SYNCHRONIZE, 0, FILE_CREATE, FILE_NON_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT, &file,
                                        error);
     if (status != NAULA_OK) {
         return status;
+    }
+    if (is_hidden(walk)) {
+        hide(file);
     }
     status = write_all(file, bytes, length) && FlushFileBuffers(file) ? NAULA_OK : refused(error);
     if (status == NAULA_OK) {
@@ -970,6 +998,26 @@ naula_status disk_file_replace(const char *root, const char *below, const uint8_
     naula_memory_release(temporary);
     disk_walk_release(&walk);
     return status;
+}
+
+int disk_file_can_be_replaced(const char *path) {
+    wchar_t *wide = NULL;
+    if (wide_path(path, &wide) != NAULA_OK) {
+        return 0;
+    }
+    DWORD attributes = GetFileAttributesW(wide);
+    int is_plain = attributes != INVALID_FILE_ATTRIBUTES &&
+                   (attributes & (FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) == 0;
+    DWORD sharing = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
+    HANDLE file = is_plain ? CreateFileW(wide, GENERIC_WRITE | DELETE, sharing, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL,
+                                         NULL)
+                           : INVALID_HANDLE_VALUE;
+    naula_memory_release(wide);
+    if (file == INVALID_HANDLE_VALUE) {
+        return 0;
+    }
+    CloseHandle(file);
+    return 1;
 }
 
 void disk_names_release(char **names, size_t count) {

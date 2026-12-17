@@ -848,6 +848,9 @@ static naula_status lay_out(cli_context *context, sync_request *request, sync_mo
         print_reports(&plan);
         status = propose_members(model);
     }
+    if (status == NAULA_OK && !request->dry_run) {
+        status = sync_correct_records(model, refusal);
+    }
     if (status == NAULA_OK) {
         status = apply(request, &plan, refusal);
     }

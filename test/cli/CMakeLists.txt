@@ -329,9 +329,17 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         a_folder_where_a_link_goes_stops_nothing_else
         a_linked_worktree_is_never_taken_for_the_checkout
         a_move_killed_before_its_worktrees_are_mended_is_finished_by_the_next_run
-        a_clone_whose_worktrees_git_could_not_mend_is_not_moved
         a_clone_whose_worktree_holds_a_submodule_is_not_moved
-        a_clone_holding_another_clones_worktree_is_not_moved
+        a_worktree_lying_in_another_clone_is_mended_with_both
+        a_worktree_of_a_clone_nested_in_a_moved_one_is_mended
+        a_worktree_of_a_submodules_repo_is_mended
+        a_stale_record_never_takes_another_clones_worktree
+        a_worktree_renamed_by_hand_is_mended
+        a_worktree_nobody_finds_is_named_with_the_way_to_mend_it
+        a_worktree_of_a_clone_outside_the_root_is_mended_on_both_sides
+        a_clone_with_a_read_only_worktree_is_not_moved
+        a_move_that_breaks_a_worktree_is_taken_back
+        an_archived_clone_whose_worktree_was_renamed_is_never_removed
         an_archived_clone_with_a_living_worktree_is_never_removed
         a_second_clone_beside_the_checkout_stops_no_sync
         the_way_back_follows_what_the_file_says_now

@@ -302,7 +302,7 @@ naula_status sync_place_checkouts(sync_model *model) {
     return status;
 }
 
-static naula_status add_passed(sync_model *model, const char *path, char *why) {
+static naula_status add_passed(sync_model *model, const char *path, char *why, const char *code) {
     sync_passed *grown = why == NULL ? NULL
                                      : naula_memory_reallocate(model->passed, (model->passed_count + 1) * sizeof *grown);
     model->passed = grown == NULL ? model->passed : grown;
@@ -312,6 +312,7 @@ static naula_status add_passed(sync_model *model, const char *path, char *why) {
         return NAULA_OUT_OF_MEMORY;
     }
     model->passed[model->passed_count].path = copy;
+    model->passed[model->passed_count].code = code;
     model->passed[model->passed_count++].why = why;
     return NAULA_OK;
 }
@@ -335,7 +336,12 @@ naula_status sync_pass_over(sync_model *model, const char *path) {
     char *git_folder = NULL;
     naula_status status = cli_git_folder_named_by(path, &git_folder);
     if (status == NAULA_OK) {
-        status = add_passed(model, path, describe_passed(git_folder));
+        char *what = describe_passed(git_folder);
+        status = add_passed(model, path,
+                            what == NULL ? NULL
+                                         : cli_format("%s, so it is no checkout of naula's and stays as it is", what),
+                            "passed-over");
+        naula_memory_release(what);
     }
     naula_memory_release(git_folder);
     return status;
@@ -356,32 +362,89 @@ static void say_second_clone(const sync_model *model, const sync_checkout *check
 
 void sync_say_passed_over(const sync_model *model) {
     for (size_t index = 0; index < model->passed_count; index++) {
-        printf("note passed-over: %s: %s, so it is no checkout of naula's and stays as it is\n",
-               model->passed[index].path, model->passed[index].why);
+        printf("note %s: %s: %s\n", model->passed[index].code, model->passed[index].path, model->passed[index].why);
     }
     for (size_t index = 0; index < model->checkout_count; index++) {
         say_second_clone(model, &model->checkouts[index]);
     }
 }
 
-/** Names a living worktree of another clone inside `folder`, which a move of `folder` would carry away. */
-static naula_status find_carried_worktree(const sync_model *model, const char *folder, char **why) {
+/** The folders elsewhere in the root whose `.git` is a file, as the scan passed over them. */
+static naula_status passed_folders(const sync_model *model, cli_paths *folders) {
     naula_status status = NAULA_OK;
-    for (size_t index = 0; status == NAULA_OK && *why == NULL && index < model->checkout_count; index++) {
-        const char *clone = model->checkouts[index].path;
-        cli_worktrees living;
-        if (layout_path_equal(clone, folder)) {
-            continue;
+    memset(folders, 0, sizeof *folders);
+    for (size_t index = 0; status == NAULA_OK && index < model->passed_count; index++) {
+        status = cli_paths_add(folders, model->passed[index].path);
+    }
+    return status;
+}
+
+/** Keeps the records the move needs corrected first, and names the worktrees nobody can mend since nobody finds them. */
+static naula_status take_judgement(sync_model *model, const char *clone, const cli_move_judgement *judgement) {
+    naula_status status = NAULA_OK;
+    for (size_t index = 0; status == NAULA_OK && index < judgement->stale_records.count; index++) {
+        status = cli_paths_add(&model->stale_records, judgement->stale_records.items[index]);
+        status = status == NAULA_OK ? cli_paths_add(&model->true_folders, judgement->true_folders.items[index]) : status;
+    }
+    for (size_t index = 0; status == NAULA_OK && index < judgement->away.count; index++) {
+        status = add_passed(model, judgement->away.items[index],
+                            cli_format("no linked worktree of %s is there, though git has a record of one; if it was "
+                                       "moved by hand, run git worktree repair with its folder in the clone, which is moved now",
+                                       clone),
+                            "worktree-not-found");
+    }
+    return status;
+}
+
+/** Judges the move of the clone at `path` once a run; `why` is why it stays, for the caller to release. */
+static naula_status judge_move(sync_model *model, const char *path, char **why) {
+    *why = NULL;
+    for (size_t index = 0; index < model->movable.count; index++) {
+        if (layout_path_equal(model->movable.items[index], path)) {
+            return NAULA_OK;
         }
-        status = cli_worktrees_of(clone, &living);
-        for (size_t each = 0; status == NAULA_OK && *why == NULL && each < living.count; each++) {
-            if (layout_path_encloses(folder, living.paths[each])) {
-                *why = cli_format("the linked worktree %s of %s lies inside it; move it out with git worktree move",
-                                  living.paths[each], clone);
-                status = *why == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+    }
+    cli_paths passed;
+    cli_move_judgement judgement;
+    memset(&judgement, 0, sizeof judgement);
+    naula_status status = passed_folders(model, &passed);
+    if (status == NAULA_OK) {
+        status = cli_worktrees_judge_move(path, &passed, &judgement);
+    }
+    if (status == NAULA_OK && judgement.why != NULL) {
+        *why = judgement.why;
+        judgement.why = NULL;
+    } else if (status == NAULA_OK) {
+        status = take_judgement(model, path, &judgement);
+        status = status == NAULA_OK ? cli_paths_add(&model->movable, path) : status;
+    }
+    cli_move_judgement_release(&judgement);
+    cli_paths_release(&passed);
+    return status;
+}
+
+naula_status sync_correct_records(sync_model *model, naula_refusal *refusal) {
+    naula_status status = NAULA_OK;
+    for (size_t index = 0; status == NAULA_OK && index < model->stale_records.count; index++) {
+        status = cli_worktrees_correct(model->stale_records.items[index], model->true_folders.items[index], refusal);
+    }
+    cli_paths_release(&model->stale_records);
+    cli_paths_release(&model->true_folders);
+    return status;
+}
+
+/** A worktree moved by hand leads to its clone though the clone's record is out of date: it lives all the same. */
+naula_status sync_keep_worktrees_clones(sync_model *model) {
+    naula_status status = NAULA_OK;
+    for (size_t index = 0; status == NAULA_OK && index < model->passed_count; index++) {
+        char *git_folder = NULL;
+        status = cli_git_folder_named_by(model->passed[index].path, &git_folder);
+        for (size_t clone = 0; git_folder != NULL && clone < model->checkout_count; clone++) {
+            if (layout_path_encloses(model->checkouts[clone].path, git_folder)) {
+                model->checkouts[clone].clean_and_pushed = 0;
             }
         }
-        cli_worktrees_release(&living);
+        naula_memory_release(git_folder);
     }
     return status;
 }
@@ -406,10 +469,7 @@ naula_status sync_leave_unmovable(sync_model *model, const naula_layout_plan *pl
         if (repo == NULL) {
             continue;
         }
-        status = cli_worktrees_block_move(step->path, &why);
-        if (status == NAULA_OK && why == NULL) {
-            status = find_carried_worktree(model, step->path, &why);
-        }
+        status = judge_move(model, step->path, &why);
         if (status == NAULA_OK && why != NULL) {
             status = sync_leave(repo, "worktree-in-the-way",
                                 cli_format("it is not moved to %s: %s", step->target, why));

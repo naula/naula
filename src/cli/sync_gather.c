@@ -161,6 +161,9 @@ void sync_model_release(sync_model *model) {
         naula_memory_release(model->passed[index].why);
     }
     naula_memory_release(model->passed);
+    cli_paths_release(&model->movable);
+    cli_paths_release(&model->stale_records);
+    cli_paths_release(&model->true_folders);
     memset(model, 0, sizeof *model);
 }
 
@@ -1068,10 +1071,10 @@ static naula_status add_checkout(sync_model *model, const char *path) {
     if (status != NAULA_OK) {
         return status == NAULA_OUT_OF_MEMORY ? status : NAULA_OK;
     }
-    cli_worktrees living;
+    cli_paths living;
     status = cli_worktrees_of(path, &living);
     found.clean_and_pushed = status == NAULA_OK && living.count == 0 && is_clean_and_pushed(path);
-    cli_worktrees_release(&living);
+    cli_paths_release(&living);
     found.path = copy_text(path);
     if (found.path == NULL || model->checkout_count == model->checkout_capacity) {
         size_t capacity = model->checkout_capacity == 0 ? 16 : model->checkout_capacity * 2;
@@ -1526,6 +1529,9 @@ naula_status sync_gather(cli_context *context, const sync_request *request, sync
     }
     if (status == NAULA_OK && cli_is_folder(request->root)) {
         status = scan_checkouts(model, request->root, 0);
+        if (status == NAULA_OK) {
+            status = sync_keep_worktrees_clones(model);
+        }
         if (status == NAULA_OK) {
             status = naula_layout_links_scan(request->root, &model->links, refusal);
         }

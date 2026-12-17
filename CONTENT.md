@@ -251,13 +251,19 @@ A C library and command line that lays out, identifies and renames git repos fro
   **Only a clone is a checkout**: a folder whose `.git` is a file, as a linked worktree's or a submodule's, is passed over
   and named (`note passed-over`), never moved, linked, counted or removed. Of several clones of one repo the one where
   naula keeps it counts and the others are named (`note second-clone`); with none there, all stay (`several-clones`). A
-  move of a clone breaks its linked worktrees, whose paths are absolute, so naula mends both sides with `git worktree
-  repair` in the same journalled step, and a run killed in between is finished by the next. Where git cannot mend them
-  the clone is not moved and the worktree is named (`worktree-in-the-way`): below git 2.29, below 2.31 for a worktree
-  inside the clone, for one holding submodules, one locked and away, one of a submodule's repo, one reached through a
-  link, and another clone's worktree lying inside. An archived clone is never removed while a linked worktree of it lives.
-  A folder or file where a link goes keeps its place and only that link is left out; a file where an org's folder goes
-  refuses the plan before the first write (both `path-occupied`). An
+  move breaks linked worktrees, whose paths are absolute, so naula looks through all of what moves first, nested clones
+  and submodules included, and right after the rename writes git's two files of every worktree that has to do with it: one
+  of a clone in it, wherever the worktree lies, and one of another clone lying in it. What counts is where the worktree's
+  own `.git` leads: one renamed by hand is mended with the record corrected, and a record whose folder is gone or another
+  clone's by now is left as it is (a gone one named, `note worktree-not-found`, with the command that mends it). It writes
+  the files itself, since `git worktree repair` came with git 2.29 and goes over every record, another clone's worktree
+  included. Then git is asked in each; where one fails the checkout and its memory bank go back and the run stops
+  (`worktree-not-mended`). All of it is one journalled step, which a run killed in between leaves to the next. A clone is
+  not moved and the worktree named (`worktree-in-the-way`) where one holds submodules while only one side moves, is locked
+  and away, is reached through a link, was copied, has a read-only `.git`, or fails before the move already. An archived
+  clone is never removed while a linked worktree of it lives.
+  A folder or file where a link goes keeps its place and only that link is left out; a file where an org's folder goes refuses the plan before the
+  first write (both `path-occupied`). An
   empty repo with no branch is unadopted, a note, unless naula linked a repo of its name to a checkout no repo of the
   run holds: then it refuses (`empty-linked`) rather than remove that link. From the first write on, the run holds the
   root's lock: it writes

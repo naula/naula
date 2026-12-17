@@ -11353,31 +11353,7 @@ static void a_move_killed_before_its_worktrees_are_mended_is_finished_by_the_nex
     CHECK(kills > 6);
 }
 
-static void expect_left_by_hand(const hand_made *made, const char *why) {
-    expect_output("left-alone worktree-in-the-way: ", 1, "names the clone it leaves");
-    expect_output(why, 1, "and why");
-    expect_worktree_usable(made->clone, made->beside, "beside");
-    expect_worktree_usable(made->clone, made->inside, "inside");
-    CHECK(!exists(made->checkout));
-    expect_path(made->root, "docs", 1, "everything else is laid out");
-}
-
-static void a_clone_whose_worktrees_git_could_not_mend_is_not_moved(void) {
-    start_case();
-    hand_made made;
-    make_by_hand(&made);
-    here.environment[0] = "NAULA_TEST_GIT_MINOR=30";
-    expect_exit(naula("init", made.root, "forge:101", NULL), 0, "init with git 2.30");
-    expect_left_by_hand(&made, "needs git 2.31 or newer");
-    here.environment[0] = "NAULA_TEST_GIT_MINOR=28";
-    expect_exit(naula("sync", "--root", made.root, NULL), 0, "sync with git 2.28");
-    expect_left_by_hand(&made, "or newer to be mended");
-    here.environment[0] = NULL;
-    expect_exit(naula("sync", "--root", made.root, NULL), 0, "sync with this git");
-    expect_moved_with_its_worktrees(&made);
-}
-
-/** git mends no submodule inside a linked worktree, and then not even a status works there. */
+/** naula mends no submodule inside a linked worktree, and without it not even a status works there. */
 static void a_clone_whose_worktree_holds_a_submodule_is_not_moved(void) {
     start_case();
     hand_made made;
@@ -11400,24 +11376,225 @@ static void a_clone_whose_worktree_holds_a_submodule_is_not_moved(void) {
     }
 }
 
-/** Another clone's worktree lies inside the tool's, so moving the tool would carry it away from its own clone. */
-static void a_clone_holding_another_clones_worktree_is_not_moved(void) {
+/** Both clones move, and the worktree of the one with the folder of the other it lies in. */
+static void a_worktree_lying_in_another_clone_is_mended_with_both(void) {
     start_case();
     hand_made made;
     char docs[1300];
     char foreign[1500];
+    char moved[1300];
+    char relative[128];
     make_by_hand(&made);
     clone_by_hand(101, made.root, "yy-docs", docs);
     snprintf(foreign, sizeof foreign, "%s/foreign", made.clone);
     add_worktree(docs, "foreign", foreign);
     expect_exit(naula("init", made.root, "forge:101", NULL), 0, "init");
-    expect_output("lies inside it", 1, "says whose worktree is there");
-    CHECK(exists(made.clone) && !exists(made.checkout));
-    char moved[1300];
-    char relative[128];
+    expect_moved_with_its_worktrees(&made);
     checkout_of_served(101, NULL, relative);
     snprintf(moved, sizeof moved, "%s/%s", made.root, relative);
+    snprintf(foreign, sizeof foreign, "%s/foreign", made.checkout);
     expect_worktree_usable(moved, foreign, "foreign");
+}
+
+/** The clone the tool holds in an untracked folder is none naula knows, and its worktrees lie elsewhere. */
+static void a_worktree_of_a_clone_nested_in_a_moved_one_is_mended(void) {
+    start_case();
+    hand_made made;
+    char nested[1500];
+    char inside_root[1300];
+    char outside[1300];
+    make_by_hand(&made);
+    clone_by_hand(301, made.clone, "siblings/deep/thing", nested);
+    snprintf(inside_root, sizeof inside_root, "%s/sandbox/thing-fix", made.root);
+    path_in(outside, "outside/thing-far");
+    add_worktree(nested, "nested-near", inside_root);
+    add_worktree(nested, "nested-far", outside);
+    expect_exit(naula("init", made.root, "forge:101", NULL), 0, "init");
+    expect_moved_with_its_worktrees(&made);
+    snprintf(nested, sizeof nested, "%s/siblings/deep/thing", made.checkout);
+    expect_worktree_usable(nested, inside_root, "nested-near");
+    expect_worktree_usable(nested, outside, "nested-far");
+}
+
+static void a_worktree_of_a_submodules_repo_is_mended(void) {
+    start_case();
+    hand_made made;
+    char url[1100];
+    char submodule[1500];
+    char far_away[1300];
+    make_by_hand(&made);
+    forge_url("gamma-thing", url);
+    git(made.clone, "-c", "protocol.file.allow=always", "submodule", "add", "--quiet", url, "parts/thing", NULL);
+    snprintf(submodule, sizeof submodule, "%s/parts/thing", made.clone);
+    path_in(far_away, "outside/part-fix");
+    add_worktree(submodule, "part", far_away);
+    expect_exit(naula("init", made.root, "forge:101", NULL), 0, "init");
+    expect_moved_with_its_worktrees(&made);
+    snprintf(submodule, sizeof submodule, "%s/parts/thing", made.checkout);
+    expect_worktree_usable(submodule, far_away, "part");
+}
+
+/** The tool keeps a record for a folder that is gone, and another clone has made its own worktree there since. */
+static void a_stale_record_never_takes_another_clones_worktree(void) {
+    start_case();
+    hand_made made;
+    char elsewhere[1024];
+    char second[1300];
+    char reused[1300];
+    make_by_hand(&made);
+    path_in(reused, "outside/reused");
+    add_worktree(made.clone, "old-use", reused);
+    remove_folder(reused);
+    path_in(elsewhere, "elsewhere");
+    make_folder(elsewhere);
+    clone_by_hand(102, elsewhere, "second", second);
+    add_worktree(second, "other-use", reused);
+    expect_exit(naula("init", made.root, "forge:101", NULL), 0, "init");
+    expect_worktree_usable(second, reused, "other-use");
+    expect_worktree_usable(made.checkout, made.beside, "beside");
+}
+
+static void rename_by_hand(const char *from, const char *to) {
+    const char *arguments[] = {NAULA_CMAKE, "-E", "rename", from, to, NULL};
+    naula_run_result result;
+    if (run_in(NULL, arguments, NULL, &result)) {
+        CHECK(result.exit_code == 0);
+        naula_run_result_release(&result);
+    }
+}
+
+/** git still works in a worktree whose folder was renamed, although its clone's record names the old one. */
+static void a_worktree_renamed_by_hand_is_mended(void) {
+    start_case();
+    hand_made made;
+    char renamed[1300];
+    char inside[1400];
+    make_by_hand(&made);
+    snprintf(renamed, sizeof renamed, "%s/sandbox/renamed", made.root);
+    rename_by_hand(made.beside, renamed);
+    snprintf(inside, sizeof inside, "%s/inside-renamed", made.clone);
+    rename_by_hand(made.inside, inside);
+    expect_exit(naula("init", made.root, "forge:101", NULL), 0, "init");
+    expect_output("worktree-not-found", 0, "both were found");
+    expect_worktree_usable(made.checkout, renamed, "beside");
+    snprintf(inside, sizeof inside, "%s/inside-renamed", made.checkout);
+    expect_worktree_usable(made.checkout, inside, "inside");
+}
+
+static void a_worktree_nobody_finds_is_named_with_the_way_to_mend_it(void) {
+    start_case();
+    hand_made made;
+    char there[1300];
+    char renamed[1300];
+    make_by_hand(&made);
+    path_in(there, "outside/there");
+    path_in(renamed, "outside/renamed");
+    add_worktree(made.clone, "far", there);
+    rename_by_hand(there, renamed);
+    expect_exit(naula("init", made.root, "forge:101", NULL), 0, "init");
+    expect_output("note worktree-not-found: ", 1, "names it");
+    expect_output("outside/there: ", 1, "by where it was");
+    expect_output("run git worktree repair with its folder in the clone", 1, "with the way to mend it");
+    CHECK(!exists(made.clone));
+    git(made.checkout, "worktree", "repair", renamed, NULL);
+    expect_worktree_usable(made.checkout, renamed, "far");
+}
+
+static void a_worktree_of_a_clone_outside_the_root_is_mended_on_both_sides(void) {
+    start_case();
+    hand_made made;
+    char elsewhere[1024];
+    char outer[1300];
+    char foreign[1500];
+    make_by_hand(&made);
+    path_in(elsewhere, "elsewhere");
+    make_folder(elsewhere);
+    clone_by_hand(301, elsewhere, "thing", outer);
+    snprintf(foreign, sizeof foreign, "%s/foreign", made.clone);
+    add_worktree(outer, "foreign", foreign);
+    expect_exit(naula("init", made.root, "forge:101", NULL), 0, "init");
+    expect_moved_with_its_worktrees(&made);
+    snprintf(foreign, sizeof foreign, "%s/foreign", made.checkout);
+    expect_worktree_usable(outer, foreign, "foreign");
+}
+
+static void set_read_only(const char *path, int read_only) {
+#if defined(_WIN32)
+    char local[1500];
+    snprintf(local, sizeof local, "%s", path);
+    for (char *each = local; *each != '\0'; each++) {
+        *each = *each == '/' ? '\\' : *each;
+    }
+    const char *arguments[] = {"attrib", read_only ? "+R" : "-R", "+H", local, NULL};
+#else
+    const char *arguments[] = {"chmod", read_only ? "444" : "644", path, NULL};
+#endif
+    naula_run_result result;
+    if (run_in(NULL, arguments, NULL, &result)) {
+        CHECK(result.exit_code == 0);
+        naula_run_result_release(&result);
+    }
+}
+
+static void a_clone_with_a_read_only_worktree_is_not_moved(void) {
+    start_case();
+    hand_made made;
+    char git_file[1400];
+    make_by_hand(&made);
+    snprintf(git_file, sizeof git_file, "%s/.git", made.beside);
+    set_read_only(git_file, 1);
+    expect_exit(naula("init", made.root, "forge:101", NULL), 0, "init");
+    expect_output("left-alone worktree-in-the-way: ", 1, "names the clone it leaves");
+    expect_output("read-only", 1, "and why");
+    CHECK(exists(made.clone) && !exists(made.checkout));
+    expect_worktree_usable(made.clone, made.beside, "beside");
+    expect_path(made.root, "docs", 1, "everything else is laid out");
+    set_read_only(git_file, 0);
+    expect_exit(naula("sync", "--root", made.root, NULL), 0, "a sync once it is writable");
+    expect_moved_with_its_worktrees(&made);
+}
+
+/** git is asked in each worktree after the move; where it fails the clone stands where it did, all of it working. */
+static void a_move_that_breaks_a_worktree_is_taken_back(void) {
+    start_case();
+    hand_made made;
+    make_by_hand(&made);
+    here.environment[0] = "NAULA_TEST_MENDING_FAILS=1";
+    expect_exit(naula("init", made.root, "forge:101", NULL), 1, "init where git fails after the move");
+    here.environment[0] = NULL;
+    expect_output("worktree-not-mended", 1, "names what failed");
+    CHECK(exists(made.clone) && !exists(made.checkout));
+    expect_worktree_usable(made.clone, made.beside, "beside");
+    expect_worktree_usable(made.clone, made.inside, "inside");
+    expect_exit(naula("sync", "--root", made.root, "--accept-org", "alpha", NULL), 0, "the next run");
+    expect_output("resume ", 0, "has no journal to finish");
+    expect_moved_with_its_worktrees(&made);
+}
+
+static void an_archived_clone_whose_worktree_was_renamed_is_never_removed(void) {
+    start_case();
+    char root[1024];
+    char checkout[128];
+    char clone[1300];
+    char worktree[1300];
+    char renamed[1300];
+    hold_alpha_and_beta(root, checkout);
+    snprintf(clone, sizeof clone, "%s/%s", root, checkout);
+    snprintf(worktree, sizeof worktree, "%s/sandbox/tool-fix", root);
+    snprintf(renamed, sizeof renamed, "%s/sandbox/renamed", root);
+    add_worktree(clone, "fix", worktree);
+    git(clone, "push", "--quiet", served(102)->path, "fix", NULL);
+    git(clone, "fetch", "--quiet", served(102)->path, "+refs/heads/*:refs/remotes/origin/*", NULL);
+    rename_by_hand(worktree, renamed);
+    served(102)->archived = 1;
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync once the tool is archived");
+    expect_path(root, checkout, 0, "its clone stays");
+    const char *status[] = {"git", "status", "--porcelain", NULL};
+    naula_run_result result;
+    if (run_in(renamed, status, NULL, &result)) {
+        expect_text(result.output, "?? not-committed.txt", 1, "the worktree still works");
+        naula_run_result_release(&result);
+    }
 }
 
 static void an_archived_clone_with_a_living_worktree_is_never_removed(void) {
@@ -13520,10 +13697,20 @@ static const test_entry tests[] = {
     {"a_linked_worktree_is_never_taken_for_the_checkout", a_linked_worktree_is_never_taken_for_the_checkout},
     {"a_move_killed_before_its_worktrees_are_mended_is_finished_by_the_next_run",
      a_move_killed_before_its_worktrees_are_mended_is_finished_by_the_next_run},
-    {"a_clone_whose_worktrees_git_could_not_mend_is_not_moved",
-     a_clone_whose_worktrees_git_could_not_mend_is_not_moved},
     {"a_clone_whose_worktree_holds_a_submodule_is_not_moved", a_clone_whose_worktree_holds_a_submodule_is_not_moved},
-    {"a_clone_holding_another_clones_worktree_is_not_moved", a_clone_holding_another_clones_worktree_is_not_moved},
+    {"a_worktree_lying_in_another_clone_is_mended_with_both", a_worktree_lying_in_another_clone_is_mended_with_both},
+    {"a_worktree_of_a_clone_nested_in_a_moved_one_is_mended", a_worktree_of_a_clone_nested_in_a_moved_one_is_mended},
+    {"a_worktree_of_a_submodules_repo_is_mended", a_worktree_of_a_submodules_repo_is_mended},
+    {"a_stale_record_never_takes_another_clones_worktree", a_stale_record_never_takes_another_clones_worktree},
+    {"a_worktree_renamed_by_hand_is_mended", a_worktree_renamed_by_hand_is_mended},
+    {"a_worktree_nobody_finds_is_named_with_the_way_to_mend_it",
+     a_worktree_nobody_finds_is_named_with_the_way_to_mend_it},
+    {"a_worktree_of_a_clone_outside_the_root_is_mended_on_both_sides",
+     a_worktree_of_a_clone_outside_the_root_is_mended_on_both_sides},
+    {"a_clone_with_a_read_only_worktree_is_not_moved", a_clone_with_a_read_only_worktree_is_not_moved},
+    {"a_move_that_breaks_a_worktree_is_taken_back", a_move_that_breaks_a_worktree_is_taken_back},
+    {"an_archived_clone_whose_worktree_was_renamed_is_never_removed",
+     an_archived_clone_whose_worktree_was_renamed_is_never_removed},
     {"an_archived_clone_with_a_living_worktree_is_never_removed",
      an_archived_clone_with_a_living_worktree_is_never_removed},
     {"a_second_clone_beside_the_checkout_stops_no_sync", a_second_clone_beside_the_checkout_stops_no_sync},

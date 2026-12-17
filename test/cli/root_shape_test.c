@@ -14,7 +14,7 @@
  * against what was written down, wherever it stands by then.
  */
 
-#define TREE_LIMIT 48
+#define TREE_LIMIT 56
 #define RECORD_SIZE (24 * 1024)
 
 /**
@@ -192,7 +192,7 @@ static int clone_name_at(const char *path, char *name, size_t capacity) {
     return name[0] != '\0';
 }
 
-/** Looks for the marked clone below `folder`, entering no link and no clone. */
+/** Looks for the marked clone below `folder`, in other clones too, entering no link. */
 static int find_clone(const char *folder, const char *wanted, char *found, unsigned depth) {
     char **names = NULL;
     size_t count = 0;
@@ -211,11 +211,14 @@ static int find_clone(const char *folder, const char *wanted, char *found, unsig
         if (disk_kind_of(path, &kind, &error) != NAULA_OK || kind != DISK_FOLDER) {
             continue;
         }
-        if (!exists(git_entry)) {
-            is_found = find_clone(path, wanted, found, depth + 1);
-        } else if (clone_name_at(path, name, sizeof name) && strcmp(name, wanted) == 0) {
+        if (strcmp(names[index], ".git") == 0) {
+            continue;
+        }
+        if (exists(git_entry) && clone_name_at(path, name, sizeof name) && strcmp(name, wanted) == 0) {
             snprintf(found, 1300, "%s", path);
             is_found = 1;
+        } else {
+            is_found = find_clone(path, wanted, found, depth + 1);
         }
     }
     disk_names_release(names, count);
@@ -326,6 +329,10 @@ static void make_a_submodule(int owner) {
     git(path, "-c", "protocol.file.allow=always", "submodule", "update", "--quiet", "--init", NULL);
 }
 
+#ifndef NAULA_CMAKE
+#error "NAULA_CMAKE names cmake, which renames a folder"
+#endif
+
 static void make_the_root(void) {
     char path[1300];
     char outside[1024];
@@ -346,6 +353,13 @@ static void make_the_root(void) {
     snprintf(path, sizeof path, "%s/lost", outside);
     git(trees[tool].path, "worktree", "add", "--quiet", "-b", "lost", path, NULL);
     remove_folder(path);
+    tree *renamed = add_worktree(tool, (at_root(path, "tools/before-renamed"), path), "renamed");
+    at_root(renamed->path, "tools/after-renamed");
+    const char *rename_folder[] = {NAULA_CMAKE, "-E", "rename", path, renamed->path, NULL};
+    naula_run_result result;
+    if (run_in(NULL, rename_folder, NULL, &result)) {
+        naula_run_result_release(&result);
+    }
     leave_work_everywhere(tool);
 
     int app = clone_below("beta-app", "beta/app", "app");
@@ -353,9 +367,8 @@ static void make_the_root(void) {
     add_worktrees(app, path, "sandbox", 4);
     leave_work_everywhere(app);
     snprintf(path, sizeof path, "%s/siblings/plain", trees[app].path);
-    char url[1100];
-    forge_url("beta-plain", url);
-    git(NULL, "clone", "--quiet", url, path, NULL);
+    int nested = clone_to("beta-plain", path, "nested-plain");
+    add_worktrees(nested, outside, "nested", 2);
 
     clone_below("beta-docs", "beta/docs", "beta-docs");
     clone_below("beta-plain", "elsewhere/deeper/plain", "plain");
