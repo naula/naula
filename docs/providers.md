@@ -188,6 +188,10 @@ docs.gitea.com/api (rename-org, org-create, org-get-user-permissions), the merge
   and `.github/workflows`, on Forgejo `.forgejo/workflows` before both. Gitea from 1.26 lets its administrator name others
   (`WORKFLOW_DIRS`) and does not tell a caller. On such a host naula sees no workflow file, and a commit without any status
   reads as one without CI.
+- **Only the newest status of a context is answered**, so of two jobs posted under one name the later hides the earlier.
+  Where two workflow files state one name, or could, a green job under it is no pass. Two jobs of one file with the same
+  `name:` collide in the same way, and naula does not read jobs: there a red one can stay hidden behind the other's green.
+  Give the jobs of a file different names.
 - The list is ordered by the newest status, so a context that reports between two pages can move past the reader. One
   answered twice shows it; the list is then read again, three times at most, and refused `checks_moving` after that.
 

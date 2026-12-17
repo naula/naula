@@ -141,12 +141,30 @@ static int is_silent_reporter(const commit_workflows *workflows, const naula_che
     return check->number == 0 && check->state == NAULA_CHECK_SKIPPED && !is_push_job && !is_job_of_another_event(check);
 }
 
-static void judge_unlisted(const naula_check *check, const naula_check *checks, size_t count, judgement *commit) {
+/**
+ * Whether more than one file may have posted this push's job, so that a green one may have replaced another's red.
+ *
+ * @implNote Gitea and Forgejo answer the newest status of a context alone. At Gitea 1.22 a workflow without a `name` posts
+ * ` / <job>`, which the host trims, so all such files share the empty name.
+ */
+static int is_shared_job(const commit_workflows *workflows, const naula_check *check) {
+    if (!workflows->are_named || check->number != 0 || !check->is_push) {
+        return 0;
+    }
+    int has_empty_name = strncmp(check->workflow, "/ ", 2) == 0;
+    size_t candidates = workflows->unread_name_count + (has_empty_name ? workflows->nameless_count : 0);
+    return candidates > 1 || is_in(workflows->shared, workflows->shared_count, is_job_of, check);
+}
+
+static void judge_unlisted(const commit_workflows *workflows, const naula_check *check, const naula_check *checks,
+                           size_t count, judgement *commit) {
     if (check->number != 0 && check->is_push) {
         judgement found = judge_workflow(check->workflow, is_run_of, &best_of_runs, checks, count);
         weigh(commit, &worst_of_workflows, found.verdict, found.decisive);
     } else if (check->number == 0 && !is_job_of_another_event(check)) {
-        weigh(commit, &worst_of_workflows, verdict_of(check), check);
+        commit_verdict verdict = verdict_of(check);
+        int proves_nothing = verdict == COMMIT_PASSED && is_shared_job(workflows, check);
+        weigh(commit, &worst_of_workflows, proves_nothing ? COMMIT_UNTESTED : verdict, check);
     }
 }
 
@@ -170,7 +188,7 @@ commit_verdict commit_judge(const commit_workflows *workflows, const naula_check
         if (is_silent_reporter(workflows, &checks[index])) {
             has_silent_reporter = 1;
         } else if (!is_judged_already(workflows, &checks[index])) {
-            judge_unlisted(&checks[index], checks, count, &commit);
+            judge_unlisted(workflows, &checks[index], checks, count, &commit);
         }
     }
     *decisive = commit.decisive;
@@ -178,10 +196,14 @@ commit_verdict commit_judge(const commit_workflows *workflows, const naula_check
     return is_without_ci ? COMMIT_WITHOUT_CI : commit.verdict;
 }
 
-/** One file of the workflow folder. `name` is what its checks are called by, NULL where that could not be read. */
+/**
+ * One file of the workflow folder. `name` is what its checks are called by, NULL where that could not be read, and
+ * `is_nameless` says that it is the file's own, as the workflow states none.
+ */
 typedef struct workflow_file {
     char *path;
     char *name;
+    int is_nameless;
     workflow_start start;
 } workflow_file;
 
@@ -250,6 +272,7 @@ static naula_status name_by_content(const uint8_t *bytes, size_t length, workflo
     if (answer == WORKFLOW_NAME_UNREADABLE) {
         return NAULA_OK;
     }
+    file->is_nameless = answer == WORKFLOW_NAME_ABSENT;
     file->name = answer == WORKFLOW_NAME_STATED ? cli_format("%.*s", (int)stated.length, stated.text)
                                                 : naula_memory_duplicate_text(base_of(file->path));
     return file->name == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
@@ -376,13 +399,26 @@ static naula_status add_name(char ***names, size_t *count, const char *name) {
     return NAULA_OK;
 }
 
+/** Keeps what the jobs of a file this push need not start are called by; a host that names the file needs none of it. */
+static naula_status sort_other(const workflow_file *file, int is_told, commit_workflows *workflows) {
+    if (!workflows->are_named) {
+        return NAULA_OK;
+    }
+    workflows->nameless_count += file->is_nameless;
+    if (file->name == NULL) {
+        workflows->unread_name_count++;
+        return NAULA_OK;
+    }
+    return is_told ? add_name(&workflows->others, &workflows->others_count, file->name)
+                   : add_name(&workflows->shared, &workflows->shared_count, file->name);
+}
+
 static naula_status sort_file(const workflow_folder *folder, size_t which, commit_workflows *workflows) {
     const workflow_file *file = &folder->files[which];
     int is_told = file->name != NULL && !(workflows->are_named && shares_its_checks(folder, which));
     workflows->may_start_count += file->start == WORKFLOW_MAY_START;
     if (file->start == WORKFLOW_STARTS_NOT || file->start == WORKFLOW_MAY_START) {
-        return workflows->are_named && is_told ? add_name(&workflows->others, &workflows->others_count, file->name)
-                                               : NAULA_OK;
+        return sort_other(file, is_told, workflows);
     }
     if (!is_told) {
         workflows->untold_count++;
@@ -426,6 +462,7 @@ void commit_workflows_release(commit_workflows *workflows) {
     release_names(workflows->starting, workflows->starting_count);
     release_names(workflows->unreadable, workflows->unreadable_count);
     release_names(workflows->others, workflows->others_count);
+    release_names(workflows->shared, workflows->shared_count);
     memset(workflows, 0, sizeof *workflows);
 }
 

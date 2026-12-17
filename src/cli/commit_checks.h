@@ -27,7 +27,8 @@ typedef enum commit_verdict {
  * host's checks name it: by its path, or where `are_named` is set, as on Gitea and Forgejo, by the name in front of
  * ` / <job>`, and `others` then names the files this push need not start, whose jobs are judged together where a push ran
  * them. `may_start_count` counts those only some changed paths start, and `untold_count` those started whose checks cannot
- * be told from another's.
+ * be told from another's. `shared` holds the names more than one file states or could state, of files this push need not
+ * start, `nameless_count` how many of those state none and `unread_name_count` how many state one that cannot be read.
  */
 typedef struct commit_workflows {
     char **starting;
@@ -36,6 +37,10 @@ typedef struct commit_workflows {
     size_t unreadable_count;
     char **others;
     size_t others_count;
+    char **shared;
+    size_t shared_count;
+    size_t nameless_count;
+    size_t unread_name_count;
     size_t may_start_count;
     size_t untold_count;
     int are_named;
@@ -45,8 +50,8 @@ typedef struct commit_workflows {
  * Judges a commit by its workflows: those listed, and any other a push ran on it. Only a push's runs count, on whatever
  * branch. A workflow with a green one passed whatever else it has, one skipped whole is untested, and the commit is the
  * worst of its workflows. A check with no number is judged alone, so a green one never covers a red one of its name, and a
- * neutral or skipped one of another reporter is not weighed. `decisive` is the check the verdict hangs on, NULL where none
- * was weighed or a run is missing.
+ * neutral or skipped one of another reporter is not weighed. A push's job more than one file may have posted is no pass.
+ * `decisive` is the check the verdict hangs on, NULL where none was weighed or a run is missing.
  */
 commit_verdict commit_judge(const commit_workflows *workflows, const naula_check *checks, size_t count,
                             const naula_check **decisive);

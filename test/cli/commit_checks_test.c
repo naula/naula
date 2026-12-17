@@ -164,6 +164,10 @@ static void judge_one(const judge_case *item) {
                                   texts_in(item->unreadable, 2),
                                   (char **)item->others,
                                   texts_in(item->others, 2),
+                                  NULL,
+                                  0,
+                                  0,
+                                  0,
                                   item->may_start,
                                   item->untold,
                                   item->are_named};
@@ -275,6 +279,72 @@ static void a_name_that_cannot_be_read_may_be_any_other(void) {
     expect_workflows("folded", "gitea", "", "", "", 1, 1);
     make_repo("escaped", escaped);
     expect_workflows("escaped", "gitea", "", "", "", 0, 1);
+}
+
+#define ON_DOCS "on:\n  push:\n    paths: [docs/**]\n"
+#define ON_MAIN "on:\n  push:\n    branches: [main]\n"
+#define FIRST_FILE ".gitea/workflows/a.yml"
+#define SECOND_FILE ".gitea/workflows/b.yml"
+
+typedef struct shared_case {
+    const char *folder;
+    const char *files[7];
+    naula_check checks[CASE_CHECKS];
+    commit_verdict expected;
+} shared_case;
+
+/**
+ * The host answers the newest status of a context alone, so where two files may have posted it, a green one may have
+ * replaced the other's red.
+ */
+static const shared_case shared_cases[] = {
+    {"twins", {FIRST_FILE, "name: CI\n" ON_DOCS, SECOND_FILE, "name: CI\n" ON_DOCS, NULL}, {report("CI / a", PASSED)},
+     COMMIT_UNTESTED},
+    {"twins", {NULL}, {report("CI / a", FAILED)}, COMMIT_FAILED},
+    {"twins", {NULL}, {report("CI / a", RUNNING)}, COMMIT_RUNNING},
+    {"twins", {NULL}, {event_report("ci/woodpecker", PASSED)}, COMMIT_PASSED},
+    {"half", {FIRST_FILE, "name: CI\n" ON_DOCS, SECOND_FILE, "name: CI\n" ON_MAIN, NULL}, {report("CI / a", PASSED)},
+     COMMIT_UNTESTED},
+    {"beside", {FIRST_FILE, "name: CI\n" ON_DOCS, SECOND_FILE, "name: CI\n" ON_DOCS, ".gitea/workflows/c.yml",
+                "name: Test\n" ON_PUSH, NULL},
+     {report("Test / a", PASSED), report("CI / a", PASSED)}, COMMIT_UNTESTED},
+    {"beside", {NULL}, {report("Test / a", PASSED)}, COMMIT_PASSED},
+    {"longer", {FIRST_FILE, "name: CI\n" ON_DOCS, SECOND_FILE, "name: CI / web\n" ON_DOCS, NULL},
+     {report("CI / web / a", PASSED)}, COMMIT_UNTESTED},
+    {"unread", {FIRST_FILE, "name: CI\n" ON_DOCS, SECOND_FILE, "name: >-\n  CI\n" ON_DOCS, NULL},
+     {report("CI / a", PASSED)}, COMMIT_UNTESTED},
+    {"both", {FIRST_FILE, "name: >-\n  CI\n" ON_DOCS, SECOND_FILE, "name: >-\n  CI\n" ON_DOCS, NULL},
+     {report("CI / a", PASSED)}, COMMIT_UNTESTED},
+    {"nameless", {FIRST_FILE, ON_DOCS, SECOND_FILE, ON_DOCS, NULL}, {report("/ a", PASSED)}, COMMIT_UNTESTED},
+    {"nameless", {NULL}, {report("a.yml / a", PASSED)}, COMMIT_PASSED},
+    {"single", {FIRST_FILE, ON_DOCS, SECOND_FILE, "name: CI\n" ON_DOCS, NULL}, {report("/ a", PASSED)}, COMMIT_PASSED},
+};
+
+static void a_job_two_files_may_have_posted_is_no_pass(void) {
+    for (size_t at = 0; at < sizeof shared_cases / sizeof shared_cases[0]; at++) {
+        const shared_case *item = &shared_cases[at];
+        char repository[1024];
+        char tip[65];
+        commit_workflows workflows;
+        naula_refusal refusal = cli_fresh_refusal();
+        if (item->files[0] != NULL) {
+            make_repo(item->folder, item->files);
+        }
+        path_in(repository, item->folder);
+        revision(repository, "main", tip);
+        CHECK(commit_workflows_in(repository, "gitea", tip, BRANCH, &workflows, &refusal) == NAULA_OK);
+        size_t count = 0;
+        while (count < CASE_CHECKS && item->checks[count].workflow != NULL) {
+            count++;
+        }
+        const naula_check *decisive = NULL;
+        commit_verdict verdict = commit_judge(&workflows, item->checks, count, &decisive);
+        if (verdict != item->expected) {
+            fprintf(stderr, "%s, case %zu: expected %d, got %d\n", item->folder, at, (int)item->expected, (int)verdict);
+            check_failures++;
+        }
+        commit_workflows_release(&workflows);
+    }
 }
 
 static void a_folder_that_is_a_link_is_never_taken_for_none(void) {
@@ -490,6 +560,7 @@ int main(void) {
     workflows_one_context_may_belong_to_are_not_told_apart();
     workflows_a_push_need_not_start_are_named_too();
     a_name_that_cannot_be_read_may_be_any_other();
+    a_job_two_files_may_have_posted_is_no_pass();
     a_folder_that_is_a_link_is_never_taken_for_none();
     what_cannot_be_read_is_an_error();
     out_of_memory_at_any_allocation_is_an_error_and_leaves_nothing();
