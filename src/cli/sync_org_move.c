@@ -5,6 +5,7 @@
 #include "naula/memory.h"
 #include "naula/org.h"
 #include "naula/reconcile.h"
+#include "resolve_internal.h"
 #include "sync_internal.h"
 
 #define MOVE_LIMIT 32
@@ -277,16 +278,115 @@ static int may_lack_any(const org_moves *planned) {
     return lacks;
 }
 
-/** Naming a move may lack repos, carrying one may not: the ones its source's listing hides would stay behind. */
-static naula_status refuse_hiding_sources(const org_moves *planned, naula_refusal *refusal) {
+/** What the numbers this root knows say of a move whose source lists nothing it takes. */
+typedef struct known_numbers {
+    cli_context *context;
+    const naula_org_move *move;
+    uint64_t at_source;
+    int is_unheard;
+    naula_refusal unheard;
+} known_numbers;
+
+static int is_on_the_moves_host(const naula_place *place, const naula_org_move *move) {
+    return place->kind == NAULA_HOME_PROVIDER && place->number != 0 && same_word(place->provider, move->provider) &&
+           naula_resolver_same_host(move->provider, place->host, move->host);
+}
+
+static void look_up_known(void *opaque, const naula_place *place) {
+    known_numbers *known = opaque;
+    const naula_org_move *move = known->move;
+    const naula_provider *provider = naula_providers_find(known->context->providers, move->provider, NULL);
+    if (place == NULL || provider == NULL || known->at_source != 0 || !is_on_the_moves_host(place, move)) {
+        return;
+    }
+    naula_repository found;
+    memset(&found, 0, sizeof found);
+    found.size = sizeof found;
+    naula_refusal refusal = cli_fresh_refusal();
+    const char *token = cli_credentials_token(known->context->credentials, move->provider, move->host);
+    naula_status status = provider->lookup(provider->context, move->host, place->number, token, &found, &refusal);
+    if (status == NAULA_OK) {
+        known->at_source = same_word(found.account, move->from_account) ? place->number : 0;
+        naula_repository_release(&found);
+    } else if ((status == NAULA_OUT_OF_MEMORY || cli_is_silence(status, &refusal)) && !known->is_unheard) {
+        known->is_unheard = 1;
+        known->unheard = refusal;
+    }
+}
+
+static void look_up_homes(known_numbers *known, const naula_resolution *resolution) {
+    for (size_t home = 0; home < resolution->home_count; home++) {
+        look_up_known(known, &resolution->homes[home]);
+    }
+}
+
+/**
+ * Asks every number the root knows on the move's host, its checkouts' and those of the orgs it holds, whether it still
+ * answers under the source. A repo the run found in another account is not asked again.
+ */
+static void ask_known_numbers(const sync_model *model, known_numbers *known) {
+    for (size_t index = 0; index < model->org_count; index++) {
+        if (model->orgs[index].owns_resolution) {
+            look_up_homes(known, &model->orgs[index].resolution);
+        }
+    }
+    for (size_t index = 0; known->move->kind != NAULA_ORG_MOVE_TOGGLE && index < model->repo_count; index++) {
+        if (model->repos[index].resolved) {
+            look_up_homes(known, &model->repos[index].resolution);
+        }
+    }
+    for (size_t index = 0; index < model->checkout_count; index++) {
+        if (!sync_model_holds(model, &model->checkouts[index].id)) {
+            sync_visit_kept_places(model->checkouts[index].path, look_up_known, known);
+        }
+    }
+}
+
+static naula_status refuse_hiding_source(const naula_org_move *move, uint64_t left_behind, naula_refusal *refusal) {
+    char known[96] = "";
+    if (left_behind != 0) {
+        snprintf(known, sizeof known, ", and %s:%llu still answers there", move->provider,
+                 (unsigned long long)left_behind);
+    }
+    naula_refuse(refusal, "listing-may-hide", "run it with a credential of the account's owner",
+                 "the listing of %s may hide repos from the credential in use%s, so the move to %s could leave some behind",
+                 move->from_account, known, move->to_account);
+    return NAULA_REFUSED;
+}
+
+/**
+ * Naming a move may lack repos, carrying one may not: the ones its source's listing hides would stay behind. Where that
+ * listing shows nothing to take, the move may be made already, by hand or by the org's owner, and who does not own the
+ * old account can never list it whole: it is then refused only while a repo this root knows still answers there.
+ */
+static naula_status judge_hiding_sources(cli_context *context, const sync_model *model, const org_moves *planned,
+                                         FILE *say, naula_refusal *refusal) {
     for (size_t index = 0; index < planned->count; index++) {
-        if (planned->may_lack[index]) {
-            naula_refuse(refusal, "listing-may-hide", "run it with a credential of the account's owner",
-                         "the listing of %s may hide repos from the credential in use, so the move to %s could leave "
-                         "some behind",
-                         planned->moves[index].from_account, planned->moves[index].to_account);
+        const naula_org_move *move = &planned->moves[index];
+        if (!planned->may_lack[index]) {
+            continue;
+        }
+        known_numbers known;
+        memset(&known, 0, sizeof known);
+        known.context = context;
+        known.move = move;
+        if (move->repo_count == 0) {
+            ask_known_numbers(model, &known);
+        }
+        if (move->repo_count > 0 || known.at_source != 0) {
+            return refuse_hiding_source(move, known.at_source, refusal);
+        }
+        if (known.is_unheard) {
+            naula_refuse(refusal, "home-unheard", "run naula sync again once the host answers",
+                         "whether a repo this root knows is still at %s is unknown, so the move to %s is not found done: "
+                         "%s: %s",
+                         move->from_account, move->to_account, known.unheard.code, known.unheard.detail);
             return NAULA_REFUSED;
         }
+        fprintf(say,
+                "warning org-move-unproven: %s lists no repo and none this root knows answers there, so the move to %s "
+                "counts as made; the listing may hide others that stayed behind\n",
+                move->from_account, move->to_account);
     }
     return NAULA_OK;
 }
@@ -779,7 +879,7 @@ static naula_status carry_org(cli_context *context, const sync_request *request,
     } else if (status == NAULA_OK) {
         status = list_sources(context, &planned, &model, tip, &refusal);
         if (status == NAULA_OK && naula_org_moves_run_here()) {
-            status = refuse_hiding_sources(&planned, &refusal);
+            status = judge_hiding_sources(context, &model, &planned, say, &refusal);
             status = status == NAULA_OK ? find_literal_consumer(context, &planned, &refusal) : status;
         }
         if (status == NAULA_REFUSED) {

@@ -640,9 +640,15 @@ static naula_status make_plan(const sync_request *request, sync_model *model, na
     if (status == NAULA_OK) {
         status = naula_layout_plan_make(&input, plan, refusal);
     }
-    while (status == NAULA_OK && sync_keep_hidden_links(request, model, plan) > 0) {
-        naula_layout_plan_release(plan);
-        status = naula_layout_plan_make(&input, plan, refusal);
+    size_t kept = 1;
+    while (status == NAULA_OK && kept > 0) {
+        status = sync_keep_hidden_links(request, model, plan, &kept);
+        if (status != NAULA_OK || kept > 0) {
+            naula_layout_plan_release(plan);
+        }
+        if (status == NAULA_OK && kept > 0) {
+            status = naula_layout_plan_make(&input, plan, refusal);
+        }
     }
     return status;
 }

@@ -32,7 +32,7 @@ A C library and command line that lays out, identifies and renames git repos fro
   The command line remembers, for one run, every lookup, find, account role and file read at a full commit id a host
   answered (a listing is asked again, so an org move's preflight sees the account fresh, and so are a commit's checks),
   forgets every answer at any write through a provider, and asks a host that answered `rate_limited` nothing more in
-  that run (a settled sync of a two-repo org asks 15 questions). A declaring repo whose file could not be read is
+  that run (a settled sync of a two-repo org asks 16 questions). A declaring repo whose file could not be read is
   `home-unheard`, never `not-an-org`.
 - **The resolver** (`naula/resolve.h`, `naula/session.h`, `naula/history.h`): from a dependency's `{ id, at }` to the
   homes that speak for that id. Trust starts at the numbers `at` holds, never at a name, and the answer is the homes
@@ -97,18 +97,22 @@ A C library and command line that lays out, identifies and renames git repos fro
   states a limit or no scopes (a fine-grained GitHub token), on a provider without roles, or where the host named no
   role. The run goes on and says so once for each account (`listing-may-hide`): it unlinks nothing for missing from
   that listing, calls no checkout `orphaned-checkout`, holds no account by ownership, and carries no org move out of the
-  account; the note of a waiting move lists what was seen and says that it may not be all. A checkout whose repo it
-  cannot find is the note `repo-may-be-hidden` and fails no run. Its link stays in the way of an org folder or a new
+  account; the note of a waiting move lists what was seen and says that it may not be all. A move whose old account
+  lists nothing to take may be made already, by the org's owner, whose account no one else lists whole: it counts as
+  made, with the warning `org-move-unproven`, unless a number this root knows still answers there or is silent. A
+  listing is asked only about the org whose folder a link or checkout is in, by the accounts that org names, so
+  another person's org keeps nothing of his own. A checkout whose repo it cannot find is the note `repo-may-be-hidden`
+  and fails no run. Its link stays in the way of an org folder or a new
   repo of that name, which is then told why (`path-occupied`), until an owner's credential is used or the link is
   removed by hand.
-- **Only a definite answer lets go of an account held by ownership**: the host naming the credential no owner of it, or of
-  an account its org is declared from, or an org file that lists it no more. Both owners are asked for only where a held
-  org lists the account and nothing else confirms it. Where the host refuses the question (a 403), tells no roles, or
-  the credential is limited or missing, no org holds the account that run, a rival that does own it included, and no
-  link or checkout laid out from it goes or moves (`warning owner-untold`, once). Silence (a timeout, an unreachable
-  host, a rate limit, GitHub's secondary one included) and a silent home of the declaring repo do the same where
-  nothing of the account is laid out (`warning owner-unheard`), and where something is they refuse the run
-  `repos-unread` (`owner-unheard`, naming the account) before any link, clone or file is touched.
+- **Only a definite answer lets go of an account held by ownership**: the host naming the credential no owner of it, or
+  of an account its org is declared from, a repo there naming another org, or an org file that lists it no more. Both
+  owners are asked for only where a held org lists the account and nothing else confirms it. Where the host refuses the
+  question (a 403), tells no roles, or the credential is limited or missing, no org holds the account that run, a rival
+  that does own it included, and no link or checkout laid out from it goes or moves (`warning owner-untold`, once).
+  Silence (a timeout, an unreachable host, a rate limit, GitHub's secondary one included) and a silent home of the
+  declaring repo do the same where nothing of the account is laid out (`warning owner-unheard`), and where something is
+  they refuse the run `repos-unread` (`owner-unheard`, naming the account) before any link, clone or file is touched.
 - **An account held by ownership is laid out and never written to**: `sync` names it once as `account-layout-only`,
   with how many of its repos keep what their host shows, brings every other repo on, and exits 1. A repo whose file asks
   for a new home there, or to move there, is named on its own with what it asks (`home-unaccepted`). `--accept-home`
@@ -278,11 +282,12 @@ A C library and command line that lays out, identifies and renames git repos fro
   org places it (`serving-misplaced` otherwise). A host's refusal is reported and the sync answers `reconcile-incomplete` after laying
   out. A checkout no home holds any more is kept, since it may hold the only copy of its work, and naula never
   deletes it. Only when every place its `naula-at` names is a number its account, listed whole (the accounts its
-  `repo.json` states, else the root's held ones), no longer holds is it noted once a run as `orphaned-checkout` with its
-  folder and the fix (if the repo was deleted on purpose, copy what you need, then delete the folder), and the run does
-  not fail for it. A 404 is also what a token that lost access answers, so a listing that may hide it makes it the note
-  `repo-may-be-hidden` instead, and an account that cannot be listed or an unknown provider leaves it `no-home-found`,
-  which fails the run.
+  `repo.json` states, else all its org names), no longer holds, and no host answers for, is it noted once a run as
+  `orphaned-checkout` with its folder and the fix (if the repo was deleted on purpose, copy what you need, then delete
+  the folder), and the run does not fail for it. A 404 is also what a token that lost access answers, so a listing
+  that may hide it makes it the note `repo-may-be-hidden` instead, a number that still answers the note
+  `repo-elsewhere`, and an account that cannot be listed or an unknown provider leaves it `no-home-found`, which fails
+  the run.
   An accepted org change moves repos between accounts by pairing, per provider and host, each account entry the
   tip lists and the applied state does not with the applied entry the tip no longer lists, in order: so a renamed
   second account moves its repos like a renamed first one, an account only added moves nothing, and a new first

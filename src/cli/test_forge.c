@@ -26,7 +26,8 @@
  * `NAULA_TEST_FORGE_RATE_LIMITED` is set every read past the number it names is refused `rate_limited`, as a host whose
  * budget ran out answers; while `NAULA_TEST_FORGE_SPENT_AT` names a number, the first read of that number is refused so.
  * While `NAULA_TEST_FORGE_TOKEN_HIDES` is set the credential says it may not see every repo, and while
- * `NAULA_TEST_FORGE_NO_ROLES` is set the forge tells no account's role. `NAULA_TEST_FORGE_WITHOUT_CHECKS` makes it a
+ * `NAULA_TEST_FORGE_HIDING_SILENT` is set it answers nothing about that; while `NAULA_TEST_FORGE_NO_ROLES` is set the
+ * forge tells no account's role. `NAULA_TEST_FORGE_WITHOUT_CHECKS` makes it a
  * provider built before a commit's checks could be read, and so before it could say what a credential hides.
  * `checks` is `{ "<whole commit or *>": [ [ { "workflow", "branch"?, "event", "state", "number"? } ], ... ] }`, `state`
  * one of `running`, `passed`, `failed`, `skipped` and `unclaimed`. A commit's reads answer its lists one after the other,
@@ -77,8 +78,7 @@ static const cJSON *by_number(uint64_t number, naula_refusal *refusal, naula_sta
     return NULL;
 }
 
-/** Counts one read and refuses it while the forge's budget is spent. */
-static naula_status take_read(const char *operation, const char *subject, uint64_t number, naula_refusal *refusal) {
+static void note_read(const char *operation, const char *subject, uint64_t number) {
     char *reads = cli_environment("NAULA_TEST_FORGE_READS");
     if (reads != NULL) {
         FILE *file = fopen(reads, "ab");
@@ -88,6 +88,11 @@ static naula_status take_read(const char *operation, const char *subject, uint64
         }
         naula_memory_release(reads);
     }
+}
+
+/** Counts one read and refuses it while the forge's budget is spent. */
+static naula_status take_read(const char *operation, const char *subject, uint64_t number, naula_refusal *refusal) {
+    note_read(operation, subject, number);
     static unsigned taken;
     char *spent = cli_environment("NAULA_TEST_FORGE_RATE_LIMITED");
     unsigned budget = spent == NULL ? 0 : (unsigned)strtoul(spent, NULL, 10);
@@ -664,7 +669,12 @@ static naula_status forge_listing_may_hide(void *context, const char *host, cons
     (void)context;
     (void)host;
     (void)token;
-    (void)refusal;
+    note_read("listing_may_hide", NULL, 0);
+    char *silent = cli_environment("NAULA_TEST_FORGE_HIDING_SILENT");
+    naula_memory_release(silent);
+    if (silent != NULL) {
+        return refuse(refusal, NAULA_TIMED_OUT, "timed_out", "what the token sees too slowly");
+    }
     char *hides = cli_environment("NAULA_TEST_FORGE_TOKEN_HIDES");
     *may_hide = hides != NULL;
     naula_memory_release(hides);

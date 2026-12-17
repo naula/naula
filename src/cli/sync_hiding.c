@@ -31,25 +31,6 @@ naula_status sync_note_hiding(cli_context *context, sync_model *model, const nau
     return failed ? NAULA_OUT_OF_MEMORY : status;
 }
 
-/** Whether a folder below the root on the way to `path` is the org's a release leaves out, whose links are to go. */
-static int is_released(const sync_request *request, const char *path) {
-    const char *released = request->released;
-    const char *below = layout_below_root(request->root, path);
-    for (const char *at = below; released != NULL && at != NULL && *at != '\0';) {
-        size_t length = strcspn(at, "/\\");
-        char folder[256];
-        if (at[length] != '\0' && length < sizeof folder) {
-            memcpy(folder, at, length);
-            folder[length] = '\0';
-            if (layout_same_name(folder, released)) {
-                return 1;
-            }
-        }
-        at += length + (at[length] != '\0');
-    }
-    return 0;
-}
-
 /** Whether the plan still knows the checkout a link points at: it links, moves or removes it. */
 static int plan_knows(const naula_layout_plan *plan, const char *checkout) {
     for (size_t index = 0; index < plan->step_count; index++) {
@@ -82,17 +63,18 @@ static int holds_account(const naula_home *const *accounts, size_t count, const 
     return 0;
 }
 
-static int is_hiding(const sync_model *model, const naula_home *account) {
-    return holds_account(model->hiding, model->hiding_count, account);
-}
-
-static int names_a_hiding_account(const sync_model *model, const naula_home *homes, size_t count) {
+/** Whether the list holds this very entry of an org's file: what one org's claim came to says nothing of another's. */
+static int holds_entry(const naula_home *const *entries, size_t count, const naula_home *entry) {
     for (size_t index = 0; index < count; index++) {
-        if (is_hiding(model, &homes[index])) {
+        if (entries[index] == entry) {
             return 1;
         }
     }
     return 0;
+}
+
+static int is_hiding(const sync_model *model, const naula_home *account) {
+    return holds_account(model->hiding, model->hiding_count, account);
 }
 
 static int names_an_account(const naula_home *homes, size_t count) {
@@ -122,55 +104,110 @@ static int a_hidden_repo_confirms(const sync_model *model, const naula_home *acc
 }
 
 /**
- * Whether an account the run found a repo in may still be the org's although no org holds it: nobody told who owns it,
- * or what confirms it may be hidden. A host naming him no owner lets go of it, unless a repo it hides confirmed it.
+ * Whether an account the run found a repo in may still be the org's that lists it as `entry`, although the org does not
+ * hold it: nobody told who owns it, or what confirms it may be hidden. A host naming him no owner lets go of it, and so
+ * does a repo there naming another org, unless a repo it hides confirmed it.
  */
-static int may_still_be_held(const sync_model *model, const naula_home *account) {
-    return holds_account(model->undecided, model->undecided_count, account) ||
-           (is_hiding(model, account) && (!holds_account(model->denied, model->denied_count, account) ||
-                                          a_hidden_repo_confirms(model, account)));
+static int may_still_be_held(const sync_model *model, const naula_home *entry) {
+    return holds_entry(model->undecided, model->undecided_count, entry) ||
+           (is_hiding(model, entry) && (!holds_entry(model->denied, model->denied_count, entry) ||
+                                        a_hidden_repo_confirms(model, entry)));
+}
+
+static const sync_repo *repo_of(const sync_model *model, const char *checkout) {
+    for (size_t index = 0; index < model->repo_count; index++) {
+        if (sync_is_checkout_of(checkout, &model->repos[index].layout.id)) {
+            return &model->repos[index];
+        }
+    }
+    return NULL;
 }
 
 /**
- * Whether the repo a checkout is of may belong to the layout although the plan no longer knows it: one this run found, by
- * the account it is in; one it did not, where a listing of a home its own repo.json states may hide it. A checkout
- * stating none may be in any account.
+ * Whether a listing of one of `accounts`, those of the org a link is in, may hide the repo the checkout is of: the ones
+ * its own repo.json states, or any where it states none or cannot be read.
  */
-static int may_belong(const sync_model *model, const char *checkout) {
-    for (size_t index = 0; index < model->repo_count; index++) {
-        const naula_layout_repo *repo = &model->repos[index].layout;
-        int may = 0;
-        if (!sync_is_checkout_of(checkout, &repo->id)) {
-            continue;
-        }
-        for (size_t home = 0; home < repo->home_count; home++) {
-            may |= may_still_be_held(model, &repo->homes[home]);
-        }
-        return may;
-    }
-    if (model->hiding_count == 0) {
-        return 0;
-    }
+static int may_be_hidden(const sync_model *model, const char *checkout, const naula_home *const *accounts,
+                         size_t count) {
     naula_repo_file file;
-    if (!sync_read_checkout_file(checkout, &file)) {
-        return 1;
+    int is_read = sync_read_checkout_file(checkout, &file);
+    int states_homes = is_read && names_an_account(file.homes, file.home_count);
+    int hidden = 0;
+    for (size_t index = 0; index < count; index++) {
+        int is_stated = !states_homes;
+        for (size_t home = 0; states_homes && home < file.home_count; home++) {
+            is_stated |= cli_same_account(&file.homes[home], accounts[index]);
+        }
+        hidden |= is_stated && is_hiding(model, accounts[index]);
     }
-    int hidden = !names_an_account(file.homes, file.home_count) ||
-                 names_a_hiding_account(model, file.homes, file.home_count);
-    naula_repo_file_release(&file);
+    if (is_read) {
+        naula_repo_file_release(&file);
+    }
     return hidden;
 }
 
-size_t sync_keep_hidden_links(const sync_request *request, sync_model *model, const naula_layout_plan *plan) {
-    size_t kept = 0;
-    for (size_t index = 0; index < model->links.count; index++) {
-        naula_layout_link *link = &model->links.links[index];
-        if (link->made_by_naula && link->target != NULL && plan_takes(plan, link->path) &&
-            !plan_knows(plan, link->target) && !is_released(request, link->path) && may_belong(model, link->target)) {
-            link->made_by_naula = 0;
-            link->kept_for_hidden = 1;
-            kept++;
+/**
+ * Whether the repo a checkout is of may belong to the org whose folder it lies in although the plan no longer knows it:
+ * one this run found, by the account it is in; one it did not, where a listing may hide it. Only the accounts that org
+ * names are asked, so one it no longer lists, or another org's, keeps nothing here.
+ */
+static int may_belong(const sync_model *model, const char *checkout, const naula_home *const *accounts, size_t count) {
+    const sync_repo *repo = repo_of(model, checkout);
+    if (repo == NULL) {
+        return may_be_hidden(model, checkout, accounts, count);
+    }
+    for (size_t index = 0; index < count; index++) {
+        if (layout_repo_homed_in(&repo->layout, accounts[index]) && may_still_be_held(model, accounts[index])) {
+            return 1;
         }
     }
-    return kept;
+    return 0;
+}
+
+static naula_status judge_link(const sync_request *request, const sync_model *model,
+                               const naula_org_declaration *const *orgs, const char *checkout, int *keeps) {
+    *keeps = 0;
+    char *folder = sync_org_folder_of(checkout);
+    if (folder == NULL) {
+        return NAULA_OUT_OF_MEMORY;
+    }
+    const naula_home **accounts = NULL;
+    size_t count = 0;
+    naula_status status = NAULA_OK;
+    if (request->released == NULL || !sync_is_below_org_folder(request->root, folder, request->released)) {
+        status = sync_accounts_of_folder(request->root, folder, model->orgs[0].declaration, orgs, model->org_count - 1,
+                                         &accounts, &count);
+    }
+    *keeps = status == NAULA_OK && count > 0 && may_belong(model, checkout, accounts, count);
+    naula_memory_release(accounts);
+    naula_memory_release(folder);
+    return status;
+}
+
+naula_status sync_keep_hidden_links(const sync_request *request, sync_model *model, const naula_layout_plan *plan,
+                                    size_t *kept) {
+    *kept = 0;
+    const naula_org_declaration **orgs = naula_memory_allocate(model->org_count * sizeof *orgs);
+    if (orgs == NULL) {
+        return NAULA_OUT_OF_MEMORY;
+    }
+    for (size_t index = 1; index < model->org_count; index++) {
+        orgs[index - 1] = model->orgs[index].declaration;
+    }
+    naula_status status = NAULA_OK;
+    for (size_t index = 0; status == NAULA_OK && index < model->links.count; index++) {
+        naula_layout_link *link = &model->links.links[index];
+        int keeps = 0;
+        if (link->made_by_naula && link->target != NULL && plan_takes(plan, link->path) &&
+            !plan_knows(plan, link->target)) {
+            status = judge_link(request, model, orgs, link->target, &keeps);
+        }
+        if (keeps) {
+            link->made_by_naula = 0;
+            link->kept_for_hidden = 1;
+            (*kept)++;
+        }
+    }
+    naula_memory_release(orgs);
+    return status;
 }

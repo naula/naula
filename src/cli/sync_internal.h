@@ -162,19 +162,42 @@ naula_status sync_note_hiding(cli_context *context, sync_model *model, const nau
 
 /**
  * Counts each link the plan takes from a checkout it no longer knows as one naula keeps and never removes, where the
- * repo may only be hidden by the listing of its account, or nobody told who owns the account it was found in, so a plan
- * made again keeps it; answers how many. The links of an org being released go.
+ * repo may only be hidden by the listing of an account its org names, or nobody told who owns the account it was found
+ * in, so a plan made again keeps it; `kept` receives how many. The links of an org being released go.
  */
-size_t sync_keep_hidden_links(const sync_request *request, sync_model *model, const naula_layout_plan *plan);
+naula_status sync_keep_hidden_links(const sync_request *request, sync_model *model, const naula_layout_plan *plan,
+                                    size_t *kept);
 
 /**
  * Asks the hosts which extra accounts of the orgs this root still holds their owner vouches for (naula_layout_input's
  * `owned_accounts`), once every repo and link is read, and only where nothing else confirms or settles the account. One
- * the host names no owner's goes to `denied`; one whose owner is unknown goes to `undecided` and is held by nobody this
- * run, and silence about it is recorded unread, which refuses the gather, where something of the account is laid out.
- * Anything but NAULA_OK is NAULA_OUT_OF_MEMORY.
+ * the host names no owner's, or a repo there gives to another org, goes to `denied`; one whose owner is unknown goes to
+ * `undecided` and is held by nobody this run, and silence about it is recorded unread, which refuses the gather, where
+ * something of the account is laid out. Both lists hold the entries of the org files themselves, so an account two orgs
+ * list is judged for each. Anything but NAULA_OK is NAULA_OUT_OF_MEMORY.
  */
 naula_status sync_gather_owned(cli_context *context, const sync_request *request, sync_model *model);
+
+/** The org folder of a checkout at `<org folder>/repos/<folder>`, "" for a path of another shape; NULL out of memory. */
+char *sync_org_folder_of(const char *checkout);
+
+/** Whether `folder`, an org folder, is that of the org `name` or of one nested in it: orgs nest only in org folders. */
+int sync_is_below_org_folder(const char *root, const char *folder, const char *name);
+
+/**
+ * Every account the org whose folder is `folder` names, its sub-orgs' included, each pointing into its declaration; the
+ * root's own folder is the top's. None for a folder no org of the run is named like. Two orgs of one name answer both.
+ * Release the list with naula_memory_release.
+ */
+naula_status sync_accounts_of_folder(const char *root, const char *folder, const naula_org_declaration *top,
+                                     const naula_org_declaration *const *orgs, size_t org_count,
+                                     const naula_home ***accounts, size_t *count);
+
+/**
+ * Calls `visit` for every place the `naula-at` of the checkout at `path` names, with NULL for one that is no place;
+ * answers how many it called it for.
+ */
+size_t sync_visit_kept_places(const char *path, void (*visit)(void *context, const naula_place *place), void *context);
 
 /** Whether the root released the org of this name. */
 int sync_is_dropped(const sync_request *request, const char *name);

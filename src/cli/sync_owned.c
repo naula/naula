@@ -16,7 +16,7 @@ static const naula_resolution *declaring_of(const sync_model *model, const sync_
     return org->owns_resolution ? &org->resolution : NULL;
 }
 
-typedef enum account_claim { ACCOUNT_FREE, ACCOUNT_SETTLED, ACCOUNT_UNREAD } account_claim;
+typedef enum account_claim { ACCOUNT_FREE, ACCOUNT_CONFIRMED, ACCOUNT_OF_ANOTHER, ACCOUNT_UNREAD } account_claim;
 
 static int names_the_org(const naula_repo_file *file, const char *declaring_id) {
     return file->member_of != NULL && file->member_of->id != NULL && strcmp(file->member_of->id, declaring_id) == 0;
@@ -24,7 +24,7 @@ static int names_the_org(const naula_repo_file *file, const char *declaring_id) 
 
 /**
  * What the repos of `account` leave to ownership: nothing where the declaring repo is homed there or one names the org
- * with `memberOf`, which holds it already, or where one speaks for another org, whether or not this root holds that org.
+ * with `memberOf`, which holds it already, or else where one speaks for another org, whether or not this root holds it.
  */
 static account_claim claim_of_its_repos(const sync_model *model, const sync_org *org, const naula_home *account) {
     char declaring_id[80];
@@ -38,11 +38,14 @@ static account_claim claim_of_its_repos(const sync_model *model, const sync_org 
             continue;
         }
         if (naula_id_compare(&repo->layout.id, &org->id) == 0 ||
-            (repo->resolved && (names_the_org(&repo->resolution.file, declaring_id) ||
-                                cli_names_another_org(&repo->resolution.file, id, declaring_id)))) {
-            return ACCOUNT_SETTLED;
+            (repo->resolved && names_the_org(&repo->resolution.file, declaring_id))) {
+            return ACCOUNT_CONFIRMED;
         }
-        claim = repo->resolved && repo->resolution.state == NAULA_STALE ? ACCOUNT_UNREAD : claim;
+        if (repo->resolved && cli_names_another_org(&repo->resolution.file, id, declaring_id)) {
+            claim = ACCOUNT_OF_ANOTHER;
+        } else if (claim == ACCOUNT_FREE && repo->resolved && repo->resolution.state == NAULA_STALE) {
+            claim = ACCOUNT_UNREAD;
+        }
     }
     return claim;
 }
@@ -156,8 +159,11 @@ static naula_status judge_account(cli_context *context, const sync_request *requ
                                   const sync_org *org, size_t account, const naula_resolution *declaring) {
     const naula_home *listed = &org->declaration->accounts[account];
     account_claim claim = claim_of_its_repos(model, org, listed);
-    if (claim == ACCOUNT_SETTLED || !cli_ownership_applies(org->declaration, account)) {
+    if (claim == ACCOUNT_CONFIRMED || !cli_ownership_applies(org->declaration, account)) {
         return NAULA_OK;
+    }
+    if (claim == ACCOUNT_OF_ANOTHER) {
+        return keep_account(&model->denied, &model->denied_count, listed);
     }
     cli_ownership ownership = CLI_OWNERSHIP_NONE;
     naula_refusal why = cli_fresh_refusal();

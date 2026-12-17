@@ -305,6 +305,12 @@ naula_status cli_reconcile(cli_context *context, const char *repository, const n
                            const naula_home *named, size_t named_count, naula_reconcile_report *report,
                            naula_refusal *refusal);
 
+/**
+ * Whether a host did not answer: a timeout, an unreachable host or a spent rate limit. Silence may end by itself, so a
+ * later run may hear it; a host that refuses a question may do so for ever.
+ */
+int cli_is_silence(naula_status status, const naula_refusal *refusal);
+
 /** Whether the credential in use owns an account; ordered, so the least of several answers is what holds for all. */
 typedef enum cli_ownership {
     CLI_OWNERSHIP_NONE = 0,

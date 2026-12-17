@@ -9345,7 +9345,7 @@ static void update_asks_a_home_that_is_gone_no_more_than_resolving_does(void) {
 
 /**
  * A settled sync of alpha's two repos asks the forge each question once: one lookup and one find per repo, its file
- * reads, one listing and one role, 15 in all.
+ * reads, one listing, one role and what the credential may hide, 16 in all.
  */
 static void a_settled_sync_asks_a_host_each_question_once(void) {
     start_case();
@@ -9359,7 +9359,7 @@ static void a_settled_sync_asks_a_host_each_question_once(void) {
     char reads[1100];
     size_t asked = count_reads(NULL, reads, sizeof reads, "sync", "--root", root, NULL);
     expect_exit(here.last.exit_code, 0, "a settled sync");
-    if (asked == 0 || asked > 15) {
+    if (asked == 0 || asked > 16) {
         fprintf(stderr, "a settled sync of two repos asked the forge %zu questions\n", asked);
         check_failures++;
     }
@@ -10413,6 +10413,252 @@ static void ci_and_check_name_what_a_waiting_org_move_would_move(void) {
     }
     read_forge();
     CHECK(served_as("omega", "tool") == NULL && served_as("alpha", "tool") != NULL);
+}
+
+#define PLACED_ORG(name, account)                                                                                      \
+    "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"" name "\",\"accounts\":[{\"provider\":\"forge\",\"account\":\"" account \
+    "\",\"rename\":\"transfer\"}]}}\n"
+
+/** A root holding alpha and, beside it, kit, an org of somebody else; kit's repos state no homes. */
+static void hold_kit(char *root, const char *role) {
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    make_orgs(alpha, beta_app, gamma);
+    const char *docs[] = {"repo.json", PLACED_ORG("kit", "kit"), NULL};
+    make_repo("kit-docs", docs);
+    serve(501, "kit", "docs", "kit-docs", NULL);
+    const char *files[] = {"repo.json", "{\"format\":2,\"name\":\"gear\"}\n", NULL};
+    make_repo("kit-gear", files);
+    serve(502, "kit", "gear", "kit-gear", NULL);
+    init_root(root);
+    set_role("kit", role);
+    set_role("kit2", role);
+    expect_exit(naula("hold", "forge:501", "--root", root, NULL), 0, "hold kit");
+    expect_path(root, "kit/gear", 1, "kit is laid out");
+}
+
+/** kit's owner moved every repo to kit2 on the website and pushed the file that says so. */
+static void move_kit_by_hand(void) {
+    snprintf(served(501)->account, sizeof served(501)->account, "kit2");
+    snprintf(served(502)->account, sizeof served(502)->account, "kit2");
+    commit_file("kit-docs", "repo.json", PLACED_ORG("kit", "kit2"));
+}
+
+static int sync_moved_kit(const char *root) {
+    return naula("sync", "--root", root, "--accept-org", "kit", "--accept-account", "forge:kit2", NULL);
+}
+
+static void expect_a_finished_move_believed(const char *role, const char *credential) {
+    start_case();
+    char root[1024];
+    here.environment[0] = credential;
+    hold_kit(root, role);
+    move_kit_by_hand();
+    expect_exit(sync_moved_kit(root), 0, "a sync after kit moved");
+    expect_output("warning org-move-unproven: ", 1, "says that others may remain");
+    expect_output("orphaned-checkout", 0, "no repo is called deleted");
+    expect_path(root, "kit/gear", 1, "gear stays laid out");
+    expect_exit(naula("sync", "--root", root, NULL), 0, "the next sync");
+    expect_output("org-change-pending", 0, "has the change behind it");
+    expect_output("org-move", 0, "and the move");
+    expect_path(root, "kit/gear", 1, "gear is still there");
+}
+
+/** The owner of another person's org moved it: its repos answer at the new account, which is all a member can know. */
+static void an_org_moved_by_its_owner_is_done_for_a_member(void) {
+    expect_a_finished_move_believed("member", FIXTURE_CREDENTIAL);
+}
+
+static void an_org_moved_by_its_owner_is_done_for_who_holds_no_credential(void) {
+    expect_a_finished_move_believed("none", NO_CREDENTIAL);
+}
+
+/** His own org: the host freed the old name with the rename, and a stranger took it. */
+static void a_renamed_org_whose_old_name_is_taken_is_done(void) {
+    start_case();
+    char root[1024];
+    make_alpha_placed_by_transfer(root);
+    commit_file("alpha-docs", "repo.json", PLACED_ORG("omega", "omega"));
+    snprintf(served(101)->account, sizeof served(101)->account, "omega");
+    snprintf(served(102)->account, sizeof served(102)->account, "omega");
+    set_role("alpha", "none");
+    set_role("omega", "owner");
+    expect_exit(naula("sync", "--root", root, "--accept-org", "alpha", "--accept-account", "forge:omega", NULL), 0,
+                "the rename accepted");
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync after it");
+    expect_output("org-change-pending", 0, "nothing waits");
+    expect_path(root, "tool", 1, "the tool stays");
+}
+
+/** gear is private, so no listing without a credential shows it, yet its number still answers at kit. */
+static void a_move_that_left_a_known_repo_behind_is_not_done(void) {
+    start_case();
+    char root[1024];
+    hold_kit(root, "owner");
+    move_kit_by_hand();
+    snprintf(served(502)->account, sizeof served(502)->account, "kit");
+    served(502)->is_private = 1;
+    here.environment[0] = NO_CREDENTIAL;
+    expect_exit(sync_moved_kit(root), 1, "a move that left gear behind");
+    expect_output("listing-may-hide", 1, "is refused");
+    expect_output("forge:502", 1, "naming the repo that is still there");
+    expect_path(root, "kit/gear", 1, "gear's link stays");
+    served(502)->timed_out = 1;
+    expect_exit(sync_moved_kit(root), 1, "a known repo that does not answer");
+    expect_output("home-unheard", 1, "is no proof either");
+}
+
+/** gamma is held through memberOf and he is a member there: alpha's whole listing says nothing of gamma's hidden repo. */
+static void a_repo_hidden_in_an_extra_account_is_never_called_deleted(void) {
+    start_case();
+    char root[1024];
+    char path[1024];
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    char extra[TEXT_SIZE];
+    char text[TEXT_SIZE];
+    make_orgs(alpha, beta_app, gamma);
+    commit_file("alpha-docs", "repo.json", ORG_LISTING("alpha", "gamma"));
+    path_in(path, "alpha-docs");
+    root_commit(path, alpha);
+    snprintf(extra, sizeof extra, ",\"org\":{\"memberOf\":{\"id\":\"git:%s\",\"at\":[\"forge:101\"]}}", alpha);
+    app_file(text, "thing", "gamma", extra);
+    commit_file("gamma-thing", "repo.json", text);
+    const char *files[] = {"repo.json", "{\"format\":2,\"name\":\"more\"}\n", NULL};
+    make_repo("gamma-more", files);
+    serve(302, "gamma", "more", "gamma-more", NULL);
+    set_role("gamma", "member");
+    init_root(root);
+    expect_path(root, "more", 1, "more is laid out");
+    served(302)->gone = 1;
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync that does not see more");
+    expect_output("orphaned-checkout", 0, "never calls it deleted");
+    expect_output("note repo-may-be-hidden", 1, "it may be hidden");
+    expect_path(root, "more", 1, "its link stays");
+}
+
+/** A repo stating no homes belongs to the org whose folder it is in: kit's listing says nothing of alpha's. */
+static void another_persons_org_keeps_no_link_of_his_own(void) {
+    start_case();
+    char root[1024];
+    make_alpha_placed_by_transfer(root);
+    const char *docs[] = {"repo.json", PLACED_ORG("kit", "kit"), NULL};
+    make_repo("kit-docs", docs);
+    serve(501, "kit", "docs", "kit-docs", NULL);
+    set_role("kit", "member");
+    expect_exit(naula("hold", "forge:501", "--root", root, NULL), 0, "hold kit, somebody else's");
+    served(102)->gone = 1;
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync once his own tool is deleted");
+    expect_output("note orphaned-checkout", 1, "its owner sees that it is gone");
+    expect_absent(root, "tool", "so its link goes");
+}
+
+/**
+ * alpha's file lists gamma no more while beta, where he is a member, may hide repos, and in the second case lists gamma
+ * itself: gamma's repo is alpha's no longer.
+ */
+static void an_account_its_org_no_longer_lists_is_let_go_beside_a_hiding_one(void) {
+    static const char *const things[] = {
+        "{\"format\":2,\"name\":\"thing\"}\n",
+        "{\"format\":2,\"name\":\"thing\",\"importName\":\"thing\",\"homes\":[{\"provider\":\"forge\",\"account\":"
+        "\"gamma\"}]}\n"};
+    for (size_t index = 0; index < 2; index++) {
+        start_case();
+        char root[1024];
+        init_root_owning_gamma(root);
+        commit_file("gamma-thing", "repo.json", things[index]);
+        naula("sync", "--root", root, NULL);
+        expect_path(root, "thing", 1, "thing is linked");
+        set_role("beta", "member");
+        set_role("gamma", "member");
+        if (index == 0) {
+            commit_file("beta-docs", "repo.json", PLACED_ORG("beta", "beta"));
+        }
+        commit_file("alpha-docs", "repo.json", PLACED_ORG("alpha", "alpha"));
+        naula("hold", "forge:201", "--root", root, NULL);
+        naula("sync", "--root", root, "--accept-org", "alpha", NULL);
+        expect_absent(root, "thing", "alpha lets go of gamma's repo");
+        expect_output("orphaned-checkout", 0, "which lives on and is not called deleted");
+    }
+}
+
+/** kit's project is named like the org released, and holds a link kept for a hidden repo. */
+static void a_release_leaves_a_project_of_the_same_name_alone(void) {
+    start_case();
+    char root[1024];
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    char text[TEXT_SIZE];
+    make_orgs(alpha, beta_app, gamma);
+    init_root(root);
+    const char *docs[] = {
+        "repo.json",
+        "{\"format\":2,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":\"kit\"}],"
+        "\"org\":{\"name\":\"kit\",\"accounts\":[{\"provider\":\"forge\",\"account\":\"kit\"}],\"projects\":{\"beta\":"
+        "\"Things in beta.\"}}}\n",
+        NULL};
+    make_repo("kit-docs", docs);
+    serve(501, "kit", "docs", "kit-docs", NULL);
+    app_file(text, "early", "kit", ",\"topics\":[\"beta\"]");
+    const char *files[] = {"repo.json", text, NULL};
+    make_repo("kit-early", files);
+    serve(502, "kit", "early", "kit-early", "\"beta\"");
+    expect_exit(naula("hold", "forge:201", "--root", root, NULL), 0, "hold beta");
+    expect_exit(naula("hold", "forge:501", "--root", root, NULL), 0, "hold kit");
+    expect_path(root, "kit/beta/early", 1, "early is linked in its project");
+    served(502)->gone = 1;
+    here.environment[0] = FIXTURE_CREDENTIAL;
+    here.environment[1] = "NAULA_TEST_FORGE_TOKEN_HIDES=1";
+    expect_exit(naula("release", "beta", "--root", root, NULL), 0, "release beta");
+    expect_absent(root, "beta/app", "beta's links go");
+    expect_path(root, "kit/beta/early", 1, "kit's stay");
+}
+
+/** thing, the repo that confirmed gamma for alpha, names another org now: seen by a member, so nothing is in doubt. */
+static void a_repo_naming_another_org_lets_go_of_its_account(void) {
+    start_case();
+    char root[1024];
+    char path[1024];
+    char alpha[65];
+    char extra[TEXT_SIZE];
+    char text[TEXT_SIZE];
+    init_root_owning_gamma(root);
+    path_in(path, "alpha-docs");
+    root_commit(path, alpha);
+    snprintf(extra, sizeof extra, ",\"org\":{\"memberOf\":{\"id\":\"git:%s\",\"at\":[\"forge:101\"]}}", alpha);
+    app_file(text, "thing", "gamma", extra);
+    commit_file("gamma-thing", "repo.json", text);
+    set_role("gamma", "member");
+    expect_exit(naula("sync", "--root", root, NULL), 0, "gamma confirmed");
+    expect_path(root, "thing", 1, "thing is linked");
+    app_file(text, "thing", "gamma",
+             ",\"org\":{\"memberOf\":{\"id\":\"git:6666666666666666666666666666666666666666\",\"at\":[\"forge:999\"]}}");
+    commit_file("gamma-thing", "repo.json", text);
+    expect_exit(naula("sync", "--root", root, NULL), 0, "thing names another org");
+    expect_absent(root, "thing", "alpha lets go of it");
+}
+
+/** A host silent about what the credential sees is asked that once a run, however many accounts and callers wait for it. */
+static void a_silence_about_the_credential_is_heard_once(void) {
+    start_case();
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    char root[1024];
+    char reads[1100];
+    make_orgs(alpha, beta_app, gamma);
+    init_root(root);
+    expect_exit(naula("hold", "forge:201", "--root", root, NULL), 0, "hold beta");
+    served(102)->gone = 1;
+    count_reads("NAULA_TEST_FORGE_HIDING_SILENT=1", reads, sizeof reads, "sync", "--root", root, NULL);
+    expect_path(root, "tools/tool", 1, "the tool may only be hidden");
+    static char asked[TEXT_SIZE * 8];
+    read_text(reads, asked, sizeof asked);
+    const char *first = strstr(asked, "listing_may_hide");
+    CHECK(first != NULL && strstr(first + 1, "listing_may_hide") == NULL);
 }
 
 /** Naming a move may lack repos, carrying one may not: what the listing hides would stay behind. */
@@ -12083,6 +12329,19 @@ static const test_entry tests[] = {
     {"a_run_asks_each_accounts_role_once", a_run_asks_each_accounts_role_once},
     {"a_listing_by_another_person_removes_nothing", a_listing_by_another_person_removes_nothing},
     {"a_listing_by_a_host_without_roles_removes_nothing", a_listing_by_a_host_without_roles_removes_nothing},
+    {"an_org_moved_by_its_owner_is_done_for_a_member", an_org_moved_by_its_owner_is_done_for_a_member},
+    {"an_org_moved_by_its_owner_is_done_for_who_holds_no_credential",
+     an_org_moved_by_its_owner_is_done_for_who_holds_no_credential},
+    {"a_renamed_org_whose_old_name_is_taken_is_done", a_renamed_org_whose_old_name_is_taken_is_done},
+    {"a_move_that_left_a_known_repo_behind_is_not_done", a_move_that_left_a_known_repo_behind_is_not_done},
+    {"a_repo_hidden_in_an_extra_account_is_never_called_deleted",
+     a_repo_hidden_in_an_extra_account_is_never_called_deleted},
+    {"another_persons_org_keeps_no_link_of_his_own", another_persons_org_keeps_no_link_of_his_own},
+    {"an_account_its_org_no_longer_lists_is_let_go_beside_a_hiding_one",
+     an_account_its_org_no_longer_lists_is_let_go_beside_a_hiding_one},
+    {"a_release_leaves_a_project_of_the_same_name_alone", a_release_leaves_a_project_of_the_same_name_alone},
+    {"a_repo_naming_another_org_lets_go_of_its_account", a_repo_naming_another_org_lets_go_of_its_account},
+    {"a_silence_about_the_credential_is_heard_once", a_silence_about_the_credential_is_heard_once},
     {"a_listing_by_a_member_removes_nothing", a_listing_by_a_member_removes_nothing},
     {"a_listing_whose_owner_is_refused_removes_nothing", a_listing_whose_owner_is_refused_removes_nothing},
     {"a_listing_whose_owner_is_silent_removes_nothing", a_listing_whose_owner_is_silent_removes_nothing},

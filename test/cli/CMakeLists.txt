@@ -299,6 +299,16 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         a_run_asks_each_accounts_role_once
         a_listing_by_another_person_removes_nothing
         a_listing_by_a_member_removes_nothing
+        an_org_moved_by_its_owner_is_done_for_a_member
+        an_org_moved_by_its_owner_is_done_for_who_holds_no_credential
+        a_renamed_org_whose_old_name_is_taken_is_done
+        a_move_that_left_a_known_repo_behind_is_not_done
+        a_repo_hidden_in_an_extra_account_is_never_called_deleted
+        another_persons_org_keeps_no_link_of_his_own
+        an_account_its_org_no_longer_lists_is_let_go_beside_a_hiding_one
+        a_release_leaves_a_project_of_the_same_name_alone
+        a_repo_naming_another_org_lets_go_of_its_account
+        a_silence_about_the_credential_is_heard_once
         a_listing_by_a_host_without_roles_removes_nothing
         a_listing_whose_owner_is_refused_removes_nothing
         a_listing_whose_owner_is_silent_removes_nothing

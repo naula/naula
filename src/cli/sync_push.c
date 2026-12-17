@@ -5,6 +5,7 @@
 #include "naula/reconcile.h"
 #include "check_internal.h"
 #include "naula/org.h"
+#include "resolve_internal.h"
 #include "sync_internal.h"
 
 #define HELD_ORG_LIMIT 64
@@ -12,12 +13,14 @@
 
 /**
  * The accounts the orgs of the root hold, and every account those orgs and their sub-orgs name, held or not, each
- * pointing into the resolutions of their declaring repos. `declaring_ids` is NULL for an org the root released.
+ * pointing into the resolutions of their declaring repos. `declaring_ids` is NULL for an org the root released, and
+ * `has_top` says the first resolution is the top org's.
  */
 struct sync_held {
     naula_resolution resolutions[HELD_ORG_LIMIT];
     const char *declaring_ids[HELD_ORG_LIMIT];
     size_t resolution_count;
+    int has_top;
     naula_home homes[HELD_ACCOUNT_LIMIT];
     size_t count;
     naula_home *named;
@@ -272,6 +275,7 @@ static naula_resolution *hold(cli_context *context, sync_held *held, const naula
 
 static void gather_held(cli_context *context, const sync_request *request, sync_held *held) {
     naula_resolution *top = hold(context, held, &request->root_file.top);
+    held->has_top = top != NULL;
     if (top != NULL) {
         add_accounts(held, top, &request->root_file.top, request);
     }
@@ -358,26 +362,20 @@ static int is_checkout_of_org(const char *root, const char *path, const char *to
     return length - start == strlen(filter) && strncmp(path + start, filter, length - start) == 0;
 }
 
-/** The accounts a checkout's repo is looked for in on `place`'s host: those its own repo.json states, else held ones. */
-static size_t accounts_on_host(const naula_repo_file *file, const naula_home *held, size_t held_count,
-                               const naula_place *place, const naula_home **accounts, size_t capacity) {
-    size_t count = 0;
-    for (int pass = 0; pass < 2 && count == 0; pass++) {
-        const naula_home *homes = pass == 0 ? (file == NULL ? NULL : file->homes) : held;
-        size_t total = pass == 0 ? (file == NULL ? 0 : file->home_count) : held_count;
-        for (size_t index = 0; index < total && count < capacity; index++) {
-            const naula_home *home = &homes[index];
-            if (home->kind == NAULA_HOME_PROVIDER && strcmp(home->provider, place->provider) == 0 &&
-                same_text(home->host, place->host)) {
-                accounts[count++] = home;
-            }
-        }
-    }
-    return count;
-}
+/**
+ * What the hosts say of a repo no home was found for, weakest first, so the least of several holds for all. One that
+ * still answers by its number is alive in an account its org does not name.
+ */
+typedef enum repo_absence { ABSENCE_UNPROVEN, ABSENCE_ELSEWHERE, ABSENCE_HIDDEN, ABSENCE_GONE } repo_absence;
 
-/** What the listings say of a repo no home was found for, weakest first, so the least of several holds for all. */
-typedef enum repo_absence { ABSENCE_UNPROVEN, ABSENCE_HIDDEN, ABSENCE_GONE } repo_absence;
+/** Where a repo no home was found for may be: the homes its own repo.json states, else every account its org names. */
+typedef struct repo_whereabouts {
+    cli_context *context;
+    const naula_repo_file *file;
+    const naula_home *const *accounts;
+    size_t count;
+    repo_absence absence;
+} repo_whereabouts;
 
 /** Whether `account` lacks `number`, and whether its listing proves that; one that fails or holds it proves nothing. */
 static repo_absence absence_in(cli_context *context, const naula_provider *provider, const naula_place *place,
@@ -402,6 +400,83 @@ static repo_absence absence_in(cli_context *context, const naula_provider *provi
     return doubt == CLI_LISTING_WHOLE ? ABSENCE_GONE : ABSENCE_HIDDEN;
 }
 
+static repo_absence absence_by_number(cli_context *context, const naula_provider *provider, const naula_place *place) {
+    naula_repository found;
+    memset(&found, 0, sizeof found);
+    found.size = sizeof found;
+    naula_refusal refusal = cli_fresh_refusal();
+    const char *token = cli_credentials_token(context->credentials, place->provider, place->host);
+    naula_status status = provider->lookup(provider->context, place->host, place->number, token, &found, &refusal);
+    if (status == NAULA_OK) {
+        naula_repository_release(&found);
+        return ABSENCE_ELSEWHERE;
+    }
+    if (status == NAULA_OUT_OF_MEMORY || cli_is_silence(status, &refusal)) {
+        return ABSENCE_UNPROVEN;
+    }
+    return status == NAULA_NOT_FOUND ? ABSENCE_GONE : ABSENCE_HIDDEN;
+}
+
+static int is_on_host(const naula_home *account, const naula_place *place) {
+    return account->kind == NAULA_HOME_PROVIDER && account->account != NULL &&
+           strcmp(account->provider, place->provider) == 0 &&
+           naula_resolver_same_host(place->provider, account->host, place->host);
+}
+
+/** Lowers the absence to what the place's number and every account the repo may be in there say. */
+static void weigh_place(void *opaque, const naula_place *place) {
+    repo_whereabouts *where = opaque;
+    const naula_provider *provider = place == NULL || place->kind != NAULA_HOME_PROVIDER
+                                         ? NULL
+                                         : naula_providers_find(where->context->providers, place->provider, NULL);
+    if (provider == NULL || where->absence == ABSENCE_UNPROVEN) {
+        where->absence = ABSENCE_UNPROVEN;
+        return;
+    }
+    repo_absence least = absence_by_number(where->context, provider, place);
+    size_t asked = 0;
+    for (size_t index = 0; where->file != NULL && index < where->file->home_count; index++) {
+        if (is_on_host(&where->file->homes[index], place)) {
+            repo_absence answered = absence_in(where->context, provider, place, &where->file->homes[index]);
+            least = answered < least ? answered : least;
+            asked++;
+        }
+    }
+    for (size_t index = 0, stated = asked; stated == 0 && index < where->count; index++) {
+        if (is_on_host(where->accounts[index], place)) {
+            repo_absence answered = absence_in(where->context, provider, place, where->accounts[index]);
+            least = answered < least ? answered : least;
+            asked++;
+        }
+    }
+    least = asked == 0 && least != ABSENCE_ELSEWHERE ? ABSENCE_UNPROVEN : least;
+    where->absence = least < where->absence ? least : where->absence;
+}
+
+size_t sync_visit_kept_places(const char *path, void (*visit)(void *context, const naula_place *place), void *context) {
+    char *places = check_git_naula_at(path);
+    size_t count = 0;
+    for (char *line = places; line != NULL && *line != '\0';) {
+        char *end = strchr(line, '\n');
+        if (end != NULL) {
+            *end = '\0';
+        }
+        line[strcspn(line, "\r")] = '\0';
+        naula_place place;
+        memset(&place, 0, sizeof place);
+        place.size = sizeof place;
+        naula_status status = naula_place_parse(line, &place, NULL);
+        visit(context, status == NAULA_OK ? &place : NULL);
+        count++;
+        if (status == NAULA_OK) {
+            naula_place_release(&place);
+        }
+        line = end == NULL ? NULL : end + 1;
+    }
+    naula_memory_release(places);
+    return count;
+}
+
 int sync_read_checkout_file(const char *path, naula_repo_file *file) {
     char *name = cli_join(path, "repo.json");
     uint8_t *bytes = NULL;
@@ -416,56 +491,52 @@ int sync_read_checkout_file(const char *path, naula_repo_file *file) {
     return read;
 }
 
-/** absence_in of the one place `line` names, over every account its repo may be in there. */
-static repo_absence absence_at(cli_context *context, const char *line, const naula_repo_file *file,
-                               const naula_home *held, size_t held_count) {
-    naula_place place;
-    memset(&place, 0, sizeof place);
-    place.size = sizeof place;
-    const naula_home *accounts[16];
-    const naula_provider *provider = NULL;
-    size_t count = 0;
-    if (naula_place_parse(line, &place, NULL) == NAULA_OK && place.kind == NAULA_HOME_PROVIDER) {
-        provider = naula_providers_find(context->providers, place.provider, NULL);
-        count = provider == NULL ? 0 : accounts_on_host(file, held, held_count, &place, accounts, 16);
+/** Every account the org whose folder the checkout lies in names, as the gate judged its file. */
+static naula_status accounts_of_its_org(const sync_held *held, const sync_request *request, const char *path,
+                                        const naula_home ***accounts, size_t *count) {
+    const naula_org_declaration *orgs[HELD_ORG_LIMIT];
+    const naula_org_declaration *top = NULL;
+    size_t org_count = 0;
+    for (size_t index = 0; index < held->resolution_count; index++) {
+        const naula_org_declaration *org =
+            held->declaring_ids[index] == NULL
+                ? NULL
+                : sync_gate_declaration(request->gate, held->declaring_ids[index], held->resolutions[index].file.org);
+        if (index == 0 && held->has_top) {
+            top = org;
+        } else if (org != NULL) {
+            orgs[org_count++] = org;
+        }
     }
-    repo_absence absence = count == 0 ? ABSENCE_UNPROVEN : ABSENCE_GONE;
-    for (size_t index = 0; absence != ABSENCE_UNPROVEN && index < count; index++) {
-        repo_absence answered = absence_in(context, provider, &place, accounts[index]);
-        absence = answered < absence ? answered : absence;
-    }
-    if (place.size != 0) {
-        naula_place_release(&place);
-    }
-    return absence;
+    char *folder = sync_org_folder_of(path);
+    naula_status status =
+        folder == NULL ? NAULA_OUT_OF_MEMORY
+                       : sync_accounts_of_folder(request->root, folder, top, orgs, org_count, accounts, count);
+    naula_memory_release(folder);
+    return status;
 }
 
 /**
- * Whether a checkout no home was found for was deleted on its host: every place its `naula-at` names is a number the
- * account holding it, listed whole, no longer has. A 404 is also what a token that lost access or a mistyped place
+ * Whether a checkout no home was found for was deleted on its host: no number its `naula-at` names answers, and every
+ * account its repo may be in, listed whole, lacks it. A 404 is also what a token that lost access or a mistyped place
  * answers, so a listing that may hide repos says the repo may only be hidden, and an account that cannot be listed, or
  * an unknown provider, proves nothing.
  */
-static repo_absence absence_of(cli_context *context, const char *path, const naula_home *held, size_t held_count) {
-    char *places = check_git_naula_at(path);
+static naula_status find_absence(cli_context *context, const sync_held *held, const sync_request *request,
+                                 const char *path, repo_absence *absence) {
     naula_repo_file stored;
+    const naula_home **accounts = NULL;
+    size_t count = 0;
+    naula_status status = accounts_of_its_org(held, request, path, &accounts, &count);
     int is_read = sync_read_checkout_file(path, &stored);
-    repo_absence absence = places == NULL || places[0] == '\0' ? ABSENCE_UNPROVEN : ABSENCE_GONE;
-    for (char *line = places; absence != ABSENCE_UNPROVEN && line != NULL && *line != '\0';) {
-        char *end = strchr(line, '\n');
-        if (end != NULL) {
-            *end = '\0';
-        }
-        line[strcspn(line, "\r")] = '\0';
-        repo_absence answered = absence_at(context, line, is_read ? &stored : NULL, held, held_count);
-        absence = answered < absence ? answered : absence;
-        line = end == NULL ? NULL : end + 1;
-    }
+    repo_whereabouts where = {context, is_read ? &stored : NULL, accounts, count, ABSENCE_GONE};
+    size_t places = status == NAULA_OK ? sync_visit_kept_places(path, weigh_place, &where) : 0;
+    *absence = places == 0 ? ABSENCE_UNPROVEN : where.absence;
     if (is_read) {
         naula_repo_file_release(&stored);
     }
-    naula_memory_release(places);
-    return absence;
+    naula_memory_release(accounts);
+    return status;
 }
 
 /** Says why a checkout with no home found is left as it is; 0 where nothing explains it, which is a failure. */
@@ -479,6 +550,11 @@ static int note_absence(const char *path, repo_absence absence) {
         printf("note repo-may-be-hidden: %s: no home of it was found, and the listing of its account may hide it, so its "
                "checkout and its link stay\n  fix: run again with a credential of the account's owner; if the repo was "
                "deleted, remove the link by hand\n",
+               path);
+    }
+    if (absence == ABSENCE_ELSEWHERE) {
+        printf("note repo-elsewhere: %s: its repo still answers by its number, in an account its org does not name, so its "
+               "checkout is left as it is\n  fix: list that account in the org's file, or move the repo back\n",
                path);
     }
     return absence != ABSENCE_UNPROVEN;
@@ -583,6 +659,7 @@ naula_status sync_push_half(cli_context *context, const sync_request *request, i
         }
         naula_reconcile_report report;
         naula_refusal refusal = cli_fresh_refusal();
+        repo_absence absence = ABSENCE_UNPROVEN;
         naula_status reconciled = cli_reconcile(context, path, held->homes, held->count, held->named, held->named_count,
                                                 &report, &refusal);
         if (reconciled == NAULA_OUT_OF_MEMORY) {
@@ -590,7 +667,8 @@ naula_status sync_push_half(cli_context *context, const sync_request *request, i
         } else if (reconciled != NAULA_OK && strcmp(refusal.code, "org-change-pending") == 0) {
             printf("note org-change-pending: %s: %s\n", path, refusal.detail);
         } else if (reconciled != NAULA_OK && strcmp(refusal.code, "no-home-found") == 0 &&
-                   note_absence(path, absence_of(context, path, held->homes, held->count))) {
+                   ((status = find_absence(context, held, request, path, &absence)) != NAULA_OK ||
+                    note_absence(path, absence))) {
             continue;
         } else if (reconciled != NAULA_OK && strcmp(refusal.code, "unadopted") != 0) {
             *incomplete = 1;
