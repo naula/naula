@@ -2279,6 +2279,34 @@ static void an_unrecorded_link_at_an_org_or_repos_folder_refuses_the_plan(void) 
     }
 }
 
+/** A link naula made and the caller keeps for a repo it cannot see is never said to be one naula did not make. */
+static void what_a_kept_link_is_in_the_way_of_is_told_why(void) {
+    scenario world;
+    naula_layout_plan plan;
+    naula_refusal refusal;
+    start_world(&world);
+    world.repos[4].member_of = &spisor_docs_reference;
+    world.repos[3].current_path = "T:/old/library";
+    add_foreign_link(&world, ROOT "/spisor", ROOT "/repos/999999999999");
+    world.links[0].kept_for_hidden = 1;
+    CHECK(plan_world(&world, &plan, &refusal) == NAULA_REFUSED);
+    CHECK(check_text(refusal.code, "path-occupied", "an org folder"));
+    CHECK(strstr(refusal.detail, "naula keeps for a repo it cannot see") != NULL);
+    CHECK(strstr(refusal.fix, "a credential of the account's owner") != NULL);
+
+    world.links[0].path = (char *)ROOT "/spisor/docs";
+    CHECK(plan_world(&world, &plan, &refusal) == NAULA_OK);
+    const naula_layout_step *report = find_report(&plan, "path-occupied", ROOT "/spisor/docs");
+    CHECK(report != NULL && strstr(report->content, "naula keeps for a repo it cannot see") != NULL);
+    naula_layout_plan_release(&plan);
+
+    world.links[0].size = (uint32_t)offsetof(naula_layout_link, kept_for_hidden);
+    CHECK(plan_world(&world, &plan, &refusal) == NAULA_OK);
+    report = find_report(&plan, "path-occupied", ROOT "/spisor/docs");
+    CHECK(report != NULL && strstr(report->content, "has no record of making") != NULL);
+    naula_layout_plan_release(&plan);
+}
+
 static void nothing_is_made_through_an_unrecorded_link_at_a_project_folder(void) {
     scenario world;
     start_world(&world);
@@ -2632,6 +2660,7 @@ int main(void) {
     a_report_always_names_its_subject();
     two_different_declarations_from_one_repo_are_refused();
     an_unrecorded_link_at_an_org_or_repos_folder_refuses_the_plan();
+    what_a_kept_link_is_in_the_way_of_is_told_why();
     nothing_is_made_through_an_unrecorded_link_at_a_project_folder();
     rules_never_import_through_an_unrecorded_link_above_their_link();
     a_checkout_folder_reached_through_an_unrecorded_link_is_left_alone();

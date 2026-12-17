@@ -100,13 +100,16 @@ typedef struct naula_layout_repo {
 /**
  * A link found under the root. `made_by_naula` is set only from naula's own record of the links it made (task 14's
  * journal or root file), never inferred from where the link sits or what it points at: a link without it is never
- * removed, so a first sync with no record removes nothing. First shape ends at `made_by_naula`.
+ * removed, so a first sync with no record removes nothing. First shape ends at `made_by_naula`; `kept_for_hidden`,
+ * appended, says that a link not marked so is one naula made and the caller keeps, since the repo it is for may only be
+ * hidden from the credential in use: what it is in the way of is then told that, not that naula never made it.
  */
 typedef struct naula_layout_link {
     uint32_t size;
     char *path;
     char *target;
     int made_by_naula;
+    int kept_for_hidden;
 } naula_layout_link;
 
 /** One sub-org account the root accepted, matched on all three members. First shape ends at `account`. */

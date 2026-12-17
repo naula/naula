@@ -11,6 +11,8 @@ static const char INPUT_FIX[] = "set each struct's size to its sizeof and give t
 static const char PATH_FIX[] = "pass every path absolute and resolved, as the folder it names on disk";
 static const char OCCUPIED_FIX[] = "move that checkout out of the org folder's path, then lay the root out again";
 static const char LINKED_FIX[] = "replace that link with a real folder, then lay the root out again";
+static const char HIDDEN_FIX[] = "run naula sync with a credential of the account's owner, or remove the link by hand if "
+                                 "the repo it is for is gone, then run again";
 
 static char *copy_or_null(const char *text, int *failed) {
     if (text == NULL) {
@@ -147,6 +149,18 @@ static const char *held_tree_folder(const layout_tree *tree, const char *path) {
     return NULL;
 }
 
+static int is_kept_for_hidden(const naula_layout_link *link) {
+    return link->size >= offsetof(naula_layout_link, kept_for_hidden) + sizeof link->kept_for_hidden &&
+           !link->made_by_naula && link->kept_for_hidden;
+}
+
+/** What naula has to do with a link the plan does not remove, as it follows "a link naula". */
+static const char *standing_of(const naula_layout_link *link) {
+    return link->made_by_naula        ? "recorded making but cannot remove first"
+           : is_kept_for_hidden(link) ? "keeps for a repo it cannot see"
+                                      : "has no record of making";
+}
+
 /**
  * A checkout holding an org or `repos` folder would take the whole tree along when it moves, and a link still there
  * when the folders are made would put the tree wherever it points.
@@ -166,10 +180,8 @@ static naula_status refuse_occupied_tree(const naula_layout_input *input, const 
         const naula_layout_link *link = &input->existing_links[index];
         const char *held = tree->removable_links[index] ? NULL : held_tree_folder(tree, link->path);
         if (held != NULL) {
-            naula_refuse(refusal, "path-occupied", LINKED_FIX, "the link at %s, which naula %s, holds the folder %s",
-                         link->path,
-                         link->made_by_naula ? "recorded making but cannot remove first" : "has no record of making",
-                         held);
+            naula_refuse(refusal, "path-occupied", is_kept_for_hidden(link) ? HIDDEN_FIX : LINKED_FIX,
+                         "the link at %s, which naula %s, holds the folder %s", link->path, standing_of(link), held);
             return NAULA_REFUSED;
         }
     }
@@ -361,8 +373,8 @@ static naula_status emit_rules_file(const naula_layout_input *input, const layou
                                name);
     } else if (linked != NULL) {
         status = layout_report(builder, "path-occupied", path, linked->path,
-                               "the CLAUDE.md of %s is a link naula has no record of making, so it is not written",
-                               name);
+                               "the CLAUDE.md of %s is a link naula %s, so it is not written", name,
+                               standing_of(linked));
     } else {
         char *line = import_line(tree, org, reached);
         status = line == NULL ? NAULA_OUT_OF_MEMORY
@@ -410,8 +422,8 @@ static naula_status emit_link_removal(const naula_layout_input *input, const cha
     const naula_layout_link *foreign = layout_unrecorded_link_over(input, path);
     if (foreign != NULL) {
         return layout_report(builder, "path-occupied", path, foreign->path,
-                             "the link naula made here is reached through a link naula has no record of making, so "
-                             "it is not removed");
+                             "the link naula made here is reached through a link naula %s, so it is not removed",
+                             standing_of(foreign));
     }
     const char *checkout = checkout_at_or_below(input, path);
     if (checkout != NULL) {
@@ -427,9 +439,9 @@ static naula_status emit_link(const naula_layout_input *input, const layout_tree
     const naula_layout_link *foreign = layout_unrecorded_link_over(input, placement->link);
     if (foreign != NULL) {
         return layout_report(builder, "path-occupied", placement->link, foreign->path,
-                             "%s gets no link: a link naula has no record of making sits where its link goes or "
-                             "above it",
-                             layout_placement_name(placement));
+                             "%s gets no link: a link naula %s sits where its link goes or above it%s%s",
+                             layout_placement_name(placement), standing_of(foreign),
+                             is_kept_for_hidden(foreign) ? "; " : "", is_kept_for_hidden(foreign) ? HIDDEN_FIX : "");
     }
     char *parent = naula_memory_duplicate_text(placement->link);
     if (parent == NULL) {
