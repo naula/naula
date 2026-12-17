@@ -1010,6 +1010,27 @@ static void what_answers_only_after_the_landing_is_named(void) {
     cJSON_Delete(summary);
 }
 
+/** The host answers what the working branch says as a whole, and is silent when asked for the one workflow. */
+static void a_workflow_that_could_not_be_read_is_never_said_to_have_passed(void) {
+    static const char checks[] = "{\"*\":[[" RUN_ON("naula-update/x", "passed") "],[" RUN_ON("naula-update/x", "passed") ","
+                                 RUN_OF("integration.yml", "main", "failed") "],\"silent\"]}";
+    size_t count = 0;
+    make_mixed("failed");
+    answer(402, checks);
+    expect_exit(land(), 0, "a host silent for the last question");
+    expect_said("\n    .github/workflows/integration.yml could not be read there\n", 1, "the workflow");
+    expect_said("; its CI failed there: https://forge.example/402/checks/", 1, "what was read is still said");
+    expect_said("passed there", 0, "nobody said that it passed");
+    make_mixed("failed");
+    answer(402, checks);
+    expect_exit(land_as("--json"), 0, "the same as JSON");
+    cJSON *summary = read_lines(&count, "the same as JSON");
+    const cJSON *left = named(member(summary, "landed"), "org/left");
+    check_text(text_at(left, "later"), "failed", "what its CI says as a whole");
+    check_text(text_at(cJSON_GetArrayItem(member(left, "later_runs"), 0), "state"), "unread", "the workflow");
+    cJSON_Delete(summary);
+}
+
 static void expect_development_taken(const char *point) {
     char left[1024];
     char before[65];
@@ -1177,6 +1198,7 @@ static const struct {
     CASE(ci_that_skips_every_branch_but_its_own_is_left_out),
     CASE(a_skipped_run_is_no_answer_before_every_workflow_ran),
     CASE(what_answers_only_after_the_landing_is_named),
+    CASE(a_workflow_that_could_not_be_read_is_never_said_to_have_passed),
     CASE(a_development_made_since_the_look_is_seen),
     CASE(a_development_deleted_since_the_look_is_not_made_anew),
     CASE(what_the_plan_could_not_read_is_no_success),

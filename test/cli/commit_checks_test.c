@@ -476,8 +476,27 @@ static void expect_unread(cli_context *context, unsigned number, const char *com
     char *url = NULL;
     naula_refusal refusal;
     naula_status status = read_verdict(context, number, commit, &verdict, &url, &refusal);
-    CHECK(status == expected && verdict != COMMIT_PASSED && url == NULL);
+    CHECK(status == expected && verdict == COMMIT_UNREAD && url == NULL);
     check_text(refusal.code, code, "why it cannot be read");
+}
+
+/** An answer nobody gave, as one left cleared, is told apart from every verdict. */
+static void an_unread_workflow_has_no_verdict(cli_context *context) {
+    char *names[] = {TEST, LINT};
+    char tip[65];
+    workflow_answer answers[2];
+    naula_place place;
+    naula_refusal refusal = cli_fresh_refusal();
+    memset(&place, 0, sizeof place);
+    place.size = sizeof place;
+    memset(answers, 0xFF, sizeof answers);
+    revision(served(5)->path, "main", tip);
+    CHECK(naula_place_parse("forge:5", &place, &refusal) == NAULA_OK);
+    CHECK(workflow_answers_read(context, &place, tip, BRANCH, names, 2, answers, &refusal) == NAULA_REFUSED);
+    for (size_t index = 0; index < 2; index++) {
+        CHECK(answers[index].verdict == COMMIT_UNREAD && answers[index].url == NULL);
+    }
+    naula_place_release(&place);
 }
 
 static void serve_every_repo(void) {
@@ -520,7 +539,7 @@ static void no_failed_allocation_changes_a_verdict(cli_context *context) {
         naula_status status = commit_verdict_read(context, &place, tip, BRANCH, &verdict, &url, &refusal);
         naula_memory_fail_at(0);
         int is_right = status == NAULA_OK ? verdict == COMMIT_FAILED && url != NULL
-                                          : verdict == COMMIT_UNTESTED && url == NULL;
+                                          : verdict == COMMIT_UNREAD && url == NULL;
         naula_memory_release(url);
         if (!is_right || naula_memory_live_blocks() != live) {
             fprintf(stderr, "failing allocation %llu answered status %d, verdict %d and left %lld blocks\n",
@@ -550,6 +569,7 @@ static void a_verdict_is_read_from_a_home(void) {
     expect_unread(&context, 1, "1111111111111111111111111111111111111111", NAULA_REFUSED, "missing_commit_or_ref");
     expect_unread(&context, 1, "main", NAULA_REFUSED, "missing_commit_or_ref");
     expect_unread(&context, 7, tip, NAULA_NOT_FOUND, "not_found");
+    an_unread_workflow_has_no_verdict(&context);
     no_failed_allocation_changes_a_verdict(&context);
     cli_context_close(&context);
 }

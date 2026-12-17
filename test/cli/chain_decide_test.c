@@ -103,7 +103,7 @@ static void every_rule_holds(void) {
 /** Whatever else is true of a wait, one look alone lands: the commit passed and the branches are where they have to be. */
 static void nothing_but_a_pass_lands(void) {
     for (int ground = 0; ground <= 5; ground++) {
-        for (int verdict = 0; verdict <= 6; verdict++) {
+        for (int verdict = 0; verdict <= COMMIT_WITHOUT_CI + 1; verdict++) {
             for (unsigned flags = 0; flags < 64; flags++) {
                 chain_wait wait = {flags & 1 ? ANSWER : MINUTE, flags & 2 ? APPEAR : 0, (chain_ground)ground,
                                    (commit_verdict)verdict, (flags & 4) != 0, (flags & 8) != 0, flags & 16 ? 1u : 0u,

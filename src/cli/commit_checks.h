@@ -11,15 +11,17 @@
 /**
  * What CI says of one commit. COMMIT_UNTESTED: a workflow has no run that tested it, or it cannot be told whether one did.
  * COMMIT_WITHOUT_CI: no push can start a workflow there and no other reporter spoke but neutral ones, though a run of
- * another event, such as a schedule's, may have landed on the commit.
+ * another event, such as a schedule's, may have landed on the commit. COMMIT_UNREAD: nobody asked, or nobody answered, as
+ * every answer is until it is filled.
  */
 typedef enum commit_verdict {
-    COMMIT_PASSED = 0,
-    COMMIT_RUNNING = 1,
-    COMMIT_FAILED = 2,
-    COMMIT_UNCLAIMED = 3,
-    COMMIT_UNTESTED = 4,
-    COMMIT_WITHOUT_CI = 5
+    COMMIT_UNREAD = 0,
+    COMMIT_PASSED = 1,
+    COMMIT_RUNNING = 2,
+    COMMIT_FAILED = 3,
+    COMMIT_UNCLAIMED = 4,
+    COMMIT_UNTESTED = 5,
+    COMMIT_WITHOUT_CI = 6
 } commit_verdict;
 
 /**
@@ -80,7 +82,7 @@ naula_status commit_verdict_read(cli_context *context, const naula_place *home, 
                                  commit_verdict *verdict, char **url, naula_refusal *refusal);
 
 /**
- * A verdict and the check it hangs on: its address, released with naula_memory_release, or NULL, and the `number` and
+ * A verdict, COMMIT_UNREAD after an error, and the check it hangs on: its address, released with naula_memory_release, or NULL, and the `number` and
  * `attempt` of the run it is, both 0 for none. A check whose number is 0 cannot be run again. `is_skipped`: it is untested
  * for good, as every workflow a push starts has ended and at least one skipped all its jobs, which `url` then is of.
  */
@@ -111,7 +113,8 @@ naula_status commit_answer_read_on(cli_context *context, const naula_place *home
 
 /**
  * Fills `answers`, one for each of the workflows `names`, as the host's checks name them, with what their runs on `branch`
- * alone say. Release each `url` with naula_memory_release.
+ * alone say; after an error those it did not get to are COMMIT_UNREAD. Release each `url` with naula_memory_release, then
+ * too.
  */
 naula_status workflow_answers_read(cli_context *context, const naula_place *home, const char *commit, const char *branch,
                                    char *const *names, size_t name_count, workflow_answer *answers, naula_refusal *refusal);

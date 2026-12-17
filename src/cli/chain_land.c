@@ -112,7 +112,6 @@ static naula_status put_refusal(char **slot, const naula_refusal *refusal) {
 static void forget_answer(commit_answer *answer) {
     naula_memory_release(answer->url);
     memset(answer, 0, sizeof *answer);
-    answer->verdict = COMMIT_UNTESTED;
 }
 
 /** The run's own clock, which stands still while the machine does. */
@@ -513,7 +512,7 @@ static naula_status finish(chain_run *run, size_t repo) {
  */
 static naula_status land(chain_run *run, size_t repo, chain_ground ground) {
     chain_landing *landing = &run->landings[repo];
-    chain_push pushed = CHAIN_PUSH_CHANGED;
+    chain_push pushed = CHAIN_PUSH_REFUSED;
     naula_refusal refusal = cli_fresh_refusal();
     if (ground == CHAIN_GROUND_HELD) {
         return finish(run, repo);
@@ -840,7 +839,6 @@ static naula_status read_later_of(const chain_repo *repo, cli_context *context, 
         }
         naula_place_release(&home);
     }
-    landing->is_later_read = status == NAULA_OK;
     return status == NAULA_OUT_OF_MEMORY ? status : NAULA_OK;
 }
 

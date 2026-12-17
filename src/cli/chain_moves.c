@@ -10,11 +10,11 @@ static const char *const NOT_HELD = "its development branch does not hold the co
 
 /** PIN_IS_BESIDE: the target's branch does not hold it, so no commit there is newer. PIN_IS_UNKNOWN: nobody could say. */
 typedef enum pin_fate {
-    PIN_IS_CURRENT = 0,
-    PIN_MOVES = 1,
-    PIN_STAYS = 2,
-    PIN_IS_BESIDE = 3,
-    PIN_IS_UNKNOWN = 4
+    PIN_IS_UNKNOWN = 0,
+    PIN_IS_CURRENT = 1,
+    PIN_MOVES = 2,
+    PIN_STAYS = 3,
+    PIN_IS_BESIDE = 4
 } pin_fate;
 
 /** A dependency that stays, its texts borrowed. */
@@ -260,7 +260,7 @@ static naula_status weigh_target(chain *chain, const naula_dependency *dependenc
     size_t count = 0;
     int holds = 0;
     *why = NULL;
-    *fate = PIN_IS_CURRENT;
+    *fate = PIN_IS_UNKNOWN;
     to[0] = '\0';
     naula_status status = count_behind(chain, &target->resolution, dependency->commit, &holds, &count, &refusal);
     if (status == NAULA_OK && !is_source && holds && count > 0 && target->move_count == 0 && target->is_in_chain) {
@@ -270,7 +270,6 @@ static naula_status weigh_target(chain *chain, const naula_dependency *dependenc
         status = find_passed(chain, target, dependency->commit, &passed, &refusal);
     }
     if (status != NAULA_OK) {
-        *fate = PIN_IS_UNKNOWN;
         return status == NAULA_OUT_OF_MEMORY ? status : say_unread(chain, target->id, &refusal, why);
     }
     if (!holds) {
@@ -278,6 +277,7 @@ static naula_status weigh_target(chain *chain, const naula_dependency *dependenc
         *why = cli_format("%s", NOT_HELD);
         return *why == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
     }
+    *fate = PIN_IS_CURRENT;
     if (target->move_count > 0) {
         *fate = PIN_MOVES;
     } else if (passed != NULL && passed->found[0] != '\0') {
@@ -431,7 +431,7 @@ static naula_status hold_back(chain *chain, chain_repo *repo, const char *why) {
 static naula_status weigh_member(chain *chain, size_t repo, size_t index, size_t target) {
     const naula_dependency *dependency = &chain->repos[repo].resolution.file.dependencies[index];
     const chain_repo *to_repo = &chain->repos[target];
-    pin_fate fate = PIN_IS_CURRENT;
+    pin_fate fate = PIN_IS_UNKNOWN;
     char to[65];
     char *why = NULL;
     naula_status status = weigh_target(chain, dependency, target, &fate, to, &why);
@@ -481,7 +481,7 @@ naula_status chain_move_pins(chain *chain, size_t repo) {
 static naula_status is_held_back(chain *chain, const naula_dependency *dependency, int *is_held) {
     size_t index = chain_find(chain, dependency->reference.id);
     const chain_repo *target = index < chain->repo_count ? &chain->repos[index] : NULL;
-    pin_fate fate = PIN_IS_CURRENT;
+    pin_fate fate = PIN_IS_UNKNOWN;
     char to[65];
     char *why = NULL;
     *is_held = 0;

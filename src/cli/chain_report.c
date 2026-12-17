@@ -137,27 +137,46 @@ naula_status chain_report_event(chain_report *report, size_t repo, chain_event e
     return status;
 }
 
-/** What a workflow of the working branch alone says of a landed commit, in commit_verdict's order. */
-static const char *const run_words[] = {"passed there",           "still runs there",     "failed there",
-                                        "found no machine there", "has no run there yet", "has no run there yet"};
-static const char *const verdict_keys[] = {"passed", "running", "failed", "unclaimed", "untested", "without_ci"};
+/** What a workflow of the working branch alone says of a landed commit. */
+static const char *const run_words[] = {
+    [COMMIT_UNREAD] = "could not be read there",
+    [COMMIT_PASSED] = "passed there",
+    [COMMIT_RUNNING] = "still runs there",
+    [COMMIT_FAILED] = "failed there",
+    [COMMIT_UNCLAIMED] = "found no machine there",
+    [COMMIT_UNTESTED] = "has no run there yet",
+    [COMMIT_WITHOUT_CI] = "has no run there yet",
+};
+static const char *const verdict_keys[] = {
+    [COMMIT_UNREAD] = "unread",
+    [COMMIT_PASSED] = "passed",
+    [COMMIT_RUNNING] = "running",
+    [COMMIT_FAILED] = "failed",
+    [COMMIT_UNCLAIMED] = "unclaimed",
+    [COMMIT_UNTESTED] = "untested",
+    [COMMIT_WITHOUT_CI] = "without_ci",
+};
+
+/** What was heard of the workflow at `index`, an unread answer where nobody came to ask. */
+static const workflow_answer *later_run(const chain_landing *landing, size_t index) {
+    static const workflow_answer unread = {COMMIT_UNREAD, NULL};
+    return landing->later_runs == NULL ? &unread : &landing->later_runs[index];
+}
 
 static void print_later_runs(const chain_repo *repo, const chain_landing *landing) {
     for (size_t index = 0; landing->end == CHAIN_END_LANDED && index < repo->later_count; index++) {
-        const workflow_answer *answer = landing->later_runs == NULL ? NULL : &landing->later_runs[index];
-        const char *words = answer == NULL ? "could not be read there" : run_words[answer->verdict];
-        const char *url = answer == NULL ? NULL : answer->url;
-        cli_print_plain_format(stdout, "    %s %s%s%s", repo->later[index], words, url == NULL ? "" : ": ", text_of(url));
+        const workflow_answer *answer = later_run(landing, index);
+        cli_print_plain_format(stdout, "    %s %s%s%s", repo->later[index], run_words[answer->verdict],
+                               answer->url == NULL ? "" : ": ", text_of(answer->url));
         putchar('\n');
     }
 }
 
 /** What is to say of a landed commit's runs on the working branch, NULL where they passed or there are none to wait for. */
 static const char *word_later(const chain_landing *landing) {
-    if (!landing->is_later_read) {
-        return "what its CI says there could not be read";
-    }
     switch (landing->later.verdict) {
+        case COMMIT_UNREAD:
+            return "what its CI says there could not be read";
         case COMMIT_PASSED:
         case COMMIT_WITHOUT_CI:
             return NULL;
@@ -279,19 +298,14 @@ static naula_status print_summary_text(const chain_report *report) {
     return status;
 }
 
-static const char *key_of_later(const chain_landing *landing) {
-    return landing->is_later_read ? verdict_keys[landing->later.verdict] : "unread";
-}
-
 static int add_later_runs(cJSON *object, const chain_repo *repo, const chain_landing *landing) {
     cJSON *list = landing->end == CHAIN_END_LANDED ? cJSON_AddArrayToObject(object, "later_runs") : NULL;
     int is_made = landing->end != CHAIN_END_LANDED || list != NULL;
     for (size_t index = 0; list != NULL && is_made && index < repo->later_count; index++) {
-        const workflow_answer *answer = landing->later_runs == NULL ? NULL : &landing->later_runs[index];
+        const workflow_answer *answer = later_run(landing, index);
         cJSON *item = cJSON_CreateObject();
         is_made = item != NULL && add_text(item, "workflow", repo->later[index]) &&
-                  add_text(item, "state", answer == NULL ? "unread" : verdict_keys[answer->verdict]) &&
-                  add_text(item, "url", answer == NULL ? NULL : answer->url) && cJSON_AddItemToArray(list, item);
+                  add_text(item, "state", verdict_keys[answer->verdict]) && add_text(item, "url", answer->url) && cJSON_AddItemToArray(list, item);
         if (!is_made) {
             cJSON_Delete(item);
         }
@@ -305,7 +319,7 @@ static cJSON *end_json(const chain_report *report, size_t index) {
     cJSON *object = cJSON_CreateObject();
     if (object != NULL && add_repo(object, &report->chain->repos[index]) && add_commits(object, landing) &&
         add_text(object, "reason", landing->reason) && add_text(object, "url", landing->url) &&
-        add_text(object, "later", is_landed ? key_of_later(landing) : NULL) &&
+        add_text(object, "later", is_landed ? verdict_keys[landing->later.verdict] : NULL) &&
         add_text(object, "later_url", is_landed ? landing->later.url : NULL) &&
         add_later_runs(object, &report->chain->repos[index], landing)) {
         return object;
