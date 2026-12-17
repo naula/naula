@@ -139,7 +139,7 @@ if(NAULA_COMMAND_LINE)
     endif()
     # Only the sources it runs, never the library: what decides about repos can neither write a file of naula's nor speak
     # to a host.
-    add_executable(naula_decide src/decide/decide_main.c src/decide/decide_sandbox.c src/decide/decide_settings.c
+    add_executable(naula_decide src/decide/decide_main.c src/decide/decide_sandbox.c src/decide/decide_data.c
         src/decide/decide_exchange.c
         src/json.c src/json_grammar.c)
     target_include_directories(naula_decide PRIVATE include src)

@@ -414,8 +414,9 @@ A C library and command line that lays out, identifies and renames git repos fro
   Each repo is asked about in a fresh Lua state of at most 64 MB. A script answers a text of at most 4 KiB, true, false
   or nothing, the same on each run: the hash seed and the pivot of `table.sort` are fixed, no address is ever shown, and
   keys that are tables or functions keep one order (`decide_lua_config.h`). Reading a fact that could not be had ends
-  it as `facts-unread`, even where it catches the error, and nothing else tells a script that a fact is unread. The
-  settings are read once and cannot be changed by a script. The ten seconds are for all repos together: 3000 repos with
+  it as `facts-unread`, even where it catches the error, and nothing else tells a script that a fact is unread. `repo`
+  and the settings are held outside Lua and only shown: a script can change neither, and no length, order or use of memory
+  tells what it did not read. Running out of memory ends it like running out of time, whatever `pcall` surrounds it. The ten seconds are for all repos together: 3000 repos with
   3000 listed names take under a second, and a table with thousands of tables or functions as keys is slow. An answer is
   raw, and whoever uses it judges it first. Any failure refuses the whole question, naming the script, and
   the repo and line where it knows them.

@@ -152,8 +152,15 @@ static const failing_script failing_scripts[] = {
     {FUNCTION("return rawget(repo, 'language')"), "facts-unread", "script:2: the fact language"},
     {FUNCTION("for name in pairs(repo) do end"), "facts-unread", "script:2: the fact language"},
     {FUNCTION("return (next(repo, 'is_private'))"), "facts-unread", "script:2: the fact language"},
-    {FUNCTION("repo.extra = 1 return (next(repo, 'extra'))"), "facts-unread", "script:2: the fact language"},
-    {"return next", "facts-unread", "at alpha's rootflow: the fact language"},
+    {FUNCTION("return (next(repo, 'extra'))"), "script-failed", "script:2: invalid key to 'next'"},
+    {FUNCTION("return tostring(pcall(next, repo, 'language'))"), "facts-unread", "script:2: the fact language"},
+    {FUNCTION("return tostring(pcall(string.rep, 'x', 1e9))"), "script-out-of-memory", "more than 64 MB"},
+    {FUNCTION("return tostring(xpcall(string.rep, function() return 1 end, 'x', 1e9))"), "script-out-of-memory",
+     "more than 64 MB"},
+    {FUNCTION("return tostring(pcall(pcall, function() local t = {} for i = 1, 1e9 do t[i] = i .. '' end end))"),
+     "script-out-of-memory", "more than 64 MB"},
+    {FUNCTION("return tostring(xpcall(error, function() return ('x'):rep(1e9) end))"), "script-out-of-memory",
+     "more than 64 MB"},
 };
 
 static void code_nested_too_deep_is_named_with_its_line(void) {
@@ -175,8 +182,12 @@ static void nothing_tells_an_unread_fact_but_reading_it(void) {
         FUNCTION("for name, value in pairs(repo) do return name .. value end"),
         FUNCTION("return next(repo, 'topics') .. tostring(rawget(repo, 'name')) .. tostring(repo.unknown)"),
         FUNCTION("for name in pairs(repo) do if name == 'is_private' then return 'all but the last' end end"),
-        FUNCTION("repo.language = 'C' local seen = '' for name in pairs(repo) do seen = seen .. name end return seen"),
-        FUNCTION("rawset(repo, 'extra', 1) rawset(repo, 'other', 2) return (next(repo))"),
+        FUNCTION("local function fill(t) for n = 2, 9 do t[n] = true end end\n"
+                 "local ok = pcall(fill, repo)\n"
+                 "return tostring(ok) .. #repo .. rawlen(repo) .. tostring(pcall(next, repo, 2))"),
+        FUNCTION("return tostring(pcall(rawset, repo, 'extra', 1)) .. tostring(pcall(next, repo, 'extra'))"),
+        FUNCTION("return tostring(pcall(rawset, repo, 'language', 'C')) .. #repo"),
+        FUNCTION("return tostring(pcall(table.insert, repo, 1)) .. tostring(pcall(table.move, {1, 2}, 1, 2, 1, repo))"),
         FUNCTION("return tostring(pcall(table.concat, repo)) .. tostring(pcall(table.unpack, repo))"),
     };
     decide_fact heard_facts[COUNT(plain_facts)];
@@ -197,6 +208,65 @@ static void nothing_tells_an_unread_fact_but_reading_it(void) {
         check_text(answers[0].text, answers[1].text, scripts[index]);
         decide_answers_release(answers, 2);
     }
+}
+
+/** Asks about one repo whose second of three facts is read, unread or not stated, and answers the code or the text. */
+static void ask_of_middle_fact(const char *script, decide_kind kind, int is_stated, char *outcome, size_t capacity) {
+    const decide_fact facts[] = {{"name", "rootflow", NULL, 0, 0, 0, DECIDE_FACT_TEXT},
+                                 {is_stated ? "language" : "license", "C", NULL, 0, 0, 0, kind},
+                                 {"description", "a tool", NULL, 0, 0, 0, DECIDE_FACT_TEXT}};
+    const decide_subject subject = {"asked", facts, COUNT(facts)};
+    decide_answer *answers = NULL;
+    naula_refusal refusal = cli_fresh_refusal();
+    naula_status status =
+        run_limited(script, strlen(script), "{}", &subject, 1, PATIENT_LIMIT, &answers, &refusal);
+    snprintf(outcome, capacity, "%s", status == NAULA_OK ? answers[0].text : refusal.code);
+    decide_answers_release(answers, 1);
+}
+
+typedef struct probe {
+    const char *script;
+    const char *heard;
+    const char *unread;
+} probe;
+
+/** The ways the second review found to tell an unread fact from a read one, or from one the host does not state. */
+static void no_way_around_tells_an_unread_fact(void) {
+    static const probe probes[] = {
+        {FUNCTION("local copy, seen = {name = 1, description = 1}, ''\n"
+                  "pcall(function() for n = 2, 9 do repo[n] = true end end)\n"
+                  "for n = 2, 9 do copy[n] = true seen = seen .. #repo end return seen"),
+         "00000000", "00000000"},
+        {FUNCTION("local count, held = 0, {}\n"
+                  "pcall(function() while true do count = count + 1 held[count] = 'text ' .. count end end)\n"
+                  "held = nil return tostring(count)"),
+         "script-out-of-memory", "script-out-of-memory"},
+        {FUNCTION("pcall(function() for n = 1, 5 do repo['own' .. n] = n end end)\n"
+                  "return tostring(next(repo, 'description'))"),
+         "nil", "facts-unread"},
+        {FUNCTION("return tostring(pcall(next, repo, 'language'))"), "true", "facts-unread"},
+    };
+    char outcome[128];
+    for (size_t index = 0; index < COUNT(probes); index++) {
+        ask_of_middle_fact(probes[index].script, DECIDE_FACT_TEXT, 1, outcome, sizeof outcome);
+        check_text(outcome, probes[index].heard, probes[index].script);
+        ask_of_middle_fact(probes[index].script, DECIDE_FACT_UNREAD, 1, outcome, sizeof outcome);
+        check_text(outcome, probes[index].unread, probes[index].script);
+    }
+}
+
+static void repo_takes_no_write(void) {
+    static const char *const writes[] = {
+        FUNCTION("repo.name = 'other'"),          FUNCTION("repo.language = 'C'"),
+        FUNCTION("rawset(repo, 'extra', 1)"),     FUNCTION("repo.topics[1] = 'other'"),
+        FUNCTION("table.sort(repo.topics)"),      FUNCTION("repo[1] = 1"),
+    };
+    for (size_t index = 0; index < COUNT(writes); index++) {
+        expect_failure(writes[index], "{}", PATIENT_LIMIT, "script-failed", "script:2: repo cannot be changed");
+    }
+    expect_answer(FUNCTION("local seen = '' for at, topic in ipairs(repo.topics) do seen = seen .. at .. topic end\n"
+                           "return seen .. table.concat(repo.topics, '-') .. tostring(repo.topics == repo.topics)"),
+                  "{}", DECIDE_TEXT, "1tools2mods3appstools-mods-appstrue");
 }
 
 #define LISTED "{\"b\": {\"x\": 1}, \"a\": null, \"list\": [3, null, 5, null], \"c\": true, \"b2\": 1, \"b2\": 2}"
@@ -233,6 +303,25 @@ static void settings_read_like_tables_and_take_no_write(void) {
 }
 
 #define MANY 3000
+#define LONG_LIST 60000
+
+/** One object of so many members that comparing each with all behind it outlasts the ten seconds. */
+static void one_long_list_is_read_in_time(void) {
+    static const char script[] = FUNCTION("return settings.apps['git:59999'] .. tostring(settings.apps['git:60000'])");
+    static char settings[LONG_LIST * 24] = "{\"apps\": {";
+    size_t length = strlen(settings);
+    for (size_t index = 0; index < LONG_LIST; index++) {
+        length += (size_t)snprintf(settings + length, sizeof settings - length, "%s\"git:%zu\": \"x\"",
+                                   index == 0 ? "" : ",", index);
+    }
+    strcpy(settings + length, "}}");
+    decide_answer *answers = NULL;
+    naula_refusal refusal = cli_fresh_refusal();
+    naula_status status = run_limited(script, strlen(script), settings, &plain_subject, 1,
+                                      DECIDE_TIME_LIMIT_MILLISECONDS, &answers, &refusal);
+    check_text(status == NAULA_OK ? answers[0].text : refusal.detail, "xnil", "60000 settings in one object");
+    decide_answers_release(answers, 1);
+}
 
 /** A list with an entry for each repo, the way a person who sorts thousands of repos has it. */
 static void many_repos_with_many_settings_are_answered(void) {
@@ -325,14 +414,14 @@ static void a_script_answers_the_same_each_run_and_everywhere(void) {
 
 static void no_answer_depends_on_the_repos_asked_before(void) {
     static const char script[] =
-        "local asked = 0\nreturn function(repo, settings)\n  asked = asked + 1\n  repo.seen = (repo.seen or 0) + 1\n"
-        "  string.upper = string.lower\n  shared = (shared or 0) + 1\n  return asked .. repo.seen .. shared\nend";
+        "local asked = 0\nreturn function(repo, settings)\n  asked = asked + 1\n"
+        "  string.upper = string.lower\n  shared = (shared or 0) + 1\n  return asked .. shared\nend";
     const decide_subject subjects[] = {plain_subject, plain_subject, plain_subject};
     decide_answer *answers = NULL;
     naula_refusal refusal = cli_fresh_refusal();
     CHECK(run_limited(script, strlen(script), "{}", subjects, 3, PATIENT_LIMIT, &answers, &refusal) == NAULA_OK);
     for (size_t index = 0; answers != NULL && index < 3; index++) {
-        check_text(answers[index].text, "111", "a state for each repo");
+        check_text(answers[index].text, "11", "a state for each repo");
     }
     decide_answers_release(answers, 3);
 }
@@ -694,7 +783,10 @@ int main(int count, char **values) {
     a_failing_script_is_named_with_its_repo_and_line();
     code_nested_too_deep_is_named_with_its_line();
     nothing_tells_an_unread_fact_but_reading_it();
+    no_way_around_tells_an_unread_fact();
+    repo_takes_no_write();
     settings_read_like_tables_and_take_no_write();
+    one_long_list_is_read_in_time();
     many_repos_with_many_settings_are_answered();
     a_script_finds_no_door_out();
     a_script_answers_the_same_each_run_and_everywhere();
