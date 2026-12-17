@@ -57,22 +57,26 @@ static naula_status prefixed(const wchar_t *full, wchar_t **wide) {
     return NAULA_OK;
 }
 
+naula_status wide_path_from(const wchar_t *plain, wchar_t **wide) {
+    *wide = NULL;
+    DWORD needed = GetFullPathNameW(plain, 0, NULL, NULL);
+    wchar_t *full = needed == 0 ? NULL : naula_memory_allocate((size_t)needed * sizeof *full);
+    if (needed == 0 || full == NULL) {
+        return needed == 0 ? NAULA_REFUSED : NAULA_OUT_OF_MEMORY;
+    }
+    DWORD written = GetFullPathNameW(plain, needed, full, NULL);
+    naula_status status = written == 0 || written >= needed ? NAULA_REFUSED : prefixed(full, wide);
+    naula_memory_release(full);
+    return status;
+}
+
 naula_status wide_path(const char *path, wchar_t **wide) {
     wchar_t *plain = NULL;
     *wide = NULL;
     naula_status status = wide_text(path, &plain);
-    if (status != NAULA_OK) {
-        return status;
+    if (status == NAULA_OK) {
+        status = wide_path_from(plain, wide);
     }
-    DWORD needed = GetFullPathNameW(plain, 0, NULL, NULL);
-    wchar_t *full = needed == 0 ? NULL : naula_memory_allocate((size_t)needed * sizeof *full);
-    if (needed == 0 || full == NULL) {
-        naula_memory_release(plain);
-        return needed == 0 ? NAULA_REFUSED : NAULA_OUT_OF_MEMORY;
-    }
-    DWORD written = GetFullPathNameW(plain, needed, full, NULL);
     naula_memory_release(plain);
-    status = written == 0 || written >= needed ? NAULA_REFUSED : prefixed(full, wide);
-    naula_memory_release(full);
     return status;
 }
