@@ -13,12 +13,14 @@
 
 #if defined(_WIN32)
 #include <direct.h>
+#include <windows.h>
 #include <fcntl.h>
 #include <io.h>
 #define GETCWD _getcwd
 #define CHDIR _chdir
 #define NAULA_PROGRAM_SUFFIX ".exe"
 #else
+#include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #define GETCWD getcwd
@@ -461,8 +463,69 @@ static int flood(void) {
     return 3;
 }
 
+#if defined(_WIN32)
+#define close_output(descriptor) _close(descriptor)
+#define pause_seconds(seconds) Sleep((seconds) * 1000u)
+#else
+#define close_output(descriptor) close(descriptor)
+#define pause_seconds(seconds) sleep(seconds)
+#endif
+
+/** Closes both outputs and lives on, so its caller sees them end long before it does. */
+static int outlive_output(void) {
+    close_output(1);
+    close_output(2);
+    pause_seconds(15u);
+    return 0;
+}
+
+static void run_stops_a_program_that_closed_its_output(void) {
+    const char *arguments[] = {own_program, "--outlive-output", NULL};
+    naula_run_limits limits = {sizeof limits, 1000, NULL, NULL};
+    naula_run_result result;
+    naula_refusal refusal;
+    CHECK(naula_run_limited(arguments, NULL, NULL, NULL, 0, &limits, &result, &refusal) == NAULA_TIMED_OUT);
+    check_text(refusal.code, "run-timed-out", "a program without outputs");
+}
+
+#if !defined(_WIN32)
+#define LOW_DESCRIPTOR 9
+#define HIGH_DESCRIPTOR 200
+
+static void run_passes_no_descriptor_of_the_caller(void) {
+    int held = open("/dev/null", O_RDONLY);
+    CHECK(held >= 0 && dup2(held, LOW_DESCRIPTOR) == LOW_DESCRIPTOR && dup2(held, HIGH_DESCRIPTOR) == HIGH_DESCRIPTOR);
+    const char *arguments[] = {own_program, "--count-descriptors", NULL};
+    naula_run_result result;
+    naula_refusal refusal;
+    CHECK(naula_run(arguments, NULL, NULL, &result, &refusal) == NAULA_OK);
+    CHECK(result.exit_code == 0);
+    naula_run_result_release(&result);
+    close(held);
+    close(LOW_DESCRIPTOR);
+    close(HIGH_DESCRIPTOR);
+}
+
+/** How many descriptors beside the three standard ones are open here. */
+static int count_descriptors(void) {
+    int open_ones = 0;
+    for (int descriptor = 3; descriptor < 1024; descriptor++) {
+        open_ones += fcntl(descriptor, F_GETFD) >= 0;
+    }
+    return open_ones;
+}
+#endif
+
 int main(int count, char **values) {
     naula_json_use_allocator();
+    if (count > 1 && strcmp(values[1], "--outlive-output") == 0) {
+        return outlive_output();
+    }
+#if !defined(_WIN32)
+    if (count > 1 && strcmp(values[1], "--count-descriptors") == 0) {
+        return count_descriptors();
+    }
+#endif
     if (count > 1 && strcmp(values[1], "--print-arguments") == 0) {
         return print_arguments(count, values);
     }
@@ -502,5 +565,9 @@ int main(int count, char **values) {
     run_never_runs_a_program_from_the_current_directory();
     run_passes_input_and_then_end_of_file();
     run_refuses_input_past_its_limit();
+    run_stops_a_program_that_closed_its_output();
+#if !defined(_WIN32)
+    run_passes_no_descriptor_of_the_caller();
+#endif
     return check_summary("git_test");
 }

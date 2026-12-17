@@ -28,6 +28,8 @@ typedef struct naula_run_result {
  * the child sees on top of this process's environment, replacing a variable of the same name; a value may be empty.
  * An entry without `=` removes that variable instead, and one ending in `*` every variable whose name starts with
  * the text before the `*`.
+ * On Windows the folder of each drive, an entry whose name starts with `=`, stays whatever is removed. The program gets the
+ * three standard handles and no other this process holds.
  * The program is looked for on PATH only, never in the current directory. No shell is involved, so an argument reaches the program as written, and no
  * console window opens. NAULA_NOT_FOUND with code `program-not-found` says the program does not exist; a program
  * that ran and failed is NAULA_OK with its `exit_code`. Release the result with naula_run_result_release.
