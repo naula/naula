@@ -347,6 +347,9 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         a_worktree_of_a_clone_outside_the_root_is_mended_on_both_sides
         a_clone_with_a_read_only_worktree_is_not_moved
         a_move_that_breaks_a_worktree_is_taken_back
+        a_clone_whose_locked_worktree_is_gone_moves_once_it_is_unlocked
+        a_worktree_that_fails_after_the_move_can_be_left_out
+        a_clone_stays_while_the_record_of_a_lost_worktree_names_its_full_path
         a_worktree_reached_by_two_paths_is_one
         a_copied_worktree_is_named_and_neither_is_to_be_removed
         a_clone_put_back_stops_neither_this_run_nor_the_next

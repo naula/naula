@@ -11617,7 +11617,7 @@ static void a_worktree_nobody_finds_is_named_with_the_way_to_mend_it(void) {
     expect_output("note worktree-not-found: ", 1, "names it");
     expect_output("outside/there: ", 1, "by where it was");
     char advice[1600];
-    snprintf(advice, sizeof advice, "once the clone is moved: git -C \"%s\" worktree repair", made.checkout);
+    snprintf(advice, sizeof advice, "once the clone is moved and before any other worktree is made: git -C \"%s\" worktree repair", made.checkout);
     expect_output(advice, 1, "with the way to mend it, where the clone is now");
     expect_output("prune", 0, "which never drops the record");
     CHECK(!exists(made.clone));
@@ -11724,6 +11724,32 @@ static void a_move_that_breaks_a_worktree_is_taken_back(void) {
     expect_moved_with_its_worktrees(&made);
 }
 
+/** Its folder is gone for good, so it is never brought back: the lock goes, and the record stays. */
+static void a_clone_whose_locked_worktree_is_gone_moves_once_it_is_unlocked(void) {
+    start_case();
+    hand_made made;
+    char gone[1300];
+    char advice[1600];
+    char git_folder[1400];
+    char record[1500];
+    make_by_hand(&made);
+    git(made.clone, "worktree", "lock", made.beside, NULL);
+    path_in(gone, "gone");
+    rename_by_hand(made.beside, gone);
+    expect_exit(naula("init", made.root, "forge:101", NULL), 0, "init");
+    expect_output("is locked and away", 1, "names the worktree");
+    snprintf(advice, sizeof advice, "git --git-dir=\"%s/.git\" worktree unlock \"%s\"", made.clone, made.beside);
+    expect_output(advice, 1, "and the way out");
+    CHECK(exists(made.clone) && !exists(made.checkout));
+    snprintf(git_folder, sizeof git_folder, "--git-dir=%s/.git", made.clone);
+    git(NULL, git_folder, "worktree", "unlock", made.beside, NULL);
+    expect_exit(naula("sync", "--root", made.root, NULL), 0, "a sync once it is unlocked");
+    expect_output("note worktree-not-found: ", 1, "names it as gone");
+    CHECK(exists(made.checkout) && !exists(made.clone));
+    snprintf(record, sizeof record, "%s/.git/worktrees/tool-fix/gitdir", made.checkout);
+    CHECK(exists(record));
+}
+
 /** He moved the folder a worktree lies in and left a link at its old place: both paths are that one worktree. */
 static void a_worktree_reached_by_two_paths_is_one(void) {
     start_case();
@@ -11782,10 +11808,50 @@ static void name_the_clone_by_its_full_path(const char *clone, const char *workt
     write_text(path, text);
 }
 
+static void a_worktree_that_fails_after_the_move_can_be_left_out(void) {
+    start_case();
+    hand_made made;
+    char file[1400];
+    char aside[1500];
+    make_by_hand(&made);
+    git(made.clone, "config", "extensions.worktreeConfig", "true", NULL);
+    git(made.inside, "config", "--worktree", "core.worktree", made.inside, NULL);
+    expect_exit(naula("init", made.root, "forge:101", NULL), 1, "init where git fails after the move");
+    expect_output("or rename the .git file in that worktree", 1, "names the way that always works");
+    CHECK(exists(made.clone) && !exists(made.checkout));
+    snprintf(file, sizeof file, "%s/.git", made.inside);
+    snprintf(aside, sizeof aside, "%s.put-aside", file);
+    rename_by_hand(file, aside);
+    expect_exit(naula("sync", "--root", made.root, NULL), 0, "a sync without it");
+    CHECK(exists(made.checkout) && !exists(made.clone));
+    snprintf(aside, sizeof aside, "%s/inside/.git.put-aside", made.checkout);
+    CHECK(exists(aside));
+    git(made.checkout, "fetch", "--quiet", NULL);
+}
+
+/** git reads every record of a clone when it fetches, so one that names the old place breaks more than its worktree. */
+static void a_clone_stays_while_the_record_of_a_lost_worktree_names_its_full_path(void) {
+    start_case();
+    hand_made made;
+    char gone[1300];
+    make_by_hand(&made);
+    name_the_clone_by_its_full_path(made.clone, "tool-fix", 1);
+    path_in(gone, "gone");
+    rename_by_hand(made.beside, gone);
+    expect_exit(naula("init", made.root, "forge:101", NULL), 0, "init");
+    expect_output("left-alone worktree-in-the-way: ", 1, "names the clone it leaves");
+    expect_output("/.git/worktrees/tool-fix/commondir must hold ../.. alone", 1, "and what to do");
+    CHECK(exists(made.clone) && !exists(made.checkout));
+    name_the_clone_by_its_full_path(made.clone, "tool-fix", 0);
+    expect_exit(naula("sync", "--root", made.root, NULL), 0, "a sync once it is written as git does");
+    CHECK(exists(made.checkout) && !exists(made.clone));
+    git(made.checkout, "fetch", "--quiet", NULL);
+}
+
 static void expect_put_back(const hand_made *made, const char *far_away) {
     expect_output("left-alone worktree-in-the-way: ", 1, "names the clone");
     expect_output("git fails in its linked worktree", 1, "with the worktree and what git says");
-    expect_output("write it relative", 1, "and what to look for");
+    expect_output("commondir in the clone's record of it must hold ../.. alone", 1, "and what to write");
     expect_output("worktree-not-mended", 1, "and ends on it");
     expect_output("stopped at ", 0, "having stopped nowhere");
     CHECK(exists(made->clone) && !exists(made->checkout));
@@ -14193,6 +14259,11 @@ static const test_entry tests[] = {
      a_worktree_of_a_clone_outside_the_root_is_mended_on_both_sides},
     {"a_clone_with_a_read_only_worktree_is_not_moved", a_clone_with_a_read_only_worktree_is_not_moved},
     {"a_move_that_breaks_a_worktree_is_taken_back", a_move_that_breaks_a_worktree_is_taken_back},
+    {"a_clone_whose_locked_worktree_is_gone_moves_once_it_is_unlocked",
+     a_clone_whose_locked_worktree_is_gone_moves_once_it_is_unlocked},
+    {"a_worktree_that_fails_after_the_move_can_be_left_out", a_worktree_that_fails_after_the_move_can_be_left_out},
+    {"a_clone_stays_while_the_record_of_a_lost_worktree_names_its_full_path",
+     a_clone_stays_while_the_record_of_a_lost_worktree_names_its_full_path},
     {"a_worktree_reached_by_two_paths_is_one", a_worktree_reached_by_two_paths_is_one},
     {"a_copied_worktree_is_named_and_neither_is_to_be_removed",
      a_copied_worktree_is_named_and_neither_is_to_be_removed},

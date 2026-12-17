@@ -312,8 +312,9 @@ A C library and command line that lays out, identifies and renames git repos fro
   back, that clone is left and named with git's words, the command does everything else and ends refused
   (`worktree-not-mended`), and the next run tries again. All of it is one journalled step, which a run killed in
   between leaves to the next. A clone is not moved and the worktree named (`worktree-in-the-way`) where one holds
-  submodules while only one side moves, is locked and away, is reached through a link, was copied, has a `.git` that
-  is read-only or that a program holds open, has a line break in its path, or fails before the move already. Two paths
+  submodules while only one side moves, is locked and away, is away while the clone's record of it names the clone by its
+  full path (which would stop `git fetch` once moved), is reached through a link, was copied, has a `.git` that is
+  read-only or that a program holds open, has a line break in its path, or fails before the move already. Two paths
   to one folder are one worktree. An archived clone is never removed while a linked worktree of it lives. No advice
   says to remove a folder that holds a clone or a worktree.
   A folder or file where a link goes keeps its place and only that link is left out, and an org's `CLAUDE.md` then imports
