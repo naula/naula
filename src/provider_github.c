@@ -22,9 +22,9 @@
 #define PAGE_LIMIT 100u
 
 /**
- * @implNote A 403 is `rate_limited` when `x-ratelimit-remaining` is 0 or `retry-after` is sent, `forbidden` when the
- * budget has requests to spare, and `forbidden_or_rate_limited` only when the answer said neither. API version
- * 2022-11-28 was read from x-github-api-version-selected on 2026-11-25.
+ * @implNote A 403 is `rate_limited` when `x-ratelimit-remaining` is 0, `retry-after` is sent or its message names a
+ * secondary limit, `forbidden` when the budget has requests to spare, and `forbidden_or_rate_limited` only when the
+ * answer said none of these. API version 2022-11-28 was read from x-github-api-version-selected on 2026-11-25.
  */
 static const char *const request_headers[] = {API_VERSION_HEADER, ACCEPT_HEADER, NULL};
 

@@ -210,6 +210,8 @@ static void a_rate_limit_and_a_missing_token_are_refused_with_their_own_codes(vo
     }
 }
 
+#define SECONDARY_LIMIT_BODY "{\"message\":\"You have exceeded a secondary rate limit.\"}"
+
 /** A 403 is told apart by the rate limit headers the transport now hands back, and the reset time is named. */
 static void a_403_is_told_apart_by_its_rate_limit_headers(void) {
     const char *const headers[] = {"X-RateLimit-Remaining: 0\r\nX-RateLimit-Reset: 1764939600\r\n",
@@ -229,6 +231,49 @@ static void a_403_is_told_apart_by_its_rate_limit_headers(void) {
             CHECK(strstr(refusal.detail, "resets at 2025-12-05T13:00:00Z") != NULL);
         }
     }
+}
+
+/** A secondary limit may leave budget and send no Retry-After: only its message tells it from a token refused. */
+static void a_403_whose_message_names_a_secondary_limit_is_rate_limited(void) {
+    static const char *const bodies[] = {SECONDARY_LIMIT_BODY,
+                                         "{\"message\":\"You have triggered an abuse detection mechanism.\"}",
+                                         "{\"message\":\"Resource protected by organization SAML enforcement.\"}", ""};
+    static const char *const codes[] = {"rate_limited", "rate_limited", "forbidden", "forbidden"};
+    for (size_t index = 0; index < 4; index++) {
+        http_route routes[1] = {route(REPOSITORY_ROUTE, 403, bodies[index])};
+        routes[0].extra_headers = "X-RateLimit-Remaining: 4000\r\n";
+        http_fixture *server = serve(routes, 1);
+        naula_repository repository = fresh_repository();
+        naula_refusal refusal = fresh_refusal();
+        CHECK(lookup(NUMBER, NULL, &repository, &refusal) == NAULA_REFUSED);
+        check_text(refusal.code, codes[index], "a 403 by its message");
+        naula_memory_release(finish(server));
+    }
+}
+
+/** What a host says with a status never hides the status, however much it says. */
+static void a_long_answer_to_a_refusal_keeps_its_status(void) {
+    static const int statuses[] = {404, 403};
+    static const char *const codes[] = {"not_found", "forbidden"};
+    size_t length = 3u * 1024u * 1024u;
+    char *page = naula_memory_allocate(length + 1);
+    CHECK(page != NULL);
+    if (page == NULL) {
+        return;
+    }
+    memset(page, 'x', length);
+    page[length] = '\0';
+    for (size_t index = 0; index < 2; index++) {
+        http_route routes[1] = {route(REPOSITORY_ROUTE, statuses[index], page)};
+        routes[0].extra_headers = "X-RateLimit-Remaining: 4000\r\n";
+        http_fixture *server = serve(routes, 1);
+        naula_repository repository = fresh_repository();
+        naula_refusal refusal = fresh_refusal();
+        CHECK(lookup(NUMBER, NULL, &repository, &refusal) == (index == 0 ? NAULA_NOT_FOUND : NAULA_REFUSED));
+        check_text(refusal.code, codes[index], "a long refusal");
+        naula_memory_release(finish(server));
+    }
+    naula_memory_release(page);
 }
 
 static void a_timeout_is_timed_out_not_not_found(void) {
@@ -584,7 +629,6 @@ static void list_repos_falls_back_to_a_user_when_no_organization_has_the_name(vo
 #define PUBLIC_ROUTE "/users/intisy/repos?per_page=100&page=1"
 
 #define JOB_TOKEN_TEXT "ghs_not-a-real-token"
-#define SECONDARY_LIMIT_BODY "{\"message\":\"You have exceeded a secondary rate limit.\"}"
 
 /** Lists `intisy` with `token` from `routes`; answers the requests sent, freed by the caller. */
 static char *list_intisy_with(const char *token, const http_route *routes, size_t route_count, naula_status *status,
@@ -1012,6 +1056,8 @@ int main(void) {
     a_404_by_number_is_not_found();
     a_rate_limit_and_a_missing_token_are_refused_with_their_own_codes();
     a_403_is_told_apart_by_its_rate_limit_headers();
+    a_403_whose_message_names_a_secondary_limit_is_rate_limited();
+    a_long_answer_to_a_refusal_keeps_its_status();
     the_token_is_sent_only_when_given_and_never_repeated();
     a_lookup_struct_smaller_than_its_first_shape_is_refused();
     find_reads_the_number_and_answers_zero_for_a_missing_name();
