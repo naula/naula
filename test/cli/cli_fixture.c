@@ -323,13 +323,13 @@ int naula(const char *first, ...) {
     snprintf(cache, sizeof cache, "NAULA_CACHE=%s/cache", here.folder);
     snprintf(banks, sizeof banks, "NAULA_MEMORY_BANKS=%s/banks", here.folder);
     snprintf(secrets, sizeof secrets, "NAULA_SECRETS=%s/secrets", here.folder);
-    const char *environment[9] = {NULL};
+    const char *environment[10] = {NULL};
     size_t entry_count = 0;
     for (size_t index = 0; index < 4 && here.environment[index] != NULL; index++) {
         environment[entry_count++] = here.environment[index];
     }
-    const char *defaults[] = {forge, cache, banks, secrets};
-    for (size_t index = 0; index < 4; index++) {
+    const char *defaults[] = {forge, cache, banks, secrets, FIXTURE_CREDENTIAL};
+    for (size_t index = 0; index < sizeof defaults / sizeof defaults[0]; index++) {
         if (!names_variable(here.environment, defaults[index])) {
             environment[entry_count++] = defaults[index];
         }

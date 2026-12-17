@@ -422,8 +422,11 @@ static naula_status judge_held(repos_run *run) {
         } else if (account->may_hide) {
             snprintf(account->code, sizeof account->code, "listing-may-hide");
             snprintf(account->detail, sizeof account->detail,
-                     "the credential in use does not say it sees every repo of the account, so one it may not see is "
-                     "missing here without a word; on GitHub a classic token with the repo scope sees them all");
+                     account->anonymous
+                         ? "it was listed with no credential, which shows no private repo"
+                         : "the credential in use does not say it sees every repo of the account, so one it may not "
+                           "see is missing here without a word; on GitHub a classic token with the repo scope sees "
+                           "them all");
         }
     }
     return NAULA_OK;

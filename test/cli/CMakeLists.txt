@@ -261,6 +261,8 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         an_unheard_owner_gives_a_contested_account_to_no_org
         a_stated_home_that_stays_silent_is_still_counted
         a_listing_that_may_hide_repos_removes_nothing
+        a_listing_made_with_no_credential_removes_nothing
+        a_run_that_lost_its_credential_names_each_account_once
         repos_never_calls_a_listing_that_may_hide_repos_complete
         owning_an_account_whose_listing_may_hide_repos_confirms_nothing
         a_copy_in_an_owned_account_names_no_org

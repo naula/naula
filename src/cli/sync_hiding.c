@@ -21,23 +21,24 @@ naula_status sync_note_hiding(cli_context *context, sync_model *model, const nau
 }
 
 naula_status sync_warn_of_hiding(cli_context *context, const sync_model *model) {
-    if (model->hiding_count == 0 || context->hiding_said) {
-        return NAULA_OK;
+    for (size_t index = 0; !context->hiding_said && index < model->hiding_count; index++) {
+        const naula_home *account = model->hiding[index];
+        int anonymous = cli_credentials_token(context->credentials, account->provider, account->host) == NULL;
+        char *name = cli_account_text(account);
+        if (name == NULL) {
+            return NAULA_OUT_OF_MEMORY;
+        }
+        printf("warning listing-may-hide: %s: %s, so nothing is unlinked or called deleted for missing from the list\n"
+               "  fix: %s\n",
+               name,
+               anonymous ? "it was listed with no credential, which shows no private repo"
+                         : "the credential in use does not say it sees every repo there",
+               anonymous ? "give git a credential for the host"
+                         : "use a credential that sees every repo of the account, on GitHub a classic token with the "
+                           "repo scope");
+        naula_memory_release(name);
     }
-    char *name = cli_account_text(model->hiding[0]);
-    if (name == NULL) {
-        return NAULA_OUT_OF_MEMORY;
-    }
-    char others[48] = "";
-    if (model->hiding_count > 1) {
-        snprintf(others, sizeof others, " and %zu more accounts", model->hiding_count - 1);
-    }
-    printf("warning listing-may-hide: %s%s: the credential in use does not say it sees every repo there, so nothing is "
-           "unlinked or called deleted for missing from the list\n  fix: use a credential that sees every repo of the "
-           "account, on GitHub a classic token with the repo scope\n",
-           name, others);
-    naula_memory_release(name);
-    context->hiding_said = 1;
+    context->hiding_said = context->hiding_said || model->hiding_count > 0;
     return NAULA_OK;
 }
 

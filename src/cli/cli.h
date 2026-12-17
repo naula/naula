@@ -314,8 +314,8 @@ naula_status cli_extra_account_ownership(cli_context *context, const naula_org_d
                                          naula_refusal *why);
 
 /**
- * Whether a listing of `account` with the credential in use may lack repos without a word, so nothing is concluded
- * from a repo's absence. Anything but NAULA_OK is NAULA_OUT_OF_MEMORY.
+ * Whether a listing of `account` with the credential in use, or with none, may lack repos without a word, so nothing is
+ * concluded from a repo's absence. Anything but NAULA_OK is NAULA_OUT_OF_MEMORY.
  */
 naula_status cli_listing_may_hide(cli_context *context, const naula_home *account, int *may_hide);
 

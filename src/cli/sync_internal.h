@@ -156,7 +156,7 @@ void sync_record_unread(sync_model *model, const char *code, const char *what, c
 /** Keeps `account` among the model's `hiding` when its listing may lack repos without a word. */
 naula_status sync_note_hiding(cli_context *context, sync_model *model, const naula_home *account);
 
-/** Says once a run that listings may lack repos, naming the first account. */
+/** Says once a run, for each account, that its listing may lack repos and why. */
 naula_status sync_warn_of_hiding(cli_context *context, const sync_model *model);
 
 /**

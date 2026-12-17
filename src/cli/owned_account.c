@@ -46,15 +46,14 @@ naula_status cli_account_ownership(cli_context *context, const naula_home *accou
 }
 
 naula_status cli_listing_may_hide(cli_context *context, const naula_home *account, int *may_hide) {
-    *may_hide = 0;
+    const char *token = cli_credentials_token(context->credentials, account->provider, account->host);
+    *may_hide = token == NULL;
     const naula_provider *provider = naula_providers_find(context->providers, account->provider, NULL);
-    if (provider == NULL || !naula_provider_tells_hiding(provider)) {
+    if (token == NULL || provider == NULL || !naula_provider_tells_hiding(provider)) {
         return NAULA_OK;
     }
     naula_refusal ignored = cli_fresh_refusal();
-    naula_status status = provider->listing_may_hide(
-        provider->context, account->host, cli_credentials_token(context->credentials, account->provider, account->host),
-        may_hide, &ignored);
+    naula_status status = provider->listing_may_hide(provider->context, account->host, token, may_hide, &ignored);
     *may_hide = *may_hide || status != NAULA_OK;
     return status == NAULA_OUT_OF_MEMORY ? status : NAULA_OK;
 }

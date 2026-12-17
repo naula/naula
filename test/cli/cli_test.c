@@ -3247,7 +3247,7 @@ static void sync_keeps_the_checkout_of_a_deleted_repo_and_passes(void) {
     char root[1024];
     char checkout[128];
     delete_the_laid_out_tool(root, checkout);
-    here.environment[0] = "NAULA_TEST_FORGE_TOKEN=fixture";
+    here.environment[0] = FIXTURE_CREDENTIAL;
     for (int run = 0; run < 2; run++) {
         expect_exit(naula("sync", "--root", root, NULL), 0, run == 0 ? "a sync after the tool was deleted" : "again");
         expect_output("note orphaned-checkout", 1, "the kept checkout is noted");
@@ -3266,10 +3266,11 @@ static void sync_fails_for_a_missing_repo_its_account_does_not_confirm_gone(void
     char root[1024];
     char checkout[128];
     delete_the_laid_out_tool(root, checkout);
+    here.environment[0] = NO_CREDENTIAL;
     expect_exit(naula("sync", "--root", root, NULL), 1, "no credential lists the account");
     expect_output("no-home-found", 1, "the failure it was");
     expect_output("orphaned-checkout", 0, "never called deleted");
-    here.environment[0] = "NAULA_TEST_FORGE_TOKEN=fixture";
+    here.environment[0] = FIXTURE_CREDENTIAL;
     here.environment[1] = "NAULA_TEST_LIST_FAILS_AT=1";
     expect_exit(naula("sync", "--root", root, NULL), 1, "the account's listing fails");
     expect_output("no-home-found", 1, "the failure it was");
@@ -6615,7 +6616,7 @@ static void repos_merges_an_orgs_repos_by_id_across_its_accounts(void) {
         check_failures++;
     }
     expect_output("\"home\":\"forge:404\"", 1, "a repo of the account memberOf confirms");
-    expect_output("\"account\":\"delta-mirror\",\"listed\":true,\"anonymous\":true,\"held\":true", 1,
+    expect_output("\"account\":\"delta-mirror\",\"listed\":true,\"anonymous\":false,\"held\":true", 1,
                   "the confirmed account is held");
     expect_output("\"complete\":true", 1, "every account was read");
 }
@@ -7244,7 +7245,7 @@ static void repos_leaves_out_an_account_the_org_does_not_hold(void) {
     char tool[65];
     make_delta(tool);
     expect_exit(naula("repos", "forge:401", "--json", NULL), 0, "repos of delta");
-    expect_output("\"account\":\"gamma\",\"listed\":true,\"anonymous\":true,\"held\":false,\"visibilityKnown\":true,"
+    expect_output("\"account\":\"gamma\",\"listed\":true,\"anonymous\":false,\"held\":false,\"visibilityKnown\":true,"
                   "\"code\":\"account-not-owned\"",
                   1, "gamma is named and not held");
     expect_output("forge:405", 0, "gamma's repo is not delta's");
@@ -7258,7 +7259,7 @@ static void repos_holds_an_archive_account_its_owner_vouches_for(void) {
     served(405)->archived = 1;
     set_role("gamma", "owner");
     expect_exit(naula("repos", "forge:401", "--json", NULL), 0, "repos of delta with its archive");
-    expect_output("\"account\":\"gamma\",\"listed\":true,\"anonymous\":true,\"held\":true", 1, "gamma is held");
+    expect_output("\"account\":\"gamma\",\"listed\":true,\"anonymous\":false,\"held\":true", 1, "gamma is held");
     expect_output("\"home\":\"forge:405\"", 1, "gamma's archived repo is delta's");
     expect_output("account-not-owned", 0, "no claim is refused");
     char root[1024];
@@ -7481,8 +7482,8 @@ static void a_stated_home_that_stays_silent_is_still_counted(void) {
     }
 }
 
-/** The tool is gone from the answers of a credential that says it may not see every repo. */
-static void a_listing_that_may_hide_repos_removes_nothing(void) {
+/** The tool is gone from the answers of a credential, or of none, that cannot see every repo. */
+static void expect_hidden_repos_kept(const char *credential, const char *hides) {
     start_case();
     char alpha[65];
     char beta_app[65];
@@ -7492,8 +7493,8 @@ static void a_listing_that_may_hide_repos_removes_nothing(void) {
     init_root(root);
     expect_path(root, "tools/tool", 1, "the tool is linked");
     served(102)->gone = 1;
-    here.environment[0] = "NAULA_TEST_FORGE_TOKEN=fixture";
-    here.environment[1] = "NAULA_TEST_FORGE_TOKEN_HIDES=1";
+    here.environment[0] = credential;
+    here.environment[1] = hides;
     naula("sync", "--root", root, NULL);
     expect_path(root, "tools/tool", 1, "the link stays");
     expect_output("orphaned-checkout", 0, "the repo is never called deleted");
@@ -7505,17 +7506,51 @@ static void a_listing_that_may_hide_repos_removes_nothing(void) {
     expect_exit(naula("release", "beta", "--root", root, NULL), 0, "a release goes on too");
     expect_absent(root, "beta/app", "and unlinks what it released");
     expect_path(root, "tools/tool", 1, "and nothing else");
+    here.environment[0] = NULL;
     here.environment[1] = NULL;
     expect_exit(naula("sync", "--root", root, NULL), 0, "a credential that sees every repo");
     expect_output("orphaned-checkout", 1, "the repo is gone");
     expect_absent(root, "tools/tool", "and its link with it");
 }
 
+static void a_listing_that_may_hide_repos_removes_nothing(void) {
+    expect_hidden_repos_kept(FIXTURE_CREDENTIAL, "NAULA_TEST_FORGE_TOKEN_HIDES=1");
+}
+
+static void a_listing_made_with_no_credential_removes_nothing(void) {
+    expect_hidden_repos_kept(NO_CREDENTIAL, NULL);
+}
+
+/** The credential git held is gone for one run: the private repos it showed stay laid out, and each account is named. */
+static void a_run_that_lost_its_credential_names_each_account_once(void) {
+    start_case();
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    char root[1024];
+    make_orgs(alpha, beta_app, gamma);
+    served(102)->is_private = 1;
+    served(202)->is_private = 1;
+    init_root(root);
+    expect_exit(naula("hold", "forge:201", "--root", root, NULL), 0, "hold beta");
+    expect_path(root, "tools/tool", 1, "alpha's private tool is linked");
+    here.environment[0] = NO_CREDENTIAL;
+    expect_exit(naula("sync", "--root", root, NULL), 0, "the run goes on");
+    CHECK(output_count("warning listing-may-hide: forge:alpha:") == 1);
+    CHECK(output_count("warning listing-may-hide: forge:beta:") == 1);
+    expect_path(root, "tools/tool", 1, "alpha's private tool stays");
+    expect_path(root, "beta/app", 1, "and beta's private app");
+    here.environment[0] = NULL;
+    expect_exit(naula("sync", "--root", root, NULL), 0, "with the credential back");
+    expect_output("listing-may-hide", 0, "nothing is hidden");
+    expect_path(root, "tools/tool", 1, "and everything is as it was");
+}
+
 static void repos_never_calls_a_listing_that_may_hide_repos_complete(void) {
     start_case();
     char tool[65];
     make_delta(tool);
-    here.environment[0] = "NAULA_TEST_FORGE_TOKEN=fixture";
+    here.environment[0] = FIXTURE_CREDENTIAL;
     expect_exit(naula("repos", "forge:401", "--json", NULL), 0, "a credential that sees every repo");
     here.environment[1] = "NAULA_TEST_FORGE_TOKEN_HIDES=1";
     expect_exit(naula("repos", "forge:401", "--json", NULL), 1, "one that may not");
@@ -7529,7 +7564,7 @@ static void owning_an_account_whose_listing_may_hide_repos_confirms_nothing(void
     start_case();
     char root[1024];
     init_root_owning_gamma(root);
-    here.environment[0] = "NAULA_TEST_FORGE_TOKEN=fixture";
+    here.environment[0] = FIXTURE_CREDENTIAL;
     here.environment[1] = "NAULA_TEST_FORGE_TOKEN_HIDES=1";
     expect_exit(naula("sync", "--root", root, NULL), 0, "a sync with it goes on");
     expect_path(root, "thing", 1, "what was laid out stays");
@@ -7566,7 +7601,7 @@ static void a_copy_in_an_owned_account_names_no_org(void) {
     serve(409, "gamma", "foreign", "foreign-fork", NULL);
     served(409)->fork_parent = 408;
     naula("repos", "forge:401", "--json", NULL);
-    expect_output("\"account\":\"gamma\",\"listed\":true,\"anonymous\":true,\"held\":true", 1, "repos holds gamma");
+    expect_output("\"account\":\"gamma\",\"listed\":true,\"anonymous\":false,\"held\":true", 1, "repos holds gamma");
     expect_output("\"home\":\"forge:405\"", 1, "and lists its repo");
     char root[1024];
     path_in(root, "root");
@@ -7584,7 +7619,7 @@ static void repos_finds_its_accounts_whatever_their_case(void) {
                 "\"account\":\"Delta\"}]}}\n");
     set_role("delta", "none");
     expect_exit(naula("repos", "forge:401", "--json", NULL), 0, "an account written in another case");
-    expect_output("\"account\":\"Delta\",\"listed\":true,\"anonymous\":true,\"held\":true", 1, "is the same account");
+    expect_output("\"account\":\"Delta\",\"listed\":true,\"anonymous\":false,\"held\":true", 1, "is the same account");
 }
 
 /** The sub-org's entry waits for its acceptance, and alpha does not take the account meanwhile. */
@@ -7642,10 +7677,13 @@ static void repos_lists_a_private_repo_only_with_a_credential_and_marks_it_not_v
     make_repo("delta-secret", secret_files);
     serve(406, "delta", "secret", "delta-secret", NULL);
     served(406)->is_private = 1;
-    expect_exit(naula("repos", "forge:401", NULL), 0, "anonymous text listing");
+    here.environment[0] = NO_CREDENTIAL;
+    expect_exit(naula("repos", "forge:401", "--json", NULL), 1, "anonymous listing");
+    expect_output("\"complete\":false", 1, "a list that lacks every private repo is not complete");
+    expect_exit(naula("repos", "forge:401", NULL), 1, "anonymous text listing");
     expect_output("account forge:delta listed anonymously", 1, "the listing says it was anonymous");
     expect_output("forge:406", 0, "the private repo is absent without a credential");
-    here.environment[0] = "NAULA_TEST_FORGE_TOKEN=fixture";
+    here.environment[0] = FIXTURE_CREDENTIAL;
     expect_exit(naula("repos", "forge:401", "--json", NULL), 0, "listing with a credential");
     expect_output("\"account\":\"delta\",\"listed\":true,\"anonymous\":false", 1, "the listing used the credential");
     expect_output("\"name\":\"secret\",\"archived\":false,\"visible\":false", 1, "the private repo is not visible");
@@ -10897,6 +10935,8 @@ static const test_entry tests[] = {
      a_stated_home_that_stays_silent_is_still_counted},
     {"a_listing_that_may_hide_repos_removes_nothing",
      a_listing_that_may_hide_repos_removes_nothing},
+    {"a_listing_made_with_no_credential_removes_nothing", a_listing_made_with_no_credential_removes_nothing},
+    {"a_run_that_lost_its_credential_names_each_account_once", a_run_that_lost_its_credential_names_each_account_once},
     {"repos_never_calls_a_listing_that_may_hide_repos_complete",
      repos_never_calls_a_listing_that_may_hide_repos_complete},
     {"owning_an_account_whose_listing_may_hide_repos_confirms_nothing",

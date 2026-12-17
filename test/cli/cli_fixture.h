@@ -15,6 +15,12 @@
  */
 #define FIXTURE_GIT_CEILING "GIT_CEILING_DIRECTORIES=" NAULA_TEST_SCRATCH
 
+/**
+ * A run holds a credential that sees every repo unless its case says otherwise; NO_CREDENTIAL makes it an anonymous one.
+ */
+#define FIXTURE_CREDENTIAL "NAULA_TEST_FORGE_TOKEN=fixture"
+#define NO_CREDENTIAL "NAULA_TEST_FORGE_TOKEN="
+
 #define TEXT_SIZE 4096
 #define FORGE_LIMIT 32
 

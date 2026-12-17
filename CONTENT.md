@@ -89,10 +89,10 @@ A C library and command line that lays out, identifies and renames git repos fro
   which asks for no role since a CI job's token is no owner's.
 - **An answer that did not come changes nothing laid out.** An owner the run needs and cannot hear, or a silent home
   of the declaring repo, refuses the run `repos-unread` (`owner-unheard`, naming the account) before any link, clone
-  or file is touched. A listing made with a credential that does not say it sees every repo of its account (a
-  fine-grained GitHub token states no scopes) may hide repos: `sync`, `init` and `hold` say so once
-  (`listing-may-hide`), unlink nothing the plan no longer knows, call no checkout `orphaned-checkout`, hold no account
-  by ownership, and find no org move done from it.
+  or file is touched. A listing may hide repos when it was made with no credential, on any provider, or with one that
+  does not say it sees every repo of its account (a fine-grained GitHub token states no scopes): `sync`, `init` and
+  `hold` say so once for each account (`listing-may-hide`), unlink nothing the plan no longer knows, call no checkout
+  `orphaned-checkout`, hold no account by ownership, and find no org move done from it.
 - **An account held by ownership is laid out and never written to**: `sync` names it once as `account-layout-only`,
   with how many of its repos keep what their host shows, brings every other repo on, and exits 1. `--accept-home` with
   that account lets it write there; a repo whose file states no homes needs them stated, or a `memberOf` in a repo
@@ -294,12 +294,12 @@ A C library and command line that lays out, identifies and renames git repos fro
   the anonymous listing shows it, and an account with no token is listed anonymously, which the output says, and holds
   no repo the host hides from strangers. An account counts only when the org holds it by the grounds above, seen from
   this org alone: that another org lists the account too is not read. Any other is named `account-not-owned` and its
-  repos are left out; where its owner, or what a repo there names, could not be read, or the credential may hide repos
-  of an account (`listing-may-hide`), the answer is incomplete. Each listed repo's id is read from its history as
-  `sync` reads it (the fork exception its `repo.json` states included), and repos of one id are one entry: its id, its
-  name (the file's, else the host's), `archived` when every home is, `visible` when any home is, and each home. A repo
-  whose history cannot be read is listed with no id and why; with it, or an account that could not be listed, the
-  answer says `"complete": false` and exits 1.
+  repos are left out; where its owner, or what a repo there names, could not be read, or the listing of an account may
+  hide repos (`listing-may-hide`, an anonymous one always), the answer is incomplete. Each listed repo's id is read
+  from its history as `sync` reads it (the fork exception its `repo.json` states included), and repos of one id are
+  one entry: its id, its name (the file's, else the host's), `archived` when every home is, `visible` when any home
+  is, and each home. A repo whose history cannot be read is listed with no id and why; with it, or an account that
+  could not be listed, the answer says `"complete": false` and exits 1.
 - **`stamp [<checkout>] [--json] [--offline]`** prints the coordinates a release of the checkout (the working folder
   when none is named) is published under, writing nothing but naula's cache, for a publish workflow to pass on: `id`
   (the id its `repo.json` states, else the first-parent root of HEAD, as `check` derives it), `name`, `importName`

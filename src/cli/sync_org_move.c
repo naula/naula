@@ -235,8 +235,8 @@ static naula_status refuse_hiding_source(cli_context *context, const naula_org_m
     naula_status status = cli_listing_may_hide(context, &source, &may_hide);
     if (status == NAULA_OK && may_hide) {
         naula_refuse(refusal, "listing-may-hide", "run it with a credential that sees every repo of the account",
-                     "the credential in use does not say it sees every repo of %s, so the move to %s could leave some "
-                     "behind",
+                     "the listing of %s may lack repos the credential in use, or none, does not show, so the move to %s "
+                     "could leave some behind",
                      move->from_account, move->to_account);
         return NAULA_REFUSED;
     }
