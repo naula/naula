@@ -61,9 +61,9 @@ static const char *shown(const char *text) {
 
 static void print(const chain_update *update) {
     static const char *const words[] = {"nothing", "ready", "taken-up", "foreign"};
-    printf("%s\nbranch %s\ncommit %s\nstart %s\nworking %s\nhome %s\nclone %s\n", words[update->prepared],
+    printf("%s\nbranch %s\ncommit %s\nstart %s\nworking %s\nhome %s\nclone %s\nurl %s\n", words[update->prepared],
            shown(update->branch), shown(update->commit), shown(update->start), shown(update->working_branch),
-           shown(update->home), shown(update->clone));
+           shown(update->home), shown(update->clone), shown(update->branch_url));
 }
 
 /** Reads every dependency as the plan does before anything lands, so what was read may be older than what is there. */

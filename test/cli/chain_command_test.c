@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "cJSON.h"
+#include "chain_prepare.h"
 #include "check.h"
 #include "cli_fixture.h"
 #include "download/sha256.h"
@@ -1191,17 +1192,131 @@ static void another_update_branch_with_work_on_it_stops(void) {
     check_text(said("branch"), branch, "the update's own branch");
 }
 
-/** Nobody asks whose commit it is, so an update of naula's own that never landed stops the one after it too. */
-static void an_earlier_update_that_never_landed_stops_the_next(void) {
+/** The tip moved while the earlier update waited for its CI: its branch stays and is in nobody's way. */
+static void an_earlier_update_that_never_landed_is_passed_over(void) {
+    char path[1024];
     char earlier[32];
+    char branch[32];
+    char before[65];
+    char after[65];
     make_plain_pair();
+    folder_of("left", path);
     expected_branch(earlier);
     expect_exit(prepare_left(NULL), 0, "the earlier update");
+    revision(path, earlier, before);
     go_on("left");
+    expected_branch(branch);
     expect_exit(prepare_left(NULL), 0, "the next, from a newer tip");
-    expect_answer("foreign", "the earlier one is in the way");
-    check_text(said("branch"), earlier, "it is named");
+    expect_answer("ready", "a leftover of naula's own is no work");
+    check_text(said("branch"), branch, "the branch of the newer tip");
+    int is_first = strcmp(earlier, branch) < 0;
+    expect_refs("left", is_first ? earlier : branch, is_first ? branch : earlier, "the leftover stays beside it");
+    revision(path, earlier, after);
+    check_text(after, before, "as it was");
+    go_on("base");
+    expect_exit(prepare_left(NULL), 0, "a newer pin, past two leftovers");
+    expect_answer("ready", "a newer pin, past two leftovers");
+}
+
+static void expect_in_the_way(const char *branch, const char *label) {
+    char url[1100];
+    forge_url("forge/left", url);
+    expect_exit(prepare_left(NULL), 0, label);
+    expect_answer("foreign", label);
+    check_text(said("branch"), branch, label);
+    check_text(said("url"), url, label);
+}
+
+static void a_leftover_with_a_persons_commit_on_top_stops(void) {
+    char path[1024];
+    char earlier[32];
+    make_plain_pair();
+    folder_of("left", path);
+    expected_branch(earlier);
+    expect_exit(prepare_left(NULL), 0, "the earlier update");
+    work_on(earlier, NULL, "fixed.txt");
+    go_on("left");
+    expect_in_the_way(earlier, "a person's commit on top");
     expect_refs("left", earlier, NULL, "nothing was pushed");
+}
+
+/**
+ * Takes the earlier update's branch to `name`, or keeps it where that is NULL, with `file` in its one commit changed to
+ * `text`, which in repo.json takes the place of `"homes"`.
+ */
+static void amend_leftover(char earlier[32], const char *name, const char *file, const char *text) {
+    char path[1024];
+    char changed[1200];
+    make_plain_pair();
+    folder_of("left", path);
+    expected_branch(earlier);
+    expect_exit(prepare_left(NULL), 0, "the earlier update");
+    git(path, "checkout", "--quiet", earlier, NULL);
+    if (file != NULL) {
+        snprintf(changed, sizeof changed, "%s/%s", path, file);
+        if (strcmp(file, "repo.json") == 0) {
+            char held[TEXT_SIZE];
+            read_text(changed, held, sizeof held);
+            fill_in(held, sizeof held, "\"homes\"", text);
+            write_text(changed, held);
+        } else {
+            write_text(changed, text);
+        }
+        git(path, "add", "-A", NULL);
+        git(path, "commit", "--quiet", "--amend", "--no-edit", NULL);
+    }
+    git(path, "checkout", "--quiet", "main", NULL);
+    if (name != NULL) {
+        git(path, "branch", "--move", earlier, name, NULL);
+        snprintf(earlier, 32, "%s", name);
+    }
+    go_on("left");
+}
+
+static void a_leftover_whose_name_is_not_its_content_stops(void) {
+    char earlier[32];
+    amend_leftover(earlier, "naula-update/0123456789ab", NULL, NULL);
+    expect_in_the_way(earlier, "a name of another update");
+    amend_leftover(earlier, NULL, "notes.txt", "theirs\n");
+    expect_in_the_way(earlier, "another file in its one commit");
+    amend_leftover(earlier, NULL, "repo.json", "\"description\": \"theirs\", \"homes\"");
+    expect_in_the_way(earlier, "more of repo.json than the pins in its one commit");
+    amend_leftover(earlier, NULL, "repo.json", "  \"homes\"");
+    expect_in_the_way(earlier, "bytes naula would not have written");
+}
+
+/** Another machine made the update on a commit that was taken back from the working branch, and is held by it alone. */
+static void a_leftover_that_starts_at_lost_work_stops(void) {
+    char path[1024];
+    char earlier[32];
+    char cache[1200];
+    make_plain_pair();
+    folder_of("left", path);
+    commit_file("forge/left", "work.txt", "work\n");
+    expected_branch(earlier);
+    snprintf(cache, sizeof cache, "NAULA_CACHE=%s/other-cache", here.folder);
+    here.environment[0] = cache;
+    expect_exit(prepare_left(NULL), 0, "the earlier update");
+    here.environment[0] = NULL;
+    git(path, "reset", "--quiet", "--hard", "HEAD~1", NULL);
+    expect_in_the_way(earlier, "a start no working branch holds");
+}
+
+static void a_branch_is_shown_where_its_host_shows_it(void) {
+    static const char *const cases[][4] = {
+        {"github", "https://github.com/org/app.git", "naula-update/a#1",
+         "https://github.com/org/app/tree/naula-update/a%231"},
+        {"forgejo", "https://code.example/org/app.git", "naula-update/a",
+         "https://code.example/org/app/src/branch/naula-update/a"},
+        {"gitea", "https://someone:hunter2@code.example/o/app", "x", "https://code.example/o/app/src/branch/x"},
+        {"other", "https://code.example/o/app.git", "x", "https://code.example/o/app.git"},
+    };
+    start_case();
+    for (size_t index = 0; index < sizeof cases / sizeof cases[0]; index++) {
+        char *url = chain_branch_url(cases[index][0], cases[index][1], cases[index][2]);
+        check_text(url, cases[index][3], cases[index][0]);
+        naula_memory_release(url);
+    }
 }
 
 static void what_check_refuses_is_never_pushed(void) {
@@ -1690,7 +1805,11 @@ static const struct {
     CASE(what_a_person_put_on_top_is_checked_too),
     CASE(a_branch_of_its_name_that_is_no_such_update_stops),
     CASE(another_update_branch_with_work_on_it_stops),
-    CASE(an_earlier_update_that_never_landed_stops_the_next),
+    CASE(an_earlier_update_that_never_landed_is_passed_over),
+    CASE(a_leftover_with_a_persons_commit_on_top_stops),
+    CASE(a_leftover_whose_name_is_not_its_content_stops),
+    CASE(a_leftover_that_starts_at_lost_work_stops),
+    CASE(a_branch_is_shown_where_its_host_shows_it),
     CASE(what_check_refuses_is_never_pushed),
     CASE(a_nested_name_the_new_commit_lost_is_refused),
     CASE(every_admitted_home_is_named_beside_a_moved_pin),

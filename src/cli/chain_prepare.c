@@ -68,6 +68,7 @@ void chain_prepare_test_hook(chain_test_hook hook, void *context) {
 
 void chain_update_release(chain_update *update) {
     naula_memory_release(update->branch);
+    naula_memory_release(update->branch_url);
     naula_memory_release(update->working_branch);
     naula_memory_release(update->home);
     naula_memory_release(update->url);
@@ -95,6 +96,45 @@ static void hide_credentials(char *text) {
             memmove(start, host, strlen(host) + 1);
         }
     }
+}
+
+/** `branch` as a part of an address, every byte but letters, digits and `-._~/` written as `%XX`. */
+static char *encode(const char *branch) {
+    static const char plain[] = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~/";
+    char *encoded = naula_memory_allocate(strlen(branch) * 3 + 1);
+    char *end = encoded;
+    for (; encoded != NULL && *branch != '\0'; branch++) {
+        end += snprintf(end, 4, strchr(plain, *branch) != NULL ? "%c" : "%%%02X", (unsigned char)*branch);
+    }
+    if (encoded != NULL) {
+        *end = '\0';
+    }
+    return encoded;
+}
+
+char *chain_branch_url(const char *provider, const char *clone_url, const char *branch) {
+    int is_github = strcmp(provider, "github") == 0;
+    int is_known = is_github || strcmp(provider, "gitea") == 0 || strcmp(provider, "forgejo") == 0;
+    size_t length = strlen(clone_url);
+    char *encoded = encode(branch);
+    if (length > 4 && strcmp(clone_url + length - 4, ".git") == 0) {
+        length -= 4;
+    }
+    char *url = encoded == NULL ? NULL
+                : is_known ? cli_format("%.*s/%s/%s", (int)length, clone_url, is_github ? "tree" : "src/branch", encoded)
+                           : naula_memory_duplicate_text(clone_url);
+    naula_memory_release(encoded);
+    if (url != NULL) {
+        hide_credentials(url);
+    }
+    return url;
+}
+
+/** Says where the host shows the update's branch. */
+static naula_status say_branch(preparation *run) {
+    const naula_place *home = &run->resolution->homes[cli_serving_home(run->resolution)];
+    chain_update *update = run->update;
+    return put(&update->branch_url, chain_branch_url(home->provider, update->url, update->branch));
 }
 
 /** Forgets what was read at one start, for the next. */
@@ -313,11 +353,11 @@ static int by_text(const void *left, const void *right) {
     return strcmp(*(char *const *)left, *(char *const *)right);
 }
 
-/** The start and each pin set, sorted and once each, one to a line. */
-static char *list_pins(const preparation *run, char **lines) {
-    char *text = cli_format("%s\n", run->update->start);
-    qsort(lines, run->moved_count, sizeof *lines, by_text);
-    for (size_t index = 0; text != NULL && index < run->moved_count; index++) {
+/** `start` and each pin of `lines`, sorted and once each, one to a line. */
+static char *list_pins(const char *start, char **lines, size_t count) {
+    char *text = cli_format("%s\n", start);
+    qsort(lines, count, sizeof *lines, by_text);
+    for (size_t index = 0; text != NULL && index < count; index++) {
         if (index == 0 || strcmp(lines[index], lines[index - 1]) != 0) {
             char *longer = cli_format("%s%s\n", text, lines[index]);
             naula_memory_release(text);
@@ -327,22 +367,29 @@ static char *list_pins(const preparation *run, char **lines) {
     return text;
 }
 
-/** Names the branch by what it starts at and what it sets, so the same update has the same one in every run. */
-static naula_status name_branch(preparation *run) {
+/**
+ * The branch of the update that starts at `start` and turns the pins of `before` into those of `after`, the same file but
+ * for them, so the same update has the same one in every run.
+ */
+static naula_status name_update(const char *start, const naula_repo_file *before, const naula_repo_file *after,
+                                char **branch) {
     char hex[BRANCH_DIGITS + 1];
     size_t made = 0;
-    char **lines = naula_memory_allocate(run->moved_count * sizeof *lines);
+    char **lines = naula_memory_allocate((after->dependency_count + 1) * sizeof *lines);
     naula_status status = lines == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
-    for (size_t index = 0; status == NAULA_OK && index < run->moved_count; index++) {
-        const naula_dependency *dependency = &run->file.dependencies[run->moved[index].index];
-        lines[made] = cli_format("%s %s", dependency->reference.id, dependency->commit);
+    for (size_t index = 0; status == NAULA_OK && index < after->dependency_count; index++) {
+        const naula_dependency *set = &after->dependencies[index];
+        if (strcmp(before->dependencies[index].commit, set->commit) == 0) {
+            continue;
+        }
+        lines[made] = cli_format("%s %s", cli_dependency_label(set), set->commit);
         status = lines[made] == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
         made += status == NAULA_OK;
     }
-    char *text = status == NAULA_OK ? list_pins(run, lines) : NULL;
+    char *text = status == NAULA_OK ? list_pins(start, lines, made) : NULL;
     if (text != NULL) {
         chain_clone_hash(text, BRANCH_DIGITS, hex);
-        status = put(&run->update->branch, cli_format(CHAIN_BRANCH_PREFIX "%s", hex));
+        status = put(branch, cli_format(CHAIN_BRANCH_PREFIX "%s", hex));
     }
     for (size_t index = 0; index < made; index++) {
         naula_memory_release(lines[index]);
@@ -350,6 +397,51 @@ static naula_status name_branch(preparation *run) {
     naula_memory_release(lines);
     naula_memory_release(text);
     return text == NULL ? NAULA_OUT_OF_MEMORY : status;
+}
+
+/** A repo.json as a commit of the clone holds it: what it says, and the bytes and mode it is written in. */
+typedef struct held_file {
+    naula_run_result written;
+    naula_repo_file file;
+    char mode[8];
+} held_file;
+
+/** Reads repo.json at `commit`; `*is_read` is 0 where naula cannot read it. Release it with release_held either way. */
+static naula_status read_held(const preparation *run, const char *commit, held_file *held, int *is_read,
+                              naula_refusal *refusal) {
+    naula_refusal why = cli_fresh_refusal();
+    memset(held, 0, sizeof *held);
+    held->file.size = sizeof held->file;
+    naula_status status = chain_clone_file(&run->clone, commit, held->mode, &held->written, &why);
+    if (status == NAULA_OK) {
+        const uint8_t *bytes = (const uint8_t *)held->written.output;
+        status = naula_repo_file_parse(bytes, held->written.output_length, &held->file, &why);
+    }
+    *is_read = status == NAULA_OK;
+    if (status == NAULA_OUT_OF_MEMORY || strcmp(why.code, "git-failed") == 0) {
+        *refusal = why;
+        return status;
+    }
+    return NAULA_OK;
+}
+
+static void release_held(held_file *held) {
+    naula_run_result_release(&held->written);
+    naula_repo_file_release(&held->file);
+}
+
+static naula_status name_branch(preparation *run) {
+    naula_repo_file before;
+    naula_refusal ignored = cli_fresh_refusal();
+    memset(&before, 0, sizeof before);
+    before.size = sizeof before;
+    naula_status status = naula_repo_file_parse((const uint8_t *)run->written.output, run->written.output_length, &before,
+                                                &ignored);
+    if (status == NAULA_OK) {
+        status = name_update(run->update->start, &before, &run->file, &run->update->branch);
+    }
+    naula_repo_file_release(&before);
+    return status;
 }
 
 static int pins_at(const naula_repo_file *file, const char *id, const char *commit) {
@@ -369,29 +461,14 @@ static int pins_at(const naula_repo_file *file, const char *id, const char *comm
 
 /** Whether repo.json at `commit` pins all that this update sets; 0 where it is no file naula reads. */
 static naula_status has_pins(const preparation *run, const char *commit, int *has, naula_refusal *refusal) {
-    char mode[8];
-    naula_run_result written;
-    naula_repo_file file;
-    naula_refusal why = cli_fresh_refusal();
-    memset(&file, 0, sizeof file);
-    file.size = sizeof file;
-    *has = 0;
-    naula_status status = chain_clone_file(&run->clone, commit, mode, &written, &why);
-    if (status == NAULA_OK) {
-        status = naula_repo_file_parse((const uint8_t *)written.output, written.output_length, &file, &why);
-        naula_run_result_release(&written);
-        *has = status == NAULA_OK;
-    }
+    held_file held;
+    naula_status status = read_held(run, commit, &held, has, refusal);
     for (size_t index = 0; *has && index < run->moved_count; index++) {
         const naula_dependency *dependency = &run->file.dependencies[run->moved[index].index];
-        *has = pins_at(&file, dependency->reference.id, dependency->commit);
+        *has = pins_at(&held.file, dependency->reference.id, dependency->commit);
     }
-    naula_repo_file_release(&file);
-    if (status == NAULA_OUT_OF_MEMORY || strcmp(why.code, "git-failed") == 0) {
-        *refusal = why;
-        return status;
-    }
-    return NAULA_OK;
+    release_held(&held);
+    return status;
 }
 
 /**
@@ -423,23 +500,99 @@ static naula_status judge_own_branch(preparation *run, char own[65], int *is_for
     return status;
 }
 
-/** Whether `ref` holds a commit that neither the start nor the update at `own`, empty for none, does. */
-static naula_status has_work(const preparation *run, const char *ref, const char *own, int *has, naula_refusal *refusal) {
-    const char *arguments[] = {"rev-list", "--max-count=1", ref, "--not", run->update->start, own[0] == '\0' ? "--" : own,
-                               own[0] == '\0' ? NULL : "--", NULL};
+/** A commit and its only parent, both empty where there is no such commit. */
+typedef struct single_commit {
+    char id[65];
+    char parent[65];
+} single_commit;
+
+/**
+ * Whether `ref` holds commits that neither the start nor the update at `own`, empty for none, does, and which one where it
+ * is a single one with one parent.
+ */
+static naula_status find_work(const preparation *run, const char *ref, const char *own, int *has, single_commit *single,
+                              naula_refusal *refusal) {
+    const char *arguments[] = {"rev-list", "--parents", "--max-count=2", ref, "--not", run->update->start,
+                               own[0] == '\0' ? "--" : own, own[0] == '\0' ? NULL : "--", NULL};
+    char more[2] = "";
     naula_run_result result;
+    memset(single, 0, sizeof *single);
     naula_status status = chain_clone_git(&run->clone, arguments, &result, refusal);
     if (status == NAULA_OK) {
         *has = result.output_length > 0;
+        if (sscanf(result.output, "%64s %64s %1s", single->id, single->parent, more) != 2) {
+            memset(single, 0, sizeof *single);
+        }
         naula_run_result_release(&result);
     }
     return status;
 }
 
+static naula_status changes_the_file_alone(const preparation *run, const single_commit *commit, int *does,
+                                           naula_refusal *refusal) {
+    const char *arguments[] = {"diff-tree", "-r", "--no-renames", "--name-only", commit->parent, commit->id, "--", NULL};
+    naula_run_result result;
+    naula_status status = chain_clone_git(&run->clone, arguments, &result, refusal);
+    if (status == NAULA_OK) {
+        *does = strcmp(result.output, "repo.json\n") == 0;
+        naula_run_result_release(&result);
+    }
+    return status;
+}
+
+/** Whether `after` is, byte for byte, what moving the pins of `before` to its own gives, under the name of `branch`. */
+static naula_status is_that_update(const char *start, const held_file *before, const held_file *after, const char *branch,
+                                   int *is_it) {
+    naula_refusal ignored = cli_fresh_refusal();
+    const uint8_t *bytes = (const uint8_t *)before->written.output;
+    char *edited = NULL;
+    char *name = NULL;
+    size_t length = 0;
+    naula_status status =
+        repo_file_move_pins(bytes, before->written.output_length, &after->file, &edited, &length, &ignored);
+    *is_it = status == NAULA_OK && strcmp(before->mode, after->mode) == 0 && length == after->written.output_length &&
+             memcmp(edited, after->written.output, length) == 0;
+    if (*is_it) {
+        status = name_update(start, &before->file, &after->file, &name);
+        *is_it = status == NAULA_OK && strcmp(name, branch) == 0;
+    }
+    naula_memory_release(name);
+    naula_memory_release(edited);
+    return status == NAULA_OUT_OF_MEMORY ? status : NAULA_OK;
+}
+
 /**
- * Finds another update branch with work on it, and names it as the update's in `*foreign`. Whose commit it is, is never
- * asked: an earlier update of naula's own is made in the user's name as their work is.
+ * Whether the one commit on `branch` is an update naula left there when the tip or a pin moved on: it changes repo.json
+ * alone, and the branch is named by its parent and the pins it sets.
+ *
+ * @implNote The bytes are compared with those naula would write from that parent, so what a person amended into the commit
+ * is never taken for naula's. Its author says nothing, since naula commits in the user's name.
  */
+static naula_status is_leftover(const preparation *run, const char *branch, const single_commit *commit, int *is_it,
+                                naula_refusal *refusal) {
+    held_file before;
+    held_file after;
+    int is_read = 0;
+    int is_alone = 0;
+    *is_it = 0;
+    naula_status status =
+        commit->id[0] == '\0' ? NAULA_OK : changes_the_file_alone(run, commit, &is_alone, refusal);
+    if (status != NAULA_OK || !is_alone) {
+        return status;
+    }
+    status = read_held(run, commit->parent, &before, &is_read, refusal);
+    if (status == NAULA_OK && is_read) {
+        status = read_held(run, commit->id, &after, &is_read, refusal);
+        if (status == NAULA_OK && is_read) {
+            status = is_that_update(commit->parent, &before, &after, branch, is_it);
+        }
+        release_held(&after);
+    }
+    release_held(&before);
+    return status;
+}
+
+/** Finds another update branch with a person's work on it, and names it in `*foreign`. */
 static naula_status find_foreign(const preparation *run, const char *own, char **foreign, naula_refusal *refusal) {
     static const char below[] = CHAIN_CLONE_BRANCHES;
     char unmerged[90];
@@ -454,11 +607,17 @@ static naula_status find_foreign(const preparation *run, const char *own, char *
     for (char *line = strtok(result.output, "\r\n"); status == NAULA_OK && *foreign == NULL && line != NULL;
          line = strtok(NULL, "\r\n")) {
         const char *branch = line + sizeof below - 1;
+        single_commit single;
         int has = 0;
-        if (strcmp(branch, run->update->branch) != 0) {
-            status = has_work(run, line, own, &has, refusal);
+        int is_own = 0;
+        if (strcmp(branch, run->update->branch) == 0) {
+            continue;
         }
+        status = find_work(run, line, own, &has, &single, refusal);
         if (status == NAULA_OK && has) {
+            status = is_leftover(run, branch, &single, &is_own, refusal);
+        }
+        if (status == NAULA_OK && has && !is_own) {
             *foreign = naula_memory_duplicate_text(branch);
             status = *foreign == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
         }
@@ -524,7 +683,8 @@ static naula_status settle_by_branches(preparation *run, int *is_settled, naula_
     if (is_foreign || foreign != NULL) {
         update->prepared = CHAIN_FOREIGN_BRANCH;
         update->commit[0] = '\0';
-        return foreign == NULL ? NAULA_OK : put(&update->branch, foreign);
+        status = foreign == NULL ? NAULA_OK : put(&update->branch, foreign);
+        return status == NAULA_OK ? say_branch(run) : status;
     }
     if (*is_settled) {
         update->prepared = strcmp(update->commit, own) == 0 ? CHAIN_READY : CHAIN_TAKEN_UP;
@@ -831,6 +991,9 @@ static naula_status prepare_once(preparation *run, naula_refusal *refusal) {
         return status;
     }
     status = name_branch(run);
+    if (status == NAULA_OK) {
+        status = say_branch(run);
+    }
     if (status == NAULA_OK) {
         status = settle_by_branches(run, &is_settled, refusal);
     }
