@@ -15,10 +15,13 @@ target_compile_definitions(stopped_move PRIVATE NAULA_TEST_HOOKS)
 target_link_libraries(stopped_move PRIVATE naula_test_hooks naula_allocator)
 naula_strict_warnings(stopped_move)
 
-add_executable(cli_test cli_test.c cli_fixture.c)
+add_executable(cli_test cli_test.c cli_fixture.c redirecting_home.c ${PROJECT_SOURCE_DIR}/test/http_fixture.c)
 add_dependencies(cli_test naula_cli_test stopped_move)
 target_include_directories(cli_test PRIVATE ${PROJECT_SOURCE_DIR}/src ${PROJECT_SOURCE_DIR}/test)
-target_link_libraries(cli_test PRIVATE naula_git naula naula_allocator)
+target_link_libraries(cli_test PRIVATE naula_git naula naula_allocator Threads::Threads)
+if(WIN32)
+    target_link_libraries(cli_test PRIVATE ws2_32)
+endif()
 target_compile_definitions(cli_test PRIVATE NAULA_PROGRAM="$<TARGET_FILE:naula_cli_test>"
     NAULA_TEST_SCRATCH="${CMAKE_CURRENT_BINARY_DIR}" NAULA_CMAKE="${CMAKE_COMMAND}"
     NAULA_STOPPED_MOVE="$<TARGET_FILE:stopped_move>")
@@ -114,12 +117,14 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         two_homes_extended_while_each_was_down_diverge_and_resolve_prints_the_merge
         rename_is_refused_before_push_when_a_home_has_the_name
         rename_is_refused_for_a_reusable_workflow_repo transfer_moves_the_checkout_only_across_orgs
+        new_and_sync_push_to_no_address_a_host_redirects_to
         planned_move_creates_the_new_home_and_pushes_every_ref retire_refuses_while_a_dependent_lacks_the_new_home
         retire_refuses_while_the_old_home_times_out retire_archives_only_after_the_listing_commit_is_pushed
         adopt_keeps_paths_and_repeats adopt_is_idempotent adopt_proposes_the_fork_exception_on_a_shared_root
         adopt_drops_claims_and_place new_creates_every_home_and_the_link add_writes_id_at_and_commit
         reconcile_refuses_a_home_no_held_org_owns reconcile_creates_in_a_held_account_without_acceptance
         sync_of_an_org_reconciles_only_its_repos adopt_refuses_to_invent_an_org adopt_takes_the_home_and_the_name_from_the_remote
+        adopt_takes_the_home_from_an_ssh_remote stamp_finds_the_home_of_an_ssh_clone
         a_literal_names_a_repo_the_org_holds only_files_where_a_literal_executes_are_checked
         a_name_after_a_slash_is_a_path
         an_owner_and_name_after_a_host_stay_a_literal
@@ -472,6 +477,63 @@ foreach(line IN LISTS status_cases)
     set_tests_properties(status/${name} PROPERTIES TIMEOUT 300 ENVIRONMENT "${NAULA_CLI_ENVIRONMENT}")
 endforeach()
 
+add_executable(home_url_test home_url_test.c)
+target_include_directories(home_url_test PRIVATE ${PROJECT_SOURCE_DIR}/test)
+target_link_libraries(home_url_test PRIVATE naula_cli_testing naula_allocator)
+naula_strict_warnings(home_url_test)
+add_test(NAME home_url_test COMMAND home_url_test)
+set_tests_properties(home_url_test PROPERTIES TIMEOUT 60)
+
+# naula update --chain, as the program, in case folders of its own.
+set(NAULA_CHAIN_SCRATCH "${CMAKE_CURRENT_BINARY_DIR}/chain")
+file(MAKE_DIRECTORY "${NAULA_CHAIN_SCRATCH}")
+add_executable(prepared_update EXCLUDE_FROM_ALL prepared_update.c)
+target_link_libraries(prepared_update PRIVATE naula_cli_testing naula_allocator)
+naula_strict_warnings(prepared_update)
+add_executable(chain_command_test chain_command_test.c chain_fixture.c cli_fixture.c redirecting_home.c
+    ${PROJECT_SOURCE_DIR}/test/http_fixture.c)
+add_dependencies(chain_command_test naula_cli_test prepared_update)
+target_include_directories(chain_command_test PRIVATE ${PROJECT_SOURCE_DIR}/test)
+target_link_libraries(chain_command_test PRIVATE naula_cli_testing naula_allocator)
+if(WIN32)
+    target_link_libraries(chain_command_test PRIVATE ws2_32)
+endif()
+target_compile_definitions(chain_command_test PRIVATE NAULA_PROGRAM="$<TARGET_FILE:naula_cli_test>"
+    NAULA_PREPARED_UPDATE="$<TARGET_FILE:prepared_update>"
+    NAULA_TEST_SCRATCH="${NAULA_CHAIN_SCRATCH}" NAULA_CMAKE="${CMAKE_COMMAND}")
+naula_strict_warnings(chain_command_test)
+if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
+    target_compile_options(chain_command_test PRIVATE -Wno-format-truncation -Wno-restrict)
+endif()
+file(STRINGS chain_command_test.c chain_cases REGEX "^    CASE\\(")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS chain_command_test.c)
+foreach(line IN LISTS chain_cases)
+    string(REGEX REPLACE "^    CASE\\((.*)\\).*$" "\\1" name "${line}")
+    add_test(NAME chain/${name} COMMAND chain_command_test ${name})
+    set_tests_properties(chain/${name} PROPERTIES TIMEOUT 300 ENVIRONMENT "${NAULA_CLI_ENVIRONMENT}")
+endforeach()
+
+# The same with --land, against a forge that takes pushes to the branch it has checked out.
+set(NAULA_LAND_SCRATCH "${CMAKE_CURRENT_BINARY_DIR}/land")
+file(MAKE_DIRECTORY "${NAULA_LAND_SCRATCH}")
+add_executable(chain_land_test chain_land_test.c chain_fixture.c cli_fixture.c)
+add_dependencies(chain_land_test naula_cli_test)
+target_include_directories(chain_land_test PRIVATE ${PROJECT_SOURCE_DIR}/test)
+target_link_libraries(chain_land_test PRIVATE naula_cli_testing naula_allocator)
+target_compile_definitions(chain_land_test PRIVATE NAULA_PROGRAM="$<TARGET_FILE:naula_cli_test>"
+    NAULA_TEST_SCRATCH="${NAULA_LAND_SCRATCH}" NAULA_CMAKE="${CMAKE_COMMAND}")
+naula_strict_warnings(chain_land_test)
+if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
+    target_compile_options(chain_land_test PRIVATE -Wno-format-truncation -Wno-restrict)
+endif()
+file(STRINGS chain_land_test.c land_cases REGEX "^    CASE\\(")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS chain_land_test.c)
+foreach(line IN LISTS land_cases)
+    string(REGEX REPLACE "^    CASE\\((.*)\\).*$" "\\1" name "${line}")
+    add_test(NAME land/${name} COMMAND chain_land_test ${name})
+    set_tests_properties(land/${name} PROPERTIES TIMEOUT 600 ENVIRONMENT "${NAULA_CLI_ENVIRONMENT}")
+endforeach()
+
 add_executable(fake_old_git fake_old_git.c)
 set_target_properties(fake_old_git PROPERTIES OUTPUT_NAME git RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/old-git)
 naula_strict_warnings(fake_old_git)
@@ -541,3 +603,31 @@ endif()
 add_test(NAME commit_checks_test COMMAND commit_checks_test)
 set_tests_properties(commit_checks_test PROPERTIES TIMEOUT 600
     ENVIRONMENT "${NAULA_CLI_ENVIRONMENT};NAULA_TEST_FORGE=${NAULA_VERDICT_SCRATCH}/c0/forge.json;NAULA_CACHE=${NAULA_VERDICT_SCRATCH}/c0/cache")
+
+add_executable(chain_order_test chain_order_test.c)
+target_include_directories(chain_order_test PRIVATE ${PROJECT_SOURCE_DIR}/test)
+target_link_libraries(chain_order_test PRIVATE naula_cli_testing naula_allocator_counting)
+naula_strict_warnings(chain_order_test)
+add_test(NAME chain_order_test COMMAND chain_order_test)
+set_tests_properties(chain_order_test PROPERTIES TIMEOUT 60)
+
+add_executable(cli_text_test cli_text_test.c)
+target_include_directories(cli_text_test PRIVATE ${PROJECT_SOURCE_DIR}/test)
+target_link_libraries(cli_text_test PRIVATE naula_cli_testing naula_allocator_counting)
+naula_strict_warnings(cli_text_test)
+add_test(NAME cli_text_test COMMAND cli_text_test)
+set_tests_properties(cli_text_test PROPERTIES TIMEOUT 60)
+
+add_executable(chain_decide_test chain_decide_test.c)
+target_include_directories(chain_decide_test PRIVATE ${PROJECT_SOURCE_DIR}/test)
+target_link_libraries(chain_decide_test PRIVATE naula_cli_testing naula_allocator_counting)
+naula_strict_warnings(chain_decide_test)
+add_test(NAME chain_decide_test COMMAND chain_decide_test)
+set_tests_properties(chain_decide_test PROPERTIES TIMEOUT 60)
+
+add_executable(repo_file_edit_test repo_file_edit_test.c)
+target_include_directories(repo_file_edit_test PRIVATE ${PROJECT_SOURCE_DIR}/test)
+target_link_libraries(repo_file_edit_test PRIVATE naula_cli_testing naula_allocator_counting)
+naula_strict_warnings(repo_file_edit_test)
+add_test(NAME repo_file_edit_test COMMAND repo_file_edit_test)
+set_tests_properties(repo_file_edit_test PROPERTIES TIMEOUT 60)

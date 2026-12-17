@@ -12,12 +12,8 @@
 #define BRANCHES_SHOWN 3
 #define NESTED_SHOWN 3
 
-/** Prints text that came from a repo: a control character in it would reach the terminal as a command. */
 static int print_plain(const char *text, size_t length) {
-    for (size_t index = 0; index < length; index++) {
-        unsigned char character = (unsigned char)text[index];
-        putchar(character < 0x20 || character == 0x7F ? '?' : character);
-    }
+    cli_print_plain(stdout, text, length);
     return (int)length;
 }
 

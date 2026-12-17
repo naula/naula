@@ -194,7 +194,7 @@ void write_forge(void) {
                                    "%s{\"number\":%u,\"account\":\"%s\",\"name\":\"%s\",\"path\":\"%s\",\"archived\":%s,"
                                    "\"timed_out\":%s,\"gone\":%s,\"forbidden\":%s,\"contents_forbidden\":%s,\"refuse_rename\":%s,\"topics_shown_for_reads\":%u,"
                                    "\"fork_parent\":%u,\"private\":%s,\"refuse_transfer\":%s,\"topics\":[%s],"
-                                   "\"checks_forbidden\":%s,\"checks\":%s}",
+                                   "\"checks_forbidden\":%s,\"refuse_rerun\":%s,\"checks\":%s}",
                                    index == 0 ? "" : ",", repo->number, repo->account, repo->name, repo->path,
                                    repo->archived ? "true" : "false", repo->timed_out ? "true" : "false",
                                    repo->gone ? "true" : "false", repo->forbidden ? "true" : "false",
@@ -202,6 +202,7 @@ void write_forge(void) {
                                    repo->topics_shown_for_reads, repo->fork_parent,
                                    repo->is_private ? "true" : "false", repo->refuse_transfer ? "true" : "false",
                                    repo->topics, repo->checks_forbidden ? "true" : "false",
+                                   repo->refuse_rerun ? "true" : "false",
                                    repo->checks[0] == '\0' ? "{}" : repo->checks);
     }
     length += (size_t)snprintf(text + length, sizeof text - length, "],\"accounts\":[");
@@ -298,7 +299,7 @@ size_t log_holds(const char *entry) {
 /** Whether one of the case's own variables sets the variable `entry` (`NAME=value`) names, so it takes its place. */
 static int names_variable(const char **entries, const char *entry) {
     size_t length = strcspn(entry, "=");
-    for (size_t index = 0; index < 4 && entries[index] != NULL; index++) {
+    for (size_t index = 0; index < CASE_VARIABLES && entries[index] != NULL; index++) {
         if (strncmp(entries[index], entry, length) == 0 && entries[index][length] == '=') {
             return 1;
         }
@@ -316,6 +317,10 @@ int naula(const char *first, ...) {
     }
     va_end(more);
     arguments[count] = NULL;
+    return run_program(arguments);
+}
+
+int run_program(const char *const *arguments) {
     write_forge();
     char forge[1100];
     char cache[1100];
@@ -325,9 +330,9 @@ int naula(const char *first, ...) {
     snprintf(cache, sizeof cache, "NAULA_CACHE=%s/cache", here.folder);
     snprintf(banks, sizeof banks, "NAULA_MEMORY_BANKS=%s/banks", here.folder);
     snprintf(secrets, sizeof secrets, "NAULA_SECRETS=%s/secrets", here.folder);
-    const char *environment[10] = {NULL};
+    const char *environment[CASE_VARIABLES + 6] = {NULL};
     size_t entry_count = 0;
-    for (size_t index = 0; index < 4 && here.environment[index] != NULL; index++) {
+    for (size_t index = 0; index < CASE_VARIABLES && here.environment[index] != NULL; index++) {
         environment[entry_count++] = here.environment[index];
     }
     const char *defaults[] = {forge, cache, banks, secrets, FIXTURE_CREDENTIAL};
@@ -525,3 +530,15 @@ void expect_same_branch(const char *left, const char *right, int same, const cha
     }
 }
 
+void configure_git(const char *text) {
+    static char home[1100];
+    static char profile[1100];
+    char path[1024];
+    path_in(path, "home/.gitconfig");
+    write_text(path, text);
+    path_in(path, "home");
+    snprintf(home, sizeof home, "HOME=%s", path);
+    snprintf(profile, sizeof profile, "USERPROFILE=%s", path);
+    here.environment[0] = home;
+    here.environment[1] = profile;
+}

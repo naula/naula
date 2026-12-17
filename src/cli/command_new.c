@@ -364,10 +364,15 @@ static naula_status push_first_commit(creation *run, const char *url, naula_refu
     int resource = naula_org_is_resource(run->declaring.file.org, run->file.name);
     const char *push[] = {"push", "--quiet", "--end-of-options", url, main_branch, resource ? NULL : development, NULL};
     naula_run_result result;
-    naula_status status = cli_git(run->scratch, push, &result, refusal);
-    if (status == NAULA_OK) {
-        naula_run_result_release(&result);
+    naula_status status = naula_git_push(run->scratch, url, push, NULL, &result, refusal);
+    if (status != NAULA_OK) {
+        return status;
     }
+    if (result.exit_code != 0) {
+        cli_git_refusal(push, &result, refusal);
+        status = NAULA_REFUSED;
+    }
+    naula_run_result_release(&result);
     return status;
 }
 

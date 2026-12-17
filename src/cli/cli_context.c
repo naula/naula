@@ -174,7 +174,14 @@ naula_status cli_root_key(const char *root, char **key, naula_refusal *refusal) 
     return status;
 }
 
+/** Takes `question` over and keeps it once, however often the run meets it. */
 static void ask(cli_context *context, char *question) {
+    for (size_t index = 0; question != NULL && index < context->question_count; index++) {
+        if (strcmp(context->questions[index], question) == 0) {
+            naula_memory_release(question);
+            return;
+        }
+    }
     if (question != NULL && context->question_count < CLI_LIST_LIMIT) {
         context->questions[context->question_count++] = question;
     } else {
@@ -223,7 +230,9 @@ static int accept_number(void *opaque, const char *id, const naula_home *account
 
 void cli_print_questions(const cli_context *context) {
     for (size_t index = 0; index < context->question_count; index++) {
-        fprintf(stderr, "naula: %s\n", context->questions[index]);
+        fputs("naula: ", stderr);
+        cli_print_plain_lines(stderr, context->questions[index]);
+        fputc('\n', stderr);
     }
 }
 

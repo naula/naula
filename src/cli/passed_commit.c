@@ -30,8 +30,8 @@ typedef struct answer {
 /** How much a verdict says against the commit, in commit_verdict's order; one that says passed ends the question. */
 static const int gravity[] = {0, 3, 5, 4, 2, 1};
 
-static naula_status tells_of_checks(const cli_context *context, const naula_place *home, int *tells,
-                                    naula_refusal *refusal) {
+naula_status passed_commit_host_tells(const cli_context *context, const naula_place *home, int *tells,
+                                      naula_refusal *refusal) {
     const naula_provider *provider = naula_providers_find(context->providers, home->provider, refusal);
     uint32_t supported = 0;
     int anonymous = 0;
@@ -47,9 +47,8 @@ static naula_status tells_of_checks(const cli_context *context, const naula_plac
     return status;
 }
 
-/** The branch the resolver read the home's tip from: `development`, or the default branch only where there is none. */
-static naula_status find_branch(const cli_context *context, const naula_resolution *resolution, size_t home,
-                                const char **branch, naula_refusal *refusal) {
+naula_status passed_commit_branch(const cli_context *context, const naula_resolution *resolution, size_t home,
+                                  const char **branch, naula_refusal *refusal) {
     const naula_history *history = cli_history_reader(context->history);
     const char *fallback = resolution->repositories[home].default_branch;
     naula_commit tip;
@@ -80,7 +79,7 @@ static naula_status add_unheard_judges(const cli_context *context, const naula_r
         if (verdict->home.kind != NAULA_HOME_PROVIDER || !is_unheard(verdict)) {
             continue;
         }
-        naula_status status = tells_of_checks(context, &verdict->home, &tells, &ignored);
+        naula_status status = passed_commit_host_tells(context, &verdict->home, &tells, &ignored);
         if (status == NAULA_OUT_OF_MEMORY) {
             return status;
         }
@@ -115,9 +114,9 @@ static naula_status find_judges(const cli_context *context, const naula_resoluti
         each->home = &resolution->homes[index];
         each->branch = NULL;
         each->refusal = cli_fresh_refusal();
-        each->status = tells_of_checks(context, each->home, &tells, &each->refusal);
+        each->status = passed_commit_host_tells(context, each->home, &tells, &each->refusal);
         if (each->status == NAULA_OK && tells) {
-            each->status = find_branch(context, resolution, index, &each->branch, &each->refusal);
+            each->status = passed_commit_branch(context, resolution, index, &each->branch, &each->refusal);
         }
         if (each->status == NAULA_OUT_OF_MEMORY) {
             return each->status;

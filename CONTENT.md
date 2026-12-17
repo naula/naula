@@ -144,6 +144,55 @@ A C library and command line that lays out, identifies and renames git repos fro
   reporter speaks against it; else it is running, failed, unclaimed (no machine took a job) or untested. One where no push
   may start a workflow and no reporter spoke but neutral ones is without CI. What cannot be read is an error and never a
   verdict.
+- **Updating many** (`update --chain`): shows in which order a change goes through the repos beneath the root, and writes
+  nothing but the cache; with `--land` it then carries it out, as the next point says. The folders, found as `status` finds
+  them, say only which repos there are, and the branch checked out says nothing at all: every remote is asked, and each
+  repo one of them serves is an entry, resolved by the id its home has, each place apart so a fork is told from its
+  original, and its file is read at its true tip. A clone none of whose remotes can have a repo.json, as its newest commit
+  there is here without one, is passed over without a request to the host's API. A chain
+  is the repos named, by folder, name or id, with all that depend on them, or every repo. Only pins within it move: to the
+  newest commit of a starting repo that passed its CI, to the commit a repo of an earlier step will land, which is not
+  known yet, and to the newest that passed of one an earlier run landed, known by its moving a pin within the chain that
+  the commit pinned now does not. No repo goes ahead of one it needs, and what is not known holds back: a dependency finds a repo that could not
+  be read by its id, or by a home its `at` names. `left out` are the repos not to touch:
+  one that could not be read, a silent home of it or a format 1 file included, one whose own pin could not be weighed, one
+  whose CI no push to an update branch starts at the home that serves its true tip, one of which a task holds every pin that
+  would move, and whatever waits for one of these or for one that would fail. `held` are the pins a task keeps in a repo
+  that lands or would fail; `not moved` every other dependency that is behind, copied, beside its branch, named by url or not known in
+  full, with the `naula update` for it where there is one; `would fail` what `check` would refuse in a file once its known
+  pins moved, whose repo is not started. An archived repo takes no commit, so it is passed over and counted, named in
+  `--json`, and is a dependency like any outside one, unless another home of it still takes them. A folder whose `.git` git cannot read is a
+  warning. Everything is sorted by name. `--json` holds the same. Exit 1 where something could not be read. A cycle is
+  refused.
+- **Landing** (`update --chain --land`, `src/cli/chain_land.h`): each repo, once all it needs has landed, gets its pins
+  moved on a branch `naula-update/<12 hex>` of its home (`src/cli/chain_prepare.h`), and its working branch, the one
+  custody reads, moves to that commit by a plain push once the CI passed for it there. Nothing is ever forced or deleted.
+  Right before that push the home is asked once more that its working branch is still the one custody reads and neither
+  moved nor went; git itself refuses one that moves in the exchange that is left, while a `development` made or deleted in
+  it goes unseen. What to do with a repo is one pure function of what the last look found (`chain_decide`): a failed run
+  is run again once, one no machine took as often as the time allows, a run has ten minutes to appear and three hours to
+  answer, and only a commit that passed lands. All that waits is looked at once a minute, each time with nothing
+  remembered; a host that does not answer is waited for within the three hours and said once, and one that names a time is
+  asked nothing before it. Where the working branch or the update branch moved meanwhile the repo is started on again,
+  three times at most; a deleted update branch stops it, as does a push its host refuses three times. After the first stop
+  nothing new starts and what waits is finished. CI that ran on the update branch and skipped every job there can never
+  answer: the repo ends left out with its branch kept, what needs it waits, and nothing else stops. A job's own `if` on
+  the branch is not read beforehand, so the plan cannot say so; a workflow whose `on` starts it for the working branch
+  alone is named in the plan as `answers only after landing`, with what its run said at the end. The machine's sleep
+  counts for none of the times, a budget is waited for an hour at most before it is asked for again, and a home that does
+  not show yet what landed there is asked again. A commit another run landed counts as landed, and one a person put the
+  pins in is pinned once it passed. Nothing is stored: a run that ended in whatever way, a kill included, is gone on from
+  by the next, which finds each repo as a branch that waits or as a commit that landed. A second landing on one root is
+  refused `chain-running`. Each event is a line with its time, or an object of its own in `--json`, the plan first and the
+  summary last, which names for every repo of the plan one end: landed, current, failed, unanswered, not reached, would
+  fail or left out, and of each landed commit what its run on the working branch said by then. Exit 0 and `whole` only
+  when everything was read and everything planned landed; `unread` says what was not. A reader of the output that goes
+  away stops nothing and is answered `output-closed`.
+- **What a person reads** (`cli_print_plain`): in text, `status`, `update --chain` and every refusal print what came from a
+  host, a repo or git with `?` for each control character and change of direction; `update --chain --json` escapes them.
+- **Where a clone is from** (`cli_home_for_url`): a remote of github.com or codeberg.org names its home over https and over
+  ssh, as `git@<host>:<account>/<name>` or `ssh://[user@]<host>[:port]/<account>/<name>`. `adopt`, `stamp` and
+  `update --chain` read it; what naula fetches from and pushes to is the url the home's host gives.
 - **Nested dependencies**: a dependency's `nested` names the folders below its own `siblings` a build needs too, and `siblings`
   checks each out there at the commit the dependency's own repo.json pins, so no consumer copies a commit. A dependency only
   passed through, as `tool` in `tool/core`, is checked out nowhere, so its home is asked every time. A name not listed

@@ -29,6 +29,7 @@ typedef enum commit_verdict {
  * them. `may_start_count` counts those only some changed paths start, and `untold_count` those started whose checks cannot
  * be told from another's. `shared` holds the names more than one file states or could state, of files this push need not
  * start, `nameless_count` how many of those state none and `unread_name_count` how many state one that cannot be read.
+ * `file_count` counts every workflow file there is, whatever starts it.
  */
 typedef struct commit_workflows {
     char **starting;
@@ -44,6 +45,7 @@ typedef struct commit_workflows {
     size_t may_start_count;
     size_t untold_count;
     int are_named;
+    size_t file_count;
 } commit_workflows;
 
 /**
@@ -76,6 +78,43 @@ naula_status commit_workflows_read(cli_context *context, const naula_place *home
  */
 naula_status commit_verdict_read(cli_context *context, const naula_place *home, const char *commit, const char *branch,
                                  commit_verdict *verdict, char **url, naula_refusal *refusal);
+
+/**
+ * A verdict and the check it hangs on: its address, released with naula_memory_release, or NULL, and the `number` and
+ * `attempt` of the run it is, both 0 for none. A check whose number is 0 cannot be run again. `is_skipped`: it is untested
+ * for good, as every workflow a push starts has ended and at least one skipped all its jobs, which `url` then is of.
+ */
+typedef struct commit_answer {
+    commit_verdict verdict;
+    char *url;
+    uint64_t number;
+    unsigned attempt;
+    int is_skipped;
+} commit_answer;
+
+/** What the runs of one workflow say: its verdict, COMMIT_UNTESTED for none, and the address of the run or NULL. */
+typedef struct workflow_answer {
+    commit_verdict verdict;
+    char *url;
+} workflow_answer;
+
+/** commit_verdict_read that says which run decides. */
+naula_status commit_answer_read(cli_context *context, const naula_place *home, const char *commit, const char *branch,
+                                commit_answer *answer, naula_refusal *refusal);
+
+/**
+ * commit_answer_read of what runs on `branch` say alone, as a commit that passed on one branch may fail on another. A check
+ * whose host names no branch counts as one of it.
+ */
+naula_status commit_answer_read_on(cli_context *context, const naula_place *home, const char *commit, const char *branch,
+                                   commit_answer *answer, naula_refusal *refusal);
+
+/**
+ * Fills `answers`, one for each of the workflows `names`, as the host's checks name them, with what their runs on `branch`
+ * alone say. Release each `url` with naula_memory_release.
+ */
+naula_status workflow_answers_read(cli_context *context, const naula_place *home, const char *commit, const char *branch,
+                                   char *const *names, size_t name_count, workflow_answer *answers, naula_refusal *refusal);
 
 void commit_workflows_release(commit_workflows *workflows);
 

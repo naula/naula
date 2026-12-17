@@ -6,6 +6,8 @@
 #include "naula/git.h"
 #include "naula/memory.h"
 
+#define ANSWER_LIMIT_MILLISECONDS (5u * 60u * 1000u)
+
 char *cli_repository(const cli_arguments *arguments) {
     return cli_absolute_path(arguments->repo == NULL ? "." : arguments->repo);
 }
@@ -110,9 +112,15 @@ naula_status cli_remote_tip(const char *url, const char *branch, char tip[65], n
         return NAULA_OUT_OF_MEMORY;
     }
     const char *arguments[] = {"ls-remote", "--end-of-options", url, ref, NULL};
+    naula_run_limits limits = {sizeof limits, ANSWER_LIMIT_MILLISECONDS, NULL, NULL};
     naula_run_result result;
-    naula_status status = cli_git(NULL, arguments, &result, refusal);
+    naula_status status = naula_git_run_limited(NULL, arguments, NULL, 0, &limits, &result, refusal);
     naula_memory_release(ref);
+    if (status == NAULA_OK && result.exit_code != 0) {
+        cli_git_refusal(arguments, &result, refusal);
+        naula_run_result_release(&result);
+        status = NAULA_REFUSED;
+    }
     if (status != NAULA_OK) {
         return status;
     }
@@ -131,6 +139,69 @@ const char *cli_dependency_label(const naula_dependency *dependency) {
     return dependency->reference.id != NULL ? dependency->reference.id : dependency->reference.url;
 }
 
+/** A host whose account and name a url states; `is_stated` where a home there names its host. */
+typedef struct known_host {
+    const char *host;
+    const char *provider;
+    int is_stated;
+} known_host;
+
+static const known_host known_hosts[] = {
+    {"github.com", "github", 0},
+    {"codeberg.org", "forgejo", 1},
+#if defined(NAULA_TEST_HOOKS)
+    {"forge.invalid", "forge", 0},
+#endif
+};
+
+/** What follows `start` in `text`, NULL where it begins otherwise. */
+static const char *after(const char *text, const char *start) {
+    size_t length = strlen(start);
+    return text != NULL && strncmp(text, start, length) == 0 ? text + length : NULL;
+}
+
+/** Past `[user@]` of an ssh url, which is one only before the first `/`. */
+static const char *after_user(const char *text) {
+    size_t length = strcspn(text, "@/");
+    return text[length] == '@' ? text + length + 1 : text;
+}
+
+/** Past `[:port]/`, NULL where neither follows. */
+static const char *after_port(const char *text) {
+    if (text != NULL && text[0] == ':') {
+        size_t digits = strspn(text + 1, "0123456789");
+        text = digits == 0 ? NULL : text + 1 + digits;
+    }
+    return after(text, "/");
+}
+
+/** The `<account>/<name>` a url of `host` states, in its web form or either ssh form; NULL for a url of another host. */
+static const char *path_at(const char *url, const char *host) {
+    const char *web = after(url, "https://");
+    const char *shell = after(url, "ssh://");
+    if (web != NULL) {
+        return after(after(web, host), "/");
+    }
+    return shell != NULL ? after_port(after(after_user(shell), host)) : after(after(after(url, "git@"), host), ":");
+}
+
+/** Fills the account and the name from `<account>/<name>[.git]`, and 0 for a path of another form. */
+static int take_path(const char *path, const known_host *known, naula_home *home, char **name) {
+    const char *slash = strchr(path, '/');
+    if (slash == NULL || slash == path || slash[1] == '\0' || strchr(slash + 1, '/') != NULL) {
+        return 0;
+    }
+    size_t name_length = strlen(slash + 1);
+    if (name_length > 4 && strcmp(slash + 1 + name_length - 4, ".git") == 0) {
+        name_length -= 4;
+    }
+    home->provider = naula_memory_duplicate_text(known->provider);
+    home->host = known->is_stated ? naula_memory_duplicate_text(known->host) : NULL;
+    home->account = cli_format("%.*s", (int)(slash - path), path);
+    *name = cli_format("%.*s", (int)name_length, slash + 1);
+    return home->provider != NULL && home->account != NULL && *name != NULL && (!known->is_stated || home->host != NULL);
+}
+
 int cli_home_for_url(const char *url, naula_home *home, char **name) {
     memset(home, 0, sizeof *home);
     home->size = sizeof *home;
@@ -146,27 +217,11 @@ int cli_home_for_url(const char *url, naula_home *home, char **name) {
     home->account = NULL;
     *name = NULL;
 #endif
-    static const char *const hosts[][2] = {{"https://github.com/", "github"}, {"https://codeberg.org/", "forgejo"}};
-    for (size_t index = 0; index < sizeof hosts / sizeof hosts[0]; index++) {
-        size_t prefix = strlen(hosts[index][0]);
-        const char *path = url;
-        if (strncmp(url, hosts[index][0], prefix) != 0) {
-            continue;
+    for (size_t index = 0; index < sizeof known_hosts / sizeof known_hosts[0]; index++) {
+        const char *path = path_at(url, known_hosts[index].host);
+        if (path != NULL) {
+            return take_path(path, &known_hosts[index], home, name);
         }
-        path += prefix;
-        const char *slash = strchr(path, '/');
-        if (slash == NULL || slash == path || slash[1] == '\0' || strchr(slash + 1, '/') != NULL) {
-            return 0;
-        }
-        size_t name_length = strlen(slash + 1);
-        if (name_length > 4 && strcmp(slash + 1 + name_length - 4, ".git") == 0) {
-            name_length -= 4;
-        }
-        home->provider = naula_memory_duplicate_text(hosts[index][1]);
-        home->host = index == 0 ? NULL : naula_memory_duplicate_text("codeberg.org");
-        home->account = cli_format("%.*s", (int)(slash - path), path);
-        *name = cli_format("%.*s", (int)name_length, slash + 1);
-        return home->provider != NULL && home->account != NULL && *name != NULL && (index == 0 || home->host != NULL);
     }
     return 0;
 }

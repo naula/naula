@@ -10,6 +10,7 @@
 
 #include "check.h"
 #include "cli_fixture.h"
+#include "redirecting_home.h"
 #include "disk.h"
 #include "download/sha256.h"
 #include "naula/json.h"
@@ -3989,6 +3990,27 @@ static void planned_move_creates_the_new_home_and_pushes_every_ref(void) {
     CHECK(log_holds("create 900 fresh/app") == 1);
 }
 
+static void new_and_sync_push_to_no_address_a_host_redirects_to(void) {
+    start_case();
+    char root[1024];
+    char file[TEXT_SIZE];
+    make_alpha_docs(NULL);
+    homes_file(file, "app", "alpha", NULL, NULL);
+    const char *files[] = {"repo.json", file, NULL};
+    make_repo("app", files);
+    serve(501, "alpha", "app", "app", NULL);
+    init_root(root);
+    redirecting_home_start("created-900.git");
+    naula("new", "alpha", "widget", "--root", root, NULL);
+    redirecting_home_stop("new");
+    homes_file(file, "app", "fresh", "alpha", NULL);
+    commit_file("app", "repo.json", file);
+    redirecting_home_start("created-901.git");
+    naula("sync", "--root", root, "--accept-home", "forge:fresh", NULL);
+    redirecting_home_stop("sync");
+    expect_output("push-failed", 1, "the code sync gives");
+}
+
 /** `lib` moved from account old (601, a bare clone) to account new (602); `pushed` 0 leaves old on the first file. */
 static void make_moved_lib(int pushed, char *lib) {
     char file[TEXT_SIZE];
@@ -4214,6 +4236,36 @@ static void adopt_takes_the_home_and_the_name_from_the_remote(void) {
     expect_text(text, "\"format\": 3", 1, "format 3");
     expect_text(text, "\"name\": \"solo\"", 1, "the name from the host");
     expect_text(text, "\"account\": \"alpha\"", 1, "the home from the remote");
+}
+
+/** The two ssh forms of one home are one home, and the remotes stay as the person wrote them. */
+static void adopt_takes_the_home_from_an_ssh_remote(void) {
+    static const char first[] = "git@forge.invalid:alpha/solo.git";
+    static const char second[] = "ssh://git@forge.invalid:2222/alpha/solo";
+    start_case();
+    const char *files[] = {"repo.json", "{\"format\":1,\"importName\":\"solo\"}\n", NULL};
+    make_repo("solo", files);
+    serve(701, "alpha", "solo", "solo", NULL);
+    char url[1100];
+    char local[1024];
+    char path[1100];
+    char text[TEXT_SIZE];
+    forge_url("solo", url);
+    path_in(local, "solo-local");
+    git(NULL, "clone", "--quiet", url, local, NULL);
+    git(local, "remote", "set-url", "origin", first, NULL);
+    git(local, "remote", "add", "other", second, NULL);
+    expect_exit(naula("adopt", "--repo", local, NULL), 0, "adopt a clone made over ssh");
+    expect_output("remote-not-a-home", 0, "both remotes name a home");
+    snprintf(path, sizeof path, "%s/repo.json", local);
+    read_text(path, text, sizeof text);
+    expect_text(text, "\"name\": \"solo\"", 1, "the name from the host");
+    const char *account = strstr(text, "\"account\": \"alpha\"");
+    CHECK(account != NULL && strstr(account + 1, "\"account\"") == NULL);
+    snprintf(path, sizeof path, "%s/.git/config", local);
+    read_text(path, text, sizeof text);
+    expect_text(text, first, 1, "the first remote stays");
+    expect_text(text, second, 1, "the second remote stays");
 }
 
 /** A dependency whose home still serves format 1 states no id, so its id is its history's root. */
@@ -8105,6 +8157,22 @@ static void stamp_prints_the_coordinates_a_release_takes(void) {
     expect_exit(naula("stamp", repo, "--json", NULL), 0, "a repo no org holds");
     expect_output("\"npm_scope\":\"\"", 1, "no npm scope from anywhere");
     expect_output("\"maven_group\":\"\"", 1, "no maven group from anywhere");
+}
+
+/** The file leaves its home to its org, so the remote alone says where the clone is from; the url stamped is the home's. */
+static void stamp_finds_the_home_of_an_ssh_clone(void) {
+    start_case();
+    const char *files[] = {"repo.json", "{\"format\":3,\"name\":\"hub\"}\n", NULL};
+    char local[1024];
+    char url[1100];
+    make_repo("hub", files);
+    serve(102, "alpha", "hub", "hub", NULL);
+    forge_url("hub", url);
+    path_in(local, "local");
+    git(NULL, "clone", "--quiet", url, local, NULL);
+    git(local, "remote", "set-url", "origin", "git@forge.invalid:alpha/hub.git", NULL);
+    expect_exit(naula("stamp", local, NULL), 0, "a clone made over ssh");
+    expect_stamp_line("repository_url", url, "the home's own clone url, never the remote's");
 }
 
 static void stamp_refuses_an_unadopted_checkout_and_an_unresolvable_home(void) {
@@ -12321,6 +12389,7 @@ static const test_entry tests[] = {
     {"transfer_moves_the_checkout_only_across_orgs", transfer_moves_the_checkout_only_across_orgs},
     {"sync_dry_run_writes_nothing_and_says_what_the_real_run_does", sync_dry_run_writes_nothing_and_says_what_the_real_run_does},
     {"sync_says_the_metadata_members_the_host_took", sync_says_the_metadata_members_the_host_took},
+    {"new_and_sync_push_to_no_address_a_host_redirects_to", new_and_sync_push_to_no_address_a_host_redirects_to},
     {"planned_move_creates_the_new_home_and_pushes_every_ref", planned_move_creates_the_new_home_and_pushes_every_ref},
     {"retire_refuses_while_a_dependent_lacks_the_new_home", retire_refuses_while_a_dependent_lacks_the_new_home},
     {"retire_refuses_while_the_old_home_times_out", retire_refuses_while_the_old_home_times_out},
@@ -12329,6 +12398,8 @@ static const test_entry tests[] = {
     {"adopt_is_idempotent", adopt_is_idempotent},
     {"adopt_proposes_the_fork_exception_on_a_shared_root", adopt_proposes_the_fork_exception_on_a_shared_root},
     {"adopt_drops_claims_and_place", adopt_drops_claims_and_place},
+    {"adopt_takes_the_home_from_an_ssh_remote", adopt_takes_the_home_from_an_ssh_remote},
+    {"stamp_finds_the_home_of_an_ssh_clone", stamp_finds_the_home_of_an_ssh_clone},
     {"adopt_takes_the_home_and_the_name_from_the_remote", adopt_takes_the_home_and_the_name_from_the_remote},
     {"adopt_derives_the_id_of_a_dependency_still_on_format_one", adopt_derives_the_id_of_a_dependency_still_on_format_one},
     {"new_creates_every_home_and_the_link", new_creates_every_home_and_the_link},

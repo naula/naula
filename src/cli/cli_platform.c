@@ -3,16 +3,18 @@
 #endif
 
 #include <errno.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #if defined(_WIN32)
+#include <io.h>
 #include <windows.h>
 #else
 #include <dirent.h>
 #include <fcntl.h>
 #include <sys/stat.h>
-#include <time.h>
 #include <unistd.h>
 #endif
 
@@ -302,6 +304,37 @@ char *cli_absolute_path(const char *path) {
     return joined;
 }
 
+int cli_is_watched(void) {
+#if defined(_WIN32)
+    return _isatty(_fileno(stderr));
+#else
+    return isatty(fileno(stderr));
+#endif
+}
+
+void cli_write_time(char text[CLI_TIME_SIZE]) {
+    time_t now = time(NULL);
+    struct tm parts;
+#if defined(_WIN32)
+    int is_known = gmtime_s(&parts, &now) == 0;
+#else
+    int is_known = gmtime_r(&now, &parts) != NULL;
+#endif
+    if (!is_known || strftime(text, CLI_TIME_SIZE, "%Y-%m-%dT%H:%M:%SZ", &parts) == 0) {
+        snprintf(text, CLI_TIME_SIZE, "-");
+    }
+}
+
+int64_t cli_steady_milliseconds(void) {
+#if defined(_WIN32)
+    return (int64_t)GetTickCount64();
+#else
+    struct timespec now = {0, 0};
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
+#endif
+}
+
 void cli_pause_milliseconds(unsigned milliseconds) {
 #if defined(_WIN32)
     Sleep(milliseconds);
@@ -345,6 +378,7 @@ static naula_status make_one_folder(const char *path, unsigned long *error) {
     return status;
 }
 
+/** @implNote A folder that is there once making it failed was made by another run meanwhile, and is as good. */
 naula_status cli_make_folders(const char *path, naula_refusal *refusal) {
     char *copy = naula_memory_duplicate_text(path);
     if (copy == NULL) {
@@ -362,7 +396,7 @@ naula_status cli_make_folders(const char *path, naula_refusal *refusal) {
         disk_kind kind = DISK_MISSING;
         int is_drive = strlen(copy) == 2 && copy[1] == ':';
         if (!is_drive && disk_kind_of(copy, &kind, &error) == NAULA_OK && kind == DISK_MISSING &&
-            make_one_folder(copy, &error) != NAULA_OK) {
+            make_one_folder(copy, &error) != NAULA_OK && !cli_is_folder(copy)) {
             char text[256];
             disk_error_text(error, text, sizeof text);
             naula_refuse(refusal, "folder-not-made", "check the folder can be written", "cannot make %s: %s", copy,

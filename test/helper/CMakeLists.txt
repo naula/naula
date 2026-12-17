@@ -12,11 +12,15 @@ target_link_libraries(fake_git PRIVATE naula_git naula naula_allocator)
 set_target_properties(fake_git PROPERTIES OUTPUT_NAME git RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/fake-git)
 naula_strict_warnings(fake_git)
 
-add_executable(helper_test helper_test.c ${PROJECT_SOURCE_DIR}/test/cli/cli_fixture.c)
+add_executable(helper_test helper_test.c ${PROJECT_SOURCE_DIR}/test/cli/cli_fixture.c
+    ${PROJECT_SOURCE_DIR}/test/cli/redirecting_home.c ${PROJECT_SOURCE_DIR}/test/http_fixture.c)
 add_dependencies(helper_test git_remote_naula_test naula_cli_test fake_git)
 target_include_directories(helper_test PRIVATE ${PROJECT_SOURCE_DIR}/src ${PROJECT_SOURCE_DIR}/test
     ${PROJECT_SOURCE_DIR}/test/cli)
-target_link_libraries(helper_test PRIVATE naula_git naula naula_allocator)
+target_link_libraries(helper_test PRIVATE naula_git naula naula_allocator Threads::Threads)
+if(WIN32)
+    target_link_libraries(helper_test PRIVATE ws2_32)
+endif()
 target_compile_definitions(helper_test PRIVATE NAULA_PROGRAM="$<TARGET_FILE:naula_cli_test>"
     NAULA_HELPER_FOLDER="$<TARGET_FILE_DIR:git_remote_naula_test>" NAULA_TEST_SCRATCH="${CMAKE_CURRENT_BINARY_DIR}"
     NAULA_CMAKE="${CMAKE_COMMAND}" NAULA_FAKE_GIT_FOLDER="$<TARGET_FILE_DIR:fake_git>" NAULA_REAL_GIT="${NAULA_REAL_GIT}")
@@ -27,6 +31,7 @@ endif()
 
 foreach(name IN ITEMS clone_by_id_reaches_the_true_tip fetch_relinks_after_a_rename
         a_quiet_list_alone_is_no_root_to_the_helper
+        helper_pushes_to_no_address_a_host_redirects_to
         push_of_a_feature_branch_never_reconciles push_refuses_a_rebase_across_the_root
         helper_push_succeeds_once_one_admitted_home_has_it helper_never_commits
         the_helper_writes_nothing_when_the_gate_cannot_judge

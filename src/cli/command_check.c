@@ -944,6 +944,42 @@ static int finish(check_run *run) {
     return !printed || error_count(&run->findings) > 0 ? CLI_REFUSED : CLI_DONE;
 }
 
+/** Runs the gate as `arguments` ask, with nothing printed; NULL when memory ran out before it began. */
+static check_run *judge(const cli_arguments *arguments) {
+    check_run *run = naula_memory_allocate(sizeof *run);
+    if (run == NULL) {
+        return NULL;
+    }
+    memset(run, 0, sizeof *run);
+    run->arguments = arguments;
+    run->file.size = sizeof run->file;
+    run->repository = cli_absolute_path(arguments->repo == NULL ? "." : arguments->repo);
+    if (run->repository == NULL) {
+        naula_memory_release(run);
+        return NULL;
+    }
+    run_checks(run);
+    return run;
+}
+
+naula_status check_first_error(const cli_arguments *arguments, int *is_refused, naula_refusal *error) {
+    check_run *run = judge(arguments);
+    *is_refused = 0;
+    naula_status status = run == NULL || run->findings.out_of_memory ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+    for (size_t index = 0; status == NAULA_OK && !*is_refused && index < run->findings.count; index++) {
+        const check_finding *finding = &run->findings.items[index];
+        *is_refused = finding->level == CHECK_ERROR;
+        if (*is_refused) {
+            naula_refuse(error, finding->code, finding->fix, "%s", finding->detail);
+        }
+    }
+    if (run != NULL) {
+        release_run(run);
+        naula_memory_release(run);
+    }
+    return status;
+}
+
 int cli_command_check(int count, char **values) {
     cli_arguments arguments;
     if (!cli_parse_arguments("check", count, values,
@@ -952,22 +988,12 @@ int cli_command_check(int count, char **values) {
                              0, 0, &arguments)) {
         return CLI_USAGE;
     }
-    check_run *run = naula_memory_allocate(sizeof *run);
-    naula_refusal refusal = cli_fresh_refusal();
+    check_run *run = judge(&arguments);
     if (run == NULL) {
+        naula_refusal refusal = cli_fresh_refusal();
         return cli_refused(NAULA_OUT_OF_MEMORY, &refusal);
     }
-    memset(run, 0, sizeof *run);
-    run->arguments = &arguments;
-    run->file.size = sizeof run->file;
-    run->repository = cli_absolute_path(arguments.repo == NULL ? "." : arguments.repo);
-    int exit_code = CLI_REFUSED;
-    if (run->repository == NULL) {
-        exit_code = cli_refused(NAULA_OUT_OF_MEMORY, &refusal);
-    } else {
-        run_checks(run);
-        exit_code = finish(run);
-    }
+    int exit_code = finish(run);
     release_run(run);
     naula_memory_release(run);
     return exit_code;

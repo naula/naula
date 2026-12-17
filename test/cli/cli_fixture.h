@@ -24,6 +24,7 @@
 #define TEXT_SIZE 4096
 #define FORGE_LIMIT 32
 #define CHECKS_SIZE 2048
+#define CASE_VARIABLES 8
 
 typedef struct forge_repo {
     unsigned number;
@@ -44,6 +45,7 @@ typedef struct forge_repo {
     /** The repo's `checks` object as test_forge.c describes it, empty for a repo without any. */
     char checks[CHECKS_SIZE];
     int checks_forbidden;
+    int refuse_rerun;
 } forge_repo;
 
 /** What the forge answers `account_role` for an account: owner, member, none, absent, timed_out, rate_limited or forbidden. */
@@ -61,7 +63,7 @@ typedef struct test_case {
     size_t role_count;
     unsigned clock;
     naula_run_result last;
-    const char *environment[4];
+    const char *environment[CASE_VARIABLES];
     char log[TEXT_SIZE * 2];
 } test_case;
 
@@ -91,6 +93,8 @@ forge_repo *served(unsigned number);
 void read_forge(void);
 size_t log_holds(const char *entry);
 int naula(const char *first, ...);
+/** Runs `arguments[0]`, another program of naula's, with the case's forge and cache as naula() does. */
+int run_program(const char *const *arguments);
 void expect_exit(int code, int expected, const char *label);
 void expect_output(const char *text, int wanted, const char *label);
 void app_file(char *out, const char *name, const char *account, const char *extra);
@@ -107,6 +111,11 @@ void read_text(const char *path, char *out, size_t capacity);
 void expect_text(const char *text, const char *wanted, int present, const char *label);
 void homes_file(char *out, const char *name, const char *first, const char *second, const char *extra);
 void make_alpha_docs(const char *mirror_account);
+/**
+ * Gives the case a git configuration of its own in place of the one all cases share, in the first two entries of
+ * `here.environment`.
+ */
+void configure_git(const char *text);
 void expect_same_branch(const char *left, const char *right, int same, const char *label);
 
 /** The checks that failed inside the fixture, which counts them apart from the driver; add them before the summary. */

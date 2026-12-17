@@ -251,6 +251,26 @@ static void a_403_whose_message_names_a_secondary_limit_is_rate_limited(void) {
     }
 }
 
+/** With budget left, the time it is renewed says nothing of when a secondary limit ends: Retry-After does, or nothing. */
+static void a_secondary_limit_never_names_the_time_of_the_first_one(void) {
+    static const char *const headers[] = {"X-RateLimit-Remaining: 4000\r\nX-RateLimit-Reset: 1764939600\r\n"
+                                          "Retry-After: 60\r\n",
+                                          "X-RateLimit-Remaining: 4000\r\nX-RateLimit-Reset: 1764939600\r\n"};
+    static const char *const wanted[] = {"resets at 2", "resets at a time the host did not say"};
+    for (size_t index = 0; index < 2; index++) {
+        http_route routes[1] = {route(REPOSITORY_ROUTE, 403, SECONDARY_LIMIT_BODY)};
+        routes[0].extra_headers = headers[index];
+        http_fixture *server = serve(routes, 1);
+        naula_repository repository = fresh_repository();
+        naula_refusal refusal = fresh_refusal();
+        CHECK(lookup(NUMBER, NULL, &repository, &refusal) == NAULA_REFUSED);
+        check_text(refusal.code, "rate_limited", "a secondary limit");
+        CHECK(strstr(refusal.detail, wanted[index]) != NULL);
+        CHECK(strstr(refusal.detail, "2025-12-05") == NULL);
+        naula_memory_release(finish(server));
+    }
+}
+
 /** What a host says with a status never hides the status, however much it says. */
 static void a_long_answer_to_a_refusal_keeps_its_status(void) {
     static const int statuses[] = {404, 403};
@@ -1057,6 +1077,7 @@ int main(void) {
     a_rate_limit_and_a_missing_token_are_refused_with_their_own_codes();
     a_403_is_told_apart_by_its_rate_limit_headers();
     a_403_whose_message_names_a_secondary_limit_is_rate_limited();
+    a_secondary_limit_never_names_the_time_of_the_first_one();
     a_long_answer_to_a_refusal_keeps_its_status();
     the_token_is_sent_only_when_given_and_never_repeated();
     a_lookup_struct_smaller_than_its_first_shape_is_refused();

@@ -4,7 +4,7 @@
 #include "naula/git.h"
 #include "naula/memory.h"
 
-/** git takes at most 32 arguments from naula; this many refs leave room for the command and the url. */
+/** A push takes at most 30 arguments from naula; this many refs leave room for the command and the url. */
 #define REFS_PER_GIT 24
 #define SYMREF_PREFIX "ref: "
 
@@ -208,7 +208,7 @@ static void send_chunk(helper *session, const char *url, helper_push_spec *specs
     naula_run_result result;
     naula_refusal refusal = cli_fresh_refusal();
     memset(&result, 0, sizeof result);
-    naula_status status = naula_git_run(session->git_dir, arguments, NULL, 0, &result, &refusal);
+    naula_status status = naula_git_push(session->git_dir, url, arguments, NULL, &result, &refusal);
     if (status == NAULA_OK) {
         read_porcelain(specs, count, result.output);
         if (result.exit_code != 0) {

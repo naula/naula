@@ -3,6 +3,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 
 #include "naula/history.h"
 #include "naula/id.h"
@@ -35,6 +36,7 @@
 #define CLI_ALLOW_DRY_RUN (1u << 11)
 #define CLI_ALLOW_PRIVATE (1u << 12)
 #define CLI_ALLOW_ALL (1u << 13)
+#define CLI_ALLOW_CHAIN (1u << 14)
 
 /** A command's words after its name. Every option value points into the process's own arguments. */
 typedef struct cli_arguments {
@@ -64,6 +66,8 @@ typedef struct cli_arguments {
     int dry_run;
     int private_repo;
     int all;
+    int chain;
+    int land;
 } cli_arguments;
 
 /** 0 after printing why the words are not a use of the command; `allowed` holds the CLI_ALLOW_ options it takes. */
@@ -80,6 +84,18 @@ naula_refusal cli_fresh_refusal(void);
 /** Text helpers; every answer is released with naula_memory_release and is NULL only when memory ran out. */
 char *cli_format(const char *format, ...);
 char *cli_join(const char *folder, const char *name);
+
+/**
+ * Prints text that came from a host, a repo or git, with `?` for each control character, change of direction and byte that
+ * is no character: one of these would reach the terminal as a command, or show a person something else than is there.
+ */
+void cli_print_plain(FILE *file, const char *text, size_t length);
+/** cli_print_plain of what the format gives, cut short where memory ran out. A line end in it is replaced too. */
+void cli_print_plain_format(FILE *file, const char *format, ...);
+/** cli_print_plain that keeps tabs and the ends of lines, for a reason of several lines. */
+void cli_print_plain_lines(FILE *file, const char *text);
+/** Prints `json` on a line of its own, with the same characters escaped, which inside a text is the same JSON. */
+void cli_print_json_line(FILE *file, const char *json);
 
 /** The value of an environment variable as UTF-8, NULL when unset or empty. */
 char *cli_environment(const char *name);
@@ -143,6 +159,17 @@ naula_status cli_subfolders(const char *folder, char ***names, size_t *count, ch
 
 /** When the file at `path` was last written, in seconds since 1970; NAULA_NOT_FOUND when there is none. */
 naula_status cli_modified_time(const char *path, int64_t *seconds);
+
+/** Whether a person reads standard error in a terminal, so a line of progress there is of use. */
+int cli_is_watched(void);
+
+#define CLI_TIME_SIZE 32
+
+/** The time now in UTC as `2026-12-17T03:12:45Z`, `-` where the system cannot tell it. */
+void cli_write_time(char text[CLI_TIME_SIZE]);
+
+/** Milliseconds on a clock nobody sets, so the difference of two is the time between them. */
+int64_t cli_steady_milliseconds(void);
 
 /** Waits `milliseconds` before returning. */
 void cli_pause_milliseconds(unsigned milliseconds);
@@ -417,10 +444,17 @@ naula_status cli_read_repo_file(const char *repository, naula_repo_file *file, n
  */
 naula_status cli_remote_urls(const char *repository, char **urls, size_t *count, naula_refusal *refusal);
 
-/** A remote's account and name, from the host its url names; the test build also knows its own forge. */
+/**
+ * A remote's account and name, from the host its url names over https or ssh, `git@<host>:<account>/<name>` and
+ * `ssh://[user@]<host>[:port]/<account>/<name>` with or without `.git`. It names the home alone: what naula fetches from
+ * and pushes to is the url the home's host gives. The test build also knows its own forge, and by the host `forge.invalid`.
+ */
 int cli_home_for_url(const char *url, naula_home *home, char **name);
 
-/** The commit `url` holds at `refs/heads/<branch>`, or at its HEAD for a NULL `branch`, 40 or 64 hex. */
+/**
+ * The commit `url` holds at `refs/heads/<branch>`, or at its HEAD for a NULL `branch`, 40 or 64 hex. A host that does not
+ * answer within five minutes is NAULA_TIMED_OUT.
+ */
 naula_status cli_remote_tip(const char *url, const char *branch, char tip[65], naula_refusal *refusal);
 
 #if defined(NAULA_TEST_HOOKS)

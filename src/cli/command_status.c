@@ -4,6 +4,7 @@
 #include "disk.h"
 #include "layout_apply_internal.h"
 #include "naula/memory.h"
+#include "status_internal.h"
 #include "status_print.h"
 #include "sync_internal.h"
 
@@ -26,7 +27,7 @@ static naula_status open_folder(const char *path, char **folder, naula_refusal *
     return status;
 }
 
-static naula_status find_root(const cli_arguments *arguments, char **root, naula_refusal *refusal) {
+naula_status status_open_root(const cli_arguments *arguments, char **root, naula_refusal *refusal) {
     if (arguments->root != NULL) {
         return open_folder(arguments->root, root, refusal);
     }
@@ -68,7 +69,7 @@ int cli_command_status(int count, char **values) {
     status_answer answer;
     memset(&scan, 0, sizeof scan);
     memset(&answer, 0, sizeof answer);
-    naula_status status = find_root(&arguments, &root, &refusal);
+    naula_status status = status_open_root(&arguments, &root, &refusal);
     if (status == NAULA_OK) {
         status = find_below(&arguments, root, &below, &refusal);
     }
