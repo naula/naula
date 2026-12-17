@@ -688,7 +688,7 @@ static void what_check_would_refuse_is_listed(void) {
     app_file(file, "base", "org", ",\"standards\":[{\"name\":\"base\",\"version\":1,\"oldest\":1}]");
     commit_file("forge/base", "repo.json", file);
     expect_exit(plan("base", NULL, NULL), 0, "a repo behind a standard");
-    expect_output("would fail\n  org/left  implements[0] implements version 1 of ", 1, "what fails");
+    expect_output("would fail\n  org/left  implements[0] implements version 1 of org/kit kit, and", 1, "what fails");
     expect_output("dependencies[0]", 0, "a pin the chain moves is no finding");
     const cJSON *whole = json_plan("base", 0, "the same as JSON");
     expect_count(whole, "would_fail", 1);

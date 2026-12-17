@@ -247,6 +247,22 @@ static int is_unproven(const char *code) {
     return strcmp(code, "standard-unverifiable") == 0 || strcmp(code, "standard-unresolved") == 0;
 }
 
+/** `text` with the id of every repo read here put as its name, which is what a person knows it by. */
+static char *name_ids(const chain *chain, const char *text) {
+    char *named = naula_memory_duplicate_text(text);
+    for (size_t index = 0; named != NULL && index < chain->repo_count; index++) {
+        const chain_repo *repo = &chain->repos[index];
+        char *at = repo->home == NULL ? NULL : strstr(named, repo->id);
+        if (at != NULL) {
+            char *next = cli_format("%.*s%s%s", (int)(at - named), named, repo->name, at + strlen(repo->id));
+            naula_memory_release(named);
+            named = next;
+            index--;
+        }
+    }
+    return named;
+}
+
 static naula_status keep_failure(chain *chain, size_t repo, const check_finding *finding) {
     chain_failure *grown = chain_grow(chain->failures, chain->failure_count, sizeof *grown);
     if (grown == NULL) {
@@ -256,7 +272,7 @@ static naula_status keep_failure(chain *chain, size_t repo, const check_finding 
     chain_failure *added = &grown[chain->failure_count];
     added->repo = repo;
     added->fix = finding->fix;
-    added->detail = naula_memory_duplicate_text(finding->detail);
+    added->detail = name_ids(chain, finding->detail);
     snprintf(added->code, sizeof added->code, "%s", finding->code);
     if (added->detail == NULL) {
         return NAULA_OUT_OF_MEMORY;

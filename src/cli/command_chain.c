@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "chain.h"
+#include "layout_apply_internal.h"
 #include "naula/memory.h"
 #include "status_internal.h"
 
@@ -36,6 +37,20 @@ const char *chain_short_name(const char *name) {
     return slash == NULL || slash[1] == '\0' || strstr(name, "://") != NULL ? name : slash + 1;
 }
 
+const char *chain_called(const chain *chain, const char *name) {
+    const char *brief = chain_short_name(name);
+    int is_shared = 0;
+    for (size_t index = 0; index < chain->repo_count; index++) {
+        const char *other = chain->repos[index].name;
+        is_shared |= strcmp(other, name) != 0 && strcmp(chain_short_name(other), brief) == 0;
+    }
+    for (size_t index = 0; index < chain->unmoved_count; index++) {
+        const char *other = chain->unmoved[index].name;
+        is_shared |= strcmp(other, name) != 0 && strcmp(chain_short_name(other), brief) == 0;
+    }
+    return is_shared ? name : brief;
+}
+
 char *chain_reason(const cli_context *context, const char *id, const naula_refusal *refusal) {
     for (size_t index = context->question_count; index > 0; index--) {
         const char *question = context->questions[index - 1];
@@ -67,14 +82,13 @@ static int same_ignoring_case(const char *left, const char *right) {
 }
 
 static int is_named(const chain *chain, const chain_repo *repo, const char *word, const char *path) {
+    const char *below = apply_below(chain->root, path);
     int is_it = strcmp(repo->id, word) == 0 || same_ignoring_case(repo->name, word) ||
                 same_ignoring_case(chain_short_name(repo->name), word);
     for (size_t index = 0; !is_it && index < repo->folder_count; index++) {
         const char *folder = repo->folders[index];
-        size_t length = strlen(chain->root);
         is_it = same_ignoring_case(folder, word) || same_ignoring_case(chain_short_name(folder), word) ||
-                (strlen(path) > length && strncmp(path, chain->root, length) == 0 && path[length] == '/' &&
-                 same_ignoring_case(path + length + 1, folder));
+                (below != NULL && same_ignoring_case(below, folder));
     }
     return is_it;
 }

@@ -393,8 +393,8 @@ static naula_status is_held_back(chain *chain, const naula_dependency *dependenc
 
 /** Adds the target's name to `*names`, which lists what one task holds. */
 static naula_status add_held(const chain *chain, const naula_dependency *dependency, char **names) {
-    const char *name = chain_short_name(chain->repos[chain_find(chain, dependency->reference.id)].name);
-    char *longer = *names == NULL ? cli_format("%s", name) : cli_format("%s, %s", *names, name);
+    const char *name = chain_called(chain, chain->repos[chain_find(chain, dependency->reference.id)].name);
+    char *longer = *names == NULL ? cli_format("%s", name) : cli_format("%s and %s", *names, name);
     naula_memory_release(*names);
     *names = longer;
     return longer == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;

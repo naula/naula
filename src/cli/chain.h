@@ -119,6 +119,8 @@ void *chain_grow(void *items, size_t count, size_t size);
 size_t chain_find(const chain *chain, const char *id);
 /** The part of `<account>/<name>` a person calls the repo by. */
 const char *chain_short_name(const char *name);
+/** The repo's short name, or its whole one where another repo the plan knows shares it. */
+const char *chain_called(const chain *chain, const char *name);
 /** Why something could not be read, naming the option that accepts it where there is one; NULL when memory ran out. */
 char *chain_reason(const cli_context *context, const char *id, const naula_refusal *refusal);
 /** Takes `reason` over, NULL being a reason no memory was left for. */

@@ -7,21 +7,6 @@
 
 #define SHORT_COMMIT 7
 
-/** The repo's short name, or its whole one where another repo the plan knows shares it. */
-static const char *called(const chain *chain, const char *name) {
-    const char *brief = chain_short_name(name);
-    int is_shared = 0;
-    for (size_t index = 0; index < chain->repo_count; index++) {
-        const char *other = chain->repos[index].name;
-        is_shared |= strcmp(other, name) != 0 && strcmp(chain_short_name(other), brief) == 0;
-    }
-    for (size_t index = 0; index < chain->unmoved_count; index++) {
-        const char *other = chain->unmoved[index].name;
-        is_shared |= strcmp(other, name) != 0 && strcmp(chain_short_name(other), brief) == 0;
-    }
-    return is_shared ? name : brief;
-}
-
 static const char *plural(size_t count) {
     return count == 1 ? "" : "s";
 }
@@ -83,7 +68,7 @@ static void print_heading(const chain *chain) {
 static void print_moves(const chain *chain, const chain_repo *repo) {
     for (size_t index = 0; index < repo->move_count; index++) {
         const chain_move *move = &repo->moves[index];
-        printf("%s%s", index == 0 ? "" : ", ", called(chain, chain->repos[move->target].name));
+        printf("%s%s", index == 0 ? "" : ", ", chain_called(chain, chain->repos[move->target].name));
         if (move->to[0] != '\0') {
             printf(" %.*s to %.*s", SHORT_COMMIT, move->from, SHORT_COMMIT, move->to);
         }
@@ -135,13 +120,13 @@ static void print_left_out(const chain *chain) {
 static void print_unmoved(const chain *chain, char *const *words) {
     int width = 0;
     for (size_t index = 0; index < chain->unmoved_count; index++) {
-        width = wider(width, called(chain, chain->unmoved[index].name));
+        width = wider(width, chain_called(chain, chain->unmoved[index].name));
     }
     if (chain->unmoved_count > 0) {
         puts("not moved");
     }
     for (size_t index = 0; index < chain->unmoved_count; index++) {
-        printf("  %-*s  %s\n", width, called(chain, chain->unmoved[index].name), words[index]);
+        printf("  %-*s  %s\n", width, chain_called(chain, chain->unmoved[index].name), words[index]);
     }
 }
 
