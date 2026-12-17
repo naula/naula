@@ -55,7 +55,7 @@ static int git_through_helper_with(const char *directory, const char *first, va_
     snprintf(forge, sizeof forge, "NAULA_TEST_FORGE=%s/forge.json", here.folder);
     snprintf(cache_entry, sizeof cache_entry, "NAULA_CACHE=%s/cache", here.folder);
     snprintf(banks, sizeof banks, "NAULA_MEMORY_BANKS=%s/banks", here.folder);
-    const char *environment[12] = {NULL};
+    const char *environment[13] = {NULL};
     size_t entries = 0;
     int own_secrets = 0;
     for (size_t index = 0; index < 4 && here.environment[index] != NULL; index++) {
@@ -63,7 +63,7 @@ static int git_through_helper_with(const char *directory, const char *first, va_
         own_secrets |= strncmp(here.environment[index], "NAULA_SECRETS=", 14) == 0;
     }
     const char *defaults[] = {path, forge, cache_entry, banks, own_secrets ? NULL : secrets, FIXTURE_GIT_CEILING,
-                              "GIT_TERMINAL_PROMPT=0"};
+                              "GIT_TERMINAL_PROMPT=0", FIXTURE_CREDENTIAL};
     for (size_t index = 0; index < sizeof defaults / sizeof defaults[0]; index++) {
         if (defaults[index] != NULL) {
             environment[entries++] = defaults[index];

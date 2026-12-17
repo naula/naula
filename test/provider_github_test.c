@@ -210,6 +210,8 @@ static void a_rate_limit_and_a_missing_token_are_refused_with_their_own_codes(vo
     }
 }
 
+#define SECONDARY_LIMIT_BODY "{\"message\":\"You have exceeded a secondary rate limit.\"}"
+
 /** A 403 is told apart by the rate limit headers the transport now hands back, and the reset time is named. */
 static void a_403_is_told_apart_by_its_rate_limit_headers(void) {
     const char *const headers[] = {"X-RateLimit-Remaining: 0\r\nX-RateLimit-Reset: 1764939600\r\n",
@@ -229,6 +231,49 @@ static void a_403_is_told_apart_by_its_rate_limit_headers(void) {
             CHECK(strstr(refusal.detail, "resets at 2025-12-05T13:00:00Z") != NULL);
         }
     }
+}
+
+/** A secondary limit may leave budget and send no Retry-After: only its message tells it from a token refused. */
+static void a_403_whose_message_names_a_secondary_limit_is_rate_limited(void) {
+    static const char *const bodies[] = {SECONDARY_LIMIT_BODY,
+                                         "{\"message\":\"You have triggered an abuse detection mechanism.\"}",
+                                         "{\"message\":\"Resource protected by organization SAML enforcement.\"}", ""};
+    static const char *const codes[] = {"rate_limited", "rate_limited", "forbidden", "forbidden"};
+    for (size_t index = 0; index < 4; index++) {
+        http_route routes[1] = {route(REPOSITORY_ROUTE, 403, bodies[index])};
+        routes[0].extra_headers = "X-RateLimit-Remaining: 4000\r\n";
+        http_fixture *server = serve(routes, 1);
+        naula_repository repository = fresh_repository();
+        naula_refusal refusal = fresh_refusal();
+        CHECK(lookup(NUMBER, NULL, &repository, &refusal) == NAULA_REFUSED);
+        check_text(refusal.code, codes[index], "a 403 by its message");
+        naula_memory_release(finish(server));
+    }
+}
+
+/** What a host says with a status never hides the status, however much it says. */
+static void a_long_answer_to_a_refusal_keeps_its_status(void) {
+    static const int statuses[] = {404, 403};
+    static const char *const codes[] = {"not_found", "forbidden"};
+    size_t length = 3u * 1024u * 1024u;
+    char *page = naula_memory_allocate(length + 1);
+    CHECK(page != NULL);
+    if (page == NULL) {
+        return;
+    }
+    memset(page, 'x', length);
+    page[length] = '\0';
+    for (size_t index = 0; index < 2; index++) {
+        http_route routes[1] = {route(REPOSITORY_ROUTE, statuses[index], page)};
+        routes[0].extra_headers = "X-RateLimit-Remaining: 4000\r\n";
+        http_fixture *server = serve(routes, 1);
+        naula_repository repository = fresh_repository();
+        naula_refusal refusal = fresh_refusal();
+        CHECK(lookup(NUMBER, NULL, &repository, &refusal) == (index == 0 ? NAULA_NOT_FOUND : NAULA_REFUSED));
+        check_text(refusal.code, codes[index], "a long refusal");
+        naula_memory_release(finish(server));
+    }
+    naula_memory_release(page);
 }
 
 static void a_timeout_is_timed_out_not_not_found(void) {
@@ -574,6 +619,182 @@ static void list_repos_falls_back_to_a_user_when_no_organization_has_the_name(vo
     naula_memory_release(page);
 }
 
+#define OWNED_PAGE                                                                                                \
+    "[{\"id\":1,\"name\":\"open\",\"archived\":false,\"fork\":false,\"default_branch\":\"main\","                 \
+    "\"clone_url\":\"https://github.com/intisy/open.git\",\"owner\":{\"login\":\"intisy\"}},"                     \
+    "{\"id\":2,\"name\":\"docs\",\"private\":true,\"archived\":false,\"fork\":false,\"default_branch\":\"main\"," \
+    "\"clone_url\":\"https://github.com/intisy/docs.git\",\"owner\":{\"login\":\"intisy\"}}]"
+#define NO_ORGANIZATION route("/orgs/intisy/repos?per_page=100&page=1", 404, NOT_FOUND_BODY)
+#define OWNED_ROUTE "/user/repos?affiliation=owner&sort=created&direction=asc&per_page=100&page=1"
+#define PUBLIC_ROUTE "/users/intisy/repos?per_page=100&page=1"
+
+#define JOB_TOKEN_TEXT "ghs_not-a-real-token"
+
+/** Lists `intisy` with `token` from `routes`; answers the requests sent, freed by the caller. */
+static char *list_intisy_with(const char *token, const http_route *routes, size_t route_count, naula_status *status,
+                              size_t *count, naula_refusal *refusal) {
+    http_fixture *server = serve(routes, route_count);
+    naula_repository *repositories = NULL;
+    *refusal = fresh_refusal();
+    *count = 0;
+    *status = github()->list_repos(NULL, NULL, "intisy", token, &repositories, count, refusal);
+    naula_repository_list_release(repositories, *count);
+    return finish(server);
+}
+
+static char *list_intisy(const http_route *routes, size_t route_count, naula_status *status, size_t *count,
+                         naula_refusal *refusal) {
+    return list_intisy_with(TOKEN_TEXT, routes, route_count, status, count, refusal);
+}
+
+static void list_repos_of_the_tokens_own_account_holds_its_private_ones(void) {
+    http_route routes[4] = {NO_ORGANIZATION, route("/user", 200, "{\"login\":\"Intisy\"}"),
+                            route(OWNED_ROUTE, 200, OWNED_PAGE), route(PUBLIC_ROUTE, 200, "[]")};
+    naula_status status;
+    naula_refusal refusal;
+    size_t count = 0;
+    char *log = list_intisy(routes, 4, &status, &count, &refusal);
+    CHECK(status == NAULA_OK && count == 2);
+    CHECK(log != NULL && strstr(log, "GET /users/") == NULL);
+    naula_memory_release(log);
+    routes[1].extra_headers = "X-OAuth-Scopes: gist, repo, workflow\r\n";
+    log = list_intisy(routes, 4, &status, &count, &refusal);
+    CHECK(status == NAULA_OK && count == 2);
+    naula_memory_release(log);
+}
+
+static void list_repos_of_anothers_account_stays_the_public_ones(void) {
+    char *page = page_of(7, 2);
+    http_route routes[3] = {NO_ORGANIZATION, route("/user", 200, "{\"login\":\"stranger\"}"),
+                            route(PUBLIC_ROUTE, 200, page)};
+    routes[1].extra_headers = "X-OAuth-Scopes: gist\r\n";
+    naula_status status;
+    naula_refusal refusal;
+    size_t count = 0;
+    char *log = list_intisy(routes, 3, &status, &count, &refusal);
+    CHECK(status == NAULA_OK && count == 2);
+    CHECK(log != NULL && strstr(log, "GET /user/repos") == NULL);
+    naula_memory_release(log);
+    naula_memory_release(page);
+}
+
+/** A CI job's token belongs to no person, which its prefix says, so `/user` is never asked with it. */
+static void list_repos_with_a_token_of_no_person_stays_the_public_ones(void) {
+    char *page = page_of(7, 2);
+    http_route routes[2] = {NO_ORGANIZATION, route(PUBLIC_ROUTE, 200, page)};
+    naula_status status;
+    naula_refusal refusal;
+    size_t count = 0;
+    char *log = list_intisy_with(JOB_TOKEN_TEXT, routes, 2, &status, &count, &refusal);
+    CHECK(status == NAULA_OK && count == 2);
+    CHECK(log != NULL && strstr(log, "GET /user ") == NULL);
+    naula_memory_release(log);
+    naula_memory_release(page);
+}
+
+/**
+ * GitHub may answer a secondary rate limit with a 403 that leaves budget and sends no Retry-After, so a 403 at
+ * `/user` never says that the token is nobody's.
+ */
+static void a_403_at_the_user_fails_the_listing(void) {
+    static const char *const headers[] = {"X-RateLimit-Remaining: 4000\r\n", NULL};
+    char *page = page_of(7, 2);
+    for (size_t index = 0; index < 2; index++) {
+        http_route routes[3] = {NO_ORGANIZATION, route("/user", 403, SECONDARY_LIMIT_BODY),
+                                route(PUBLIC_ROUTE, 200, page)};
+        routes[1].extra_headers = headers[index];
+        naula_status status;
+        naula_refusal refusal;
+        size_t count = 0;
+        naula_memory_release(list_intisy(routes, 3, &status, &count, &refusal));
+        CHECK(status == NAULA_REFUSED && count == 0);
+    }
+    naula_memory_release(page);
+}
+
+/** Whether a listing with `token` may lack repositories, from what `/user` answers with `scopes`. */
+static int hides(const char *token, const char *scopes) {
+    http_route routes[1] = {route("/user", 200, "{\"login\":\"intisy\"}")};
+    routes[0].extra_headers = scopes;
+    http_fixture *server = serve(routes, 1);
+    naula_refusal refusal = fresh_refusal();
+    int may_hide = 99;
+    if (!naula_provider_tells_hiding(github())) {
+        naula_memory_release(finish(server));
+        return 99;
+    }
+    CHECK(github()->listing_may_hide(NULL, NULL, token, &may_hide, &refusal) == NAULA_OK);
+    naula_memory_release(finish(server));
+    return may_hide;
+}
+
+static void a_token_that_does_not_say_it_sees_every_repository_may_hide_some(void) {
+    CHECK(hides(TOKEN_TEXT, "X-OAuth-Scopes: gist, repo\r\n") == 0);
+    CHECK(hides(TOKEN_TEXT, NULL) == 1);
+    CHECK(hides(TOKEN_TEXT, "X-OAuth-Scopes: public_repo\r\n") == 1);
+    CHECK(hides(JOB_TOKEN_TEXT, NULL) == 1);
+    CHECK(hides(NULL, NULL) == 0);
+}
+
+/** A repository deleted while the pages are read moves a later one onto a page already read. */
+static void list_repos_refuses_a_listing_that_changed_while_it_was_read(void) {
+    char *before = page_of(1, 100);
+    char *second = page_of(102, 100);
+    char *after = page_of(2, 100);
+    char *last = page_of(202, 1);
+    http_route routes[4] = {route("/orgs/spisor/repos?per_page=100&page=1", 200, before),
+                            route("/orgs/spisor/repos?per_page=100&page=1", 200, after),
+                            route("/orgs/spisor/repos?per_page=100&page=2", 200, second),
+                            route("/orgs/spisor/repos?per_page=100&page=3", 200, last)};
+    routes[0].answer_limit = 1;
+    http_fixture *server = serve(routes, 4);
+    naula_refusal refusal = fresh_refusal();
+    naula_repository *repositories = NULL;
+    size_t count = 0;
+    CHECK(github()->list_repos(NULL, NULL, "spisor", NULL, &repositories, &count, &refusal) == NAULA_REFUSED);
+    CHECK(repositories == NULL && count == 0);
+    check_text(refusal.code, "listing_changed", "a listing that changed");
+    naula_repository_list_release(repositories, count);
+    naula_memory_release(finish(server));
+
+    routes[0].answer_limit = 0;
+    http_route moved = route("/orgs/spisor/repos?per_page=100&page=2", 200, after);
+    http_route later[5] = {routes[0], routes[2], moved, routes[3], routes[1]};
+    later[1].answer_limit = 1;
+    server = serve(later, 5);
+    refusal = fresh_refusal();
+    CHECK(github()->list_repos(NULL, NULL, "spisor", NULL, &repositories, &count, &refusal) == NAULA_REFUSED);
+    check_text(refusal.code, "listing_changed", "a later page that changed");
+    naula_repository_list_release(repositories, count);
+    naula_memory_release(finish(server));
+    naula_memory_release(before);
+    naula_memory_release(second);
+    naula_memory_release(after);
+    naula_memory_release(last);
+}
+
+static void list_repos_never_answers_a_part_for_the_whole(void) {
+    char *page = page_of(7, 2);
+    http_route routes[4] = {NO_ORGANIZATION, route("/user", 500, "{}"), route(PUBLIC_ROUTE, 200, page),
+                            route(OWNED_ROUTE, 200, OWNED_PAGE)};
+    naula_status status;
+    naula_refusal refusal;
+    size_t count = 0;
+    naula_memory_release(list_intisy(routes, 4, &status, &count, &refusal));
+    CHECK(status == NAULA_REFUSED && count == 0 && strcmp(refusal.code, "unexpected_status") == 0);
+
+    routes[1] = route("/user", 403, "{}");
+    routes[1].extra_headers = "X-RateLimit-Remaining: 0\r\n";
+    naula_memory_release(list_intisy(routes, 4, &status, &count, &refusal));
+    CHECK(status == NAULA_REFUSED && count == 0 && strcmp(refusal.code, "rate_limited") == 0);
+
+    routes[1] = route("/user", 200, "{\"login\":\"intisy\"}");
+    routes[1].extra_headers = "X-OAuth-Scopes: gist, public_repo, repo:status\r\n";
+    naula_memory_release(list_intisy(routes, 4, &status, &count, &refusal));
+    CHECK(status == NAULA_REFUSED && count == 0 && strcmp(refusal.code, "listing_incomplete") == 0);
+    naula_memory_release(page);
+}
+
 static void list_repos_of_neither_an_organization_nor_a_user_is_not_found(void) {
     http_route routes[2] = {route("/orgs/nobody/repos?per_page=100&page=1", 404, NOT_FOUND_BODY),
                             route("/users/nobody/repos?per_page=100&page=1", 404, NOT_FOUND_BODY)};
@@ -835,6 +1056,8 @@ int main(void) {
     a_404_by_number_is_not_found();
     a_rate_limit_and_a_missing_token_are_refused_with_their_own_codes();
     a_403_is_told_apart_by_its_rate_limit_headers();
+    a_403_whose_message_names_a_secondary_limit_is_rate_limited();
+    a_long_answer_to_a_refusal_keeps_its_status();
     the_token_is_sent_only_when_given_and_never_repeated();
     a_lookup_struct_smaller_than_its_first_shape_is_refused();
     find_reads_the_number_and_answers_zero_for_a_missing_name();
@@ -855,6 +1078,13 @@ int main(void) {
     list_repos_reads_every_page_of_an_organization();
     list_repos_falls_back_to_a_user_when_no_organization_has_the_name();
     list_repos_of_neither_an_organization_nor_a_user_is_not_found();
+    list_repos_of_the_tokens_own_account_holds_its_private_ones();
+    list_repos_of_anothers_account_stays_the_public_ones();
+    list_repos_with_a_token_of_no_person_stays_the_public_ones();
+    a_403_at_the_user_fails_the_listing();
+    a_token_that_does_not_say_it_sees_every_repository_may_hide_some();
+    list_repos_refuses_a_listing_that_changed_while_it_was_read();
+    list_repos_never_answers_a_part_for_the_whole();
     describe_names_the_supported_operations();
     release_index_reads_the_asset_of_the_latest_release_by_number();
     release_index_reads_a_tagged_release_with_the_tag_encoded();

@@ -719,10 +719,12 @@ static int is_confirmed(const layout_tree *tree, const layout_org *org, const na
     return 0;
 }
 
+/** Ordered by strength: where two orgs claim one account the weaker gives way, and two equal ones settle_pair judges. */
 typedef enum layout_claim {
     LAYOUT_CLAIM_NONE = 0,
-    LAYOUT_CLAIM_CONFIRMED = 1,
-    LAYOUT_CLAIM_DECLARED = 2
+    LAYOUT_CLAIM_OWNED = 1,
+    LAYOUT_CLAIM_CONFIRMED = 2,
+    LAYOUT_CLAIM_DECLARED = 3
 } layout_claim;
 
 typedef enum layout_set_aside {
@@ -768,12 +770,39 @@ static int is_accepted_own_account(const layout_tree *tree, const layout_org *or
     return 0;
 }
 
+/** A sub-org's placement `"in": "parent"` names its parent's account by design (spec 8.2.1), so it claims nothing. */
+static int places_in_parent(const naula_org_declaration *declaration, size_t account) {
+    size_t count = 0;
+    const naula_placement *placements = naula_org_placements(declaration, &count);
+    return account < count && placements[account].in_parent;
+}
+
+/** Whether the input says the person owns `account` and the account of the repo declaring `org`, which lists it. */
+static int is_owned(const layout_tree *tree, const layout_org *org, const naula_home *account) {
+    for (size_t index = 0; org->repository != NULL && index < tree->owned_account_count; index++) {
+        const naula_layout_owned *owned = &tree->owned_accounts[index];
+        if (owned->declaring == NULL || !layout_same_repository(owned->declaring, org->repository) ||
+            !same_account(owned->account, account)) {
+            continue;
+        }
+        for (size_t listed = 0; listed < org->declaration->account_count; listed++) {
+            if (same_account(&org->declaration->accounts[listed], account) &&
+                !places_in_parent(org->declaration, listed)) {
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
 static layout_claim claim_on(const layout_tree *tree, const layout_org *org, const naula_home *account) {
     if (is_homed_under(tree, org->rules_repository, account)) {
         return LAYOUT_CLAIM_DECLARED;
     }
-    return is_confirmed(tree, org, account) || is_accepted_own_account(tree, org, account) ? LAYOUT_CLAIM_CONFIRMED
-                                                                                          : LAYOUT_CLAIM_NONE;
+    if (is_confirmed(tree, org, account) || is_accepted_own_account(tree, org, account)) {
+        return LAYOUT_CLAIM_CONFIRMED;
+    }
+    return is_owned(tree, org, account) ? LAYOUT_CLAIM_OWNED : LAYOUT_CLAIM_NONE;
 }
 
 static int owns_account(const layout_tree *tree, const layout_org *org, const naula_home *account) {
@@ -806,13 +835,6 @@ static void set_aside(layout_org *org, size_t account, layout_set_aside why) {
     }
 }
 
-/** A sub-org's placement `"in": "parent"` names its parent's account by design (spec 8.2.1), so it claims nothing. */
-static int places_in_parent(const naula_org_declaration *declaration, size_t account) {
-    size_t count = 0;
-    const naula_placement *placements = naula_org_placements(declaration, &count);
-    return account < count && placements[account].in_parent;
-}
-
 static int is_entry_of_the_same_repo(const layout_org *left, const layout_org *right) {
     return left->rules_repository != NULL && right->rules_repository != NULL &&
            layout_same_repository(left->rules_repository, right->rules_repository);
@@ -820,8 +842,9 @@ static int is_entry_of_the_same_repo(const layout_org *left, const layout_org *r
 
 /**
  * Two claims on one account. A declaring repo homed there beats a confirmation, since a confirmation is the weaker
- * proof; two confirmations cancel; two declaring repos leave the tree undefined, except an entry listing the account of
- * the repo that declares it, which gives way to that repo's own org.
+ * proof, and a confirmation beats owning the account; two claims of one strength below a declaring repo cancel; two
+ * declaring repos leave the tree undefined, except an entry listing the account of the repo that declares it, which
+ * gives way to that repo's own org.
  */
 static naula_status settle_pair(layout_tree *tree, size_t left, size_t left_account, size_t right,
                                 size_t right_account, naula_refusal *refusal) {
@@ -844,10 +867,10 @@ static naula_status settle_pair(layout_tree *tree, size_t left, size_t left_acco
                      home->account, home->provider, name_of(first), name_of(second));
         return NAULA_REFUSED;
     }
-    if (first_claim != LAYOUT_CLAIM_DECLARED) {
+    if (first_claim <= second_claim) {
         set_aside(first, left_account, LAYOUT_SET_ASIDE_CONTESTED);
     }
-    if (second_claim != LAYOUT_CLAIM_DECLARED) {
+    if (second_claim <= first_claim) {
         set_aside(second, right_account, LAYOUT_SET_ASIDE_CONTESTED);
     }
     return NAULA_OK;
@@ -911,8 +934,8 @@ static naula_status report_unowned_accounts(const layout_tree *tree, const layou
         }
         if (why == LAYOUT_SET_ASIDE_CONTESTED) {
             status = layout_report(builder, "member-of-contested", org->folder, NULL,
-                                   "%s holds the account %s on %s only through memberOf, and another org claims it "
-                                   "too, so %s does not hold it",
+                                   "%s holds the account %s on %s only through memberOf or its owner, and another "
+                                   "org claims it too, so %s does not hold it",
                                    name_of(org), name, provider, name_of(org));
         } else if (why == LAYOUT_SET_ASIDE_PARENT_ACCOUNT) {
             status = layout_report(builder, "suborg-lists-parent-account", org->folder, NULL,
@@ -922,8 +945,8 @@ static naula_status report_unowned_accounts(const layout_tree *tree, const layou
         } else if (!owns_account(tree, org, account)) {
             status = layout_report(builder, "account-not-owned", org->folder, NULL,
                                    "%s names the account %s on %s, but the repo declaring it is not under that "
-                                   "account and no repo of that account confirms it with memberOf, so the claim is "
-                                   "ignored",
+                                   "account, no repo of that account confirms it with memberOf, and the credential "
+                                   "in use is not shown to own both accounts, so the claim is ignored",
                                    name_of(org), account->account == NULL ? "" : account->account,
                                    account->provider == NULL ? "" : account->provider);
         }
@@ -1003,6 +1026,10 @@ naula_status layout_tree_build(const naula_layout_input *input, layout_tree *tre
                                sizeof input->accepted_account_count) {
             tree->accepted_accounts = input->accepted_accounts;
             tree->accepted_account_count = input->accepted_account_count;
+        }
+        if (input->size >= offsetof(naula_layout_input, owned_account_count) + sizeof input->owned_account_count) {
+            tree->owned_accounts = input->owned_accounts;
+            tree->owned_account_count = input->owned_account_count;
         }
     }
     if (status == NAULA_OK) {

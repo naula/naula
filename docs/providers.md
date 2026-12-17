@@ -219,9 +219,37 @@ limits) and measured for reads only; whether GitHub takes a write on it is first
 | `archive` | `PATCH repositories/{id}` with `archived: true`; the answer must say archived |
 | `read_metadata` | `GET repositories/{id}`: `description`, `homepage`, `topics`, `private`, `default_branch`, `has_issues`, `has_wiki`, every one present in the anonymous answer for 1296269 on 2026-11-26 |
 | `write_metadata` | `PATCH repositories/{id}` with the members above, then `PUT repositories/{id}/topics` with `names` |
+| `list_repos` | `GET orgs/{account}/repos`, else for a user `GET user/repos?affiliation=owner&sort=created&direction=asc` when `GET user` answers that login for the token, else `GET users/{account}/repos`; see below |
 | `release_index` | `GET repositories/{id}/releases/latest` or `releases/tags/{tag}`, then the asset by `GET repositories/{id}/releases/assets/{asset id}` with `Accept: application/octet-stream`; measured anonymously on 2026-11-26 for `cli/cli` (212613049): both by number, and the asset route answers 302 to `release-assets.githubusercontent.com`, which is followed without the token |
 
 `release_index` needs no lookup afterwards: every route it reads is by number, the asset's included.
+
+**A user's private repositories** are in no answer of `GET users/{account}/repos`, which "lists public repositories for
+the specified user" whoever asks (docs.github.com/en/rest/repos/repos; on 2026-12-16 it answered 26 of 39 to the
+account's own token, and `user/repos?affiliation=owner` all 39). So a listing with a person's token asks `GET user` once
+an account is no org, and only another person's account is then listed from `users/{account}/repos`. A token that starts
+with `ghs_` is an app's installation token, a CI job's included: it belongs to no person, so it is not asked and gets the
+public ones as before. Any answer of `GET user` but a user fails the listing: a 403 there may be a secondary rate limit,
+which GitHub may send with budget left and no `Retry-After`. A token of the account itself whose `X-OAuth-Scopes` lacks
+`repo` is refused `listing_incomplete`.
+
+**What a token may hide**: `listing_may_hide` answers 1 for a token that states no scopes (a fine-grained or an
+installation token) or states them without `repo`, since GitHub lists only the repositories it may see and never says
+that others exist. It says what the token hides of its own person's repositories; that only an account's owner sees all of
+it is the caller's rule, by `account_role`. Where either says no, `naula repos` calls its list incomplete, and a layout
+removes nothing for being absent from it. Gitea and Forgejo tell nothing of a token's limits, so neither offers it: an
+owner's token limited to public repositories, or on Forgejo to some, lists those as if they were all (**known limit**).
+
+**Pages are counted by place**, so a repository deleted or made while a listing is read can move another onto a page
+already read. `user/repos` is read oldest first, and once a listing of more than one page is read every page before its
+last is read again: one whose numbers differ refuses the listing, `listing_changed`.
+
+**A 403 on `user/memberships/orgs/{org}`** is `not_permitted`, which no waiting changes, only for a token that states no scopes or
+none the route takes (`read:org`, `write:org`, `admin:org`, `repo`, `user`, from its `X-Accepted-OAuth-Scopes` on
+2026-12-17). For any other it stays `forbidden`. Neither names a role, so neither is ever read as "not the owner".
+
+**GitHub's secondary rate limit** may be a 403 that leaves budget. `Retry-After`, or a message naming a "secondary rate
+limit" ("abuse detection" in older ones), makes it `rate_limited`; naula reads at most 2 KiB of what a 403 says.
 
 ## Gitea and Forgejo
 
@@ -239,7 +267,7 @@ only `Accept: application/json`.
 | `commit` | `GET repos/{owner}/{repo}/git/commits/{ref}?stat=false&verification=false&files=false`, `ref` a branch or a commit | `sha`, and `parents` whose first is the first parent |
 | version | `GET version` | `{"version":"17.0.0-121-39320c0+gitea-1.22.0"}` on Codeberg |
 | fork parent | `parent.id` in the repository answer | present, null for a repo that is no fork |
-| `list_repos` | `GET orgs/{org}/repos`, then `users/{user}/repos`, `limit` and `page` | `limit` is clamped to the host's `max_response_items` (50 on Codeberg), so pages are read until an empty one |
+| `list_repos` | `GET orgs/{org}/repos`, then `users/{user}/repos`, `limit` and `page` | `limit` is clamped to the host's `max_response_items` (50 on Codeberg), so pages are read until an empty one; a signed-in caller gets every private repository he may read from either route, so his own account is listed whole (`private := ctx.IsSigned` in `routers/api/v1/user/repo.go` at Gitea v1.20.0 and main, and in Forgejo's), unless his token is limited to public ones |
 | `create` | `GET orgs/{account}`, else `GET user`; then `POST orgs/{account}/repos` or `POST user/repos` with `name` and `private` | the probe measured on 2026-11-26: `GET orgs/Codeberg` 200, a name that is no org 404; the `POST` not exercised, 409 is a taken name |
 | `rename` | `PATCH repos/{owner}/{repo}` with `name` | in the API definition; not exercised, 422 is a taken (or reserved) name |
 | `transfer` | `POST repos/{owner}/{repo}/transfer` with `new_owner` | in the API definition; not exercised, 202 with the repository |

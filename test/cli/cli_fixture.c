@@ -170,6 +170,21 @@ void serve(unsigned number, const char *account, const char *name, const char *f
     snprintf(repo->topics, sizeof repo->topics, "%s", topics == NULL ? "" : topics);
 }
 
+void set_role(const char *account, const char *role) {
+    size_t index = 0;
+    while (index < here.role_count && strcmp(here.roles[index].account, account) != 0) {
+        index++;
+    }
+    if (index == sizeof here.roles / sizeof here.roles[0]) {
+        fprintf(stderr, "no room for the role of %s\n", account);
+        check_failures++;
+        return;
+    }
+    here.role_count += index == here.role_count;
+    snprintf(here.roles[index].account, sizeof here.roles[index].account, "%s", account);
+    snprintf(here.roles[index].role, sizeof here.roles[index].role, "%s", role);
+}
+
 void write_forge(void) {
     static char text[TEXT_SIZE * 4 + FORGE_LIMIT * CHECKS_SIZE];
     size_t length = (size_t)snprintf(text, sizeof text, "{\"repos\":[");
@@ -188,6 +203,11 @@ void write_forge(void) {
                                    repo->is_private ? "true" : "false", repo->refuse_transfer ? "true" : "false",
                                    repo->topics, repo->checks_forbidden ? "true" : "false",
                                    repo->checks[0] == '\0' ? "{}" : repo->checks);
+    }
+    length += (size_t)snprintf(text + length, sizeof text - length, "],\"accounts\":[");
+    for (size_t index = 0; index < here.role_count; index++) {
+        length += (size_t)snprintf(text + length, sizeof text - length, "%s{\"account\":\"%s\",\"role\":\"%s\"}",
+                                   index == 0 ? "" : ",", here.roles[index].account, here.roles[index].role);
     }
     snprintf(text + length, sizeof text - length, "],\"log\":%s}", here.log[0] == '\0' ? "[]" : here.log);
     char path[1024];
@@ -305,13 +325,13 @@ int naula(const char *first, ...) {
     snprintf(cache, sizeof cache, "NAULA_CACHE=%s/cache", here.folder);
     snprintf(banks, sizeof banks, "NAULA_MEMORY_BANKS=%s/banks", here.folder);
     snprintf(secrets, sizeof secrets, "NAULA_SECRETS=%s/secrets", here.folder);
-    const char *environment[9] = {NULL};
+    const char *environment[10] = {NULL};
     size_t entry_count = 0;
     for (size_t index = 0; index < 4 && here.environment[index] != NULL; index++) {
         environment[entry_count++] = here.environment[index];
     }
-    const char *defaults[] = {forge, cache, banks, secrets};
-    for (size_t index = 0; index < 4; index++) {
+    const char *defaults[] = {forge, cache, banks, secrets, FIXTURE_CREDENTIAL};
+    for (size_t index = 0; index < sizeof defaults / sizeof defaults[0]; index++) {
         if (!names_variable(here.environment, defaults[index])) {
             environment[entry_count++] = defaults[index];
         }

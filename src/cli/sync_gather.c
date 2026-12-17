@@ -135,6 +135,10 @@ void sync_model_release(sync_model *model) {
     naula_memory_release(model->org_ids);
     naula_memory_release(model->layout_repos);
     naula_memory_release(model->accepted);
+    naula_memory_release(model->owned);
+    naula_memory_release(model->undecided);
+    naula_memory_release(model->denied);
+    naula_memory_release(model->hiding);
     for (size_t index = 0; index < model->copy_count; index++) {
         naula_id_release(&model->copies[index].id);
         naula_memory_release(model->copies[index].place);
@@ -150,7 +154,7 @@ void sync_model_release(sync_model *model) {
     memset(model, 0, sizeof *model);
 }
 
-static int is_dropped(const sync_request *request, const char *name) {
+int sync_is_dropped(const sync_request *request, const char *name) {
     for (size_t index = 0; name != NULL && index < request->root_file.dropped_count; index++) {
         if (same_text(request->root_file.dropped[index], name)) {
             return 1;
@@ -291,8 +295,7 @@ static int cannot_be_heard(naula_status status) {
     return status == NAULA_TIMED_OUT || status == NAULA_UNREACHABLE;
 }
 
-/** Names a repo that got no definite answer; the gather goes on, so every such repo is named, then refuses. */
-static void record_unread(sync_model *model, const char *code, const char *what, const naula_refusal *refusal) {
+void sync_record_unread(sync_model *model, const char *code, const char *what, const naula_refusal *refusal) {
     fprintf(stderr, "naula: unread %s: %s: %s: %s\n", what, code, refusal->code, refusal->detail);
     if (model->unread_count++ == 0) {
         naula_refuse(&model->first_unread, "repos-unread",
@@ -305,7 +308,7 @@ static void record_unread(sync_model *model, const char *code, const char *what,
 static void record_unread_place(sync_model *model, const char *code, const naula_place *place,
                                 const naula_refusal *refusal) {
     char *text = naula_place_text(place);
-    record_unread(model, code, text == NULL ? "(home)" : text, refusal);
+    sync_record_unread(model, code, text == NULL ? "(home)" : text, refusal);
     naula_memory_release(text);
 }
 
@@ -455,7 +458,7 @@ static naula_status fill_from_host(cli_context *context, const naula_provider *p
 static naula_status add_found_org(cli_context *context, sync_model *model, const sync_request *request,
                                   const sync_repo *repo, account_list *accounts, naula_refusal *refusal) {
     const naula_org_declaration *declaration = repo->resolution.file.org;
-    if (declaration == NULL || holds_org(model, &repo->layout.id) || is_dropped(request, declaration->name)) {
+    if (declaration == NULL || holds_org(model, &repo->layout.id) || sync_is_dropped(request, declaration->name)) {
         return NAULA_OK;
     }
     naula_id id;
@@ -500,7 +503,7 @@ static const naula_verdict *copy_verdict(const sync_repo *repo) {
     for (size_t index = 0; index < repo->resolution.verdict_count; index++) {
         const naula_verdict *verdict = &repo->resolution.verdicts[index];
         if (same_place(&verdict->home, &repo->place) &&
-            (strcmp(verdict->code, "copy-of") == 0 || strcmp(verdict->code, "disowned-by") == 0)) {
+            cli_is_copy(verdict)) {
             return verdict;
         }
     }
@@ -907,6 +910,9 @@ static naula_status list_account(cli_context *context, const sync_request *reque
                                                cli_credentials_token(context->credentials, account->provider,
                                                                      account->host),
                                                &listed, &count, refusal);
+    if (status == NAULA_OK) {
+        status = sync_note_hiding(context, model, account);
+    }
     for (size_t index = 0; status == NAULA_OK && index < count; index++) {
         status = gather_listed(context, request, model, provider, account, &listed[index], accounts, refusal);
     }
@@ -1104,7 +1110,7 @@ static naula_status gather_accounts(cli_context *context, const sync_request *re
     }
     accounts->count = 0;
     for (size_t index = 0; index < model->org_count; index++) {
-        if (index == 0 || !is_dropped(request, model->orgs[index].declaration->name)) {
+        if (index == 0 || !sync_is_dropped(request, model->orgs[index].declaration->name)) {
             add_declared_accounts(accounts, model->orgs[index].declaration);
         }
     }
@@ -1137,8 +1143,7 @@ static const char *last_segment(const char *path, size_t length) {
     return path + length;
 }
 
-/** Whether `target` is a checkout folder of `id`: it ends in `repos/<12 hex>`. */
-static int is_checkout_of(const char *target, const naula_id *id) {
+int sync_is_checkout_of(const char *target, const naula_id *id) {
     char folder[13];
     naula_id_folder(id, folder);
     size_t length = strlen(target);
@@ -1163,7 +1168,7 @@ static int is_named(const naula_layout_link *link, const char *name) {
 static int has_recorded_link(const sync_model *model, const naula_id *id, const char *name) {
     for (size_t index = 0; index < model->links.count; index++) {
         const naula_layout_link *link = &model->links.links[index];
-        if (link->made_by_naula && link->target != NULL && is_checkout_of(link->target, id) && is_named(link, name)) {
+        if (link->made_by_naula && link->target != NULL && sync_is_checkout_of(link->target, id) && is_named(link, name)) {
             return 1;
         }
     }
@@ -1271,7 +1276,7 @@ static void judge_copies(sync_model *model) {
             naula_refusal refusal = cli_fresh_refusal();
             naula_refuse(&refusal, copy->code, "fix the homes in its repo.json, or remove the link by hand",
                          "%s, and naula linked a checkout of its id for it", copy->detail);
-            record_unread(model, "copy-linked", copy->place, &refusal);
+            sync_record_unread(model, "copy-linked", copy->place, &refusal);
         } else {
             printf("warning copy-skipped: %s: %s: %s\n", copy->place, copy->code, copy->detail);
         }
@@ -1299,7 +1304,7 @@ static void judge_empties(sync_model *model) {
             naula_refusal refusal = cli_fresh_refusal();
             naula_refuse(&refusal, "repo-empty", "push its history back, or remove the link by hand",
                          "%s, and naula linked %s for a repo of that name", empty->detail, linked->path);
-            record_unread(model, "empty-linked", empty->place, &refusal);
+            sync_record_unread(model, "empty-linked", empty->place, &refusal);
         } else {
             printf("note unadopted: %s: %s\n", empty->place, empty->detail);
         }
@@ -1353,7 +1358,7 @@ static void release_carriers(id_carrier *carriers, size_t count) {
 static const naula_layout_link *recorded_link_to(const sync_model *model, const naula_id *id) {
     for (size_t index = 0; index < model->links.count; index++) {
         const naula_layout_link *link = &model->links.links[index];
-        if (link->made_by_naula && link->target != NULL && is_checkout_of(link->target, id)) {
+        if (link->made_by_naula && link->target != NULL && sync_is_checkout_of(link->target, id)) {
             return link;
         }
     }
@@ -1434,7 +1439,7 @@ static void drop_held(sync_model *model) {
             id.size = sizeof id;
             id.kind = NAULA_ID_GIT;
             snprintf(id.commit, sizeof id.commit, "%s", model->held_ids[held]);
-            if (is_checkout_of(each->target, &id)) {
+            if (sync_is_checkout_of(each->target, &id)) {
                 each->made_by_naula = 0;
             }
         }
@@ -1471,7 +1476,7 @@ naula_status sync_gather(cli_context *context, const sync_request *request, sync
         naula_refusal kept = cli_fresh_refusal();
         status = sync_gather_extra(context, model, extra, &kept);
         if (status == NAULA_REFUSED) {
-            record_unread(model, "extra", extra->id == NULL ? "(kept repo)" : extra->id, &kept);
+            sync_record_unread(model, "extra", extra->id == NULL ? "(kept repo)" : extra->id, &kept);
             status = NAULA_OK;
         } else if (status != NAULA_OK && refusal != NULL) {
             *refusal = kept;
@@ -1482,6 +1487,9 @@ naula_status sync_gather(cli_context *context, const sync_request *request, sync
         if (status == NAULA_OK) {
             status = naula_layout_links_scan(request->root, &model->links, refusal);
         }
+    }
+    if (status == NAULA_OK) {
+        status = sync_gather_owned(context, request, model);
     }
     if (status == NAULA_OK) {
         status = hold_checked_out_copies(model);
@@ -1501,7 +1509,8 @@ naula_status sync_gather(cli_context *context, const sync_request *request, sync
     if (status == NAULA_OK && model->unread_count > 0) {
         if (refusal != NULL) {
             naula_refuse(refusal, "repos-unread", model->first_unread.fix,
-                         "%zu repos of this root got no definite answer, so nothing was changed; the first: %s",
+                         "%zu repos or accounts of this root got no definite answer, so nothing was changed; the first: "
+                         "%s",
                          model->unread_count, model->first_unread.detail);
         }
         status = NAULA_REFUSED;
@@ -1544,6 +1553,8 @@ naula_status sync_input(const sync_request *request, sync_model *model, naula_la
     input->extra_orgs = (const char *const *)request->root_file.extra_orgs;
     input->existing_links = model->links.links;
     input->existing_link_count = model->links.count;
+    input->owned_accounts = model->owned;
+    input->owned_account_count = model->owned_count;
     naula_memory_release(model->accepted);
     return sync_gate_accepted_list(request->gate, &model->accepted, &input->accepted_account_count) == NAULA_OK
                ? (input->accepted_accounts = model->accepted, NAULA_OK)

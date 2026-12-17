@@ -260,7 +260,9 @@ static naula_status release_and_sync(cli_context *context, sync_request *request
         status = release_org(context, request, name, refusal);
     }
     if (status == NAULA_OK) {
+        request->released = name;
         status = sync_run(context, request, refusal);
+        request->released = NULL;
     }
     if (status == NAULA_OK) {
         report_lock_for_test(request->root);

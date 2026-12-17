@@ -421,6 +421,7 @@ void cli_context_close(cli_context *context) {
     cli_history_close(context->history);
     cli_credentials_close(context->credentials);
     naula_providers_close(context->providers);
+    cli_account_answers_release(context);
     close_rehearsal_cache(context);
     naula_memory_release(context->cache_directory);
     for (size_t index = 0; index < context->question_count; index++) {
