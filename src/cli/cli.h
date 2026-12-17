@@ -177,11 +177,11 @@ naula_status cli_history_count(cli_history *history, const naula_place *place, c
                                int *holds_from, size_t *count, naula_refusal *refusal);
 
 /**
- * The commits of the first-parent line of `to` that hold `from`, newest first from `to` itself and without `from`, at most
- * `limit` of them, which is what `commits` has room for. None where `to` does not hold `from`. Both are whole commits.
+ * The commits of the first-parent line of `to` that hold `from`, newest first from `to` itself and without `from`, released
+ * with naula_memory_release. None where `to` does not hold `from`. Both are whole commits.
  */
 naula_status cli_history_line(cli_history *history, const naula_place *place, const char *from, const char *to,
-                              size_t limit, char (*commits)[65], size_t *count, naula_refusal *refusal);
+                              char (**commits)[65], size_t *count, naula_refusal *refusal);
 
 /**
  * The command line's history reader: each home's branches are fetched once in a run, commits only, into a bare repo

@@ -1313,6 +1313,7 @@ static void update_leaves_a_pin_whose_new_commit_drops_a_nested_name(void) {
     expect_exit(naula("update", "--repo", app, NULL), 0, "a new commit that lists core no more");
     expect_output("left lib: ", 1, "the dependency is left");
     expect_output("lists no dependency core", 1, "the name is said");
+    expect_output(" is its newest commit; no CI says whether it works, but ", 1, "the commit it was weighed at is said");
     read_app_file(app, after, sizeof after);
     check_text(after, before, "the pin stays");
 }
@@ -7941,7 +7942,8 @@ static void update_leaves_a_pin_where_nothing_newer_passed(void) {
         commit_tested("lib", 401, "b.txt", "b", states[index], commit);
         read_app_file(app, before, sizeof before);
         expect_exit(naula("update", "--repo", app, NULL), 0, "nothing newer that passed");
-        expect_output("left lib: none of its 2 newer commits passed CI (", 1, "that none passed is said");
+        expect_output("left lib: none of the 2 newer commits on its branch's own line passed CI (", 1,
+                      "that none passed is said");
         expect_output(reasons[index], 1, "why the newest did not");
         read_app_file(app, after, sizeof after);
         check_text(after, before, "the pin stays");
@@ -7978,7 +7980,7 @@ static void update_never_goes_back_to_an_older_passed_commit(void) {
     pin_app(app, pinned);
     commit_tested("lib", 401, "c.txt", "c", "failed", commit);
     expect_exit(naula("update", "--repo", app, NULL), 0, "only an older commit passed");
-    expect_output("left lib: none of its 1 newer commits passed CI (failed ", 1, "nothing older is looked at");
+    expect_output("left lib: its newer commit did not pass CI (failed ", 1, "nothing older is looked at");
     expect_app_holds(app, pinned, 1, "the pin stays");
 }
 
@@ -8003,7 +8005,7 @@ static void update_never_goes_aside_to_a_passed_commit_without_the_pin(void) {
     answer_checks(401, tip, RUN_OF("main", "failed"));
     pin_app(app, pinned);
     expect_exit(naula("update", "--repo", app, NULL), 0, "a passed commit beside the pin");
-    expect_output("left lib: none of its 1 newer commits passed CI (failed ", 1, "the one beside is not newer");
+    expect_output("left lib: its newer commit did not pass CI (failed ", 1, "the one beside is not newer");
     expect_app_holds(app, pinned, 1, "the pin stays");
     expect_app_holds(app, beside, 0, "the one beside is not taken");
 }
@@ -8039,7 +8041,7 @@ static void update_counts_a_green_run_on_another_branch(void) {
     git(lib, "checkout", "--quiet", "-b", "development", NULL);
     commit_tested("lib", 401, TEST_WORKFLOW, "on:\n  push:\n    branches: [development]\n", NULL, tip);
     expect_exit(naula("update", "--repo", app, NULL), 0, "no run on the development branch");
-    expect_output("left lib: none of its 1 newer commits passed CI (untested)", 1, "it is judged as a push to development");
+    expect_output("left lib: its newer commit did not pass CI (untested)", 1, "it is judged as a push to development");
     answer_checks(401, tip, RUN_OF("development", "failed") "," RUN_OF("feature/x", "passed"));
     expect_exit(naula("update", "--repo", app, NULL), 0, "a green run on another branch");
     expect_output("CI", 0, "the tip passed, so nothing is said of its CI");
@@ -8140,8 +8142,9 @@ static void update_looks_at_no_more_than_fifty_commits(void) {
     expect_output(", 1 commit, 49 newer not passed (failed ", 1, "the fiftieth is still looked at");
     git(lib, "commit", "--quiet", "--allow-empty", "-m", "another commit", NULL);
     expect_exit(naula("update", "--repo", app, "--dry-run", NULL), 0, "the fifty-first commit passed");
-    expect_output("left lib: none of its 50 newest commits passed CI, and naula looks at no more (failed ", 1,
-                  "that older ones were not looked at is said");
+    expect_output("left lib: none of the 50 newest commits on its branch's own line passed CI, and naula looks at no more "
+                  "(failed ",
+                  1, "that older ones were not looked at is said");
 }
 
 static size_t count_text(const char *text, const char *wanted) {
@@ -8221,6 +8224,257 @@ static void update_asks_a_spent_host_once_and_leaves_the_rest(void) {
     expect_exit(here.last.exit_code, 1, "a spent host of repos whose tips are remembered");
     later = here.last.output == NULL ? NULL : strstr(here.last.output, "left other: ");
     CHECK(later != NULL && strstr(later, "resets at 2026-12-05T13:00:00Z") != NULL);
+}
+
+/** `app` pinning lib at its first commit, and lib's next one, which holds `workflow`, served by two homes. */
+static void make_app_with_lib_at_two_homes(const char *workflow, char *app, char tip[65]) {
+    char file[TEXT_SIZE];
+    char lib[1024];
+    char root[65];
+    char dependency[512];
+    homes_file(file, "lib", "alpha", "mirror", NULL);
+    const char *lib_files[] = {"repo.json", file, NULL};
+    make_repo("lib", lib_files);
+    path_in(lib, "lib");
+    root_commit(lib, root);
+    commit_file("lib", TEST_WORKFLOW, workflow);
+    revision(lib, "HEAD", tip);
+    bare_clone("lib", "lib-mirror.git");
+    serve(501, "alpha", "lib", "lib", NULL);
+    serve(502, "mirror", "lib", "lib-mirror.git", NULL);
+    snprintf(dependency, sizeof dependency,
+             ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[\"forge:501\",\"forge:502\"],\"commit\":\"%s\"}]", root, root);
+    app_file(file, "app", "gamma", dependency);
+    const char *files[] = {"repo.json", file, NULL};
+    make_repo("app", files);
+    path_in(app, "app");
+}
+
+#define REFUSED_CHECKS "refused"
+
+/** What each home says of lib's tip, NULL for no run; `expected` is in the output, and the tip is taken or not. */
+typedef struct two_homes_case {
+    const char *first;
+    const char *second;
+    const char *workflow;
+    const char *expected;
+    int is_taken;
+    int exit_code;
+} two_homes_case;
+
+static void home_answers(unsigned number, const char *commit, const char *answer) {
+    char run[256];
+    if (answer != NULL && strcmp(answer, REFUSED_CHECKS) == 0) {
+        served(number)->checks_forbidden = 1;
+    } else if (answer != NULL) {
+        snprintf(run, sizeof run, RUN_OF("main", "%s"), answer);
+        answer_checks(number, commit, run);
+    }
+}
+
+static void update_asks_every_home_that_serves_the_tip(void) {
+    static const two_homes_case cases[] = {
+        {NULL, "passed", "on: push\n", ", 1 commit", 1, 0},
+        {REFUSED_CHECKS, "passed", "on: push\n", ", 1 commit", 1, 0},
+        {"passed", REFUSED_CHECKS, "on: push\n", ", 1 commit", 1, 0},
+        {"unclaimed", "failed", "on: push\n", "did not pass CI (failed https://forge.example/502/", 0, 0},
+        {"running", "unclaimed", "on: push\n", "did not pass CI (no machine took a job https://forge.example/502/", 0, 0},
+        {NULL, "running", "on: push\n", "did not pass CI (running)", 0, 0},
+        {"failed", "running", "on: push\n", "did not pass CI (failed https://forge.example/501/", 0, 0},
+        {"failed", REFUSED_CHECKS, "on: push\n", "passed CI could not be read: ", 0, 1},
+        {REFUSED_CHECKS, NULL, "on: push\n", "passed CI could not be read: ", 0, 1},
+        {NULL, REFUSED_CHECKS, "on: schedule\n", "passed CI could not be read: ", 0, 1},
+        {NULL, NULL, "on: schedule\n", "; no CI says whether it works", 1, 0}};
+    for (size_t index = 0; index < sizeof cases / sizeof cases[0]; index++) {
+        const two_homes_case *item = &cases[index];
+        char app[1024];
+        char tip[65];
+        char label[128];
+        naula_run_result_release(&here.last);
+        start_case();
+        make_app_with_lib_at_two_homes(item->workflow, app, tip);
+        home_answers(501, tip, item->first);
+        home_answers(502, tip, item->second);
+        snprintf(label, sizeof label, "%s at one home and %s at the other", item->first == NULL ? "nothing" : item->first,
+                 item->second == NULL ? "nothing" : item->second);
+        expect_exit(naula("update", "--repo", app, NULL), item->exit_code, label);
+        expect_output(item->expected, 1, label);
+        expect_app_holds(app, tip, item->is_taken, label);
+    }
+}
+
+/** The first home has only main, where the workflow does not start, so it is without CI; the second is red. */
+static void update_judges_each_home_on_its_own_development_branch(void) {
+    start_case();
+    char app[1024];
+    char tip[65];
+    char mirror[1024];
+    make_app_with_lib_at_two_homes("on:\n  push:\n    branches: [development]\n", app, tip);
+    path_in(mirror, "lib-mirror.git");
+    git(mirror, "branch", "--quiet", "development", "main", NULL);
+    answer_checks(502, tip, RUN_OF("development", "failed"));
+    expect_exit(naula("update", "--repo", app, NULL), 0, "red at the home that has a development branch");
+    expect_output("did not pass CI (failed https://forge.example/502/", 1, "the red one is named");
+    expect_app_holds(app, tip, 0, "the tip is not taken");
+}
+
+/** The first home's host is spent, and the second is on a host of its own, which answers for both. */
+static void update_moves_by_another_host_where_one_is_spent(void) {
+    start_case();
+    char app[1024];
+    char lib[1024];
+    char root[65];
+    char tip[65];
+    char dependency[512];
+    char file[TEXT_SIZE];
+    const char *lib_files[] = {"repo.json",
+                               "{\"format\":3,\"name\":\"lib\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"},"
+                               "{\"provider\":\"forge\",\"host\":\"mirror.example\",\"account\":\"mirror\"}]}\n",
+                               NULL};
+    make_repo("lib", lib_files);
+    path_in(lib, "lib");
+    root_commit(lib, root);
+    commit_file("lib", TEST_WORKFLOW, "on: push\n");
+    revision(lib, "HEAD", tip);
+    bare_clone("lib", "lib-mirror.git");
+    serve(501, "alpha", "lib", "lib", NULL);
+    serve(502, "mirror", "lib", "lib-mirror.git", NULL);
+    answer_checks(502, tip, RUN_OF("main", "passed"));
+    snprintf(dependency, sizeof dependency,
+             ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[\"forge:501\",\"forge@mirror.example:502\"],"
+             "\"commit\":\"%s\"}]",
+             root, root);
+    app_file(file, "app", "gamma", dependency);
+    const char *files[] = {"repo.json", file, NULL};
+    make_repo("app", files);
+    path_in(app, "app");
+    here.environment[0] = "NAULA_TEST_FORGE_SPENT_AT=501";
+    expect_exit(naula("update", "--repo", app, NULL), 0, "one host spent beside one that answers");
+    here.environment[0] = NULL;
+    expect_output(", 1 commit", 1, "the dependency moves");
+    expect_app_holds(app, tip, 1, "to the commit the other host calls passed");
+}
+
+/** A merge is one commit of the line, whatever it brought in, in both counts and in the sentence for none. */
+static void update_counts_the_commits_of_the_branchs_own_line(void) {
+    start_case();
+    char app[1024];
+    char lib[1024];
+    char pinned[65];
+    char commit[65];
+    char line[160];
+    make_app_with_tested_lib("failed", app, pinned, commit);
+    path_in(lib, "lib");
+    git(lib, "checkout", "--quiet", "-b", "side", NULL);
+    commit_tested("lib", 401, "one.txt", "1", "passed", commit);
+    commit_tested("lib", 401, "two.txt", "2", "passed", commit);
+    git(lib, "checkout", "--quiet", "main", NULL);
+    git(lib, "merge", "--quiet", "--no-ff", "-m", "merge side", "side", NULL);
+    revision(lib, "HEAD", commit);
+    expect_exit(naula("update", "--repo", app, "--dry-run", NULL), 0, "a merge that is untested");
+    expect_output("left lib: none of the 2 newer commits on its branch's own line passed CI (untested)", 1,
+                  "the merged ones are not spoken of");
+    answer_checks(401, commit, RUN_OF("main", "passed"));
+    char merge[65];
+    memcpy(merge, commit, sizeof merge);
+    commit_tested("lib", 401, "three.txt", "3", "failed", commit);
+    expect_exit(naula("update", "--repo", app, NULL), 0, "a merge that passed");
+    snprintf(line, sizeof line, "to %.12s, 2 commits, 1 newer not passed (failed ", merge);
+    expect_output(line, 1, "both counts are of the line");
+}
+
+static void update_names_the_commit_whose_nested_names_fail(void) {
+    start_case();
+    char app[1024];
+    char lib[1024];
+    char first[65];
+    char passed[65];
+    char tip[65];
+    char line[200];
+    make_app_with_nested("[\"core\"]", app, first);
+    path_in(lib, "lib");
+    commit_file("lib", TEST_WORKFLOW, "on: push\n");
+    commit_tested("lib", 413, "repo.json",
+                  "{\"format\":3,\"name\":\"lib\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"}]}\n", "passed",
+                  passed);
+    commit_tested("lib", 413, "a.txt", "a", "failed", tip);
+    expect_exit(naula("update", "--repo", app, NULL), 0, "a passing commit that lists core no more");
+    snprintf(line, sizeof line, "left lib: %.12s passed CI, 1 newer not passed (failed ", passed);
+    expect_output(line, 1, "the commit weighed is named, with how many are newer");
+    expect_output("), but ", 1, "and what speaks against it follows");
+    expect_output("lists no dependency core", 1, "the name is said");
+    expect_app_holds(app, passed, 0, "the pin stays");
+}
+
+/** The pin had CI and the tip dropped it, so that nothing says the tip works. */
+static void update_never_takes_a_tip_that_dropped_its_ci(void) {
+    start_case();
+    char app[1024];
+    char lib[1024];
+    char pinned[65];
+    char red[65];
+    char passed[65];
+    char tip[65];
+    make_app_with_tested_lib("failed", app, pinned, red);
+    pin_app(app, red);
+    path_in(lib, "lib");
+    git(lib, "rm", "--quiet", TEST_WORKFLOW, NULL);
+    git(lib, "commit", "--quiet", "-m", "drop the workflow", NULL);
+    revision(lib, "HEAD", tip);
+    expect_exit(naula("update", "--repo", app, NULL), 0, "a tip that dropped its CI");
+    expect_output("left lib: its newer commit did not pass CI (no CI any more, while the commit pinned now had one)", 1,
+                  "why the pin stays");
+    expect_app_holds(app, red, 1, "the pin stays");
+    git(lib, "reset", "--quiet", "--hard", red, NULL);
+    commit_tested("lib", 401, "b.txt", "b", "passed", passed);
+    git(lib, "rm", "--quiet", TEST_WORKFLOW, NULL);
+    git(lib, "commit", "--quiet", "-m", "drop the workflow later", NULL);
+    char cache[1100];
+    path_in(cache, "cache");
+    remove_folder(cache);
+    expect_exit(naula("update", "--repo", app, NULL), 0, "a passed commit before the CI was dropped");
+    expect_output(", 1 commit, 1 newer not passed (no CI any more, ", 1, "the tip is passed over");
+    expect_app_holds(app, passed, 1, "the one that passed is taken");
+}
+
+static void update_never_takes_a_commit_whose_file_cannot_be_read(void) {
+    start_case();
+    char app[1024];
+    char pinned[65];
+    char older[65];
+    char broken[65];
+    char tip[65];
+    char file[TEXT_SIZE];
+    char line[200];
+    make_app_with_tested_lib("passed", app, pinned, older);
+    commit_tested("lib", 401, "repo.json", "{ nonsense", "passed", broken);
+    app_file(file, "lib", "alpha", NULL);
+    commit_tested("lib", 401, "repo.json", file, "failed", tip);
+    expect_exit(naula("update", "--repo", app, NULL), 1, "a passing commit with a broken repo.json");
+    snprintf(line, sizeof line, "left lib: %.12s passed CI, 1 newer not passed (failed ", broken);
+    expect_output(line, 1, "the commit is named");
+    expect_output("is not one naula reads", 1, "and why it is not taken");
+    expect_output("repo.json is as it was", 1, "nothing is written, the older one neither");
+}
+
+/** Resolving asks a home that is gone twice, for its name and for its tip, and naming a spent host asks no more. */
+static void update_asks_a_home_that_is_gone_no_more_than_resolving_does(void) {
+    start_case();
+    char app[1024];
+    char pinned[65];
+    char tip[65];
+    char reads[1100];
+    char asked[TEXT_SIZE];
+    make_app_with_tested_lib("passed", app, pinned, tip);
+    served(401)->gone = 1;
+    count_reads(NULL, reads, sizeof reads, "update", "--dry-run", "--repo", app, NULL);
+    expect_exit(here.last.exit_code, 1, "a home that is gone");
+    read_text(reads, asked, sizeof asked);
+    size_t lookups = count_text(asked, "lookup ");
+    if (lookups != 2) {
+        fprintf(stderr, "a home that is gone was looked up %zu times\n", lookups);
+        check_failures++;
+    }
 }
 
 /**
@@ -10713,6 +10967,22 @@ static const test_entry tests[] = {
     {"update_keeps_the_folder_by_the_name_of_the_commit_it_takes",
      update_keeps_the_folder_by_the_name_of_the_commit_it_takes},
     {"update_looks_at_no_more_than_fifty_commits", update_looks_at_no_more_than_fifty_commits},
+    {"update_asks_every_home_that_serves_the_tip",
+     update_asks_every_home_that_serves_the_tip},
+    {"update_judges_each_home_on_its_own_development_branch",
+     update_judges_each_home_on_its_own_development_branch},
+    {"update_moves_by_another_host_where_one_is_spent",
+     update_moves_by_another_host_where_one_is_spent},
+    {"update_counts_the_commits_of_the_branchs_own_line",
+     update_counts_the_commits_of_the_branchs_own_line},
+    {"update_names_the_commit_whose_nested_names_fail",
+     update_names_the_commit_whose_nested_names_fail},
+    {"update_never_takes_a_tip_that_dropped_its_ci",
+     update_never_takes_a_tip_that_dropped_its_ci},
+    {"update_never_takes_a_commit_whose_file_cannot_be_read",
+     update_never_takes_a_commit_whose_file_cannot_be_read},
+    {"update_asks_a_home_that_is_gone_no_more_than_resolving_does",
+     update_asks_a_home_that_is_gone_no_more_than_resolving_does},
     {"update_asks_a_spent_host_once_and_leaves_the_rest", update_asks_a_spent_host_once_and_leaves_the_rest},
     {"a_copy_never_rewrites_the_true_repos_file", a_copy_never_rewrites_the_true_repos_file},
     {"sync_is_a_no_op_on_a_laid_out_root", sync_is_a_no_op_on_a_laid_out_root},
