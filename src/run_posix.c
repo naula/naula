@@ -11,7 +11,11 @@
 #include <signal.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
+#if defined(__linux__)
+#include <sys/syscall.h>
+#endif
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <time.h>
@@ -90,6 +94,38 @@ static void restore_signals(void) {
     sigprocmask(SIG_SETMASK, &none, NULL);
     signal(SIGCHLD, SIG_DFL);
     signal(SIGPIPE, SIG_DFL);
+}
+
+#if defined(__linux__) && defined(SYS_close_range)
+#define CLOSE_ON_EXEC 4u
+
+static int close_rest_at_once(void) {
+    return syscall(SYS_close_range, 3u, ~0u, CLOSE_ON_EXEC) == 0;
+}
+#else
+static int close_rest_at_once(void) {
+    return 0;
+}
+#endif
+
+#define HIGHEST_DESCRIPTOR 65536
+
+/**
+ * Lets no descriptor but the three standard ones past exec, whatever this process holds open without saying so.
+ *
+ * @implNote Runs between fork and exec, so it makes system calls alone. A system without close_range, macOS and a Linux
+ * before 5.11, is asked about one descriptor after the other, up to HIGHEST_DESCRIPTOR where its limit is higher.
+ */
+static void close_rest_on_exec(void) {
+    struct rlimit limit;
+    if (close_rest_at_once()) {
+        return;
+    }
+    int end = getrlimit(RLIMIT_NOFILE, &limit) == 0 && limit.rlim_cur < HIGHEST_DESCRIPTOR ? (int)limit.rlim_cur
+                                                                                          : HIGHEST_DESCRIPTOR;
+    for (int descriptor = 3; descriptor < end; descriptor++) {
+        fcntl(descriptor, F_SETFD, FD_CLOEXEC);
+    }
 }
 
 /** What the child execs, all of it made before fork so the child calls nothing that allocates. */
@@ -238,6 +274,7 @@ static void run_child(const char *const *arguments, const char *directory, const
         report_and_exit(report->ends[1], STAGE_EXEC, errno);
     }
     restore_signals();
+    close_rest_on_exec();
     execve(program->path, (char *const *)arguments, program->environment);
     report_and_exit(report->ends[1], STAGE_EXEC, errno);
 }
@@ -306,14 +343,15 @@ static int reap_if_exited(pid_t child, int *status, collect_state *state) {
  * 1 once the child exited, its output read to the end meanwhile; 0 when polling failed first.
  *
  * @implNote Output is read only until the child has exited and nothing is left to read, so a grandchild that
- * inherited a pipe, as a detached git maintenance run does, never holds the run open.
+ * inherited a pipe, as a detached git maintenance run does, never holds the run open. A child that closed its outputs
+ * is waited for here too, since its limits still hold.
  */
 static int collect(pid_t child, int output_descriptor, int error_descriptor, run_buffer *output, run_buffer *error,
                    int *status, const run_limits_clock *clock, collect_state *state) {
     int descriptors[2] = {output_descriptor, error_descriptor};
     run_buffer *buffers[2] = {output, error};
     int exited = 0;
-    while (descriptors[0] >= 0 || descriptors[1] >= 0) {
+    while (!exited || descriptors[0] >= 0 || descriptors[1] >= 0) {
         struct pollfd waiting[2];
         int slot_of[2];
         int count = 0;
