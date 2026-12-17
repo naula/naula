@@ -77,16 +77,18 @@ A C library and command line that lays out, identifies and renames git repos fro
   with no `memberOf` written by hand. Owning an account never holds it.
 - **Updating** (`update`): every dependency, or those named, moves to the newest commit of its development branch that
   passed its CI, its `at` names every admitted home, and an entry copied from a dependency's own file becomes a name in
-  that one's `nested`. It looks from the true tip back along first parents, at 50 commits at most and at none that does not
-  hold the commit pinned now. Every home that serves the true tip may answer, each on its own development branch, and one
-  that says passed is enough. It counts the commits of that line, a merge as one, and says how many newer ones did not pass
-  and, by the gravest answer, why the newest did not. It takes a true tip without CI only where the commit pinned now has
-  none either, and one no home's host says anything of, and says so. It writes `repo.json` and commits nothing. Left as they
-  are, each with its reason: one `pinned` by a task, one named by url, one whose branch does not hold the commit pinned now,
-  one of which nothing newer passed, one whose `nested` the commit that passed does not list, and one that is not on naula
-  unless it is named. Left too, and the run ends red: one that passed at no home while a home could not be read, and one
-  whose passing commit holds a `repo.json` naula cannot read. A host whose request budget is spent is asked once, and what
-  no other home answers for is left with that reason.
+  that one's `nested`. It looks from the true tip back along first parents, at 50 commits at most and at none that does
+  not hold the commit pinned now. Every home that serves the true tip may answer, each on its own development branch, and
+  one that says passed is enough, though the line then names where another says failed. It counts the commits of the
+  branch's own line, a merge as one, and says how many newer ones did not pass and, by the gravest answer, why the newest
+  did not. It takes a true tip without CI only where the commit pinned now has none either, and one no home's host says
+  anything of, and says so. It writes `repo.json` and commits nothing. Left as they are, each with its reason: one
+  `pinned` by a task, one named by url, one whose branch does not hold the commit pinned now, one of which nothing newer
+  passed, one whose `nested` the commit that passed does not list, and one that is not on naula unless it is named. Left
+  too, and the run ends red: one that passed at no home while a home could not be read or was not heard at all (one that
+  is gone does not count), and one whose passing commit holds a `repo.json` naula cannot read though it reads the pinned
+  commit's. A host whose request budget is spent is asked once, and what no other home answers for is left with that
+  reason.
 - **Whether a commit passed** (`src/cli/commit_checks.h`): each workflow a push to the development branch starts is judged
   by itself, from the files at that commit in the history already fetched, and a green run of a push of it on that commit
   counts, on whatever branch; a run of another event does not. A commit passed when every such workflow did and no other

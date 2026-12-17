@@ -71,9 +71,16 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         update_goes_by_the_file_of_the_commit_it_takes
         update_keeps_the_folder_by_the_name_of_the_commit_it_takes
         update_looks_at_no_more_than_fifty_commits
-        update_asks_every_home_that_serves_the_tip
+        update_takes_a_commit_that_passed_at_one_home
+        update_takes_the_tip_where_no_home_has_ci
+        update_names_the_gravest_answer_of_its_homes
+        update_leaves_a_pin_where_a_home_cannot_be_read
+        update_leaves_a_pin_where_a_home_was_not_heard
         update_judges_each_home_on_its_own_development_branch
         update_moves_by_another_host_where_one_is_spent
+        update_leaves_a_pin_where_a_spent_host_may_know_more
+        update_names_a_host_that_is_spent_after_the_checks
+        update_moves_a_repo_whose_file_was_never_naulas
         update_counts_the_commits_of_the_branchs_own_line
         update_names_the_commit_whose_nested_names_fail
         update_never_takes_a_tip_that_dropped_its_ci
