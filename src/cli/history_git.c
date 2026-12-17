@@ -1066,6 +1066,62 @@ naula_status cli_history_count(cli_history *history, const naula_place *place, c
     return status;
 }
 
+static size_t read_line(const char *output, size_t limit, char (*commits)[65]) {
+    size_t count = 0;
+    for (const char *line = output; *line != '\0' && count < limit; count++) {
+        size_t length = strcspn(line, "\r\n");
+        snprintf(commits[count], sizeof commits[count], "%.*s", (int)(length < 64 ? length : 64), line);
+        line += length + strspn(line + length, "\r\n");
+    }
+    return count;
+}
+
+/** @implNote A commit that does not hold `from` has no parent that does, so the ones to leave out are all at the end. */
+static naula_status leave_out_commits_beside(const cli_history *history, const fetched_home *home, const char *from,
+                                             char (*commits)[65], size_t *count, naula_refusal *refusal) {
+    int holds = 0;
+    while (*count > 0 && !holds) {
+        naula_status status =
+            naula_git_is_ancestor(scratch_of(history, home), from, commits[*count - 1], &holds, refusal);
+        if (status != NAULA_OK) {
+            return status;
+        }
+        *count -= holds ? 0 : 1;
+    }
+    return NAULA_OK;
+}
+
+naula_status cli_history_line(cli_history *history, const naula_place *place, const char *from, const char *to,
+                              size_t limit, char (*commits)[65], size_t *count, naula_refusal *refusal) {
+    *count = 0;
+    if (!repo_file_is_commit(from) || !repo_file_is_commit(to)) {
+        return refuse_missing(repo_file_is_commit(from) ? to : from, refusal);
+    }
+    fetched_home *home = NULL;
+    char *revision = NULL;
+    naula_status status = home_revision(history, place, to, &home, &revision, refusal);
+    naula_memory_release(revision);
+    if (status != NAULA_OK) {
+        return status;
+    }
+    char most[32];
+    snprintf(most, sizeof most, "--max-count=%zu", limit);
+    char *range = cli_format("%s..%s", from, to);
+    if (range == NULL) {
+        return NAULA_OUT_OF_MEMORY;
+    }
+    const char *arguments[] = {"rev-list", "--first-parent", most, range, "--", NULL};
+    naula_run_result result;
+    status = succeed_in_scratch(history, home, arguments, &result, refusal);
+    naula_memory_release(range);
+    if (status == NAULA_OK) {
+        *count = read_line(result.output, limit, commits);
+        naula_run_result_release(&result);
+        status = leave_out_commits_beside(history, home, from, commits, count, refusal);
+    }
+    return status;
+}
+
 naula_status cli_history_open(const char *cache_directory, naula_providers *providers, cli_credentials *credentials,
                               cli_history **opened, naula_refusal *refusal) {
     cli_history *history = naula_memory_allocate(sizeof *history);
