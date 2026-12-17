@@ -73,7 +73,11 @@ int cli_refused(naula_status status, const naula_refusal *refusal) {
         return CLI_REFUSED;
     }
     const char *code = refusal->code[0] == '\0' ? "refused" : refusal->code;
-    fprintf(stderr, "naula: %s: %s\n", code, refusal->detail);
+    fputs("naula: ", stderr);
+    cli_print_plain_lines(stderr, code);
+    fputs(": ", stderr);
+    cli_print_plain_lines(stderr, refusal->detail);
+    fputc('\n', stderr);
     if (refusal->fix != NULL) {
         fprintf(stderr, "  fix: %s\n", refusal->fix);
     }

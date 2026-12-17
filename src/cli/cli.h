@@ -3,6 +3,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 
 #include "naula/history.h"
 #include "naula/id.h"
@@ -83,6 +84,18 @@ naula_refusal cli_fresh_refusal(void);
 /** Text helpers; every answer is released with naula_memory_release and is NULL only when memory ran out. */
 char *cli_format(const char *format, ...);
 char *cli_join(const char *folder, const char *name);
+
+/**
+ * Prints text that came from a host, a repo or git, with `?` for each control character, change of direction and byte that
+ * is no character: one of these would reach the terminal as a command, or show a person something else than is there.
+ */
+void cli_print_plain(FILE *file, const char *text, size_t length);
+/** cli_print_plain of what the format gives, cut short where memory ran out. A line end in it is replaced too. */
+void cli_print_plain_format(FILE *file, const char *format, ...);
+/** cli_print_plain that keeps tabs and the ends of lines, for a reason of several lines. */
+void cli_print_plain_lines(FILE *file, const char *text);
+/** Prints `json` on a line of its own, with the same characters escaped, which inside a text is the same JSON. */
+void cli_print_json_line(FILE *file, const char *json);
 
 /** The value of an environment variable as UTF-8, NULL when unset or empty. */
 char *cli_environment(const char *name);

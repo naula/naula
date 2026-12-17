@@ -230,7 +230,9 @@ static int accept_number(void *opaque, const char *id, const naula_home *account
 
 void cli_print_questions(const cli_context *context) {
     for (size_t index = 0; index < context->question_count; index++) {
-        fprintf(stderr, "naula: %s\n", context->questions[index]);
+        fputs("naula: ", stderr);
+        cli_print_plain_lines(stderr, context->questions[index]);
+        fputc('\n', stderr);
     }
 }
 

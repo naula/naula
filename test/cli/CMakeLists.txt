@@ -611,6 +611,13 @@ naula_strict_warnings(chain_order_test)
 add_test(NAME chain_order_test COMMAND chain_order_test)
 set_tests_properties(chain_order_test PROPERTIES TIMEOUT 60)
 
+add_executable(cli_text_test cli_text_test.c)
+target_include_directories(cli_text_test PRIVATE ${PROJECT_SOURCE_DIR}/test)
+target_link_libraries(cli_text_test PRIVATE naula_cli_testing naula_allocator_counting)
+naula_strict_warnings(cli_text_test)
+add_test(NAME cli_text_test COMMAND cli_text_test)
+set_tests_properties(cli_text_test PROPERTIES TIMEOUT 60)
+
 add_executable(chain_decide_test chain_decide_test.c)
 target_include_directories(chain_decide_test PRIVATE ${PROJECT_SOURCE_DIR}/test)
 target_link_libraries(chain_decide_test PRIVATE naula_cli_testing naula_allocator_counting)
