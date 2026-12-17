@@ -28,6 +28,8 @@ static const char usage_text[] =
     "  add <home | url> [--repo <dir>]      add a dependency with its id, at, importName and commit\n"
     "  update [<dependency>...] [--dry-run] move dependencies to the newest commit of their development branch that passed\n"
     "                                       its CI, name every home in at, and turn copied entries into nested\n"
+    "  update --chain [<repo>...] [--json]  show in which order a change goes through the repos beneath the root, those\n"
+    "                                       named and what depends on them, or all; changes nothing\n"
     "  retire <home> [--repo <dir>]         archive an old home once every dependent reaches the new one\n"
     "  repos <org | org home> [--json]      list the org's repos merged by id, with the credentials git holds\n"
     "  org commit <org> [<sub-org> <id>]    commit the declaring repo's org change, signed, with its Naula-Org line\n"
@@ -35,7 +37,8 @@ static const char usage_text[] =
     "  status [<folder>] [--all] [--json]   show every repo beneath the root with work only on this disk or out of\n"
     "                                       date; asks no host and changes nothing\n"
     "A home is a place: github:<number>, gitea@<host>:<number>, web:<domain> or a git url.\n"
-    "Options: --root <folder>, --json (resolve, check, repos, stamp, status), --offline, --accept-rewrite <commit>,\n"
+    "Options: --root <folder>, --json (resolve, check, repos, stamp, status, update --chain),\n"
+    "  --offline, --accept-rewrite <commit>,\n"
     "  --accept-home <provider>[@<host>]:<account> (sync, new: write to a home in an account no held org owns),\n"
     "  --accept-org <org> (sync: apply an org change no listed key signed), --accept-number <number>,\n"
     "  --accept-account <provider>[@<host>]:<account> (sync: move an org into the account its new name gives).\n"
@@ -181,6 +184,14 @@ static int take_word(const char *command, int count, char **values, int *index, 
     }
     if (strcmp(word, "--all") == 0 && (allowed & CLI_ALLOW_ALL)) {
         arguments->all = 1;
+        return 1;
+    }
+    if (strcmp(word, "--chain") == 0 && (allowed & CLI_ALLOW_CHAIN)) {
+        arguments->chain = 1;
+        return 1;
+    }
+    if (strcmp(word, "--land") == 0 && (allowed & CLI_ALLOW_CHAIN)) {
+        arguments->land = 1;
         return 1;
     }
     if (strcmp(word, "--private") == 0 && (allowed & CLI_ALLOW_PRIVATE)) {

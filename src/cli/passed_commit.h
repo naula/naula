@@ -33,6 +33,10 @@ typedef struct passed_commit {
 naula_status passed_commit_find(cli_context *context, const naula_resolution *resolution, const char *pinned,
                                 passed_commit *found, naula_refusal *refusal);
 
+/** Whether the host of `home` says anything of a commit's CI at all. */
+naula_status passed_commit_host_tells(const cli_context *context, const naula_place *home, int *tells,
+                                      naula_refusal *refusal);
+
 /** Why the true tip was passed over, released with naula_memory_release; NULL when memory ran out. */
 char *passed_commit_reason(const passed_commit *found);
 

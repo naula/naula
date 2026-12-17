@@ -104,7 +104,11 @@ void check_dependency_standard(const check_standard_scope *scope, const naula_de
 void check_url_dependency_standard(const check_standard_scope *scope, const naula_dependency *dependency,
                                    size_t index);
 
-/** check_dependency_standard for every dependency of `file`, each resolved here, by url included. */
+/** check_dependency_standard for a dependency resolved here, by url included. One that does not resolve adds nothing. */
+void check_unresolved_dependency_standard(const check_standard_scope *scope, const naula_dependency *dependency,
+                                          size_t index);
+
+/** check_unresolved_dependency_standard for every dependency of `file`. */
 void check_dependency_standards(const check_standard_scope *scope, const naula_repo_file *file);
 
 /**

@@ -5,8 +5,8 @@
 
 #include "naula/memory.h"
 
-static naula_status tells_of_checks(const cli_context *context, const naula_place *home, int *tells,
-                                    naula_refusal *refusal) {
+naula_status passed_commit_host_tells(const cli_context *context, const naula_place *home, int *tells,
+                                      naula_refusal *refusal) {
     const naula_provider *provider = naula_providers_find(context->providers, home->provider, refusal);
     uint32_t supported = 0;
     int anonymous = 0;
@@ -30,7 +30,7 @@ static naula_status find_judging_home(const cli_context *context, const naula_re
         if (resolution->repositories[*home].clone_url == NULL || !cli_serves_true_tip(resolution, *home)) {
             continue;
         }
-        naula_status status = tells_of_checks(context, &resolution->homes[*home], &tells, refusal);
+        naula_status status = passed_commit_host_tells(context, &resolution->homes[*home], &tells, refusal);
         if (status != NAULA_OK || tells) {
             return status;
         }

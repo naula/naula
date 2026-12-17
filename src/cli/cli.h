@@ -35,6 +35,7 @@
 #define CLI_ALLOW_DRY_RUN (1u << 11)
 #define CLI_ALLOW_PRIVATE (1u << 12)
 #define CLI_ALLOW_ALL (1u << 13)
+#define CLI_ALLOW_CHAIN (1u << 14)
 
 /** A command's words after its name. Every option value points into the process's own arguments. */
 typedef struct cli_arguments {
@@ -64,6 +65,8 @@ typedef struct cli_arguments {
     int dry_run;
     int private_repo;
     int all;
+    int chain;
+    int land;
 } cli_arguments;
 
 /** 0 after printing why the words are not a use of the command; `allowed` holds the CLI_ALLOW_ options it takes. */
@@ -143,6 +146,9 @@ naula_status cli_subfolders(const char *folder, char ***names, size_t *count, ch
 
 /** When the file at `path` was last written, in seconds since 1970; NAULA_NOT_FOUND when there is none. */
 naula_status cli_modified_time(const char *path, int64_t *seconds);
+
+/** Whether a person reads standard error in a terminal, so a line of progress there is of use. */
+int cli_is_watched(void);
 
 /** Waits `milliseconds` before returning. */
 void cli_pause_milliseconds(unsigned milliseconds);

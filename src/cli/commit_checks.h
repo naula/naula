@@ -29,6 +29,7 @@ typedef enum commit_verdict {
  * them. `may_start_count` counts those only some changed paths start, and `untold_count` those started whose checks cannot
  * be told from another's. `shared` holds the names more than one file states or could state, of files this push need not
  * start, `nameless_count` how many of those state none and `unread_name_count` how many state one that cannot be read.
+ * `file_count` counts every workflow file there is, whatever starts it.
  */
 typedef struct commit_workflows {
     char **starting;
@@ -43,6 +44,7 @@ typedef struct commit_workflows {
     size_t unread_name_count;
     size_t may_start_count;
     size_t untold_count;
+    size_t file_count;
     int are_named;
 } commit_workflows;
 

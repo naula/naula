@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "cli.h"
 #include "naula/status.h"
 
 typedef enum status_fold { STATUS_NOT_FOLDED = 0, STATUS_NESTED = 1, STATUS_ARCHIVED = 2, STATUS_QUIET = 3 } status_fold;
@@ -80,6 +81,9 @@ typedef struct status_found_list {
     status_found *items;
     size_t count;
 } status_found_list;
+
+/** The real folder of the root: `--root`, else the nearest folder above this one that is a naula root, else this one. */
+naula_status status_open_root(const cli_arguments *arguments, char **root, naula_refusal *refusal);
 
 /**
  * Every checkout at or below `below`, itself at or below `root`, each with what folds it away, outer ones first. Links

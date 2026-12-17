@@ -89,6 +89,15 @@ A C library and command line that lays out, identifies and renames git repos fro
   whatever branch. A commit passed when every such workflow did; else it is `running`, `failed`, left unclaimed (no machine
   took a job) or `untested`. One with no workflow a push may start and no check at all is without CI. What cannot be read
   is an error and never a verdict.
+- **Updating many** (`update --chain`): shows in which order a change goes through the repos beneath the root, and writes
+  nothing but the cache. `--land`, which is to carry it out, is refused `not-built`. The folders, found as `status` finds
+  them, say only which repos there are: each is resolved by its id from the places each checkout names, every origin asked
+  apart so a fork is told from its original, and its file is read at its true tip. A chain is the repos named, by folder, name
+  or id, with all that depend on them, or every repo. Only pins within it move: to the newest commit of a starting repo that
+  passed its CI, and to the commit a repo of an earlier step will land, which is not known yet. `left out` are a repo that could
+  not be read, a pin a task holds, a repo whose CI no push to an update branch starts, and whatever waits for one; `not
+  moved` every other dependency that is behind or copied, with the `naula update` for it; `would fail` what `check` refuses in
+  the files as they stand. `--json` holds the same. Exit 1 where something could not be read. A cycle is refused.
 - **Nested dependencies**: a dependency's `nested` names the folders below its own `siblings` a build needs too, and `siblings`
   checks each out there at the commit the dependency's own repo.json pins, so no consumer copies a commit. A dependency only
   passed through, as `tool` in `tool/core`, is checked out nowhere, so its home is asked every time. A name not listed

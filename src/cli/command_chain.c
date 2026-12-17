@@ -1,0 +1,197 @@
+#include <ctype.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "chain.h"
+#include "naula/memory.h"
+#include "status_internal.h"
+
+int chain_is_asked(int count, char **values) {
+    for (int index = 0; index < count; index++) {
+        if (strcmp(values[index], "--chain") == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+void *chain_grow(void *items, size_t count, size_t size) {
+    char *grown = naula_memory_reallocate(items, (count + 1) * size);
+    if (grown != NULL) {
+        memset(grown + count * size, 0, size);
+    }
+    return grown;
+}
+
+size_t chain_find(const chain *chain, const char *id) {
+    size_t index = 0;
+    while (index < chain->repo_count && (id == NULL || strcmp(chain->repos[index].id, id) != 0)) {
+        index++;
+    }
+    return index;
+}
+
+const char *chain_short_name(const char *name) {
+    const char *slash = strrchr(name, '/');
+    return slash == NULL || slash[1] == '\0' || strstr(name, "://") != NULL ? name : slash + 1;
+}
+
+char *chain_reason(const cli_context *context, const char *id, const naula_refusal *refusal) {
+    for (size_t index = context->question_count; index > 0; index--) {
+        const char *question = context->questions[index - 1];
+        if (strstr(question, id) != NULL && strncmp(question, refusal->code, strlen(refusal->code)) == 0) {
+            return naula_memory_duplicate_text(question);
+        }
+    }
+    return cli_format("%s: %s", refusal->code[0] == '\0' ? "refused" : refusal->code, refusal->detail);
+}
+
+naula_status chain_leave_out(chain *chain, size_t repo, char *reason) {
+    chain_left_out *grown =
+        reason == NULL ? NULL : chain_grow(chain->left_out, chain->left_out_count, sizeof *grown);
+    if (grown == NULL) {
+        naula_memory_release(reason);
+        return NAULA_OUT_OF_MEMORY;
+    }
+    chain->left_out = grown;
+    grown[chain->left_out_count].repo = repo;
+    grown[chain->left_out_count++].reason = reason;
+    chain->repos[repo].is_left_out = 1;
+    return NAULA_OK;
+}
+
+static int same_ignoring_case(const char *left, const char *right) {
+    for (; *left != '\0' && tolower((unsigned char)*left) == tolower((unsigned char)*right); left++, right++) {
+    }
+    return *left == *right;
+}
+
+static int is_named(const chain *chain, const chain_repo *repo, const char *word, const char *path) {
+    int is_it = strcmp(repo->id, word) == 0 || same_ignoring_case(repo->name, word) ||
+                same_ignoring_case(chain_short_name(repo->name), word);
+    for (size_t index = 0; !is_it && index < repo->folder_count; index++) {
+        const char *folder = repo->folders[index];
+        size_t length = strlen(chain->root);
+        is_it = same_ignoring_case(folder, word) || same_ignoring_case(chain_short_name(folder), word) ||
+                (strlen(path) > length && strncmp(path, chain->root, length) == 0 && path[length] == '/' &&
+                 same_ignoring_case(path + length + 1, folder));
+    }
+    return is_it;
+}
+
+static naula_status choose_start(chain *chain, const char *word, naula_refusal *refusal) {
+    char *path = cli_absolute_path(word);
+    char found[400] = "";
+    size_t count = 0;
+    for (size_t index = 0; path != NULL && index < chain->repo_count; index++) {
+        if (is_named(chain, &chain->repos[index], word, path)) {
+            size_t length = strlen(found);
+            snprintf(found + length, sizeof found - length, "%s%s", count == 0 ? "" : ", ", chain->repos[index].name);
+            chain->repos[index].is_start = 1;
+            count++;
+        }
+    }
+    naula_memory_release(path);
+    if (path == NULL) {
+        return NAULA_OUT_OF_MEMORY;
+    }
+    if (count == 0) {
+        naula_refuse(refusal, "repo-unknown", "name a checkout beneath the root by its folder, its name or its id",
+                     "no repo beneath %s is named %s", chain->root, word);
+    } else if (count > 1) {
+        naula_refuse(refusal, "repo-ambiguous", "name it as <account>/<name>, by its folder beneath the root, or by its id",
+                     "%s names more than one repo: %s", word, found);
+    }
+    return count == 1 ? NAULA_OK : NAULA_REFUSED;
+}
+
+static void release_repo(chain_repo *repo) {
+    naula_memory_release(repo->id);
+    naula_memory_release(repo->name);
+    naula_memory_release(repo->home);
+    naula_memory_release(repo->unread);
+    for (size_t index = 0; index < repo->folder_count; index++) {
+        naula_memory_release(repo->folders[index]);
+    }
+    naula_memory_release(repo->folders);
+    for (size_t index = 0; index < repo->origin_count; index++) {
+        checkout_places_release(&repo->origins[index]);
+    }
+    naula_memory_release(repo->origins);
+    naula_resolution_release(&repo->resolution);
+}
+
+static void release(chain *chain) {
+    chain_moves_release(chain);
+    for (size_t index = 0; index < chain->repo_count; index++) {
+        release_repo(&chain->repos[index]);
+    }
+    for (size_t index = 0; index < chain->left_out_count; index++) {
+        naula_memory_release(chain->left_out[index].reason);
+    }
+    for (size_t index = 0; index < chain->failure_count; index++) {
+        naula_memory_release(chain->failures[index].detail);
+    }
+    naula_memory_release(chain->repos);
+    naula_memory_release(chain->left_out);
+    naula_memory_release(chain->failures);
+}
+
+static naula_status make_plan(chain *chain, const cli_arguments *arguments, naula_refusal *refusal) {
+    naula_status status = chain_read(chain, refusal);
+    chain->has_starts = arguments->positional_count > 0;
+    for (size_t index = 0; status == NAULA_OK && index < arguments->positional_count; index++) {
+        status = choose_start(chain, arguments->positional[index], refusal);
+    }
+    return status == NAULA_OK ? chain_plan(chain, refusal) : status;
+}
+
+static naula_status refuse_landing(naula_refusal *refusal) {
+    naula_refuse(refusal, "not-built", "leave --land out to see the plan",
+                 "this naula shows a chain and cannot land it yet");
+    return NAULA_REFUSED;
+}
+
+int chain_command(int count, char **values) {
+    cli_arguments arguments;
+    if (!cli_parse_arguments("update --chain", count, values,
+                             CLI_ALLOW_CHAIN | CLI_ALLOW_ROOT | CLI_ALLOW_JSON | CLI_ALLOW_ACCEPT, 0, CLI_LIST_LIMIT,
+                             &arguments)) {
+        return CLI_USAGE;
+    }
+    naula_refusal refusal = cli_fresh_refusal();
+    cli_context context;
+    chain chain;
+    memset(&context, 0, sizeof context);
+    memset(&chain, 0, sizeof chain);
+    char *root = NULL;
+    int is_open = 0;
+    naula_status status = arguments.land ? refuse_landing(&refusal) : status_open_root(&arguments, &root, &refusal);
+    if (status == NAULA_OK) {
+        status = cli_context_open(&arguments, &context, &refusal);
+        is_open = status == NAULA_OK;
+    }
+    if (status == NAULA_OK) {
+        chain.context = &context;
+        chain.root = root;
+        status = make_plan(&chain, &arguments, &refusal);
+    }
+    if (status == NAULA_OK) {
+        status = chain_print(&chain, arguments.json);
+    }
+    int is_incomplete = chain.is_incomplete;
+    release(&chain);
+    if (is_open) {
+        cli_print_questions(&context);
+        cli_context_close(&context);
+    }
+    naula_memory_release(root);
+    if (status != NAULA_OK) {
+        return cli_refused(status, &refusal);
+    }
+    if (is_incomplete) {
+        fputs("naula: chain-incomplete: something could not be read, as the plan says beside it; the rest of it stands\n",
+              stderr);
+    }
+    return is_incomplete ? CLI_REFUSED : CLI_DONE;
+}

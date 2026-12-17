@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "chain.h"
 #include "cli.h"
 #include "naula/memory.h"
 #include "nested.h"
@@ -661,6 +662,9 @@ static naula_status read_bytes(const char *repository, uint8_t **bytes, size_t *
 }
 
 int cli_command_update(int count, char **values) {
+    if (chain_is_asked(count, values)) {
+        return chain_command(count, values);
+    }
     cli_arguments arguments;
     if (!cli_parse_arguments("update", count, values, CLI_ALLOW_REPO | CLI_ALLOW_DRY_RUN | CLI_ALLOW_ACCEPT, 0,
                              CLI_LIST_LIMIT, &arguments)) {

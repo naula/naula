@@ -3,10 +3,12 @@
 #endif
 
 #include <errno.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #if defined(_WIN32)
+#include <io.h>
 #include <windows.h>
 #else
 #include <dirent.h>
@@ -300,6 +302,14 @@ char *cli_absolute_path(const char *path) {
     normalise(joined, 1);
 #endif
     return joined;
+}
+
+int cli_is_watched(void) {
+#if defined(_WIN32)
+    return _isatty(_fileno(stderr));
+#else
+    return isatty(fileno(stderr));
+#endif
 }
 
 void cli_pause_milliseconds(unsigned milliseconds) {

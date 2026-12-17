@@ -441,6 +441,7 @@ naula_status commit_workflows_in(const char *repository, const char *provider, c
         status = read_folder(repository, commit, places->folders[index], places->is_gitea, branch, &folder, refusal);
     }
     workflows->untold_count = folder.is_no_folder ? 1 : 0;
+    workflows->file_count = folder.count;
     for (size_t index = 0; status == NAULA_OK && index < folder.count; index++) {
         status = sort_file(&folder, index, workflows);
     }
