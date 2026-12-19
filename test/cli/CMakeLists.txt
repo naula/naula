@@ -35,9 +35,10 @@ set(NAULA_CLI_HOME "${CMAKE_CURRENT_BINARY_DIR}/home")
 file(MAKE_DIRECTORY "${NAULA_CLI_HOME}")
 # Git for Windows stops at MAX_PATH inside nested checkouts unless told otherwise; other systems ignore the key.
 # naula's own git children never see GIT_CONFIG_GLOBAL, so the same settings sit where git looks under HOME too.
+# A commit leaves git maintenance running behind it, whose lock would come and go in a folder a test compares.
 foreach(config IN ITEMS gitconfig .gitconfig)
     file(WRITE "${NAULA_CLI_HOME}/${config}"
-        "[core]\n\tlongpaths = true\n[init]\n\tdefaultBranch = main\n[user]\n\tname = Fixture\n\temail = fixture@example.invalid\n")
+        "[core]\n\tlongpaths = true\n[init]\n\tdefaultBranch = main\n[user]\n\tname = Fixture\n\temail = fixture@example.invalid\n[maintenance]\n\tauto = false\n")
 endforeach()
 set(NAULA_CLI_ENVIRONMENT "NAULA_SECRETS=${CMAKE_CURRENT_BINARY_DIR}/secrets;HOME=${NAULA_CLI_HOME};USERPROFILE=${NAULA_CLI_HOME};XDG_CONFIG_HOME=${NAULA_CLI_HOME}/xdg;GIT_CONFIG_GLOBAL=${NAULA_CLI_HOME}/gitconfig;GIT_CONFIG_NOSYSTEM=1;CI=;GITHUB_ACTIONS=")
 
