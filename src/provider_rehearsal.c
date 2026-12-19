@@ -3,12 +3,17 @@
 
 #include "naula/memory.h"
 #include "provider_rehearsal_internal.h"
+#include "repository_internal.h"
 #include "resolve_internal.h"
+#include "shape.h"
 
 /** Numbers of repos a rehearsal creates start here, far above any a host gives, so they never meet a real one. */
 #define REHEARSED_NUMBER_BASE 0x7fff000000000000ull
 
-/** What the rehearsal has written to one repo instead of sending it: its new account or name, or that it made it. */
+/**
+ * What the rehearsal has written to one repo instead of sending it: its new account or name, or that it made it. Both are
+ * NULL where only its metadata was written; `written` holds the facts that changed, the others unread.
+ */
 typedef struct rehearsed_repo {
     char *host;
     uint64_t number;
@@ -16,6 +21,7 @@ typedef struct rehearsed_repo {
     char *name;
     int created;
     int archived;
+    naula_repository written;
 } rehearsed_repo;
 
 /** An account the rehearsal made (`from` NULL) or renamed from `from` to `account`, instead of sending it. */
@@ -63,6 +69,7 @@ static rehearsed_repo *add_repo(rehearsal *subject, const char *host, uint64_t n
     rehearsed_repo *repo = &grown[subject->count];
     memset(repo, 0, sizeof *repo);
     repo->number = number;
+    repo->written = naula_repository_fresh();
     if (host != NULL && (repo->host = naula_memory_duplicate_text(host)) == NULL) {
         return NULL;
     }
@@ -88,15 +95,13 @@ static naula_status replace_text(char **slot, const char *text) {
 static naula_status repo_for(rehearsal *subject, const char *host, uint64_t number, const char *token,
                              rehearsed_repo **found, naula_refusal *refusal) {
     *found = find_number(subject, host, number);
-    if (*found != NULL) {
+    if (*found != NULL && (*found)->account != NULL && (*found)->name != NULL) {
         return NAULA_OK;
     }
-    naula_repository shown;
-    memset(&shown, 0, sizeof shown);
-    shown.size = sizeof shown;
+    naula_repository shown = naula_repository_fresh();
     naula_status status = subject->real.lookup(subject->real.context, host, number, token, &shown, refusal);
     if (status == NAULA_OK) {
-        *found = add_repo(subject, host, number);
+        *found = *found == NULL ? add_repo(subject, host, number) : *found;
         status = *found == NULL ? NAULA_OUT_OF_MEMORY : replace_text(&(*found)->account, shown.account);
     }
     if (status == NAULA_OK) {
@@ -106,7 +111,7 @@ static naula_status repo_for(rehearsal *subject, const char *host, uint64_t numb
     return status;
 }
 
-/** Shows a repository as it stands after the rehearsed writes: its account, name and archived state. */
+/** Shows a repository as it stands after the rehearsed writes: its account, name, archived state and facts. */
 static naula_status patch(const rehearsed_repo *repo, naula_repository *out) {
     naula_status status = NAULA_OK;
     if (repo->account != NULL) {
@@ -116,17 +121,18 @@ static naula_status patch(const rehearsed_repo *repo, naula_repository *out) {
         status = replace_text(&out->name, repo->name);
     }
     out->archived = out->archived || repo->archived;
-    return status;
+    uint32_t written = NAULA_FACTS_ALL & ~naula_repository_unread(&repo->written);
+    return status == NAULA_OK ? naula_repository_take_facts(out, &repo->written, written) : status;
 }
 
 static naula_status made_repository(const rehearsed_repo *repo, naula_repository *out) {
-    memset(out, 0, sizeof *out);
-    out->size = sizeof *out;
+    naula_shape_clear(out, sizeof *out);
     out->number = repo->number;
     out->account = naula_memory_duplicate_text(repo->account);
     out->name = naula_memory_duplicate_text(repo->name);
     out->default_branch = naula_memory_duplicate_text("main");
-    if (out->account == NULL || out->name == NULL || out->default_branch == NULL) {
+    if (out->account == NULL || out->name == NULL || out->default_branch == NULL ||
+        naula_repository_take_facts(out, &repo->written, NAULA_FACTS_ALL) != NAULA_OK) {
         naula_repository_release(out);
         return NAULA_OUT_OF_MEMORY;
     }
@@ -151,6 +157,7 @@ static naula_status rehearse_lookup(void *context, const char *host, uint64_t nu
     if (repo != NULL && repo->created) {
         return made_repository(repo, out);
     }
+    naula_shape_clear(out, sizeof *out);
     naula_status status = subject->real.lookup(subject->real.context, host, number, token, out, refusal);
     status = status == NAULA_OK && repo != NULL ? patch(repo, out) : status;
     for (size_t index = 0; status == NAULA_OK && index < subject->account_count; index++) {
@@ -178,7 +185,7 @@ static naula_status rehearse_find(void *context, const char *host, const char *a
     }
     naula_status status = subject->real.find(subject->real.context, host, account, name, token, number, refusal);
     const rehearsed_repo *moved = status == NAULA_OK && *number != 0 ? find_number(subject, host, *number) : NULL;
-    if (moved != NULL && !is_named(moved, account, name)) {
+    if (moved != NULL && moved->name != NULL && !is_named(moved, account, name)) {
         *number = 0;
     }
     return status;
@@ -264,9 +271,7 @@ static naula_status add_arrivals(rehearsal *subject, const char *host, const cha
             is_listed(*list, *count, repo->number)) {
             continue;
         }
-        naula_repository arrived;
-        memset(&arrived, 0, sizeof arrived);
-        arrived.size = sizeof arrived;
+        naula_repository arrived = naula_repository_fresh();
         naula_status status = rehearse_lookup(subject, host, repo->number, token, &arrived, refusal);
         if (status == NAULA_OK) {
             status = append_repository(list, count, &arrived);
@@ -286,6 +291,9 @@ static naula_status rehearse_list_repos(void *context, const char *host, const c
         *out = NULL;
         *count = 0;
         status = NAULA_OK;
+    }
+    if (status == NAULA_OK) {
+        status = naula_repository_list_fit(out, count, refusal);
     }
     if (status == NAULA_OK) {
         status = patch_listing(subject, host, account, *out, count);
@@ -308,15 +316,32 @@ static naula_status rehearse_release_index(void *context, const char *host, uint
     return subject->real.release_index(subject->real.context, host, number, tag, asset, token, out, refusal);
 }
 
+/** The visibility the metadata asks for, or NULL. */
+static const char *visibility_of(const naula_metadata *metadata) {
+    const cJSON *visibility = metadata->present & NAULA_METADATA_SETTINGS
+                                  ? cJSON_GetObjectItemCaseSensitive(metadata->settings, "visibility")
+                                  : NULL;
+    return cJSON_IsString(visibility) ? visibility->valuestring : NULL;
+}
+
+/** What a host shows of a repo it just made: private unless public is asked for, and nothing of what is pushed to it. */
+static naula_status state_made(const naula_metadata *metadata, naula_repository *made) {
+    const char *visibility = metadata == NULL ? NULL : visibility_of(metadata);
+    naula_repository_state_flag(made, NAULA_FACT_IS_FORK, 0);
+    naula_repository_state_flag(made, NAULA_FACT_IS_PRIVATE, visibility == NULL || strcmp(visibility, "public") != 0);
+    naula_status status = naula_repository_state_text(made, NAULA_FACT_DESCRIPTION, NULL);
+    return status == NAULA_OK ? naula_repository_state_topics(made, NULL, 0) : status;
+}
+
 static naula_status rehearse_create(void *context, const char *host, const char *account, const char *name,
                                     const naula_metadata *metadata, const char *token, uint64_t *number,
                                     naula_refusal *refusal) {
-    (void)metadata;
     (void)token;
     (void)refusal;
     rehearsal *subject = context;
     rehearsed_repo *repo = add_repo(subject, host, REHEARSED_NUMBER_BASE + subject->next_number);
-    if (repo == NULL || replace_text(&repo->account, account) != NAULA_OK || replace_text(&repo->name, name) != NAULA_OK) {
+    if (repo == NULL || replace_text(&repo->account, account) != NAULA_OK || replace_text(&repo->name, name) != NAULA_OK ||
+        state_made(metadata, &repo->written) != NAULA_OK) {
         return NAULA_OUT_OF_MEMORY;
     }
     repo->created = 1;
@@ -359,15 +384,33 @@ static naula_status rehearse_read_metadata(void *context, const char *host, uint
     return subject->real.read_metadata(subject->real.context, host, number, token, out, refusal);
 }
 
+static naula_status state_written(const naula_metadata *wanted, naula_repository *written) {
+    const char *visibility = visibility_of(wanted);
+    naula_status status = NAULA_OK;
+    if (wanted->present & NAULA_METADATA_DESCRIPTION) {
+        status = naula_repository_state_text(written, NAULA_FACT_DESCRIPTION, wanted->description);
+    }
+    if (status == NAULA_OK && (wanted->present & NAULA_METADATA_TOPICS)) {
+        status = naula_repository_state_topics(written, wanted->topics, wanted->topic_count);
+    }
+    if (visibility != NULL) {
+        naula_repository_state_flag(written, NAULA_FACT_IS_PRIVATE, strcmp(visibility, "public") != 0);
+    }
+    return status;
+}
+
 /** Every member is taken as written: a dry run cannot know which members a host keeps. */
 static naula_status rehearse_write_metadata(void *context, const char *host, uint64_t number,
                                             const naula_metadata *wanted, const char *token, uint32_t *applied,
                                             naula_refusal *refusal) {
-    (void)context;
-    (void)host;
-    (void)number;
     (void)token;
     (void)refusal;
+    rehearsed_repo *repo = find_number(context, host, number);
+    repo = repo == NULL ? add_repo(context, host, number) : repo;
+    *applied = 0;
+    if (repo == NULL || state_written(wanted, &repo->written) != NAULA_OK) {
+        return NAULA_OUT_OF_MEMORY;
+    }
     *applied = wanted->present;
     return NAULA_OK;
 }
@@ -404,6 +447,37 @@ static naula_status rehearse_listing_may_hide(void *context, const char *host, c
                                               naula_refusal *refusal) {
     rehearsal *subject = context;
     return subject->real.listing_may_hide(subject->real.context, host, token, may_hide, refusal);
+}
+
+/**
+ * Asks by the names the host has, not by those a rehearsed write gave the repo. A repo only made in the rehearsal has
+ * nothing to ask for.
+ */
+static naula_status rehearse_complete_facts(void *context, const char *host, const char *token,
+                                            naula_repository *repository, naula_refusal *refusal) {
+    rehearsal *subject = context;
+    const rehearsed_repo *repo = find_number(subject, host, repository->number);
+    if (repo != NULL && repo->created) {
+        return refuse_made(refusal);
+    }
+    if (naula_repository_unread(repository) == 0) {
+        return NAULA_OK;
+    }
+    naula_repository real = naula_repository_fresh();
+    int keeps_its_names = subject->account_count == 0 && (repo == NULL || repo->name == NULL);
+    if (keeps_its_names) {
+        return subject->real.complete_facts(subject->real.context, host, token, repository, refusal);
+    }
+    naula_status status =
+        subject->real.lookup(subject->real.context, host, repository->number, token, &real, refusal);
+    if (status == NAULA_OK) {
+        status = subject->real.complete_facts(subject->real.context, host, token, &real, refusal);
+    }
+    if (status == NAULA_OK) {
+        status = naula_repository_take_facts(repository, &real, naula_repository_unread(repository));
+    }
+    naula_repository_release(&real);
+    return status;
 }
 
 static naula_status keep_account(rehearsal *subject, const char *host, const char *from, const char *account) {
@@ -487,6 +561,7 @@ void naula_rehearsal_release(void *owned) {
         naula_memory_release(subject->repos[index].host);
         naula_memory_release(subject->repos[index].account);
         naula_memory_release(subject->repos[index].name);
+        naula_repository_release(&subject->repos[index].written);
     }
     naula_memory_release(subject->repos);
     for (size_t index = 0; index < subject->account_count; index++) {
@@ -539,6 +614,9 @@ naula_status naula_rehearsal_wrap(naula_provider *entry, void **owned) {
     }
     if (naula_provider_tells_hiding(entry)) {
         entry->listing_may_hide = rehearse_listing_may_hide;
+    }
+    if (naula_provider_completes_facts(entry)) {
+        entry->complete_facts = rehearse_complete_facts;
     }
     *owned = subject;
     return NAULA_OK;

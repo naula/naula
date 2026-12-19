@@ -36,6 +36,11 @@ int naula_provider_tells_hiding(const naula_provider *provider) {
            provider->listing_may_hide != NULL;
 }
 
+int naula_provider_completes_facts(const naula_provider *provider) {
+    return provider->size >= offsetof(naula_provider, complete_facts) + sizeof provider->complete_facts &&
+           provider->complete_facts != NULL;
+}
+
 static int has_every_account_call(const naula_provider *provider) {
     return provider->account_role != NULL && provider->create_account != NULL && provider->rename_account != NULL;
 }

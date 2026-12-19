@@ -18,7 +18,6 @@
 #define DEADLINE_MILLISECONDS 30000u
 #define TOKEN_LIMIT 512u
 #define AUTHORIZATION_SIZE (TOKEN_LIMIT + 16u)
-#define LARGEST_EXACT_INTEGER 9007199254740991.0
 #define PAGE_CAPACITY 100u
 #define COMMIT_HEX_MINIMUM 7u
 #define COMMIT_HEX_MAXIMUM 64u
@@ -536,7 +535,7 @@ cJSON *naula_forge_parse_release(const forge_flavor *flavor, const forge_reply *
 
 int naula_forge_read_exact_number(const cJSON *object, const char *member, uint64_t *number) {
     const cJSON *item = cJSON_GetObjectItemCaseSensitive(object, member);
-    if (!cJSON_IsNumber(item) || item->valuedouble < 1 || item->valuedouble > LARGEST_EXACT_INTEGER ||
+    if (!cJSON_IsNumber(item) || item->valuedouble < 1 || item->valuedouble > FORGE_LARGEST_EXACT_INTEGER ||
         floor(item->valuedouble) != item->valuedouble) {
         return 0;
     }
@@ -551,22 +550,6 @@ const char *naula_forge_text_member(const cJSON *object, const char *member) {
 
 static char *copy_text(const char *text) {
     return text == NULL ? NULL : naula_memory_duplicate_text(text);
-}
-
-void naula_repository_release(naula_repository *repository) {
-    naula_memory_release(repository->account);
-    naula_memory_release(repository->name);
-    naula_memory_release(repository->default_branch);
-    naula_memory_release(repository->clone_url);
-    naula_memory_release(repository->etag);
-    naula_shape_clear(repository, sizeof *repository);
-}
-
-void naula_repository_list_release(naula_repository *repositories, size_t count) {
-    for (size_t index = 0; index < count; index++) {
-        naula_repository_release(&repositories[index]);
-    }
-    naula_memory_release(repositories);
 }
 
 static int covers_release_index(const naula_release_index *index) {
@@ -657,8 +640,8 @@ naula_status naula_forge_keep_release_index(const forge_flavor *flavor, forge_re
     return NAULA_OK;
 }
 
-naula_status naula_forge_fill_repository(const forge_flavor *flavor, const cJSON *json, naula_repository *out,
-                                         naula_refusal *refusal) {
+naula_status naula_forge_fill_repository(const forge_flavor *flavor, const cJSON *json, const forge_silence *silence,
+                                         naula_repository *out, naula_refusal *refusal) {
     const cJSON *owner = cJSON_GetObjectItemCaseSensitive(json, "owner");
     const char *account = cJSON_IsObject(owner) ? naula_forge_text_member(owner, "login") : NULL;
     const char *name = naula_forge_text_member(json, "name");
@@ -678,15 +661,11 @@ naula_status naula_forge_fill_repository(const forge_flavor *flavor, const cJSON
     out->default_branch = copy_text(default_branch);
     out->clone_url = copy_text(clone_url);
     if (out->account == NULL || out->name == NULL || (default_branch != NULL && out->default_branch == NULL) ||
-        (clone_url != NULL && out->clone_url == NULL)) {
+        (clone_url != NULL && out->clone_url == NULL) || naula_forge_fill_facts(json, silence, out) != NAULA_OK) {
         naula_repository_release(out);
         return NAULA_OUT_OF_MEMORY;
     }
     return NAULA_OK;
-}
-
-int naula_forge_covers_first_shape(const naula_repository *out) {
-    return out->size >= offsetof(naula_repository, etag) + sizeof out->etag;
 }
 
 int naula_forge_answers_to_the_name(const cJSON *json, const char *account, const char *name) {
@@ -697,6 +676,9 @@ int naula_forge_answers_to_the_name(const cJSON *json, const char *account, cons
            naula_forge_equals_ignoring_case(answered_account, account) &&
            naula_forge_equals_ignoring_case(answered_name, name);
 }
+
+/** @implNote GitHub's definition lets a listed repository lack what a lookup always tells, so there a gap says nothing. */
+static const forge_silence silence_of_a_listing = {NAULA_FACTS_ALL, 0};
 
 static naula_status append_repository(const forge_flavor *flavor, forge_repository_list *list, const cJSON *json,
                                       naula_refusal *refusal) {
@@ -711,7 +693,7 @@ static naula_status append_repository(const forge_flavor *flavor, forge_reposito
     }
     naula_repository *next = &list->items[list->count];
     next->size = sizeof *next;
-    naula_status status = naula_forge_fill_repository(flavor, json, next, refusal);
+    naula_status status = naula_forge_fill_repository(flavor, json, &silence_of_a_listing, next, refusal);
     if (status == NAULA_OK) {
         list->count++;
     }
