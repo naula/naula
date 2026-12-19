@@ -338,11 +338,17 @@ naula_status layout_place(const naula_layout_input *input, const layout_tree *tr
     return NAULA_OK;
 }
 
+/** Only a person knows which of two repos of one id is the fork, so the line says how that one takes an id of its own. */
+static const char SHARED_ID_WAY[] = "; the one that is a fork needs an id of its own: in a clone of it outside the root "
+                                    "run naula adopt --fork-id <its first own commit>, commit and push its repo.json, then "
+                                    "run naula sync";
+
 static naula_status report_pair_side(layout_builder *builder, const char *code, const layout_placement *reported,
                                      const layout_placement *other, const char *why) {
+    const char *way = strcmp(code, "id-collision") == 0 ? SHARED_ID_WAY : "";
     return layout_report(builder, code, layout_placement_reported_at(reported), layout_placement_subject(other),
-                         "%s (%s) and %s (%s) %s; neither is moved or linked", layout_placement_name(reported),
-                         reported->repo->id.commit, layout_placement_name(other), other->repo->id.commit, why);
+                         "%s (%s) and %s (%s) %s; neither is moved or linked%s", layout_placement_name(reported),
+                         reported->repo->id.commit, layout_placement_name(other), other->repo->id.commit, why, way);
 }
 
 static naula_status refuse_pair(layout_builder *builder, const char *code, layout_placement *first,

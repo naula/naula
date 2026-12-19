@@ -289,7 +289,8 @@ A C library and command line that lays out, identifies and renames git repos fro
   a held id is cloned, moved or linked, its links and checkout stay exactly as they are (never unlinked), it is named
   on standard error with both places, every other repo of the root is laid out as usual, and the run then refuses with
   `id-contested`, so a fork or copy of our id never takes our checkout or link. With no such link two repos of one id
-  in different accounts are left where they are, none of them cloned (`id-collision`), and the plan never removes a recorded link to a
+  in different accounts are left where they are, none of them cloned (`id-collision`, saying how the
+  one that is a fork takes an id of its own), and the plan never removes a recorded link to a
   checkout two repos' ids name. A repo custody cannot settle (its number answers an account its `repo.json` does not
   state, as after a move by hand, or its host went silent) is never taken for one with no home: its checkout and its
   link stay as they are, it is named `repo-unsettled` with what settles it, as its file and its host stand now, and

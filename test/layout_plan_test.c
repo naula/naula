@@ -917,6 +917,8 @@ static void plan_refuses_two_repos_with_one_id(void) {
     if (first != NULL && second != NULL) {
         CHECK(check_text(first->target, ROOT "/old/shelf-data", "first names the second"));
         CHECK(strstr(first->content, "shelf-data") != NULL && strstr(first->content, "library") != NULL);
+        CHECK(strstr(first->content, "naula adopt --fork-id") != NULL);
+        CHECK(strstr(second->content, "naula adopt --fork-id") != NULL);
     }
     CHECK(count_kind(&plan, NAULA_MOVE_CHECKOUT) == 0);
     CHECK(find_step(&plan, NAULA_MAKE_LINK, ROOT "/spisor/shared/library") == NULL);

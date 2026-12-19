@@ -12713,6 +12713,57 @@ static void two_new_repos_of_one_id_are_named_and_neither_is_cloned(void) {
     }
 }
 
+/** Does what the line of an id-collision says for the fork 203, in a clone of it beside the root. */
+static void give_the_fork_an_id_of_its_own(void) {
+    char url[1100];
+    char clone[1024];
+    char served_path[1024];
+    char own[65];
+    expect_output("run naula adopt --fork-id <its first own commit>", 1, "the line says what to run");
+    expect_output("commit and push its repo.json", 1, "and what to do with it");
+    path_in(served_path, "fork-203");
+    git(served_path, "config", "receive.denyCurrentBranch", "updateInstead", NULL);
+    forge_url("fork-203", url);
+    path_in(clone, "beside");
+    git(NULL, "clone", "--quiet", url, clone, NULL);
+    revision(clone, "HEAD", own);
+    expect_exit(naula("adopt", "--fork-id", own, "--repo", clone, NULL), 0, "adopt with the fork's own commit");
+    git(clone, "commit", "--quiet", "-am", "take an id of its own", NULL);
+    git(clone, "push", "--quiet", "origin", "HEAD", NULL);
+}
+
+static void the_way_out_of_two_new_repos_of_one_id_works(void) {
+    static const char *const accounts[] = {"alpha", "beta"};
+    for (size_t index = 0; index < sizeof accounts / sizeof accounts[0]; index++) {
+        start_case();
+        char root[1024];
+        char alpha[65];
+        char beta_app[65];
+        char gamma[65];
+        char file[TEXT_SIZE];
+        make_orgs(alpha, beta_app, gamma);
+        app_file(file, "tool-fork", accounts[index], NULL);
+        serve_a_fork_of("alpha-tool", 203, accounts[index], "tool-fork", file);
+        served(102)->gone = index == 1;
+        init_root(root);
+        if (index == 1) {
+            served(203)->gone = 1;
+            expect_exit(naula("hold", "forge:201", "--root", root, NULL), 0, "hold beta");
+            served(102)->gone = 0;
+            served(203)->gone = 0;
+            expect_exit(naula("sync", "--root", root, NULL), 0, "a sync with two repos of one id");
+        }
+        CHECK(output_count("left-alone id-collision: ") == 2);
+        give_the_fork_an_id_of_its_own();
+        expect_exit(naula("sync", "--root", root, NULL), 0, "a sync once the fork has its own id");
+        expect_output("id-collision", 0, "finds nothing shared");
+        expect_path(root, "tools/tool", 1, "the one is laid out");
+        expect_setting(root, "tools/tool", "remote.origin.naula-at", "forge:102");
+        expect_path(root, index == 0 ? "tool-fork" : "beta/tool-fork", 1, "and the other");
+        expect_setting(root, index == 0 ? "tool-fork" : "beta/tool-fork", "remote.origin.naula-at", "forge:203");
+    }
+}
+
 /** A root whose one clone of alpha's late repo, `mine`, has the origin `url`; `file` is the repo's repo.json. */
 static void clone_with_origin(const char *url, const char *file, char *root, char *clone, char *checkout) {
     char alpha[65];
@@ -15061,6 +15112,7 @@ static const test_entry tests[] = {
      the_way_out_of_an_old_unfinished_journal_takes_the_memory_bank_along},
     {"a_finished_removal_of_an_earlier_naula_stops_no_run", a_finished_removal_of_an_earlier_naula_stops_no_run},
     {"two_new_repos_of_one_id_are_named_and_neither_is_cloned", two_new_repos_of_one_id_are_named_and_neither_is_cloned},
+    {"the_way_out_of_two_new_repos_of_one_id_works", the_way_out_of_two_new_repos_of_one_id_works},
     {"a_repo_laid_out_nowhere_is_not_cloned_where_its_fork_goes", a_repo_laid_out_nowhere_is_not_cloned_where_its_fork_goes},
     {"a_fork_with_its_own_clone_never_takes_an_unsettled_repos", a_fork_with_its_own_clone_never_takes_an_unsettled_repos},
     {"a_fork_never_takes_one_of_two_clones_of_an_unsettled_repo", a_fork_never_takes_one_of_two_clones_of_an_unsettled_repo},

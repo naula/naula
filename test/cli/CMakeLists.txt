@@ -391,6 +391,7 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         the_way_out_of_an_old_unfinished_journal_takes_the_memory_bank_along
         a_finished_removal_of_an_earlier_naula_stops_no_run
         two_new_repos_of_one_id_are_named_and_neither_is_cloned
+        the_way_out_of_two_new_repos_of_one_id_works
         a_repo_laid_out_nowhere_is_not_cloned_where_its_fork_goes
         a_fork_with_its_own_clone_never_takes_an_unsettled_repos
         a_fork_never_takes_one_of_two_clones_of_an_unsettled_repo
