@@ -3,7 +3,6 @@
 #include <string.h>
 
 #include "cli.h"
-#include "naula/json.h"
 #include "naula/memory.h"
 #include "naula/run.h"
 #include "program_folder.h"
@@ -31,23 +30,6 @@ static const failure_words words_of_failure[] = {
     [DECIDE_ANSWER_INVALID] = {"script-answer-invalid", SCRIPT_FIX},
 };
 
-/**
- * How many bytes of the character at `at` a terminal would obey instead of showing: a control character, a line or
- * paragraph separator, or one that turns the direction of the text around it. 0 for any other.
- */
-static size_t obeyed_length(const unsigned char *at) {
-    if (at[0] < 0x20 || at[0] == 0x7F) {
-        return 1;
-    }
-    if ((at[0] == 0xC2 && at[1] >= 0x80 && at[1] < 0xA0) || (at[0] == 0xD8 && at[1] == 0x9C)) {
-        return 2;
-    }
-    int is_mark = at[0] == 0xE2 && at[1] == 0x80 && (at[2] == 0x8E || at[2] == 0x8F);
-    int is_separator_or_override = at[0] == 0xE2 && at[1] == 0x80 && at[2] >= 0xA8 && at[2] <= 0xAE;
-    int is_isolate = at[0] == 0xE2 && at[1] == 0x81 && at[2] >= 0xA6 && at[2] <= 0xA9;
-    return is_mark || is_separator_or_override || is_isolate ? 3 : 0;
-}
-
 static int continues_character(char byte) {
     return ((unsigned char)byte & 0xC0u) == 0x80u;
 }
@@ -63,17 +45,7 @@ static void settle_words(char *words) {
         }
         words[end] = '\0';
     }
-    int is_text = naula_json_is_valid_utf8((const uint8_t *)words, strlen(words));
-    for (char *cursor = words; !is_text && *cursor != '\0'; cursor++) {
-        *cursor = ((unsigned char)*cursor & 0x80u) != 0 ? '?' : *cursor;
-    }
-    for (char *cursor = words; *cursor != '\0'; cursor++) {
-        size_t obeyed = obeyed_length((const unsigned char *)cursor);
-        if (obeyed > 0) {
-            memset(cursor, '?', obeyed);
-            cursor += obeyed - 1;
-        }
-    }
+    cli_make_plain(words);
 }
 
 static naula_status refuse_failure(const decide_question *question, decide_verdict *verdict, naula_refusal *refusal) {

@@ -90,6 +90,8 @@ char *cli_join(const char *folder, const char *name);
  * is no character: one of these would reach the terminal as a command, or show a person something else than is there.
  */
 void cli_print_plain(FILE *file, const char *text, size_t length);
+/** Writes `text` over as cli_print_plain prints it, for words that go into a refusal. */
+void cli_make_plain(char *text);
 /** cli_print_plain of what the format gives, cut short where memory ran out. A line end in it is replaced too. */
 void cli_print_plain_format(FILE *file, const char *format, ...);
 /** cli_print_plain that keeps tabs and the ends of lines, for a reason of several lines. */
