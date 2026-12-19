@@ -353,6 +353,7 @@ static naula_status ask_git_in_clone(const char *clone, char **why) {
     return status == NAULA_OK && *why == NULL ? ask(clone, list, why) : status;
 }
 
+/** `lost` are the records of worktrees nobody found. */
 typedef struct judging {
     const char *clone;
     const char *target;
@@ -360,6 +361,7 @@ typedef struct judging {
     const cli_paths *known;
     cli_move_judgement *made;
     int repair_takes_over;
+    cli_paths lost;
 } judging;
 
 static naula_status block(judging *judged, const char *folder, const char *reason) {
@@ -538,6 +540,14 @@ static naula_status add_away(judging *judged, const char *record, const char *na
                                     "hand, write two files once the clone is moved: <its folder>/.git must hold the "
                                     "line gitdir: %s%s, and %s/gitdir the line <its folder>/.git",
                                     new_record, HIDDEN_HINT, new_record);
+    if (advice != NULL && is_there(record, "modules")) {
+        char *longer = cli_format("%s; each submodule in it keeps its own folder below %s/modules, whose config must then "
+                                  "name the submodule's folder as core.worktree, and whose path the submodule's .git must "
+                                  "hold after gitdir:",
+                                  advice, new_record);
+        naula_memory_release(advice);
+        advice = longer;
+    }
     naula_memory_release(new_record);
     naula_status status = advice == NULL ? NAULA_OUT_OF_MEMORY : cli_paths_add(&judged->made->away, named);
     if (status != NAULA_OK) {
@@ -615,9 +625,12 @@ static naula_status judge_record(judging *judged, const char *record) {
     }
     if (status == NAULA_OK && folder != NULL) {
         status = take_pair(judged, record, named, folder);
-    } else if (status == NAULA_OK && judged->made->why == NULL && named != NULL) {
-        status = judge_lost_record(judged, record, named);
-        if (status == NAULA_OK && judged->made->why == NULL && !is_there(named, ".git")) {
+    } else if (status == NAULA_OK && judged->made->why == NULL) {
+        status = cli_paths_add(&judged->lost, record);
+        if (status == NAULA_OK && named != NULL) {
+            status = judge_lost_record(judged, record, named);
+        }
+        if (named != NULL && status == NAULA_OK && judged->made->why == NULL && !is_there(named, ".git")) {
             status = judge_away(judged, record, named);
         }
     }
@@ -729,6 +742,58 @@ static int file_mentions(const char *path, const char *word) {
     return found;
 }
 
+/** `target` as a path from `folder`, both absolute; a copy of `target` where they share no drive. */
+static char *path_from(const char *folder, const char *target) {
+    size_t root = layout_filesystem_root_length(folder);
+    size_t shared = 0;
+    size_t at = root;
+    if (layout_filesystem_root_length(target) != root || (root > 1 && (folder[0] | 32) != (target[0] | 32))) {
+        return naula_memory_duplicate_text(target);
+    }
+    for (size_t index = root;; index++) {
+        int folder_ends = folder[index] == '\0' || folder[index] == '/';
+        int target_ends = target[index] == '\0' || target[index] == '/';
+        if (folder_ends && target_ends) {
+            at = index;
+            shared = index;
+        }
+        if (folder[index] == '\0' || target[index] == '\0' || folder[index] != target[index]) {
+            break;
+        }
+    }
+    const char *rest = shared == 0 ? target + root : target + at + (target[at] == '/');
+    char *path = naula_memory_duplicate_text(rest);
+    const char *above = shared == 0 ? folder + root : folder + at;
+    size_t levels = shared == 0 && *above != '\0';
+    for (const char *each = above; *each != '\0'; each++) {
+        levels += *each == '/';
+    }
+    for (; path != NULL && levels > 0; levels--) {
+        char *longer = cli_format(path[0] == '\0' ? "..%s" : "../%s", path);
+        naula_memory_release(path);
+        path = longer;
+    }
+    return path;
+}
+
+/** What to write in place of a `core.worktree` that leads to `now`; NULL is memory that ran out. */
+static char *way_to_lead(const judging *judged, const char *git_folder, const char *config, const char *now) {
+    char *own = cli_join(judged->clone, ".git");
+    int is_own_folder = own != NULL && layout_path_equal(own, git_folder) && layout_path_equal(now, judged->clone);
+    char *path = layout_path_encloses(judged->clone, now) ? path_from(git_folder, now) : naula_memory_duplicate_text(now);
+    char *way = own == NULL || path == NULL ? NULL
+                : is_own_folder
+                    ? cli_format("that is only the clone's own folder, and git works the same without it: git config --file "
+                                 "\"%s\" --unset core.worktree",
+                                 config)
+                    : cli_format("write the same folder as a path the move keeps: git config --file \"%s\" core.worktree "
+                                 "\"%s\"",
+                                 config, path);
+    naula_memory_release(path);
+    naula_memory_release(own);
+    return way;
+}
+
 /** Blocks the move where `value`, a `core.worktree` the file at `config` sets for `git_folder`, would lead elsewhere. */
 static naula_status judge_own_folder(judging *judged, const char *git_folder, const char *config, const char *value) {
     char *moved = carried(judged->clone, judged->target, git_folder);
@@ -737,10 +802,11 @@ static naula_status judge_own_folder(judging *judged, const char *git_folder, co
     char *wanted = now == NULL ? NULL : carried(judged->clone, judged->target, now);
     naula_status status = then == NULL || wanted == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
     if (status == NAULA_OK && !layout_path_equal(then, wanted)) {
-        judged->made->why = cli_format("core.worktree in %s is %s, a path the move would break; where that is only the "
-                                       "clone's own folder, git works the same without it: git config --file \"%s\" "
-                                       "--unset core.worktree",
-                                       config, value, config);
+        char *way = way_to_lead(judged, git_folder, config, now);
+        judged->made->why = way == NULL ? NULL
+                                        : cli_format("core.worktree in %s is %s, a path the move would break; %s", config,
+                                                     value, way);
+        naula_memory_release(way);
         status = judged->made->why == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
     }
     naula_memory_release(wanted);
@@ -772,13 +838,25 @@ static naula_status judge_configuration(judging *judged, const char *git_folder,
     return status == NAULA_OUT_OF_MEMORY ? status : NAULA_OK;
 }
 
+/** Whether the git folder is that of a submodule in a worktree nobody found, which git in the clone never looks at. */
+static int is_of_a_lost_worktree(const judging *judged, const char *git_folder) {
+    for (size_t index = 0; index < judged->lost.count; index++) {
+        if (layout_path_encloses(judged->lost.items[index], git_folder)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 /** Whether the clone works now, so a failure after the move is the move's, and no setting of it names its old place. */
 static naula_status judge_itself(judging *judged) {
     static const char *const names[] = {"config", "config.worktree"};
     naula_status status = NAULA_OK;
     for (size_t index = 0; index < judged->tree->git_folders.count; index++) {
-        for (size_t name = 0; status == NAULA_OK && judged->made->why == NULL && name < 2; name++) {
-            status = judge_configuration(judged, judged->tree->git_folders.items[index], names[name]);
+        const char *git_folder = judged->tree->git_folders.items[index];
+        int is_judged = !is_of_a_lost_worktree(judged, git_folder);
+        for (size_t name = 0; is_judged && status == NAULA_OK && judged->made->why == NULL && name < 2; name++) {
+            status = judge_configuration(judged, git_folder, names[name]);
         }
     }
     char *why = NULL;
@@ -821,10 +899,11 @@ naula_status cli_worktrees_judge_move(const char *clone, const char *target, con
         judgement->why = cli_format("a folder in it cannot be read, so no linked worktree of it is known: %s", tree.unread);
         status = judgement->why == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
     } else if (status == NAULA_OK) {
-        judging judged = {clone, target, &tree, known, judgement, 0};
+        judging judged = {clone, target, &tree, known, judgement, 0, {NULL, 0}};
         status = judge_line_breaks(&judged);
         status = status == NAULA_OK && judgement->why == NULL ? judge_tree(&judged) : status;
         status = status == NAULA_OK && judgement->why == NULL ? judge_itself(&judged) : status;
+        cli_paths_release(&judged.lost);
     }
     release_tree(&tree);
     if (status != NAULA_OK) {
@@ -840,40 +919,6 @@ void cli_move_judgement_release(cli_move_judgement *judgement) {
     cli_paths_release(&judgement->away);
     cli_paths_release(&judgement->away_advice);
     memset(judgement, 0, sizeof *judgement);
-}
-
-/** `target` as a path from `folder`, both absolute; a copy of `target` where they share no drive. */
-static char *path_from(const char *folder, const char *target) {
-    size_t root = layout_filesystem_root_length(folder);
-    size_t shared = 0;
-    size_t at = root;
-    if (layout_filesystem_root_length(target) != root || (root > 1 && (folder[0] | 32) != (target[0] | 32))) {
-        return naula_memory_duplicate_text(target);
-    }
-    for (size_t index = root;; index++) {
-        int folder_ends = folder[index] == '\0' || folder[index] == '/';
-        int target_ends = target[index] == '\0' || target[index] == '/';
-        if (folder_ends && target_ends) {
-            at = index;
-            shared = index;
-        }
-        if (folder[index] == '\0' || target[index] == '\0' || folder[index] != target[index]) {
-            break;
-        }
-    }
-    const char *rest = shared == 0 ? target + root : target + at + (target[at] == '/');
-    char *path = naula_memory_duplicate_text(rest);
-    const char *above = shared == 0 ? folder + root : folder + at;
-    size_t levels = shared == 0 && *above != '\0';
-    for (const char *each = above; *each != '\0'; each++) {
-        levels += *each == '/';
-    }
-    for (; path != NULL && levels > 0; levels--) {
-        char *longer = cli_format(path[0] == '\0' ? "..%s" : "../%s", path);
-        naula_memory_release(path);
-        path = longer;
-    }
-    return path;
 }
 
 #if defined(NAULA_TEST_HOOKS)

@@ -11944,6 +11944,80 @@ static void a_clone_whose_settings_leave_it_and_come_back_is_not_moved(void) {
 }
 
 /** The setting leads through a link beside the root, which naula cannot read from the path alone. */
+static void set_the_submodule_right(const hand_made *made) {
+    char path[1500];
+    char text[1500];
+    char folder[1400];
+    snprintf(folder, sizeof folder, "%s/.git/worktrees/tool-fix/modules/thing", made->checkout);
+    snprintf(path, sizeof path, "%s/thing/.git", made->beside);
+    snprintf(text, sizeof text, "gitdir: %s\n", folder);
+    remove_file(path);
+    write_text(path, text);
+    snprintf(path, sizeof path, "%s/config", folder);
+    snprintf(text, sizeof text, "%s/thing", made->beside);
+    git(NULL, "config", "--file", path, "core.worktree", text, NULL);
+}
+
+/** git keeps the submodule's own folder in the record of the worktree, and works in the clone whatever that says. */
+static void a_lost_worktree_that_held_a_submodule_does_not_keep_its_clone(void) {
+    start_case();
+    hand_made made;
+    char url[1100];
+    char gone[1300];
+    char submodule[1400];
+    const char *log[] = {"git", "log", "-1", "--format=%s", NULL};
+    naula_run_result result;
+    make_by_hand(&made);
+    forge_url("gamma-thing", url);
+    git(made.beside, "-c", "protocol.file.allow=always", "submodule", "add", "--quiet", url, "thing", NULL);
+    snprintf(submodule, sizeof submodule, "%s/thing", made.beside);
+    git(submodule, "commit", "--quiet", "--allow-empty", "-m", "only here", NULL);
+    path_in(gone, "gone");
+    rename_by_hand(made.beside, gone);
+    expect_exit(naula("init", made.root, "forge:101", NULL), 0, "init");
+    expect_output("worktree-in-the-way", 0, "keeps nothing for it");
+    expect_output("note worktree-not-found: ", 1, "names the worktree");
+    expect_output(".git/worktrees/tool-fix/modules", 1, "and where its submodules are kept");
+    CHECK(exists(made.checkout) && !exists(made.clone));
+    expect_git_works(made.checkout);
+    git(made.checkout, "fetch", "--quiet", NULL);
+    rename_by_hand(gone, made.beside);
+    git(made.checkout, "worktree", "repair", made.beside, NULL);
+    set_the_submodule_right(&made);
+    expect_git_works(made.beside);
+    if (run_in(submodule, log, NULL, &result)) {
+        expect_text(result.output, "only here", 1, "the submodule holds what only it has");
+        naula_run_result_release(&result);
+    }
+}
+
+/** The setting of a submodule in a clone that moves leads to a folder in it by its full path. */
+static void the_way_out_of_a_submodules_full_path_works(void) {
+    start_case();
+    hand_made made;
+    char url[1100];
+    char config[1500];
+    char submodule[1400];
+    char wanted[3300];
+    make_by_hand(&made);
+    forge_url("gamma-thing", url);
+    git(made.clone, "-c", "protocol.file.allow=always", "submodule", "add", "--quiet", url, "thing", NULL);
+    snprintf(submodule, sizeof submodule, "%s/thing", made.clone);
+    snprintf(config, sizeof config, "%s/.git/modules/thing/config", made.clone);
+    git(NULL, "config", "--file", config, "core.worktree", submodule, NULL);
+    expect_git_works(submodule);
+    expect_exit(naula("init", made.root, "forge:101", NULL), 0, "init");
+    snprintf(wanted, sizeof wanted, "git config --file \"%s\" core.worktree \"../../../thing\"", config);
+    expect_output(wanted, 1, "names what to write");
+    expect_output("the clone's own folder", 0, "and calls it nothing it is not");
+    CHECK(exists(made.clone) && !exists(made.checkout));
+    git(NULL, "config", "--file", config, "core.worktree", "../../../thing", NULL);
+    expect_exit(naula("sync", "--root", made.root, NULL), 0, "a sync once it is written so");
+    expect_moved_with_its_worktrees(&made);
+    snprintf(submodule, sizeof submodule, "%s/thing", made.checkout);
+    expect_git_works(submodule);
+}
+
 static void a_clone_that_fails_after_its_move_is_put_back(void) {
     start_case();
     hand_made made;
@@ -14695,6 +14769,10 @@ static const test_entry tests[] = {
     {"a_clone_of_a_hidden_repo_is_never_taken_for_its_fork",
      a_clone_of_a_hidden_repo_is_never_taken_for_its_fork},
     {"a_stray_clone_keeps_no_repo_from_its_own", a_stray_clone_keeps_no_repo_from_its_own},
+    {"a_lost_worktree_that_held_a_submodule_does_not_keep_its_clone",
+     a_lost_worktree_that_held_a_submodule_does_not_keep_its_clone},
+    {"the_way_out_of_a_submodules_full_path_works",
+     the_way_out_of_a_submodules_full_path_works},
     {"the_way_out_of_an_old_unfinished_journal_works", the_way_out_of_an_old_unfinished_journal_works},
     {"a_finished_removal_of_an_earlier_naula_stops_no_run", a_finished_removal_of_an_earlier_naula_stops_no_run},
     {"two_new_repos_of_one_id_are_named_and_neither_is_cloned", two_new_repos_of_one_id_are_named_and_neither_is_cloned},

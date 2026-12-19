@@ -378,6 +378,8 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         a_clone_of_a_hidden_repo_is_never_taken_for_an_archived_one
         a_clone_of_a_hidden_repo_is_never_taken_for_its_fork
         a_stray_clone_keeps_no_repo_from_its_own
+        a_lost_worktree_that_held_a_submodule_does_not_keep_its_clone
+        the_way_out_of_a_submodules_full_path_works
         the_way_out_of_an_old_unfinished_journal_works
         a_finished_removal_of_an_earlier_naula_stops_no_run
         two_new_repos_of_one_id_are_named_and_neither_is_cloned
