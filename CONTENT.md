@@ -195,9 +195,13 @@ A C library and command line that lays out, identifies and renames git repos fro
   not in it and does not show by its own text that it prints only words of the source and numbers. It reads calls and
   follows no text, so one handed to a function that prints it is seen where that function prints, not where it is called.
   `update --chain --json` escapes those characters.
-- **Where a clone is from** (`cli_home_for_url`): a remote of github.com or codeberg.org names its home over https and over
-  ssh, as `git@<host>:<account>/<name>` or `ssh://[user@]<host>[:port]/<account>/<name>`. `adopt`, `stamp` and
-  `update --chain` read it; what naula fetches from and pushes to is the url the home's host gives.
+- **Where a clone is from** (`cli_read_url`, the one reading of a remote's url): a remote of github.com or codeberg.org
+  names its home over https, http, git and ssh, as `<scheme>://[user[:password]@]<host>[:port]/<account>/<name>` or
+  `[user@]<host>:<account>/<name>`, with or without `.git` and a last slash, the host in any case. www.github.com,
+  ssh.github.com (ssh alone, at port 443 too) and www.codeberg.org (web alone) are those hosts. A port the host does not
+  serve git at, or a path that is not `<account>/<name>`, names no home, and a url git, curl and ssh could take for
+  different hosts names none either. Every command reads a home by it; what naula fetches
+  from and pushes to is the url the home's host gives. A url is shown without its user and password.
 - **Nested dependencies**: a dependency's `nested` names the folders below its own `siblings` a build needs too, and `siblings`
   checks each out there at the commit the dependency's own repo.json pins, so no consumer copies a commit. A dependency only
   passed through, as `tool` in `tool/core`, is checked out nowhere, so its home is asked every time. A name not listed
@@ -305,8 +309,9 @@ A C library and command line that lays out, identifies and renames git repos fro
   first remote names, else, where no remote names a place, the homes its `repo.json` states, each by the number the id was
   admitted at there before or the one its host finds. Where that repo is unsettled, or is none this run lays out (it lives
   in an account where no org of the root showed it, is a copy, is deleted, is not shown by its host, or its remote names a
-  host naula knows nothing of), the checkout stays where it is, named `repo-unsettled` with the reason, and holds the id
-  for the whole run: every other repo of that id without a clone of its own, in any org, archived or live, is named
+  host naula knows nothing of, or no repo at one it knows), the checkout stays where it is, named `repo-unsettled` with
+  the reason, and holds the id for the whole run: every other repo of that id without a clone of its own, in any org,
+  archived or live, is named
   `id-held` and gets neither the checkout nor a link; one that has its own is laid out with that one. Only a clone without
   a remote, whose file names no home either, is a repo's by its first commit alone, and where several repos carry that
   commit only one without a clone of its own takes it. A link whose checkout no listing explains is asked of custody

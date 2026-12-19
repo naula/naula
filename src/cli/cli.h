@@ -453,9 +453,53 @@ naula_status cli_read_repo_file(const char *repository, naula_repo_file *file, n
 naula_status cli_remote_urls(const char *repository, char **urls, size_t *count, naula_refusal *refusal);
 
 /**
- * A remote's account and name, from the host its url names over https or ssh, `git@<host>:<account>/<name>` and
- * `ssh://[user@]<host>[:port]/<account>/<name>` with or without `.git`. It names the home alone: what naula fetches from
- * and pushes to is the url the home's host gives. The test build also knows its own forge, and by the host `forge.invalid`.
+ * What a remote's url names. NO_PLACE: an id alone, as naula's own url, or one word. A_HOST and AN_SSH_HOST: a host naula
+ * does not know, the latter maybe a name of the ssh configuration. A_KNOWN_HOST: one it knows, but no repo there, by
+ * another port or path. UNREAD: the form does not say for certain which host it names.
+ */
+typedef enum cli_url_names {
+    CLI_URL_UNREAD = 0,
+    CLI_URL_NO_PLACE,
+    CLI_URL_A_DISK,
+    CLI_URL_A_HOST,
+    CLI_URL_AN_SSH_HOST,
+    CLI_URL_A_KNOWN_HOST,
+    CLI_URL_A_REPO
+} cli_url_names;
+
+/**
+ * A url read, its texts lying in the url itself and not ended there. `host` is set for the three kinds of host and a repo;
+ * `provider`, `home_host` (NULL where a home there states none), `account` and `name` for a repo alone.
+ */
+typedef struct cli_url {
+    cli_url_names names;
+    int has_user;
+    const char *host;
+    size_t host_length;
+    const char *provider;
+    const char *home_host;
+    const char *account;
+    size_t account_length;
+    const char *name;
+    size_t name_length;
+} cli_url;
+
+/**
+ * The one reading of a remote's url, as git tells its forms apart: `<scheme>://[user[:password]@]<host>[:port]/<path>` for
+ * https, http, git and ssh, and `[user@]<host>:<path>`. It knows the other names its hosts have, and their ports.
+ */
+cli_url cli_read_url(const char *url);
+
+/** Why a url that names no repo names none, as a clause that shows nothing of the url but its host; NULL without memory. */
+char *cli_url_fault(const cli_url *read);
+
+/** The url without the user and password it may carry, the only form to print; NULL without memory. */
+char *cli_url_shown(const char *url);
+
+/**
+ * The account and name the url states where cli_read_url finds a repo in it. It names the home alone: what naula fetches
+ * from and pushes to is the url the home's host gives. The test build also knows its own forge, and by the host
+ * `forge.invalid`.
  */
 int cli_home_for_url(const char *url, naula_home *home, char **name);
 

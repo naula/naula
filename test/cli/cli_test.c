@@ -4264,7 +4264,7 @@ static void adopt_takes_the_home_and_the_name_from_the_remote(void) {
 /** The two ssh forms of one home are one home, and the remotes stay as the person wrote them. */
 static void adopt_takes_the_home_from_an_ssh_remote(void) {
     static const char first[] = "git@forge.invalid:alpha/solo.git";
-    static const char second[] = "ssh://git@forge.invalid:2222/alpha/solo";
+    static const char second[] = "ssh://git@forge.invalid:22/alpha/solo";
     start_case();
     const char *files[] = {"repo.json", "{\"format\":1,\"importName\":\"solo\"}\n", NULL};
     make_repo("solo", files);
@@ -4289,6 +4289,34 @@ static void adopt_takes_the_home_from_an_ssh_remote(void) {
     read_text(path, text, sizeof text);
     expect_text(text, first, 1, "the first remote stays");
     expect_text(text, second, 1, "the second remote stays");
+}
+
+/** A token in a remote's url is nobody's to read, wherever the remote leads. */
+static void adopt_shows_no_credential_of_a_remote(void) {
+    start_case();
+    const char *files[] = {"repo.json", "{\"format\":1,\"importName\":\"solo\"}\n", NULL};
+    make_repo("solo", files);
+    serve(701, "alpha", "solo", "solo", NULL);
+    char url[1100];
+    char local[1024];
+    char path[1100];
+    char text[TEXT_SIZE];
+    forge_url("solo", url);
+    path_in(local, "solo-local");
+    git(NULL, "clone", "--quiet", url, local, NULL);
+    git(local, "remote", "set-url", "origin", "https://me:hunter2@forge.invalid/alpha/solo.git", NULL);
+    git(local, "remote", "add", "other", "https://me:hunter2@git.example.org/alpha/solo.git", NULL);
+    git(local, "remote", "add", "port", "https://me:hunter2@forge.invalid:8443/alpha/solo.git", NULL);
+    expect_exit(naula("adopt", "--repo", local, NULL), 0, "adopt a clone whose remotes hold a token");
+    expect_output("remote-not-a-home: https://git.example.org/alpha/solo.git: naula knows no host git.example.org", 1,
+                  "the remote of no known host");
+    expect_output("https://forge.invalid:8443/alpha/solo.git: naula knows the host forge.invalid, but", 1,
+                  "the one at another port");
+    expect_output("hunter2", 0, "and no token");
+    snprintf(path, sizeof path, "%s/repo.json", local);
+    read_text(path, text, sizeof text);
+    expect_text(text, "\"account\": \"alpha\"", 1, "the home from the remote");
+    expect_text(text, "hunter2", 0, "and no token");
 }
 
 /** A dependency whose home still serves format 1 states no id, so its id is its history's root. */
@@ -12684,6 +12712,8 @@ static void what_a_clone_of_no_known_host_is_told_is_true(void) {
         {"F:/backup/late.git", "F:/backup/late.git, a place on a disk", "git remote set-url origin"},
         {"/srv/backup/late.git", "/srv/backup/late.git, a place on a disk", "git remote set-url origin"},
         {"https://git.example.org/alpha/late", "naula knows no host git.example.org", "git remote set-url origin"},
+        {"https://forge.invalid:hunter2@git.example.org/a/b", "naula knows no host git.example.org", "set-url origin"},
+        {"https://me:hunter2@forge.invalid:8443/alpha/late", "naula knows the host forge.invalid, but", "set-url origin"},
     };
     char root[1024];
     char clone[1300];
@@ -12697,6 +12727,8 @@ static void what_a_clone_of_no_known_host_is_told_is_true(void) {
         expect_output(cases[index].what, 1, "says what the origin is");
         expect_output(cases[index].way, 1, "and what to do");
         expect_output("custody settles no home", 0, "and not that custody was asked");
+        expect_output("hunter2", 0, "and no credential");
+        expect_output("knows no host forge.invalid", 0, "nor that it does not know a host it knows");
         expect_path(root, "mine", 0, "the clone stays");
     }
     forge_url("alpha-late", url);
@@ -12704,6 +12736,26 @@ static void what_a_clone_of_no_known_host_is_told_is_true(void) {
     expect_exit(naula("sync", "--root", root, NULL), 0, "a sync once the origin is the repo's url");
     expect_path(root, checkout, 0, "the clone is laid out");
     expect_path(root, "late", 1, "and linked");
+}
+
+static void a_clone_is_its_repos_by_every_url_of_a_known_host(void) {
+    static const char *const urls[] = {"https://me:hunter2@forge.invalid/alpha/late.git",
+                                       "https://www.FORGE.invalid/alpha/late/",
+                                       "ssh://git@ssh.forge.invalid:443/alpha/late.git", "forge.invalid:/alpha/late.git"};
+    char file[TEXT_SIZE];
+    char root[1024];
+    char clone[1300];
+    char checkout[128];
+    for (size_t index = 0; index < sizeof urls / sizeof urls[0]; index++) {
+        start_case();
+        app_file(file, "late", "alpha", NULL);
+        clone_with_origin(urls[index], file, root, clone, checkout);
+        expect_exit(naula("init", root, "forge:101", NULL), 0, urls[index]);
+        expect_output("left-alone", 0, urls[index]);
+        expect_output("hunter2", 0, "shows no credential");
+        expect_path(root, checkout, 0, "the clone is laid out");
+        expect_path(root, "late", 1, "and linked");
+    }
 }
 
 /** origin is the person's own fork and upstream the org's repo, as a host's guide to pull requests has it. */
@@ -14674,6 +14726,7 @@ static const test_entry tests[] = {
     {"adopt_proposes_the_fork_exception_on_a_shared_root", adopt_proposes_the_fork_exception_on_a_shared_root},
     {"adopt_drops_claims_and_place", adopt_drops_claims_and_place},
     {"adopt_takes_the_home_from_an_ssh_remote", adopt_takes_the_home_from_an_ssh_remote},
+    {"adopt_shows_no_credential_of_a_remote", adopt_shows_no_credential_of_a_remote},
     {"stamp_finds_the_home_of_an_ssh_clone", stamp_finds_the_home_of_an_ssh_clone},
     {"adopt_takes_the_home_and_the_name_from_the_remote", adopt_takes_the_home_and_the_name_from_the_remote},
     {"adopt_derives_the_id_of_a_dependency_still_on_format_one", adopt_derives_the_id_of_a_dependency_still_on_format_one},
@@ -14939,6 +14992,7 @@ static const test_entry tests[] = {
      a_clone_from_an_unknown_host_stays_whatever_its_file_states},
     {"what_a_clone_of_no_known_host_is_told_is_true",
      what_a_clone_of_no_known_host_is_told_is_true},
+    {"a_clone_is_its_repos_by_every_url_of_a_known_host", a_clone_is_its_repos_by_every_url_of_a_known_host},
     {"the_way_out_for_a_clone_of_ones_own_fork_works",
      the_way_out_for_a_clone_of_ones_own_fork_works},
     {"a_lost_worktree_that_held_a_submodule_does_not_keep_its_clone",

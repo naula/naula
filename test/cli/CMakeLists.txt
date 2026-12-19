@@ -125,7 +125,7 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         adopt_drops_claims_and_place new_creates_every_home_and_the_link add_writes_id_at_and_commit
         reconcile_refuses_a_home_no_held_org_owns reconcile_creates_in_a_held_account_without_acceptance
         sync_of_an_org_reconciles_only_its_repos adopt_refuses_to_invent_an_org adopt_takes_the_home_and_the_name_from_the_remote
-        adopt_takes_the_home_from_an_ssh_remote stamp_finds_the_home_of_an_ssh_clone
+        adopt_takes_the_home_from_an_ssh_remote adopt_shows_no_credential_of_a_remote stamp_finds_the_home_of_an_ssh_clone
         a_literal_names_a_repo_the_org_holds only_files_where_a_literal_executes_are_checked
         a_name_after_a_slash_is_a_path
         an_owner_and_name_after_a_host_stay_a_literal
@@ -382,6 +382,7 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         a_dry_run_removes_no_folder_another_hand_made
         a_clone_from_an_unknown_host_stays_whatever_its_file_states
         what_a_clone_of_no_known_host_is_told_is_true
+        a_clone_is_its_repos_by_every_url_of_a_known_host
         the_way_out_for_a_clone_of_ones_own_fork_works
         a_lost_worktree_that_held_a_submodule_does_not_keep_its_clone
         the_way_out_of_a_submodules_full_path_works

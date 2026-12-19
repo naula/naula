@@ -280,12 +280,20 @@ naula_status sync_weigh_the_disk(const char *root, naula_layout_plan *plan, naul
 /** Whether the checkout keeps the repo's own number or url as its origin. */
 int sync_is_cloned_from(const sync_checkout *checkout, const sync_repo *repo);
 
+/** A remote that names no home naula knows: its url without its credentials, NULL for no remote, and why it names none. */
+typedef struct sync_foreign_remote {
+    cli_url_names names;
+    char *url;
+    char *fault;
+} sync_foreign_remote;
+
+void sync_foreign_remote_release(sync_foreign_remote *foreign);
+
 /**
  * The home and name the checkout's first remote names, `origin` before any other; NAULA_NOT_FOUND where it names none.
- * `url`, where not NULL, is then that remote's url without its credentials, for the caller to release, or NULL for a
- * checkout without a remote.
+ * `foreign`, empty before the call or NULL, then receives what it does name, for the caller to release.
  */
-naula_status sync_remote_home(const char *path, naula_home *home, char **name, char **url);
+naula_status sync_remote_home(const char *path, naula_home *home, char **name, sync_foreign_remote *foreign);
 
 naula_status sync_origin_of(cli_context *context, const char *path, const naula_id *id, sync_origin *origin);
 void sync_origin_release(sync_origin *origin);
