@@ -391,6 +391,7 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         a_repo_laid_out_nowhere_is_not_cloned_where_its_fork_goes
         a_fork_with_its_own_clone_never_takes_an_unsettled_repos
         a_fork_never_takes_one_of_two_clones_of_an_unsettled_repo
+        a_fork_never_takes_an_unsettled_repos_clone_for_one_found_later
         a_fork_with_its_own_clone_leaves_one_that_names_no_repo
         a_clone_from_a_host_naula_does_not_know_is_never_taken_by_its_first_commit
         several_clones_of_a_repo_all_stay_until_one_is_left

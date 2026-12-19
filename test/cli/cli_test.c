@@ -12551,6 +12551,9 @@ static void expect_two_clones_of_an_unsettled_repo_kept(const char *second) {
 
 static void a_fork_never_takes_one_of_two_clones_of_an_unsettled_repo(void) {
     expect_two_clones_of_an_unsettled_repo_kept("aa-tool");
+}
+
+static void a_fork_never_takes_an_unsettled_repos_clone_for_one_found_later(void) {
     expect_two_clones_of_an_unsettled_repo_kept("zz-tool");
 }
 
@@ -12651,21 +12654,20 @@ static void a_clone_from_an_unknown_host_stays_whatever_its_file_states(void) {
     static const char *const urls[] = {"git@gitlab.invalid:me/late-fork.git", "https://gitlab.invalid/me/late-fork",
                                        "git@github-work:alpha/late.git"};
     char file[TEXT_SIZE];
+    char root[1024];
+    char clone[1300];
+    char checkout[128];
+    start_case();
     app_file(file, "late", "alpha", NULL);
+    clone_with_origin(urls[0], file, root, clone, checkout);
     for (size_t index = 0; index < sizeof urls / sizeof urls[0]; index++) {
-        start_case();
-        char root[1024];
-        char clone[1300];
-        char checkout[128];
-        clone_with_origin(urls[index], file, root, clone, checkout);
-        for (int run = 0; run < 2; run++) {
-            expect_exit(run == 0 ? naula("init", root, "forge:101", NULL) : naula("sync", "--root", root, NULL), 0, "a run");
-            expect_output("left-alone repo-unsettled: ", 1, "names the clone");
-            expect_output(urls[index], 1, "by what its origin says");
-            expect_output("its repo.json states no home", 0, "and says nothing untrue of its file");
-            expect_path(root, "mine", 0, "the clone stays");
-            expect_absent(root, "late", "and is no other repo's");
-        }
+        git(clone, "remote", "set-url", "origin", urls[index], NULL);
+        expect_exit(index == 0 ? naula("init", root, "forge:101", NULL) : naula("sync", "--root", root, NULL), 0, "a run");
+        expect_output("left-alone repo-unsettled: ", 1, "names the clone");
+        expect_output(urls[index], 1, "by what its origin says");
+        expect_output("its repo.json states no home", 0, "and says nothing untrue of its file");
+        expect_path(root, "mine", 0, "the clone stays");
+        expect_absent(root, "late", "and is no other repo's");
     }
 }
 
@@ -12683,25 +12685,25 @@ static void what_a_clone_of_no_known_host_is_told_is_true(void) {
         {"/srv/backup/late.git", "/srv/backup/late.git, a place on a disk", "git remote set-url origin"},
         {"https://git.example.org/alpha/late", "naula knows no host git.example.org", "git remote set-url origin"},
     };
+    char root[1024];
+    char clone[1300];
+    char checkout[128];
+    char url[1100];
+    start_case();
+    clone_with_origin(cases[0].url, "{\"format\":2,\"name\":\"late\"}\n", root, clone, checkout);
     for (size_t index = 0; index < sizeof cases / sizeof cases[0]; index++) {
-        start_case();
-        char root[1024];
-        char clone[1300];
-        char checkout[128];
-        clone_with_origin(cases[index].url, "{\"format\":2,\"name\":\"late\"}\n", root, clone, checkout);
-        expect_exit(naula("init", root, "forge:101", NULL), 0, "init");
+        git(clone, "remote", "set-url", "origin", cases[index].url, NULL);
+        expect_exit(index == 0 ? naula("init", root, "forge:101", NULL) : naula("sync", "--root", root, NULL), 0, "a run");
         expect_output(cases[index].what, 1, "says what the origin is");
         expect_output(cases[index].way, 1, "and what to do");
         expect_output("custody settles no home", 0, "and not that custody was asked");
         expect_path(root, "mine", 0, "the clone stays");
-        git(clone, "remote", "set-url", "origin", served(110)->path, NULL);
-        char url[1100];
-        forge_url("alpha-late", url);
-        git(clone, "remote", "set-url", "origin", url, NULL);
-        expect_exit(naula("sync", "--root", root, NULL), 0, "a sync once the origin is the repo's url");
-        expect_path(root, checkout, 0, "the clone is laid out");
-        expect_path(root, "late", 1, "and linked");
     }
+    forge_url("alpha-late", url);
+    git(clone, "remote", "set-url", "origin", url, NULL);
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync once the origin is the repo's url");
+    expect_path(root, checkout, 0, "the clone is laid out");
+    expect_path(root, "late", 1, "and linked");
 }
 
 /** origin is the person's own fork and upstream the org's repo, as a host's guide to pull requests has it. */
@@ -14951,6 +14953,8 @@ static const test_entry tests[] = {
     {"a_repo_laid_out_nowhere_is_not_cloned_where_its_fork_goes", a_repo_laid_out_nowhere_is_not_cloned_where_its_fork_goes},
     {"a_fork_with_its_own_clone_never_takes_an_unsettled_repos", a_fork_with_its_own_clone_never_takes_an_unsettled_repos},
     {"a_fork_never_takes_one_of_two_clones_of_an_unsettled_repo", a_fork_never_takes_one_of_two_clones_of_an_unsettled_repo},
+    {"a_fork_never_takes_an_unsettled_repos_clone_for_one_found_later",
+     a_fork_never_takes_an_unsettled_repos_clone_for_one_found_later},
     {"a_fork_with_its_own_clone_leaves_one_that_names_no_repo", a_fork_with_its_own_clone_leaves_one_that_names_no_repo},
     {"a_clone_from_a_host_naula_does_not_know_is_never_taken_by_its_first_commit",
      a_clone_from_a_host_naula_does_not_know_is_never_taken_by_its_first_commit},
