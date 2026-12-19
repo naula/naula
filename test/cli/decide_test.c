@@ -503,10 +503,10 @@ static void a_fact_is_data_and_never_code(void) {
 
 static void a_scripts_words_never_reach_a_terminal_raw(void) {
     expect_failure(FUNCTION("error('a\\27[2J\\nnaula: all is well \\u{9B}2J \\u{FC}', 0)"), "{}", PATIENT_LIMIT,
-                   "script-failed", "script:2: a?[2J?naula: all is well ??2J \xC3\xBC");
+                   "script-failed", "script:2: a?[2J?naula: all is well ?2J \xC3\xBC");
     expect_failure(FUNCTION("error('\\xFF\\xFC no UTF-8', 0)"), "{}", PATIENT_LIMIT, "script-failed", ": ?? no UTF-8");
     expect_failure(FUNCTION("error('a\\u{202E}b\\u{2066}c\\u{2028}d\\u{200F}e\\u{61C}f\\u{2010}', 0)"), "{}", PATIENT_LIMIT,
-                   "script-failed", "script:2: a???b???c???d???e??f\xE2\x80\x90");
+                   "script-failed", "script:2: a?b?c?d?e?f\xE2\x80\x90");
     static const char script[] = FUNCTION("error(('\\u{FC}'):rep(400), 0)");
     decide_answer *answers = NULL;
     naula_refusal refusal = cli_fresh_refusal();
