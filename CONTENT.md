@@ -282,7 +282,7 @@ A C library and command line that lays out, identifies and renames git repos fro
   a held id is cloned, moved or linked, its links and checkout stay exactly as they are (never unlinked), it is named
   on standard error with both places, every other repo of the root is laid out as usual, and the run then refuses with
   `id-contested`, so a fork or copy of our id never takes our checkout or link. With no such link two repos of one id
-  in different accounts are left where they are (`id-collision`), and the plan never removes a recorded link to a
+  in different accounts are left where they are, none of them cloned (`id-collision`), and the plan never removes a recorded link to a
   checkout two repos' ids name. A repo custody cannot settle (its number answers an account its `repo.json` does not
   state, as after a move by hand, or its host went silent) is never taken for one with no home: its checkout and its
   link stay as they are, it is named `repo-unsettled` with what settles it, as its file and its host stand now, and
@@ -302,8 +302,9 @@ A C library and command line that lays out, identifies and renames git repos fro
   of the root showed it, is a copy, is deleted, is not shown by its host, or its remote names a host naula knows nothing
   of), the checkout stays where it is, named `repo-unsettled` with the reason, and holds the id for the whole run: every
   other repo of that id without a clone of its own, in any org, archived or live, is named `id-held` and gets neither the
-  checkout nor a link. Only a
-  clone without a remote, whose file names no home either, is a repo's by its first commit alone. A link whose checkout no listing explains is asked of custody before it goes, and
+  checkout nor a link; one that has its own is laid out with that one. Only a
+  clone without a remote, whose file names no home either, is a repo's by its first commit alone, and where several repos
+  carry that commit only one without a clone of its own takes it. A link whose checkout no listing explains is asked of custody before it goes, and
   stays where nothing says which repo the checkout is of.
   **Only a clone is a checkout**: a folder whose `.git` is a file, as a linked worktree's or a submodule's, is passed over
   and named (`note passed-over`), never moved, linked or counted. Of several clones of one repo the one where

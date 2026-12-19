@@ -113,7 +113,12 @@ static int may_still_be_held(const sync_model *model, const naula_home *entry) {
                                         a_hidden_repo_confirms(model, entry)));
 }
 
+/** The repo the checkout is a clone of, else one of its id. */
 static const sync_repo *repo_of(const sync_model *model, const char *checkout) {
+    const sync_repo *owner = sync_owner_at(model, checkout);
+    if (owner != NULL) {
+        return owner;
+    }
     for (size_t index = 0; index < model->repo_count; index++) {
         if (sync_is_checkout_of(checkout, &model->repos[index].layout.id)) {
             return &model->repos[index];

@@ -355,6 +355,23 @@ static char *planned_checkout(const naula_layout_plan *plan, const naula_id *id)
     return NULL;
 }
 
+/**
+ * planned_checkout for the repo at `index`, whose folder another repo of its id may be the one to go to: the folder is
+ * named from the id alone.
+ */
+static naula_status planned_checkout_of(const sync_request *request, sync_model *model, const naula_layout_plan *plan,
+                                        size_t index, char **checkout, naula_refusal *refusal) {
+    *checkout = planned_checkout(plan, &model->repos[index].layout.id);
+    if (*checkout == NULL || !sync_shares_its_id(model, index)) {
+        return NAULA_OK;
+    }
+    naula_layout_input input;
+    naula_memory_release(*checkout);
+    *checkout = NULL;
+    naula_status status = sync_input(request, model, &input);
+    return status == NAULA_OK ? layout_checkout_of(&input, index, checkout, refusal) : status;
+}
+
 static int same_name(const char *left, const char *right) {
     for (; *left != '\0' && *right != '\0'; left++, right++) {
         if (tolower((unsigned char)*left) != tolower((unsigned char)*right)) {
@@ -705,8 +722,8 @@ static naula_status clone_missing(sync_request *request, sync_model *model, naul
             repo->layout.left_code != NULL) {
             continue;
         }
-        char *checkout = planned_checkout(plan, &repo->layout.id);
-        naula_status status = NAULA_OK;
+        char *checkout = NULL;
+        naula_status status = planned_checkout_of(request, model, plan, index, &checkout, refusal);
         if (checkout != NULL && may_clone_at(request, model->orgs[0].declaration, checkout)) {
             int naula_remote = 0;
             status = check_clone(request->root, repo, checkout, &naula_remote, refusal);

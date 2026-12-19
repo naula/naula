@@ -378,6 +378,11 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         a_clone_of_a_hidden_repo_is_never_taken_for_an_archived_one
         a_clone_of_a_hidden_repo_is_never_taken_for_its_fork
         a_stray_clone_keeps_no_repo_from_its_own
+        two_new_repos_of_one_id_are_named_and_neither_is_cloned
+        a_repo_laid_out_nowhere_is_not_cloned_where_its_fork_goes
+        a_fork_with_its_own_clone_never_takes_an_unsettled_repos
+        a_fork_never_takes_one_of_two_clones_of_an_unsettled_repo
+        a_fork_with_its_own_clone_leaves_one_that_names_no_repo
         a_clone_from_a_host_naula_does_not_know_is_never_taken_by_its_first_commit
         several_clones_of_a_repo_all_stay_until_one_is_left
         a_toggle_made_by_its_owner_is_done_for_a_member

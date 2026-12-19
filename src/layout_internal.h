@@ -203,4 +203,10 @@ const char *layout_placement_subject(const layout_placement *placement);
 const char *layout_placement_reported_at(const layout_placement *placement);
 void layout_placements_release(layout_placements *placements);
 
+/**
+ * Where a plan of `input` puts the checkout of its repo at `index`; NULL in `checkout` for a repo it lays out nowhere, as
+ * one no org holds, one that is left, and each of two that carry one id.
+ */
+naula_status layout_checkout_of(const naula_layout_input *input, size_t index, char **checkout, naula_refusal *refusal);
+
 #endif

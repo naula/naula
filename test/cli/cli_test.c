@@ -12311,6 +12311,149 @@ static void a_stray_clone_keeps_no_repo_from_its_own(void) {
     expect_path(root, "stray", 0, "and the clone its place");
 }
 
+/** The text git prints for `key` in the clone at `root`/`relative`. */
+static void expect_setting(const char *root, const char *relative, const char *key, const char *wanted) {
+    const char *arguments[] = {"git", "config", "--get", key, NULL};
+    char path[1300];
+    naula_run_result result;
+    snprintf(path, sizeof path, "%s/%s", root, relative);
+    if (run_in(path, arguments, NULL, &result)) {
+        expect_text(result.output, wanted, 1, "the clone is still that repo's");
+        naula_run_result_release(&result);
+    }
+}
+
+/** beta's fork of the tool, `my-fork` its clone, beside the tool, which was moved to gamma by hand and is unsettled. */
+static void hold_a_fork_beside_the_unsettled_tool(char *root, char *checkout) {
+    char file[TEXT_SIZE];
+    char clone[1300];
+    hold_alpha_and_beta(root, checkout);
+    const char *docs[] = {"repo.json", PLACED_ORG("gamma", "gamma"), NULL};
+    make_repo("gamma-docs", docs);
+    serve(302, "gamma", "docs", "gamma-docs", NULL);
+    expect_exit(naula("hold", "forge:302", "--root", root, NULL), 0, "hold gamma");
+    app_file(file, "tool", "beta", ",\"topics\":[\"tools\"]");
+    serve_a_fork_of("alpha-tool", 203, "beta", "tool", file);
+    clone_by_hand(203, root, "my-fork", clone);
+    move_by_hand(102, "gamma");
+}
+
+static void expect_the_fork_to_take_its_own_clone(const char *root, const char *checkout) {
+    char forked[160];
+    snprintf(forked, sizeof forked, "beta/%s", checkout);
+    for (int run = 0; run < 2; run++) {
+        naula("sync", "--root", root, NULL);
+        expect_output("left-alone repo-unsettled: ", 1, "names the tool");
+        expect_output("second-clone", 0, "and calls no clone another repo's");
+        expect_output("path-occupied", 0, "nothing stands in the fork's way");
+        expect_the_tool_where_it_was(root, checkout);
+        expect_setting(root, checkout, "remote.origin.naula-at", "forge:102");
+        expect_absent(root, "my-fork", "the fork's own clone is laid out");
+        expect_path(root, "beta/tool", 1, "and linked");
+        expect_setting(root, forked, "remote.origin.url", "fork-203");
+    }
+}
+
+static void a_fork_with_its_own_clone_never_takes_an_unsettled_repos(void) {
+    start_case();
+    char root[1024];
+    char checkout[128];
+    hold_a_fork_beside_the_unsettled_tool(root, checkout);
+    expect_the_fork_to_take_its_own_clone(root, checkout);
+}
+
+static void expect_two_clones_of_an_unsettled_repo_kept(const char *second) {
+    start_case();
+    char root[1024];
+    char checkout[128];
+    char clone[1300];
+    hold_a_fork_beside_the_unsettled_tool(root, checkout);
+    char url[1100];
+    forge_url("alpha-tool", url);
+    snprintf(clone, sizeof clone, "%s/%s", root, second);
+    git(NULL, "clone", "--quiet", url, clone, NULL);
+    expect_the_fork_to_take_its_own_clone(root, checkout);
+    expect_path(root, second, 0, "the second clone stays");
+}
+
+static void a_fork_never_takes_one_of_two_clones_of_an_unsettled_repo(void) {
+    expect_two_clones_of_an_unsettled_repo_kept("aa-tool");
+    expect_two_clones_of_an_unsettled_repo_kept("zz-tool");
+}
+
+/** A clone whose remote was taken out may be either repo's, so the fork, which has its own, leaves it. */
+static void a_fork_with_its_own_clone_leaves_one_that_names_no_repo(void) {
+    start_case();
+    char root[1024];
+    char checkout[128];
+    char clone[1300];
+    hold_a_fork_beside_the_unsettled_tool(root, checkout);
+    snprintf(clone, sizeof clone, "%s/%s", root, checkout);
+    git(clone, "remote", "remove", "origin", NULL);
+    naula("sync", "--root", root, NULL);
+    expect_the_tool_where_it_was(root, checkout);
+    expect_output("second-clone", 0, "calls it no clone of the fork");
+    expect_path(root, "beta/tool", 1, "the fork's own is laid out");
+}
+
+/** gamma, which alpha lists, is not its, so gamma's thing is laid out nowhere; beta holds a fork of it. */
+static void a_repo_laid_out_nowhere_is_not_cloned_where_its_fork_goes(void) {
+    start_case();
+    char root[1024];
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    char thing[1024];
+    char thing_root[65];
+    char checkout[128];
+    char forked[160];
+    char file[TEXT_SIZE];
+    make_orgs(alpha, beta_app, gamma);
+    commit_file("alpha-docs", "repo.json", ORG_LISTING("alpha", "gamma"));
+    set_role("gamma", "none");
+    app_file(file, "thing", "beta", NULL);
+    serve_a_fork_of("gamma-thing", 203, "beta", "thing", file);
+    path_in(thing, "gamma-thing");
+    root_commit(thing, thing_root);
+    checkout_of(thing_root, checkout, NULL);
+    snprintf(forked, sizeof forked, "beta/%s", checkout);
+    init_root(root);
+    naula("hold", "forge:201", "--root", root, NULL);
+    expect_path(root, "beta/thing", 1, "the fork is laid out");
+    expect_setting(root, forked, "remote.origin.naula-at", "forge:203");
+}
+
+/** alpha's tool and beta's fork of it appear at once, so no link says which of them the root knew first. */
+static void two_new_repos_of_one_id_are_named_and_neither_is_cloned(void) {
+    start_case();
+    char root[1024];
+    char checkout[128];
+    char tool[1024];
+    char tool_root[65];
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    char file[TEXT_SIZE];
+    char forked[160];
+    make_orgs(alpha, beta_app, gamma);
+    served(102)->gone = 1;
+    init_root(root);
+    expect_exit(naula("hold", "forge:201", "--root", root, NULL), 0, "hold beta");
+    app_file(file, "tool-fork", "beta", NULL);
+    serve_a_fork_of("alpha-tool", 203, "beta", "tool-fork", file);
+    served(102)->gone = 0;
+    path_in(tool, "alpha-tool");
+    root_commit(tool, tool_root);
+    checkout_of(tool_root, checkout, NULL);
+    snprintf(forked, sizeof forked, "beta/%s", checkout);
+    for (int run = 0; run < 2; run++) {
+        expect_exit(naula("sync", "--root", root, NULL), 0, "a sync with two repos of one id");
+        expect_output("left-alone id-collision: ", 1, "names them");
+        expect_absent(root, checkout, "clones neither the one");
+        expect_absent(root, forked, "nor the other");
+    }
+}
+
 static void a_clone_from_a_host_naula_does_not_know_is_never_taken_by_its_first_commit(void) {
     expect_his_clone_kept(ORIGIN_UNKNOWN, 0);
 }
@@ -14470,6 +14613,11 @@ static const test_entry tests[] = {
     {"a_clone_of_a_hidden_repo_is_never_taken_for_its_fork",
      a_clone_of_a_hidden_repo_is_never_taken_for_its_fork},
     {"a_stray_clone_keeps_no_repo_from_its_own", a_stray_clone_keeps_no_repo_from_its_own},
+    {"two_new_repos_of_one_id_are_named_and_neither_is_cloned", two_new_repos_of_one_id_are_named_and_neither_is_cloned},
+    {"a_repo_laid_out_nowhere_is_not_cloned_where_its_fork_goes", a_repo_laid_out_nowhere_is_not_cloned_where_its_fork_goes},
+    {"a_fork_with_its_own_clone_never_takes_an_unsettled_repos", a_fork_with_its_own_clone_never_takes_an_unsettled_repos},
+    {"a_fork_never_takes_one_of_two_clones_of_an_unsettled_repo", a_fork_never_takes_one_of_two_clones_of_an_unsettled_repo},
+    {"a_fork_with_its_own_clone_leaves_one_that_names_no_repo", a_fork_with_its_own_clone_leaves_one_that_names_no_repo},
     {"a_clone_from_a_host_naula_does_not_know_is_never_taken_by_its_first_commit",
      a_clone_from_a_host_naula_does_not_know_is_never_taken_by_its_first_commit},
     {"several_clones_of_a_repo_all_stay_until_one_is_left", several_clones_of_a_repo_all_stay_until_one_is_left},

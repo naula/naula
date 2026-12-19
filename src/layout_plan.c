@@ -934,6 +934,32 @@ static naula_status plan_layout(const naula_layout_input *input, layout_tree *tr
     return status;
 }
 
+naula_status layout_checkout_of(const naula_layout_input *input, size_t index, char **checkout, naula_refusal *refusal) {
+    layout_tree tree;
+    layout_placements placements = {NULL, 0};
+    layout_builder reports = {NULL, 0, 0};
+    *checkout = NULL;
+    naula_status status = check_input(input, refusal);
+    if (status != NAULA_OK) {
+        return status;
+    }
+    status = layout_tree_build(input, &tree, &reports, refusal);
+    if (status == NAULA_OK) {
+        status = layout_place(input, &tree, &placements, refusal);
+    }
+    if (status == NAULA_OK) {
+        status = layout_refuse_collisions(&placements, &reports);
+    }
+    if (status == NAULA_OK && !placements.items[index].stays && placements.items[index].checkout != NULL) {
+        *checkout = naula_memory_duplicate_text(placements.items[index].checkout);
+        status = *checkout == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+    }
+    layout_builder_release(&reports);
+    layout_placements_release(&placements);
+    layout_tree_release(&tree);
+    return status;
+}
+
 naula_status naula_layout_plan_make(const naula_layout_input *input, naula_layout_plan *plan, naula_refusal *refusal) {
     if (plan == NULL || !plan_holds_first_shape(plan)) {
         naula_refuse(refusal, "layout-input-invalid", INPUT_FIX, "the plan is NULL or smaller than its first shape");

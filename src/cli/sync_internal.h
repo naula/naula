@@ -89,14 +89,18 @@ typedef struct sync_repo {
     char *listed_name;
 } sync_repo;
 
+#define SYNC_NO_OWNER ((size_t)-1)
+#define SYNC_DROPPED_OWNER ((size_t)-2)
+
 /**
- * A checkout found under the root, by the id its history gives. `is_anothers`: its own words make it the clone of a repo
- * this run does not lay out, so it is none of the repos' of its id.
+ * A checkout found under the root, by the id its history gives. `owner` is the place in the model's `repos` of the repo it
+ * is a clone of, the only one that may take it; SYNC_NO_OWNER where nothing says which that is, and SYNC_DROPPED_OWNER once
+ * that repo is out of the run.
  */
 typedef struct sync_checkout {
     char *path;
     naula_id id;
-    int is_anothers;
+    size_t owner;
 } sync_checkout;
 
 /**
@@ -221,6 +225,12 @@ naula_status sync_settle_checkouts(cli_context *context, sync_model *model);
 
 /** Gives each repo its checkout: the one where naula keeps it, else the only one; several elsewhere are all left. */
 naula_status sync_place_checkouts(sync_model *model);
+
+/** Whether another repo of the run carries the id of the one at `index`. */
+int sync_shares_its_id(const sync_model *model, size_t index);
+
+/** The repo the checkout at `path` is a clone of, NULL where that is not known. */
+const sync_repo *sync_owner_at(const sync_model *model, const char *path);
 
 /**
  * Leaves every repo whose checkout `plan` moves although a linked worktree would break for good, `left` receiving how

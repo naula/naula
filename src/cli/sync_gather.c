@@ -828,6 +828,11 @@ static void remove_repo(sync_model *model, size_t index) {
     release_repo(&model->repos[index]);
     memmove(&model->repos[index], &model->repos[index + 1], (model->repo_count - index - 1) * sizeof *model->repos);
     model->repo_count--;
+    for (size_t each = 0; each < model->checkout_count; each++) {
+        size_t owner = model->checkouts[each].owner;
+        int follows = owner != SYNC_NO_OWNER && owner != SYNC_DROPPED_OWNER && owner > index;
+        model->checkouts[each].owner = owner == index ? SYNC_DROPPED_OWNER : owner - (size_t)follows;
+    }
 }
 
 /** Whether `other` is a repo of `repo`'s id in another account one org declares together with `repo`'s account. */
@@ -1020,6 +1025,7 @@ static naula_status add_checkout(sync_model *model, const char *path) {
     sync_checkout found;
     memset(&found, 0, sizeof found);
     found.id.size = sizeof found.id;
+    found.owner = SYNC_NO_OWNER;
     char *stated = NULL;
     char *file_path = cli_join(path, "repo.json");
     uint8_t *bytes = NULL;
