@@ -22,6 +22,13 @@ static void as_lines_format(FILE *file, const char *text) {
     cli_print_plain_lines_format(file, "%s\n", text);
 }
 
+static void as_made_plain(FILE *file, const char *text) {
+    char made[64];
+    snprintf(made, sizeof made, "%s", text);
+    cli_make_plain(made);
+    fputs(made, file);
+}
+
 /** What `print` writes for `text`, read back from a file opened so that no line end is changed. */
 static const char *printed(printer print, const char *text) {
     static char output[OUTPUT_SIZE];
@@ -55,6 +62,16 @@ static void what_steers_a_terminal_is_replaced(void) {
     check_text(printed(as_format, "a\033b\nc"), "a?b?c", "through a format");
 }
 
+static void words_made_plain_are_what_is_printed(void) {
+    static const char *const texts[] = {"", "caf\xC3\xA9 \xE2\x82\xAC", "a\033[2Jb\rc\nd\x7F", "a\xE2\x80\xAE" "b\xD8\x9C",
+                                        "a\x9B\xFF\xC0\x80\xE2\x80"};
+    for (size_t index = 0; index < sizeof texts / sizeof texts[0]; index++) {
+        char expected[64];
+        snprintf(expected, sizeof expected, "%s", printed(as_text, texts[index]));
+        check_text(printed(as_made_plain, texts[index]), expected, "made plain");
+    }
+}
+
 static void lines_are_kept_where_they_are_wanted(void) {
     check_text(printed(cli_print_plain_lines, "a\r\n\tb\rc\033\n"), "a\r\n\tb?c?\n", "lines");
     check_text(printed(as_lines_format, "a\nb\033"), "a\nb?\n", "lines through a format");
@@ -80,6 +97,7 @@ static void a_long_text_is_printed_whole(void) {
 int main(void) {
     what_is_plain_stays();
     what_steers_a_terminal_is_replaced();
+    words_made_plain_are_what_is_printed();
     lines_are_kept_where_they_are_wanted();
     json_is_escaped_and_still_the_same();
     a_long_text_is_printed_whole();
