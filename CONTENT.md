@@ -84,6 +84,10 @@ A C library and command line that lays out, identifies and renames git repos fro
   attempt on GitHub, each status context on Gitea and Forgejo, and what any other reporter said, told apart as running,
   passed, failed, skipped and, on GitHub, unclaimed (no machine took the job). `rerun` starts a run's failed jobs again,
   on GitHub alone. What each host was measured to answer is in `docs/providers.md`.
+  Every lookup and listing also carries the facts a host states of a repo (`description`, `language`, `topics`, `is_fork`,
+  `is_private`, `size_bytes`), each stated, absent or unread (`naula_repository_fact_state`), so silence never reads as an
+  empty text, 0 or false. Gitea and Forgejo leave the language open in a lookup by number; a listing tells it, and
+  `complete_facts` asks for it alone.
   `list_repos` with a credential for the listed account itself answers every repo it owns, the private ones of a personal
   account included, or refuses; with another's credential or none, what the host shows them.
   So `check` run with a person's own token reads the private repos of his account too, and its findings can name them: in
@@ -573,6 +577,10 @@ A C library and command line that lays out, identifies and renames git repos fro
   own `standards` against its base and the replaced tip: `standard-behind`, `standard-unsupported`,
   `standard-missing`, `standard-waived`, `standard-lowered`, `standard-dropped`, `standard-window-closed`,
   `standard-unverifiable` and `standard-unresolved`, each with when it fires and its level in that document.
+- **The facts of a repo** (`cli_repo_facts` in `src/cli/repo_facts.h`): what naula and a repo's host say of it, each stated,
+  left out where the host has none, or unread. `sync_facts_of` reads them out of the run's own answers: the home serving
+  the true tip, and for what that leaves unread the listing of its account. `sync_complete_facts` asks the host for the
+  rest.
 - **The remote helper** (`git-remote-naula`, `src/helper`): git runs it for a remote written `naula::git:<hex>`, the
   form `clone` and `sync` give every checkout, keeping beside it the `at` the repo was resolved with as the remote's
   `naula-at` (a repo placed from its host alone, unadopted or archived, keeps its host's url, since the helper

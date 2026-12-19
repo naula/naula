@@ -737,6 +737,23 @@ add_test(NAME commit_checks_test COMMAND commit_checks_test)
 set_tests_properties(commit_checks_test PROPERTIES TIMEOUT 600
     ENVIRONMENT "${NAULA_CLI_ENVIRONMENT};NAULA_TEST_FORGE=${NAULA_VERDICT_SCRATCH}/c0/forge.json;NAULA_CACHE=${NAULA_VERDICT_SCRATCH}/c0/cache")
 
+# The facts of a root's repos, gathered in the test's own process.
+set(NAULA_FACTS_SCRATCH "${CMAKE_CURRENT_BINARY_DIR}/facts")
+file(MAKE_DIRECTORY "${NAULA_FACTS_SCRATCH}")
+add_executable(repo_facts_test repo_facts_test.c cli_fixture.c)
+add_dependencies(repo_facts_test naula_cli_test)
+target_include_directories(repo_facts_test PRIVATE ${PROJECT_SOURCE_DIR}/test)
+target_link_libraries(repo_facts_test PRIVATE naula_cli_testing naula_allocator_counting)
+target_compile_definitions(repo_facts_test PRIVATE NAULA_PROGRAM="$<TARGET_FILE:naula_cli_test>"
+    NAULA_TEST_SCRATCH="${NAULA_FACTS_SCRATCH}" NAULA_CMAKE="${CMAKE_COMMAND}")
+naula_strict_warnings(repo_facts_test)
+if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
+    target_compile_options(repo_facts_test PRIVATE -Wno-format-truncation -Wno-restrict)
+endif()
+add_test(NAME repo_facts_test COMMAND repo_facts_test)
+set_tests_properties(repo_facts_test PROPERTIES TIMEOUT 300
+    ENVIRONMENT "${NAULA_CLI_ENVIRONMENT};NAULA_TEST_FORGE=${NAULA_FACTS_SCRATCH}/c0/forge.json;NAULA_TEST_FORGE_READS=${NAULA_FACTS_SCRATCH}/c0/reads.txt;NAULA_CACHE=${NAULA_FACTS_SCRATCH}/c0/cache;NAULA_SECRETS=${NAULA_FACTS_SCRATCH}/c0/secrets;NAULA_TEST_FORGE_TOKEN=fixture")
+
 # What keeps a clone where it is, judged in the test's own process so each allocation can be made to fail.
 set(NAULA_MOVING_SCRATCH "${CMAKE_CURRENT_BINARY_DIR}/moving")
 file(MAKE_DIRECTORY "${NAULA_MOVING_SCRATCH}")
