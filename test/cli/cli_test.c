@@ -12018,6 +12018,21 @@ static void the_way_out_of_a_submodules_full_path_works(void) {
     expect_git_works(submodule);
 }
 
+/** Work in linked worktrees alone, the clone beside them marked bare: git has no files to look at in it. */
+static void a_clone_marked_bare_moves_with_its_worktrees(void) {
+    start_case();
+    hand_made made;
+    make_by_hand(&made);
+    git(made.clone, "config", "core.bare", "true", NULL);
+    expect_exit(naula("init", made.root, "forge:101", NULL), 0, "init");
+    expect_output("worktree-in-the-way", 0, "keeps nothing for it");
+    expect_moved_with_its_worktrees(&made);
+    git(made.checkout, "fetch", "--quiet", NULL);
+    expect_exit(naula("sync", "--root", made.root, NULL), 0, "the next sync");
+    expect_output("move ", 0, "moves nothing");
+    expect_moved_with_its_worktrees(&made);
+}
+
 static void a_clone_that_fails_after_its_move_is_put_back(void) {
     start_case();
     hand_made made;
@@ -14773,6 +14788,8 @@ static const test_entry tests[] = {
      a_lost_worktree_that_held_a_submodule_does_not_keep_its_clone},
     {"the_way_out_of_a_submodules_full_path_works",
      the_way_out_of_a_submodules_full_path_works},
+    {"a_clone_marked_bare_moves_with_its_worktrees",
+     a_clone_marked_bare_moves_with_its_worktrees},
     {"the_way_out_of_an_old_unfinished_journal_works", the_way_out_of_an_old_unfinished_journal_works},
     {"a_finished_removal_of_an_earlier_naula_stops_no_run", a_finished_removal_of_an_earlier_naula_stops_no_run},
     {"two_new_repos_of_one_id_are_named_and_neither_is_cloned", two_new_repos_of_one_id_are_named_and_neither_is_cloned},

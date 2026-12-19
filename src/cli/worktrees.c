@@ -346,10 +346,32 @@ static naula_status ask_git(const char *folder, char **why) {
     return ask(folder, arguments, why);
 }
 
-/** ask_git of a clone, with a command that reads every record it keeps, as a fetch does. */
+/** Whether git calls the clone bare, as one is marked whose linked worktrees alone are worked in. */
+static naula_status is_marked_bare(const char *clone, int *is_bare) {
+    const char *arguments[] = {"rev-parse", "--is-bare-repository", NULL};
+    naula_run_result result;
+    naula_refusal ignored = cli_fresh_refusal();
+    *is_bare = 0;
+    naula_status status = cli_git(clone, arguments, &result, &ignored);
+    if (status == NAULA_OK) {
+        *is_bare = strncmp(result.output, "true", 4) == 0;
+        naula_run_result_release(&result);
+    }
+    return status == NAULA_OUT_OF_MEMORY ? status : NAULA_OK;
+}
+
+/** ask_git of a clone, with a command that reads every record it keeps, as a fetch does. A bare one has no status. */
 static naula_status ask_git_in_clone(const char *clone, char **why) {
     const char *list[] = {"--no-optional-locks", "worktree", "list", "--porcelain", NULL};
     naula_status status = ask_git(clone, why);
+    int is_bare = 0;
+    if (status == NAULA_OK && *why != NULL) {
+        status = is_marked_bare(clone, &is_bare);
+    }
+    if (is_bare) {
+        naula_memory_release(*why);
+        *why = NULL;
+    }
     return status == NAULA_OK && *why == NULL ? ask(clone, list, why) : status;
 }
 
