@@ -161,6 +161,23 @@ typedef struct sync_origin {
     int is_gone;
 } sync_origin;
 
+/** What a host listed of `account`, an entry of the org files themselves. */
+typedef struct sync_listing {
+    const naula_home *account;
+    naula_repository *repositories;
+    size_t count;
+} sync_listing;
+
+/**
+ * What the home that serves a repo's true tip says of it, for a script to be told (cli_repo_facts). `home` points into the
+ * model, and is NULL where no such home was heard, the repository then empty with every fact unread. Release with
+ * sync_facts_release.
+ */
+typedef struct sync_facts {
+    const naula_place *home;
+    naula_repository repository;
+} sync_facts;
+
 typedef struct sync_model {
     sync_org *orgs;
     size_t org_count;
@@ -197,7 +214,28 @@ typedef struct sync_model {
     cli_paths movable;
     cli_paths stale_records;
     cli_paths true_folders;
+    sync_listing *listings;
+    size_t listing_count;
 } sync_model;
+
+/** Keeps a listing for the facts in it, taking `repositories` over, also where memory runs out. */
+naula_status sync_keep_listing(sync_model *model, const naula_home *account, naula_repository *repositories,
+                               size_t count);
+void sync_listings_release(sync_model *model);
+
+/**
+ * The facts of `repo` from the answers of the run, asking no host: those its home gave by number, where custody settled
+ * the repo, and for a fact that leaves open, or a repo custody does not judge, the listing of that home's account.
+ */
+naula_status sync_facts_of(const sync_model *model, const sync_repo *repo, sync_facts *facts);
+
+/**
+ * Asks the home for the facts still unread, where its provider knows where else they are told: one request for a repo on
+ * Gitea or Forgejo that is in no listing of the run, two where the host keeps topics apart (before Gitea 1.23), none on
+ * GitHub. What is refused or not answered stays unread, so anything but NAULA_OK is NAULA_OUT_OF_MEMORY.
+ */
+naula_status sync_complete_facts(cli_context *context, sync_facts *facts);
+void sync_facts_release(sync_facts *facts);
 
 /** An empty repo at the end of the model, NULL when memory ran out. Every sync_repo pointer taken before is void. */
 sync_repo *sync_model_add_repo(sync_model *model);

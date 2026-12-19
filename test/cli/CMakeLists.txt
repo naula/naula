@@ -754,6 +754,23 @@ foreach(limits IN ITEMS short real)
         ENVIRONMENT "${NAULA_CLI_ENVIRONMENT};NAULA_TEST_SECRET=secret;NAULA_CACHE=${CMAKE_CURRENT_BINARY_DIR}/${name}")
 endforeach()
 
+# The facts of a root's repos, gathered in the test's own process and handed to a script.
+set(NAULA_FACTS_SCRATCH "${CMAKE_CURRENT_BINARY_DIR}/facts")
+file(MAKE_DIRECTORY "${NAULA_FACTS_SCRATCH}")
+add_executable(repo_facts_test repo_facts_test.c cli_fixture.c)
+add_dependencies(repo_facts_test naula_cli_test naula_decide)
+target_include_directories(repo_facts_test PRIVATE ${PROJECT_SOURCE_DIR}/test)
+target_link_libraries(repo_facts_test PRIVATE naula_cli_testing naula_allocator_counting)
+target_compile_definitions(repo_facts_test PRIVATE NAULA_PROGRAM="$<TARGET_FILE:naula_cli_test>"
+    NAULA_TEST_SCRATCH="${NAULA_FACTS_SCRATCH}" NAULA_CMAKE="${CMAKE_COMMAND}" NAULA_DECIDE="$<TARGET_FILE:naula_decide>")
+naula_strict_warnings(repo_facts_test)
+if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
+    target_compile_options(repo_facts_test PRIVATE -Wno-format-truncation -Wno-restrict)
+endif()
+add_test(NAME repo_facts_test COMMAND repo_facts_test)
+set_tests_properties(repo_facts_test PROPERTIES TIMEOUT 300
+    ENVIRONMENT "${NAULA_CLI_ENVIRONMENT};NAULA_TEST_FORGE=${NAULA_FACTS_SCRATCH}/c0/forge.json;NAULA_TEST_FORGE_READS=${NAULA_FACTS_SCRATCH}/c0/reads.txt;NAULA_CACHE=${NAULA_FACTS_SCRATCH}/c0/cache;NAULA_SECRETS=${NAULA_FACTS_SCRATCH}/c0/secrets;NAULA_TEST_FORGE_TOKEN=fixture")
+
 add_executable(program_folder_probe EXCLUDE_FROM_ALL program_folder_probe.c)
 target_link_libraries(program_folder_probe PRIVATE naula_cli naula_allocator)
 naula_strict_warnings(program_folder_probe)

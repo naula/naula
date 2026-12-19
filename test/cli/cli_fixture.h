@@ -44,6 +44,8 @@ typedef struct forge_repo {
     int is_private;
     /** The repo's `checks` object as test_forge.c describes it, empty for a repo without any. */
     char checks[CHECKS_SIZE];
+    /** The members that tell the repo's facts as test_forge.c reads them, each followed by a comma. */
+    char facts[256];
     int checks_forbidden;
     int refuse_rerun;
 } forge_repo;
