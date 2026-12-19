@@ -298,7 +298,7 @@ A C library and command line that lays out, identifies and renames git repos fro
   `<org>/archive/<name>`; a missing one is not cloned. The only folders it takes away in a root are an org folder the org
   moved out of and its `repos`, and only by a call the system refuses for a folder that holds anything.
   **A checkout is of the repo it came from, never of any repo of its id**: the places its `naula-at` keeps, else what its
-  first remote names, else the homes its `repo.json` states, each by the number the id was admitted at there before or
+  first remote names, else, where no remote names a place, the homes its `repo.json` states, each by the number the id was admitted at there before or
   the one its host finds. Where that repo is unsettled, or is none this run lays out (it lives in an account where no org
   of the root showed it, is a copy, is deleted, is not shown by its host, or its remote names a host naula knows nothing
   of), the checkout stays where it is, named `repo-unsettled` with the reason, and holds the id for the whole run: every

@@ -322,7 +322,7 @@ naula_status sync_origin_of(cli_context *context, const char *path, const naula_
         status = add_remote(context, &records, path, origin, &url);
     }
     foreign_remote what = url == NULL ? NAMES_NO_PLACE : what_it_names(url);
-    if (status == NAULA_OK && origin->count == 0 && origin->elsewhere == NULL) {
+    if (status == NAULA_OK && origin->count == 0 && origin->elsewhere == NULL && what == NAMES_NO_PLACE) {
         status = add_stated(context, &records, path, origin);
     }
     if (status == NAULA_OK && !origin->is_known && url == NULL) {

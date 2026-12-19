@@ -12646,6 +12646,29 @@ static void clone_with_origin(const char *url, const char *file, char *root, cha
     git(clone, "remote", "set-url", "origin", url, NULL);
 }
 
+/** A fork keeps the file of the repo it came from, so the homes stated there say nothing of where the clone is from. */
+static void a_clone_from_an_unknown_host_stays_whatever_its_file_states(void) {
+    static const char *const urls[] = {"git@gitlab.invalid:me/late-fork.git", "https://gitlab.invalid/me/late-fork",
+                                       "git@github-work:alpha/late.git"};
+    char file[TEXT_SIZE];
+    app_file(file, "late", "alpha", NULL);
+    for (size_t index = 0; index < sizeof urls / sizeof urls[0]; index++) {
+        start_case();
+        char root[1024];
+        char clone[1300];
+        char checkout[128];
+        clone_with_origin(urls[index], file, root, clone, checkout);
+        for (int run = 0; run < 2; run++) {
+            expect_exit(run == 0 ? naula("init", root, "forge:101", NULL) : naula("sync", "--root", root, NULL), 0, "a run");
+            expect_output("left-alone repo-unsettled: ", 1, "names the clone");
+            expect_output(urls[index], 1, "by what its origin says");
+            expect_output("its repo.json states no home", 0, "and says nothing untrue of its file");
+            expect_path(root, "mine", 0, "the clone stays");
+            expect_absent(root, "late", "and is no other repo's");
+        }
+    }
+}
+
 typedef struct odd_origin {
     const char *url;
     const char *what;
@@ -14870,6 +14893,8 @@ static const test_entry tests[] = {
     {"a_clone_of_a_hidden_repo_is_never_taken_for_its_fork",
      a_clone_of_a_hidden_repo_is_never_taken_for_its_fork},
     {"a_stray_clone_keeps_no_repo_from_its_own", a_stray_clone_keeps_no_repo_from_its_own},
+    {"a_clone_from_an_unknown_host_stays_whatever_its_file_states",
+     a_clone_from_an_unknown_host_stays_whatever_its_file_states},
     {"what_a_clone_of_no_known_host_is_told_is_true",
      what_a_clone_of_no_known_host_is_told_is_true},
     {"the_way_out_for_a_clone_of_ones_own_fork_works",
