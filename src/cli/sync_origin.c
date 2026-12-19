@@ -259,7 +259,7 @@ static naula_status say_foreign(sync_origin *origin, const char *url, foreign_re
     origin->way = what == NAMES_AN_SSH_HOST ? SSH_WAY : DISK_WAY;
     origin->elsewhere =
         host == NULL                ? NULL
-        : what == NAMES_NO_PLACE    ? cli_format("its origin, %s, names no place, and its repo.json states no home", url)
+        : what == NAMES_NO_PLACE    ? cli_format("its remote, %s, names no place, and its repo.json states no home", url)
         : what == NAMES_A_DISK      ? cli_format("it is a clone of %s, a place on a disk, which does not say whose repo it is",
                                                  url)
                                     : cli_format("it is a clone of %s, and naula knows no host %s", url, host);
