@@ -12734,6 +12734,45 @@ static void the_way_out_for_a_clone_of_ones_own_fork_works(void) {
     expect_setting(root, "tools/tool", "remote.fork.url", "fork-310");
 }
 
+/** Every process named here is gone; only a name exactly as a dry run gives it is one of its folders. */
+static void a_dry_run_removes_no_folder_another_hand_made(void) {
+    static const char *const kept[] = {"2024-notes", "999999999-", "999999999-20260101", "999999999-20260101T000000Z-notes",
+                                       "999999999-20260101T000000Z-", "999999999-20260101T000000Z-01",
+                                       "999999999-20260101T000000Z-0", "999999999-20260101T000000Z-1000",
+                                       "999999999-20260101-000000Z", "0999999999-20260101T000000Z",
+                                       "-999999999-20260101T000000Z", " 999999999-20260101T000000Z", "+9-20260101T000000Z"};
+    static const char *const removed[] = {"999999999-20260101T000000Z", "999999999-20260101T000000Z-7",
+                                          "999999999-20260101T000000Z-999"};
+    start_case();
+    char root[1024];
+    char checkout[128];
+    char path[1300];
+    hold_alpha_and_beta(root, checkout);
+    for (size_t index = 0; index < sizeof kept / sizeof kept[0]; index++) {
+        snprintf(path, sizeof path, "%s/cache/rehearsals/%s/work.txt", here.folder, kept[index]);
+        write_text(path, "mine\n");
+    }
+    for (size_t index = 0; index < sizeof removed / sizeof removed[0]; index++) {
+        snprintf(path, sizeof path, "%s/cache/rehearsals/%s/left.json", here.folder, removed[index]);
+        write_text(path, "left\n");
+    }
+    expect_exit(naula("sync", "--root", root, "--dry-run", NULL), 0, "a dry run");
+    for (size_t index = 0; index < sizeof kept / sizeof kept[0]; index++) {
+        snprintf(path, sizeof path, "%s/cache/rehearsals/%s/work.txt", here.folder, kept[index]);
+        if (!exists(path)) {
+            fprintf(stderr, "the dry run removed %s\n", path);
+            check_failures++;
+        }
+    }
+    for (size_t index = 0; index < sizeof removed / sizeof removed[0]; index++) {
+        snprintf(path, sizeof path, "%s/cache/rehearsals/%s", here.folder, removed[index]);
+        if (exists(path)) {
+            fprintf(stderr, "the dry run left %s\n", path);
+            check_failures++;
+        }
+    }
+}
+
 static void a_clone_from_a_host_naula_does_not_know_is_never_taken_by_its_first_commit(void) {
     expect_his_clone_kept(ORIGIN_UNKNOWN, 0);
 }
@@ -14893,6 +14932,7 @@ static const test_entry tests[] = {
     {"a_clone_of_a_hidden_repo_is_never_taken_for_its_fork",
      a_clone_of_a_hidden_repo_is_never_taken_for_its_fork},
     {"a_stray_clone_keeps_no_repo_from_its_own", a_stray_clone_keeps_no_repo_from_its_own},
+    {"a_dry_run_removes_no_folder_another_hand_made", a_dry_run_removes_no_folder_another_hand_made},
     {"a_clone_from_an_unknown_host_stays_whatever_its_file_states",
      a_clone_from_an_unknown_host_stays_whatever_its_file_states},
     {"what_a_clone_of_no_known_host_is_told_is_true",

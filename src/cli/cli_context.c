@@ -282,11 +282,41 @@ static naula_status copy_files(const char *from, const char *to, naula_refusal *
     return status;
 }
 
-/** The process a scratch folder `<process>-<UTC stamp>[-<n>]` belongs to; 0 for a name of another form. */
+#define REHEARSAL_NAME_SIZE 96
+#define REHEARSAL_ATTEMPTS 1000
+
+/** `<process>-<UTC stamp>`, with `-<attempt>` behind it from the second on. */
+static void name_rehearsal(char name[REHEARSAL_NAME_SIZE], unsigned long process, const char *stamp, unsigned long attempt) {
+    snprintf(name, REHEARSAL_NAME_SIZE, attempt == 0 ? "%lu-%s" : "%lu-%s-%lu", process, stamp, attempt);
+}
+
+/** Copies the `yyyymmddThhmmssZ` at `text`; 0 where none is there. */
+static int read_stamp(const char *text, char stamp[17]) {
+    static const char form[] = "00000000T000000Z";
+    for (size_t index = 0; index < sizeof form - 1; index++) {
+        int is_digit = text[index] >= '0' && text[index] <= '9';
+        if (form[index] == '0' ? !is_digit : text[index] != form[index]) {
+            return 0;
+        }
+        stamp[index] = text[index];
+    }
+    stamp[sizeof form - 1] = '\0';
+    return 1;
+}
+
+/** The process a scratch folder belongs to; 0 for a name that is not, letter for letter, one name_rehearsal gives. */
 static unsigned long owner_of(const char *name) {
+    char stamp[17];
+    char given[REHEARSAL_NAME_SIZE];
     char *end = NULL;
     unsigned long process = strtoul(name, &end, 10);
-    return end != name && *end == '-' ? process : 0;
+    if (end == name || *end != '-' || !read_stamp(end + 1, stamp)) {
+        return 0;
+    }
+    const char *rest = end + sizeof stamp;
+    unsigned long attempt = *rest == '-' ? strtoul(rest + 1, NULL, 10) : 0;
+    name_rehearsal(given, process, stamp, attempt);
+    return attempt < REHEARSAL_ATTEMPTS && strcmp(given, name) == 0 ? process : 0;
 }
 
 /**
@@ -315,9 +345,9 @@ static void sweep_rehearsals(const char *rehearsals) {
 static char *fresh_rehearsal_folder(const char *rehearsals) {
     char stamp[17];
     disk_utc_stamp(stamp);
-    for (unsigned attempt = 0; attempt < 1000; attempt++) {
-        char name[96];
-        snprintf(name, sizeof name, attempt == 0 ? "%lu-%s" : "%lu-%s-%u", disk_process_id(), stamp, attempt);
+    for (unsigned long attempt = 0; attempt < REHEARSAL_ATTEMPTS; attempt++) {
+        char name[REHEARSAL_NAME_SIZE];
+        name_rehearsal(name, disk_process_id(), stamp, attempt);
         char *folder = cli_join(rehearsals, name);
         if (folder == NULL || !cli_is_folder(folder)) {
             return folder;
