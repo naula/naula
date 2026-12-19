@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "layout_apply_internal.h"
 #include "layout_internal.h"
 #include "naula/git.h"
 #include "naula/memory.h"
@@ -628,6 +629,23 @@ static int was_put_back(const sync_request *request, naula_status status, const 
     return is_finished;
 }
 
+/** Names the memory bank a journal nothing carries on left behind, since no later run would move it. */
+static naula_status say_bank_left(const char *root) {
+    journal_bank_left left;
+    memset(&left, 0, sizeof left);
+    char *banks = memory_banks();
+    naula_status status = banks == NULL ? NAULA_NOT_FOUND : journal_find_bank_left(root, banks, &left);
+    if (status == NAULA_OK) {
+        cli_print_plain_lines_format(stdout, "note memory-bank-left: the clone moved from %s to %s and its memory bank did "
+                                     "not: %s %s to %s%s\n",
+                                     left.from, left.to, left.is_taken ? "add what is in" : "rename", left.bank_from,
+                                     left.bank_to, left.is_taken ? ", which is there already, and remove it" : "");
+        journal_bank_left_release(&left);
+    }
+    naula_memory_release(banks);
+    return status == NAULA_OUT_OF_MEMORY ? status : NAULA_OK;
+}
+
 static naula_status resume_unfinished(sync_request *request, naula_refusal *refusal) {
     if (!cli_is_folder(request->root)) {
         return NAULA_OK;
@@ -636,6 +654,9 @@ static naula_status resume_unfinished(sync_request *request, naula_refusal *refu
     naula_status status = naula_journal_unfinished(request->root, &journal, refusal);
     if (status == NAULA_NOT_FOUND) {
         return NAULA_OK;
+    }
+    if (status == NAULA_REFUSED && strcmp(refusal->code, "journal-step-retired") == 0) {
+        return say_bank_left(request->root) == NAULA_OK ? status : NAULA_OUT_OF_MEMORY;
     }
     if (status == NAULA_OK && request->dry_run) {
         naula_refuse(refusal, "journal-unfinished", "run naula sync to finish it, then ask for a dry run",

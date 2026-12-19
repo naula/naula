@@ -14,8 +14,10 @@
 static const char *const JOURNAL_FIX = "check that the root's .naula-journal folder is a real folder naula can write to";
 #define LOOK_AT_THE_CLONES                                                                                             \
     "look at each clone the journal names, at its path and its target: git status has to work in it and in its linked "  \
-    "worktrees (git worktree repair mends those of a clone that moved), and one that is only partly there has to leave " \
-    "the root; then move the journal out of .naula-journal and run the command again"
+    "worktrees (git worktree repair mends those of a clone that moved), one that is only partly there has to leave the "  \
+    "root, and the memory bank of one that moved has to have its new name (the folder of Claude Code's projects named "  \
+    "for the clone's path, each character but letters and digits a -); then move the journal out of .naula-journal and "  \
+    "run the command again"
 
 static const char *const MALFORMED_FIX = "restore the journal naula wrote, or " LOOK_AT_THE_CLONES;
 static const char *const RETIRED_FIX = LOOK_AT_THE_CLONES;
@@ -582,7 +584,7 @@ static naula_status refuse_retired_step(const char *path, const journal_contents
     return NAULA_REFUSED;
 }
 
-naula_status journal_load(const char *path, journal_contents *contents, naula_refusal *refusal) {
+naula_status journal_read(const char *path, journal_contents *contents, naula_refusal *refusal) {
     memset(contents, 0, sizeof *contents);
     uint8_t *bytes = NULL;
     size_t length = 0;
@@ -594,12 +596,20 @@ naula_status journal_load(const char *path, journal_contents *contents, naula_re
     if (status == NAULA_OK) {
         status = read_lines(bytes, length, path, contents, refusal);
     }
-    if (status == NAULA_OK) {
-        status = refuse_retired_step(path, contents, refusal);
-    }
     naula_memory_release(bytes);
     if (status != NAULA_OK) {
         journal_contents_release(contents);
+    }
+    return status;
+}
+
+naula_status journal_load(const char *path, journal_contents *contents, naula_refusal *refusal) {
+    naula_status status = journal_read(path, contents, refusal);
+    if (status == NAULA_OK) {
+        status = refuse_retired_step(path, contents, refusal);
+        if (status != NAULA_OK) {
+            journal_contents_release(contents);
+        }
     }
     return status;
 }

@@ -1267,3 +1267,75 @@ naula_status naula_journal_unfinished(const char *root, char **journal_file, nau
     naula_memory_release(folder);
     return status;
 }
+
+static int is_folder(const char *path) {
+    disk_kind kind = DISK_MISSING;
+    unsigned long error = 0;
+    return disk_kind_of(path, &kind, &error) == NAULA_OK && kind == DISK_FOLDER;
+}
+
+void journal_bank_left_release(journal_bank_left *left) {
+    naula_memory_release(left->from);
+    naula_memory_release(left->to);
+    naula_memory_release(left->bank_from);
+    naula_memory_release(left->bank_to);
+    memset(left, 0, sizeof *left);
+}
+
+/** Whether the begun move renamed its clone and left the clone's bank, which `left` then names. */
+static naula_status find_bank_of_move(const naula_layout_step *step, const char *banks, journal_bank_left *left) {
+    if (step->path == NULL || step->target == NULL || is_folder(step->path) || !is_folder(step->target)) {
+        return NAULA_NOT_FOUND;
+    }
+    left->from = naula_memory_duplicate_text(step->path);
+    left->to = naula_memory_duplicate_text(step->target);
+    left->bank_from = memory_bank_path(banks, step->path);
+    left->bank_to = memory_bank_path(banks, step->target);
+    if (left->from == NULL || left->to == NULL || left->bank_from == NULL || left->bank_to == NULL) {
+        return NAULA_OUT_OF_MEMORY;
+    }
+    left->is_taken = is_folder(left->bank_to);
+    return is_folder(left->bank_from) ? NAULA_OK : NAULA_NOT_FOUND;
+}
+
+/** Only a move begun and not done can have left its bank, as the next step starts after it. */
+static naula_status find_bank_in(const journal_contents *contents, const char *banks, journal_bank_left *left) {
+    naula_status status = NAULA_NOT_FOUND;
+    for (size_t index = 0; status == NAULA_NOT_FOUND && index < contents->plan.step_count; index++) {
+        const naula_layout_step *step = &contents->plan.steps[index];
+        if (step->kind == NAULA_MOVE_CHECKOUT && contents->progress[index] == JOURNAL_INTENDED) {
+            status = find_bank_of_move(step, banks, left);
+            if (status != NAULA_OK) {
+                journal_bank_left_release(left);
+            }
+        }
+    }
+    return status;
+}
+
+naula_status journal_find_bank_left(const char *root, const char *banks, journal_bank_left *left) {
+    naula_refusal ignored;
+    journal_listing listing;
+    memset(left, 0, sizeof *left);
+    memset(&ignored, 0, sizeof ignored);
+    ignored.size = sizeof ignored;
+    naula_status status = list_journals(root, &listing, &ignored);
+    char *folder = layout_join(root, APPLY_JOURNAL_FOLDER);
+    int is_found = 0;
+    status = folder == NULL ? NAULA_OUT_OF_MEMORY : status;
+    for (size_t index = 0; status == NAULA_OK && !is_found && index < listing.count; index++) {
+        char *path = layout_join(folder, listing.journals[index].name);
+        journal_contents contents;
+        memset(&contents, 0, sizeof contents);
+        status = path == NULL ? NAULA_OUT_OF_MEMORY : journal_read(path, &contents, &ignored);
+        is_found = status == NAULA_OK && !contents.finished && !contents.stopped;
+        if (is_found) {
+            status = find_bank_in(&contents, banks, left);
+        }
+        journal_contents_release(&contents);
+        naula_memory_release(path);
+    }
+    naula_memory_release(folder);
+    journal_listing_release(&listing);
+    return status == NAULA_OUT_OF_MEMORY || (status == NAULA_OK && is_found) ? status : NAULA_NOT_FOUND;
+}

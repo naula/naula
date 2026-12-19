@@ -11631,6 +11631,61 @@ static void the_way_out_of_an_old_unfinished_journal_works(void) {
     expect_moved_with_its_worktrees(&made);
 }
 
+/** The folder the output names after `words`, cut at the end of the line or at `end`. */
+static void named_after(const char *words, const char *end, char *path, size_t capacity) {
+    const char *found = here.last.output == NULL ? NULL : strstr(here.last.output, words);
+    const char *start = found == NULL ? "" : found + strlen(words);
+    const char *stop = strstr(start, end);
+    size_t line = strcspn(start, "\r\n");
+    size_t length = stop != NULL && (size_t)(stop - start) < line ? (size_t)(stop - start) : line;
+    CHECK(found != NULL);
+    snprintf(path, capacity, "%.*s", (int)length, start);
+}
+
+/** Stopped between the clone's move and its memory bank's, as a run that could be resumed would have made good. */
+static void the_way_out_of_an_old_unfinished_journal_takes_the_memory_bank_along(void) {
+    start_case();
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    char root[1024];
+    char banks[1024];
+    char from[1300];
+    char to[1300];
+    char journal[1300];
+    char away[1300];
+    char old_bank[1800];
+    char new_bank[1800];
+    char words[1900];
+    make_orgs(alpha, beta_app, gamma);
+    path_in(root, "root");
+    path_in(banks, "banks");
+    snprintf(from, sizeof from, "%s/old-place", root);
+    snprintf(to, sizeof to, "%s/new-place", root);
+    CHECK(stop_between_move_and_bank(root, from, to, banks));
+    plan_a_removal(root, journal);
+    expect_exit(naula("init", root, "forge:101", NULL), 1, "a run over it");
+    expect_output("journal-step-retired: ", 1, "is refused by a name of its own");
+    expect_output("the memory bank of one that moved", 1, "and says what has to be true of memory banks");
+    expect_output("note memory-bank-left: ", 1, "and that this one did not move");
+    named_after("did not: rename ", " to ", old_bank, sizeof old_bank);
+    snprintf(words, sizeof words, "%s to ", old_bank);
+    named_after(words, "\n", new_bank, sizeof new_bank);
+    CHECK(strstr(old_bank, "old-place") != NULL && strstr(new_bank, "new-place") != NULL);
+    make_folder(new_bank);
+    expect_exit(naula("init", root, "forge:101", NULL), 1, "a run with a bank at the new place too");
+    expect_output("which is there already, and remove it", 1, "never asks for a rename that cannot be");
+    remove_folder(new_bank);
+    git(to, "status", "--short", NULL);
+    rename_by_hand(old_bank, new_bank);
+    expect_exit(naula("init", root, "forge:101", NULL), 1, "a run with the bank in place");
+    expect_output("note memory-bank-left: ", 0, "has no bank to name");
+    path_in(away, "old-journal.jsonl");
+    rename_by_hand(journal, away);
+    expect_exit(naula("init", root, "forge:101", NULL), 0, "a run once the journal is away");
+    CHECK(exists(to) && has_bank_for(banks, root, "new-place") && !has_bank_for(banks, root, "old-place"));
+}
+
 /** The removal an earlier naula finished stays among the journals for good. */
 static void a_finished_removal_of_an_earlier_naula_stops_no_run(void) {
     start_case();
@@ -15002,6 +15057,8 @@ static const test_entry tests[] = {
     {"a_clone_marked_bare_moves_with_its_worktrees",
      a_clone_marked_bare_moves_with_its_worktrees},
     {"the_way_out_of_an_old_unfinished_journal_works", the_way_out_of_an_old_unfinished_journal_works},
+    {"the_way_out_of_an_old_unfinished_journal_takes_the_memory_bank_along",
+     the_way_out_of_an_old_unfinished_journal_takes_the_memory_bank_along},
     {"a_finished_removal_of_an_earlier_naula_stops_no_run", a_finished_removal_of_an_earlier_naula_stops_no_run},
     {"two_new_repos_of_one_id_are_named_and_neither_is_cloned", two_new_repos_of_one_id_are_named_and_neither_is_cloned},
     {"a_repo_laid_out_nowhere_is_not_cloned_where_its_fork_goes", a_repo_laid_out_nowhere_is_not_cloned_where_its_fork_goes},

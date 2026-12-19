@@ -388,6 +388,7 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         the_way_out_of_a_submodules_full_path_works
         a_clone_marked_bare_moves_with_its_worktrees
         the_way_out_of_an_old_unfinished_journal_works
+        the_way_out_of_an_old_unfinished_journal_takes_the_memory_bank_along
         a_finished_removal_of_an_earlier_naula_stops_no_run
         two_new_repos_of_one_id_are_named_and_neither_is_cloned
         a_repo_laid_out_nowhere_is_not_cloned_where_its_fork_goes
