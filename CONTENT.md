@@ -297,39 +297,40 @@ A C library and command line that lays out, identifies and renames git repos fro
   org or whose `memberOf` goes unheard, refuses the run. A checkout in `repos/local-<12 hex>` goes back to its own
   folder, with its link, once custody settles its repo.
   **naula removes no clone**, in no command. A journal of an earlier naula that did is read where that run ended; one it
-  left unfinished refuses every run (`journal-step-retired`), naming what to look at before that file is moved away. An archived repo's clone is kept and laid out as any other, its link at
-  `<org>/archive/<name>`; a missing one is not cloned. The only folders it takes away in a root are an org folder the org
-  moved out of and its `repos`, and only by a call the system refuses for a folder that holds anything.
+  left unfinished refuses every run (`journal-step-retired`), naming what to look at before that file is moved away. An
+  archived repo's clone is kept and laid out as any other, its link at `<org>/archive/<name>`; a missing one is not
+  cloned. The only folders it takes away in a root are an org folder the org moved out of and its `repos`, and only by a
+  call the system refuses for a folder that holds anything.
   **A checkout is of the repo it came from, never of any repo of its id**: the places its `naula-at` keeps, else what its
-  first remote names, else, where no remote names a place, the homes its `repo.json` states, each by the number the id was admitted at there before or
-  the one its host finds. Where that repo is unsettled, or is none this run lays out (it lives in an account where no org
-  of the root showed it, is a copy, is deleted, is not shown by its host, or its remote names a host naula knows nothing
-  of), the checkout stays where it is, named `repo-unsettled` with the reason, and holds the id for the whole run: every
-  other repo of that id without a clone of its own, in any org, archived or live, is named `id-held` and gets neither the
-  checkout nor a link; one that has its own is laid out with that one. Only a
-  clone without a remote, whose file names no home either, is a repo's by its first commit alone, and where several repos
-  carry that commit only one without a clone of its own takes it. A link whose checkout no listing explains is asked of custody before it goes, and
-  stays where nothing says which repo the checkout is of.
+  first remote names, else, where no remote names a place, the homes its `repo.json` states, each by the number the id was
+  admitted at there before or the one its host finds. Where that repo is unsettled, or is none this run lays out (it lives
+  in an account where no org of the root showed it, is a copy, is deleted, is not shown by its host, or its remote names a
+  host naula knows nothing of), the checkout stays where it is, named `repo-unsettled` with the reason, and holds the id
+  for the whole run: every other repo of that id without a clone of its own, in any org, archived or live, is named
+  `id-held` and gets neither the checkout nor a link; one that has its own is laid out with that one. Only a clone without
+  a remote, whose file names no home either, is a repo's by its first commit alone, and where several repos carry that
+  commit only one without a clone of its own takes it. A link whose checkout no listing explains is asked of custody
+  before it goes, and stays where nothing says which repo the checkout is of.
   **Only a clone is a checkout**: a folder whose `.git` is a file, as a linked worktree's or a submodule's, is passed over
-  and named (`note passed-over`), never moved, linked or counted. Of several clones of one repo the one where
-  naula keeps it counts and the others are named (`note second-clone`); with none there, all stay (`several-clones`). A
-  move breaks linked worktrees, whose paths are absolute, so naula looks through all of what moves first, nested clones
-  and submodules included, and right after the rename writes git's two files of every worktree that has to do with it: one
-  of a clone in it, wherever the worktree lies, and one of another clone lying in it. What counts is where the worktree's
-  own `.git` leads: one renamed by hand is mended with the record corrected, and a record whose folder is gone or another
-  clone's by now is left as it is (a gone one named, `note worktree-not-found`, with what mends it at the clone's new
-  path: `git worktree repair` where it can take over no other clone's worktree, else the two files and their lines).
-  It writes the files itself, since `git worktree repair` came with git 2.29 and goes over every record, another
-  clone's worktree included. Then git is asked in each, and in the clone itself; where one fails the checkout, its memory bank and its link go
-  back, that clone is left and named with git's words, the command does everything else and ends refused
-  (`worktree-not-mended`), and the next run tries again. All of it is one journalled step, which a run killed in
-  between leaves to the next. A clone is not moved and the worktree named (`worktree-in-the-way`) where one holds
-  submodules while only one side moves, is locked and away, is lost, its folder gone or another repo's by now, while the
-  clone's record of it names the clone by a path the move breaks (which would stop `git fetch`), is reached through a link, was copied, has a `.git` that is
-  read-only or that a program holds open, has a line break in its path, or fails before the move already; nor one
-  whose own `core.worktree` the move would break, or in which git fails already. Two paths
-  to one folder are one worktree. No advice
-  says to remove a folder that holds a clone or a worktree.
+  and named (`note passed-over`), never moved, linked or counted. Of several clones of one repo the one where naula keeps
+  it counts and the others are named (`note second-clone`); with none there, all stay (`several-clones`). A move breaks
+  linked worktrees, whose paths are absolute, so naula looks through all of what moves first, nested clones and submodules
+  included, and right after the rename writes git's two files of every worktree that has to do with it: one of a clone in
+  it, wherever the worktree lies, and one of another clone lying in it. What counts is where the worktree's own `.git`
+  leads: one renamed by hand is mended with the record corrected, and a record whose folder is gone or another clone's by
+  now is left as it is (a gone one named, `note worktree-not-found`, with what mends it at the clone's new path: `git
+  worktree repair` where it can take over no other clone's worktree, else the two files and their lines). It writes the
+  files itself, since `git worktree repair` came with git 2.29 and goes over every record, another clone's worktree
+  included. Then git is asked in each, and in the clone itself; where one fails the checkout, its memory bank and its link
+  go back, that clone is left and named with git's words, the command does everything else and ends refused
+  (`worktree-not-mended`), and the next run tries again. All of it is one journalled step, which a run killed in between
+  leaves to the next. A clone is not moved and the worktree named (`worktree-in-the-way`) where one holds submodules while
+  only one side moves, is locked and away, is lost, its folder gone or another repo's by now, while the clone's record of
+  it names the clone by a path the move breaks (which would stop `git fetch`), is reached through a link, was copied, has
+  a `.git` that is read-only or that a program holds open, has a line break in its path, or fails before the move already;
+  nor one whose own `core.worktree` the move would break, whose settings cannot be read, or in which git fails already.
+  What git keeps of a lost worktree's submodules keeps no clone, and one marked bare moves like any other. Two paths to
+  one folder are one worktree. No advice says to remove a folder that holds a clone or a worktree.
   A folder or file where a link goes keeps its place and only that link is left out, and an org's `CLAUDE.md` then imports
   its rules from the checkout, never from what stands there; a file where an org's folder goes refuses the plan before the
   first write (both `path-occupied`). An
