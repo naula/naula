@@ -120,7 +120,11 @@ static naula_status add_unlisted(sync_model *model, const sync_checkout *checkou
     repo->unsettled = reason;
     repo->layout.name = naula_memory_duplicate_text(name_of_checkout(model, checkout));
     naula_status status = repo->layout.name == NULL ? NAULA_OUT_OF_MEMORY : copy_id(&checkout->id, &repo->layout.id);
-    return status == NAULA_OK ? sync_leave_unsettled(repo) : status;
+    return status == NAULA_OK ? sync_leave(repo, "repo-unsettled",
+                                           cli_format("no repo this run lays out takes it, so it stays as it is, and a "
+                                                      "link to it: %s",
+                                                      repo->unsettled))
+                              : status;
 }
 
 static naula_status take_checkout(sync_repo *repo, const sync_checkout *checkout) {

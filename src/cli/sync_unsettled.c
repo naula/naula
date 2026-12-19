@@ -178,7 +178,7 @@ static const char OWN_FIX[] = "where it is the clone of a repo naula lays out, p
                               "it out of the root";
 
 static char *say_elsewhere(const sync_origin *origin) {
-    return cli_format("%s; to settle it, %s", origin->elsewhere, OWN_FIX);
+    return cli_format("%s; to settle it, %s", origin->elsewhere, origin->way == NULL ? OWN_FIX : origin->way);
 }
 
 static char *say_unheard(const sync_origin *origin) {
@@ -236,6 +236,12 @@ static naula_status why_its_own(const sync_model *model, const naula_resolution 
         *reason = cli_format("its repo is %s, which lives in account %s, where no org of the root showed it; to settle it, "
                              "list that account in an org's file, or move the checkout out of the root",
                              place, account_of(resolution, &verdict->home));
+    } else if (place != NULL && cli_is_copy(verdict)) {
+        *reason = cli_format("it is a clone of %s, a fork or copy of the repo naula lays out (%s: %s); to settle it, where it "
+                             "is to be that repo's clone, make that repo its origin and keep the fork beside it: git remote "
+                             "rename origin fork, then git remote rename upstream origin, or git remote add origin <the "
+                             "repo's url> where it has no remote for it; else move it out of the root",
+                             place, verdict->code, verdict->detail);
     } else if (place != NULL && !may_be_hidden) {
         *reason = cli_format("it is a clone of %s, which is not that repo (%s: %s); to settle it, %s", place, verdict->code,
                              verdict->detail, OWN_FIX);

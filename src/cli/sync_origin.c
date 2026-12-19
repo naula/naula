@@ -211,6 +211,62 @@ static naula_status add_remote(cli_context *context, const id_records *records, 
     return status == NAULA_NOT_FOUND ? NAULA_OK : status;
 }
 
+/** What a remote names that is no home naula knows. NAMES_NO_PLACE: an id alone, as naula's own url, or no url at all. */
+typedef enum foreign_remote { NAMES_NO_PLACE, NAMES_A_DISK, NAMES_AN_SSH_HOST, NAMES_A_HOST } foreign_remote;
+
+static int starts_with(const char *text, const char *start) {
+    return strncmp(text, start, strlen(start)) == 0;
+}
+
+/** As git tells them apart: a colon before any slash is ssh's, but for a drive letter, and what has neither is a path. */
+static foreign_remote what_it_names(const char *url) {
+    size_t colon = strcspn(url, ":");
+    size_t slash = strcspn(url, "/\\");
+    size_t length = strlen(url);
+    if (starts_with(url, "naula::") || (colon == length && slash == length)) {
+        return NAMES_NO_PLACE;
+    }
+    if (starts_with(url, "ssh://") || starts_with(url, "git+ssh://") || starts_with(url, "ssh+git://")) {
+        return NAMES_AN_SSH_HOST;
+    }
+    if (strstr(url, "://") != NULL) {
+        return starts_with(url, "file://") ? NAMES_A_DISK : NAMES_A_HOST;
+    }
+    return colon < slash && colon > 1 ? NAMES_AN_SSH_HOST : NAMES_A_DISK;
+}
+
+/** The host a url names, without the user before it and the port or path behind it. */
+static char *host_in(const char *url) {
+    const char *scheme = strstr(url, "://");
+    const char *start = scheme == NULL ? url : scheme + 3;
+    const char *end = start + strcspn(start, scheme == NULL ? ":" : "/");
+    for (const char *each = start; each < end; each++) {
+        start = *each == '@' ? each + 1 : start;
+    }
+    size_t length = start[0] == '[' ? strcspn(start, "]") + 1 : strcspn(start, ":/");
+    return cli_format("%.*s", (int)(length < (size_t)(end - start) ? length : (size_t)(end - start)), start);
+}
+
+static const char DISK_WAY[] = "where it is the clone of a repo naula lays out, point its origin at that repo's url at its "
+                               "host (git remote set-url origin <url>); else move it out of the root";
+static const char SSH_WAY[] = "where that is a name only your ssh configuration gives a host naula knows, write the host's own "
+                              "name in its place (git remote set-url origin <url>; git config core.sshCommand \"ssh -i <key "
+                              "file>\" keeps the key that name stood for); else move the clone out of the root";
+
+/** Says that the clone's remote names no home naula knows, and what its person can do about it. */
+static naula_status say_foreign(sync_origin *origin, const char *url, foreign_remote what) {
+    char *host = host_in(url);
+    origin->way = what == NAMES_AN_SSH_HOST ? SSH_WAY : DISK_WAY;
+    origin->elsewhere =
+        host == NULL                ? NULL
+        : what == NAMES_NO_PLACE    ? cli_format("its origin, %s, names no place, and its repo.json states no home", url)
+        : what == NAMES_A_DISK      ? cli_format("it is a clone of %s, a place on a disk, which does not say whose repo it is",
+                                                 url)
+                                    : cli_format("it is a clone of %s, and naula knows no host %s", url, host);
+    naula_memory_release(host);
+    return origin->elsewhere == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+}
+
 static naula_status add_stated(cli_context *context, const id_records *records, const char *path, sync_origin *origin) {
     naula_repo_file file;
     naula_status status = NAULA_OK;
@@ -227,6 +283,7 @@ static naula_status add_stated(cli_context *context, const id_records *records, 
 static void forget_elsewhere(sync_origin *origin) {
     naula_memory_release(origin->elsewhere);
     origin->elsewhere = NULL;
+    origin->way = NULL;
     origin->is_gone = 0;
 }
 
@@ -264,16 +321,14 @@ naula_status sync_origin_of(cli_context *context, const char *path, const naula_
     if (status == NAULA_OK) {
         status = add_remote(context, &records, path, origin, &url);
     }
+    foreign_remote what = url == NULL ? NAMES_NO_PLACE : what_it_names(url);
     if (status == NAULA_OK && origin->count == 0 && origin->elsewhere == NULL) {
         status = add_stated(context, &records, path, origin);
     }
     if (status == NAULA_OK && !origin->is_known && url == NULL) {
         status = add_only_recorded(&records, origin);
     } else if (status == NAULA_OK && !origin->is_known) {
-        origin->elsewhere = cli_format("it is a clone of %s, which is at no host naula knows, and its repo.json states no "
-                                       "home",
-                                       url);
-        status = origin->elsewhere == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+        status = say_foreign(origin, url, what);
     }
     if (origin->count > 0) {
         forget_elsewhere(origin);

@@ -145,11 +145,11 @@ typedef struct sync_passed {
 } sync_passed;
 
 /**
- * The homes a checkout is a clone of: the places naula kept for it, else the repo its remote names, else those its
- * repo.json states, each by the number the id was admitted at there before, or the one its host finds. `is_known` says
+ * The homes a checkout is a clone of: the places naula kept for it, else the repo its remote names, else, where no remote
+ * names a place, those its repo.json states, each by the number the id was admitted at there before, or the one its host finds. `is_known` says
  * one of them named something naula could ask about; `unheard` why a host did not answer. `elsewhere`, where there is no
  * place, says which repo it is a clone of all the same, one its host does not show or none of naula's hosts holds, so that
- * its first commit alone makes it no other repo's. `is_gone`: that repo is deleted, as the owner of its account sees it.
+ * its first commit alone makes it no other repo's, and `way`, where not NULL, what to do about that. `is_gone`: that repo is deleted, as the owner of its account sees it.
  */
 typedef struct sync_origin {
     naula_place *places;
@@ -157,6 +157,7 @@ typedef struct sync_origin {
     int is_known;
     char *unheard;
     char *elsewhere;
+    const char *way;
     int is_gone;
 } sync_origin;
 

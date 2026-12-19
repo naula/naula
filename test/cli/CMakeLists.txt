@@ -378,6 +378,8 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         a_clone_of_a_hidden_repo_is_never_taken_for_an_archived_one
         a_clone_of_a_hidden_repo_is_never_taken_for_its_fork
         a_stray_clone_keeps_no_repo_from_its_own
+        what_a_clone_of_no_known_host_is_told_is_true
+        the_way_out_for_a_clone_of_ones_own_fork_works
         a_lost_worktree_that_held_a_submodule_does_not_keep_its_clone
         the_way_out_of_a_submodules_full_path_works
         a_clone_marked_bare_moves_with_its_worktrees

@@ -7097,7 +7097,9 @@ static void expect_archived_checkout_kept(const char *account, const char *origi
     served(102)->archived = 1;
     snprintf(served(102)->name, sizeof served(102)->name, "old-tool");
     naula("sync", "--root", root, NULL);
-    expect_path(root, "archive/tool", 0, "the archived tool's checkout is linked");
+    if (origin == NULL) {
+        expect_path(root, "archive/tool", 0, "the archived tool's checkout is linked");
+    }
     forge_url("alpha-tool", url);
     path_in(fork, "taker");
     git(NULL, "clone", "--quiet", url, fork, NULL);
@@ -12625,6 +12627,90 @@ static void two_new_repos_of_one_id_are_named_and_neither_is_cloned(void) {
     }
 }
 
+/** A root whose one clone of alpha's late repo, `mine`, has the origin `url`; `file` is the repo's repo.json. */
+static void clone_with_origin(const char *url, const char *file, char *root, char *clone, char *checkout) {
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    char hex[65];
+    make_orgs(alpha, beta_app, gamma);
+    const char *files[] = {"repo.json", file, NULL};
+    make_repo("alpha-late", files);
+    serve(110, "alpha", "late", "alpha-late", NULL);
+    path_in(root, "root");
+    make_folder(root);
+    clone_by_hand(110, root, "mine", clone);
+    git(clone, "commit", "--quiet", "--allow-empty", "-m", "only here", NULL);
+    root_commit(clone, hex);
+    checkout_of(hex, checkout, NULL);
+    git(clone, "remote", "set-url", "origin", url, NULL);
+}
+
+typedef struct odd_origin {
+    const char *url;
+    const char *what;
+    const char *way;
+} odd_origin;
+
+static void what_a_clone_of_no_known_host_is_told_is_true(void) {
+    static const odd_origin cases[] = {
+        {"git@github-work:alpha/late.git", "naula knows no host github-work", "only your ssh configuration"},
+        {"ssh://git@git.example.org:2222/alpha/late.git", "naula knows no host git.example.org", "git remote set-url origin"},
+        {"F:/backup/late.git", "F:/backup/late.git, a place on a disk", "git remote set-url origin"},
+        {"/srv/backup/late.git", "/srv/backup/late.git, a place on a disk", "git remote set-url origin"},
+        {"https://git.example.org/alpha/late", "naula knows no host git.example.org", "git remote set-url origin"},
+    };
+    for (size_t index = 0; index < sizeof cases / sizeof cases[0]; index++) {
+        start_case();
+        char root[1024];
+        char clone[1300];
+        char checkout[128];
+        clone_with_origin(cases[index].url, "{\"format\":2,\"name\":\"late\"}\n", root, clone, checkout);
+        expect_exit(naula("init", root, "forge:101", NULL), 0, "init");
+        expect_output(cases[index].what, 1, "says what the origin is");
+        expect_output(cases[index].way, 1, "and what to do");
+        expect_output("custody settles no home", 0, "and not that custody was asked");
+        expect_path(root, "mine", 0, "the clone stays");
+        git(clone, "remote", "set-url", "origin", served(110)->path, NULL);
+        char url[1100];
+        forge_url("alpha-late", url);
+        git(clone, "remote", "set-url", "origin", url, NULL);
+        expect_exit(naula("sync", "--root", root, NULL), 0, "a sync once the origin is the repo's url");
+        expect_path(root, checkout, 0, "the clone is laid out");
+        expect_path(root, "late", 1, "and linked");
+    }
+}
+
+/** origin is the person's own fork and upstream the org's repo, as a host's guide to pull requests has it. */
+static void the_way_out_for_a_clone_of_ones_own_fork_works(void) {
+    start_case();
+    char root[1024];
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    char clone[1300];
+    char url[1100];
+    make_orgs(alpha, beta_app, gamma);
+    serve_a_fork_of("alpha-tool", 310, "me", "tool", NULL);
+    path_in(root, "root");
+    make_folder(root);
+    clone_by_hand(310, root, "mine", clone);
+    forge_url("alpha-tool", url);
+    git(clone, "remote", "add", "upstream", url, NULL);
+    git(clone, "fetch", "--quiet", "upstream", NULL);
+    expect_exit(naula("init", root, "forge:101", NULL), 0, "init");
+    expect_output("it is a clone of forge:310, a fork or copy of the repo naula lays out", 1, "says what its origin is");
+    expect_output("git remote rename origin fork", 1, "names the one step");
+    expect_output("git remote rename upstream origin", 1, "and the other");
+    expect_path(root, "mine", 0, "the clone stays");
+    expect_absent(root, "tools/tool", "unlinked");
+    git(clone, "remote", "rename", "origin", "fork", NULL);
+    git(clone, "remote", "rename", "upstream", "origin", NULL);
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync after both");
+    expect_path(root, "tools/tool", 1, "the clone is the tool's");
+    expect_setting(root, "tools/tool", "remote.fork.url", "fork-310");
+}
+
 static void a_clone_from_a_host_naula_does_not_know_is_never_taken_by_its_first_commit(void) {
     expect_his_clone_kept(ORIGIN_UNKNOWN, 0);
 }
@@ -14784,6 +14870,10 @@ static const test_entry tests[] = {
     {"a_clone_of_a_hidden_repo_is_never_taken_for_its_fork",
      a_clone_of_a_hidden_repo_is_never_taken_for_its_fork},
     {"a_stray_clone_keeps_no_repo_from_its_own", a_stray_clone_keeps_no_repo_from_its_own},
+    {"what_a_clone_of_no_known_host_is_told_is_true",
+     what_a_clone_of_no_known_host_is_told_is_true},
+    {"the_way_out_for_a_clone_of_ones_own_fork_works",
+     the_way_out_for_a_clone_of_ones_own_fork_works},
     {"a_lost_worktree_that_held_a_submodule_does_not_keep_its_clone",
      a_lost_worktree_that_held_a_submodule_does_not_keep_its_clone},
     {"the_way_out_of_a_submodules_full_path_works",
