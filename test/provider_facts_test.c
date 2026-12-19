@@ -150,7 +150,8 @@ static naula_repository fresh_repository(void) {
 }
 
 static void describe(char body[BODY_SIZE], unsigned number, const char *name, const char *members) {
-    snprintf(body, BODY_SIZE, "{\"id\":%u,\"name\":\"%s\",\"owner\":{\"login\":\"" ACCOUNT "\"},%s}", number, name, members);
+    snprintf(body, BODY_SIZE, "{\"id\":%u,\"name\":\"%s\",\"owner\":{\"login\":\"" ACCOUNT "\"},%s}", number, name,
+             members);
 }
 
 static int is_text_fact(naula_repository_fact fact) {
@@ -342,7 +343,8 @@ static void what_a_number_leaves_open_is_asked_by_name(const host_kind *kind) {
     naula_refusal refusal;
     size_t requests = 0;
     describe(by_number, FIRST_NUMBER, "app", UNREAD_BY_NUMBER ",\"topics\":[\"a\"]");
-    describe(by_name, FIRST_NUMBER, "app", "\"description\":\"by name\",\"language\":\"C\",\"private\":false,\"topics\":[\"b\"]");
+    describe(by_name, FIRST_NUMBER, "app",
+             "\"description\":\"by name\",\"language\":\"C\",\"private\":false,\"topics\":[\"b\"]");
     http_route routes[3] = {route("/repositories/100", 200, by_number), route(BY_NAME_ROUTE, 200, by_name),
                             route(TOPICS_ROUTE, 200, "{\"topics\":[\"x\",\"y\"]}")};
     CHECK(complete(kind, routes, 3, &repository, &requests, &refusal) == NAULA_OK && requests == 1);
@@ -389,6 +391,32 @@ static void a_completion_that_fails_leaves_the_facts_unread(const host_kind *kin
         expect_fact(&repository, NAULA_FACT_DESCRIPTION, STATED, "by number", 0, "what was told stays");
         naula_repository_release(&repository);
     }
+}
+
+static void a_completion_out_of_memory_leaves_nothing_behind(const host_kind *kind) {
+    char by_number[BODY_SIZE];
+    char by_name[BODY_SIZE];
+    const naula_provider *provider = kind->provider();
+    describe(by_number, FIRST_NUMBER, "app", UNREAD_BY_NUMBER);
+    describe(by_name, FIRST_NUMBER, "app", "\"language\":\"C\"");
+    http_route routes[3] = {route("/repositories/100", 200, by_number), route(BY_NAME_ROUTE, 200, by_name),
+                            route(TOPICS_ROUTE, 200, "{\"topics\":[\"x\"]}")};
+    http_fixture *server = serve(routes, 3);
+    naula_status status = NAULA_OUT_OF_MEMORY;
+    for (uint64_t attempt = 1; status == NAULA_OUT_OF_MEMORY && attempt < 2000; attempt++) {
+        naula_repository repository = fresh_repository();
+        naula_refusal refusal = fresh_refusal();
+        uint64_t before = naula_memory_live_blocks();
+        CHECK(provider->lookup(provider->context, HOST, FIRST_NUMBER, NULL, &repository, &refusal) == NAULA_OK);
+        naula_memory_fail_at(attempt);
+        status = provider->complete_facts(provider->context, HOST, NULL, &repository, &refusal);
+        naula_memory_fail_at(0);
+        expect_fact(&repository, NAULA_FACT_LANGUAGE, status == NAULA_OK ? STATED : UNREAD, "C", 0, "the language");
+        naula_repository_release(&repository);
+        CHECK(naula_memory_live_blocks() == before);
+    }
+    CHECK(status == NAULA_OK);
+    finish(server);
 }
 
 static void nothing_is_asked_where_nothing_is_unread(const host_kind *kind) {
@@ -649,6 +677,7 @@ int main(void) {
         if (hosts[index].is_gitea) {
             what_a_number_leaves_open_is_asked_by_name(&hosts[index]);
             a_completion_that_fails_leaves_the_facts_unread(&hosts[index]);
+            a_completion_out_of_memory_leaves_nothing_behind(&hosts[index]);
             nothing_is_asked_where_nothing_is_unread(&hosts[index]);
         }
     }

@@ -737,6 +737,57 @@ add_test(NAME commit_checks_test COMMAND commit_checks_test)
 set_tests_properties(commit_checks_test PROPERTIES TIMEOUT 600
     ENVIRONMENT "${NAULA_CLI_ENVIRONMENT};NAULA_TEST_FORGE=${NAULA_VERDICT_SCRATCH}/c0/forge.json;NAULA_CACHE=${NAULA_VERDICT_SCRATCH}/c0/cache")
 
+# The runner of scripts, its test beside it in bin, where naula itself looks for it.
+add_executable(fake_decide EXCLUDE_FROM_ALL fake_decide.c ${PROJECT_SOURCE_DIR}/src/decide/decide_exchange.c)
+target_include_directories(fake_decide PRIVATE ${PROJECT_SOURCE_DIR}/src ${PROJECT_SOURCE_DIR}/include)
+target_compile_definitions(fake_decide PRIVATE NAULA_DECIDE_VERSION="${NAULA_DECIDE_VERSION}")
+target_link_libraries(fake_decide PRIVATE naula_allocator)
+naula_strict_warnings(fake_decide)
+add_executable(decide_test decide_test.c)
+add_dependencies(decide_test naula_decide fake_decide)
+target_include_directories(decide_test PRIVATE ${PROJECT_SOURCE_DIR}/test)
+target_link_libraries(decide_test PRIVATE naula_cli_testing naula_allocator_counting)
+target_compile_definitions(decide_test PRIVATE NAULA_TEST_SCRATCH="${CMAKE_CURRENT_BINARY_DIR}"
+    NAULA_DECIDE="$<TARGET_FILE:naula_decide>" NAULA_FAKE_DECIDE="$<TARGET_FILE:fake_decide>")
+set_target_properties(decide_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+naula_strict_warnings(decide_test)
+foreach(limits IN ITEMS short real)
+    set(name decide_test_${limits}_limits)
+    add_test(NAME ${name} COMMAND decide_test ${limits}-limits)
+    set_tests_properties(${name} PROPERTIES TIMEOUT 600
+        ENVIRONMENT "${NAULA_CLI_ENVIRONMENT};NAULA_TEST_SECRET=secret;NAULA_CACHE=${CMAKE_CURRENT_BINARY_DIR}/${name}")
+endforeach()
+
+# The facts of a root's repos, gathered in the test's own process and handed to a script.
+set(NAULA_FACTS_SCRATCH "${CMAKE_CURRENT_BINARY_DIR}/facts")
+file(MAKE_DIRECTORY "${NAULA_FACTS_SCRATCH}")
+add_executable(repo_facts_test repo_facts_test.c cli_fixture.c)
+add_dependencies(repo_facts_test naula_cli_test naula_decide)
+target_include_directories(repo_facts_test PRIVATE ${PROJECT_SOURCE_DIR}/test)
+target_link_libraries(repo_facts_test PRIVATE naula_cli_testing naula_allocator_counting)
+target_compile_definitions(repo_facts_test PRIVATE NAULA_PROGRAM="$<TARGET_FILE:naula_cli_test>"
+    NAULA_TEST_SCRATCH="${NAULA_FACTS_SCRATCH}" NAULA_CMAKE="${CMAKE_COMMAND}" NAULA_DECIDE="$<TARGET_FILE:naula_decide>")
+naula_strict_warnings(repo_facts_test)
+if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
+    target_compile_options(repo_facts_test PRIVATE -Wno-format-truncation -Wno-restrict)
+endif()
+add_test(NAME repo_facts_test COMMAND repo_facts_test)
+set_tests_properties(repo_facts_test PROPERTIES TIMEOUT 300
+    ENVIRONMENT "${NAULA_CLI_ENVIRONMENT};NAULA_TEST_FORGE=${NAULA_FACTS_SCRATCH}/c0/forge.json;NAULA_TEST_FORGE_READS=${NAULA_FACTS_SCRATCH}/c0/reads.txt;NAULA_CACHE=${NAULA_FACTS_SCRATCH}/c0/cache;NAULA_SECRETS=${NAULA_FACTS_SCRATCH}/c0/secrets;NAULA_TEST_FORGE_TOKEN=fixture")
+
+add_executable(program_folder_probe EXCLUDE_FROM_ALL program_folder_probe.c)
+target_link_libraries(program_folder_probe PRIVATE naula_cli naula_allocator)
+naula_strict_warnings(program_folder_probe)
+add_executable(program_folder_test program_folder_test.c)
+add_dependencies(program_folder_test program_folder_probe)
+target_include_directories(program_folder_test PRIVATE ${PROJECT_SOURCE_DIR}/test)
+target_link_libraries(program_folder_test PRIVATE naula_cli_testing naula_allocator)
+target_compile_definitions(program_folder_test PRIVATE NAULA_TEST_SCRATCH="${CMAKE_CURRENT_BINARY_DIR}"
+    NAULA_PROBE="$<TARGET_FILE:program_folder_probe>")
+naula_strict_warnings(program_folder_test)
+add_test(NAME program_folder_test COMMAND program_folder_test)
+set_tests_properties(program_folder_test PROPERTIES TIMEOUT 60)
+
 # What keeps a clone where it is, judged in the test's own process so each allocation can be made to fail.
 set(NAULA_MOVING_SCRATCH "${CMAKE_CURRENT_BINARY_DIR}/moving")
 file(MAKE_DIRECTORY "${NAULA_MOVING_SCRATCH}")
@@ -792,40 +843,6 @@ if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
 endif()
 add_test(NAME raw_printing_test COMMAND raw_printing_test)
 set_tests_properties(raw_printing_test PROPERTIES TIMEOUT 60)
-
-# The runner of scripts, its test beside it in bin, where naula itself looks for it.
-add_executable(fake_decide EXCLUDE_FROM_ALL fake_decide.c ${PROJECT_SOURCE_DIR}/src/decide/decide_exchange.c)
-target_include_directories(fake_decide PRIVATE ${PROJECT_SOURCE_DIR}/src ${PROJECT_SOURCE_DIR}/include)
-target_compile_definitions(fake_decide PRIVATE NAULA_DECIDE_VERSION="${NAULA_DECIDE_VERSION}")
-target_link_libraries(fake_decide PRIVATE naula_allocator)
-naula_strict_warnings(fake_decide)
-add_executable(decide_test decide_test.c)
-add_dependencies(decide_test naula_decide fake_decide)
-target_include_directories(decide_test PRIVATE ${PROJECT_SOURCE_DIR}/test)
-target_link_libraries(decide_test PRIVATE naula_cli_testing naula_allocator_counting)
-target_compile_definitions(decide_test PRIVATE NAULA_TEST_SCRATCH="${CMAKE_CURRENT_BINARY_DIR}"
-    NAULA_DECIDE="$<TARGET_FILE:naula_decide>" NAULA_FAKE_DECIDE="$<TARGET_FILE:fake_decide>")
-set_target_properties(decide_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
-naula_strict_warnings(decide_test)
-foreach(limits IN ITEMS short real)
-    set(name decide_test_${limits}_limits)
-    add_test(NAME ${name} COMMAND decide_test ${limits}-limits)
-    set_tests_properties(${name} PROPERTIES TIMEOUT 600
-        ENVIRONMENT "${NAULA_CLI_ENVIRONMENT};NAULA_TEST_SECRET=secret;NAULA_CACHE=${CMAKE_CURRENT_BINARY_DIR}/${name}")
-endforeach()
-
-add_executable(program_folder_probe EXCLUDE_FROM_ALL program_folder_probe.c)
-target_link_libraries(program_folder_probe PRIVATE naula_cli naula_allocator)
-naula_strict_warnings(program_folder_probe)
-add_executable(program_folder_test program_folder_test.c)
-add_dependencies(program_folder_test program_folder_probe)
-target_include_directories(program_folder_test PRIVATE ${PROJECT_SOURCE_DIR}/test)
-target_link_libraries(program_folder_test PRIVATE naula_cli_testing naula_allocator)
-target_compile_definitions(program_folder_test PRIVATE NAULA_TEST_SCRATCH="${CMAKE_CURRENT_BINARY_DIR}"
-    NAULA_PROBE="$<TARGET_FILE:program_folder_probe>")
-naula_strict_warnings(program_folder_test)
-add_test(NAME program_folder_test COMMAND program_folder_test)
-set_tests_properties(program_folder_test PROPERTIES TIMEOUT 60)
 
 # The git.exe Git for Windows puts on the PATH only starts another one, which is nearly half of what a short git run takes,
 # and a case starts hundreds. That one fails without its own sh, which the first puts on the PATH for it. CMake before 3.22

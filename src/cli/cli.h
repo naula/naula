@@ -208,6 +208,9 @@ typedef struct cli_credentials cli_credentials;
 /** Tokens from `git credential fill`, asked once per host in a run and wiped when the run ends. */
 cli_credentials *cli_credentials_open(void);
 const char *cli_credentials_token(cli_credentials *credentials, const char *provider, const char *host);
+
+/** `host`, or the provider's own host where it has one and `host` is NULL; NULL for none. */
+const char *cli_host_named(const char *provider, const char *host);
 void cli_credentials_close(cli_credentials *credentials);
 
 typedef struct cli_history cli_history;
