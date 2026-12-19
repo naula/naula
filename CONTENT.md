@@ -190,8 +190,11 @@ A C library and command line that lays out, identifies and renames git repos fro
   away stops nothing and is answered `output-closed`.
 - **What a person reads** (`cli_print_plain`): in text, `status`, `update --chain`, every refusal and what the layout
   commands say of a repo, a folder or a step print what came from a host, a repo, git or a path with `?` for each
-  control character and change of direction (`raw_printing_test` reads the sources and refuses a new line that prints a
-  text in any other way, and lists the files that still hold some); `update --chain --json` escapes them.
+  control character and change of direction. Other commands still hold lines that print a text as it is:
+  `raw_printing.txt` names each, and `raw_printing_test` refuses a call of a printing function of C or the system that is
+  not in it and does not show by its own text that it prints only words of the source and numbers. It reads calls and
+  follows no text, so one handed to a function that prints it is seen where that function prints, not where it is called.
+  `update --chain --json` escapes those characters.
 - **Where a clone is from** (`cli_home_for_url`): a remote of github.com or codeberg.org names its home over https and over
   ssh, as `git@<host>:<account>/<name>` or `ssh://[user@]<host>[:port]/<account>/<name>`. `adopt`, `stamp` and
   `update --chain` read it; what naula fetches from and pushes to is the url the home's host gives.
