@@ -161,9 +161,10 @@ typedef struct sync_origin {
     int is_gone;
 } sync_origin;
 
-/** What a host listed of `account`, an entry of the org files themselves. */
+/** What a host listed of one account. It owns its texts, since the org file naming the account may be let go of before. */
 typedef struct sync_listing {
-    const naula_home *account;
+    char *provider;
+    char *host;
     naula_repository *repositories;
     size_t count;
 } sync_listing;

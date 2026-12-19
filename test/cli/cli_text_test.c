@@ -63,7 +63,7 @@ static void what_steers_a_terminal_is_replaced(void) {
 }
 
 static void words_made_plain_are_what_is_printed(void) {
-    static const char *const texts[] = {"", "caf\xC3\xA9 \xE2\x82\xAC", "a\033[2Jb\rc\nd\x7F", "a\xE2\x80\xAE" "b\xD8\x9C",
+    static const char *const texts[] = {"", "caf\xC3\xA9 \xE2\x82\xAC", "a\033[2Jb\rc\nd\x7F", ("a\xE2\x80\xAE" "b\xD8\x9C"),
                                         "a\x9B\xFF\xC0\x80\xE2\x80"};
     for (size_t index = 0; index < sizeof texts / sizeof texts[0]; index++) {
         char expected[64];
