@@ -5,21 +5,29 @@
 #include "resolve_internal.h"
 #include "sync_internal.h"
 
+static void release_listing(sync_listing *listing) {
+    naula_memory_release(listing->provider);
+    naula_memory_release(listing->host);
+    naula_repository_list_release(listing->repositories, listing->count);
+}
+
 naula_status sync_keep_listing(sync_model *model, const naula_home *account, naula_repository *repositories,
                                size_t count) {
+    sync_listing kept = {naula_memory_duplicate_text(account->provider), NULL, repositories, count};
+    kept.host = account->host == NULL ? NULL : naula_memory_duplicate_text(account->host);
     sync_listing *grown = naula_memory_reallocate(model->listings, (model->listing_count + 1) * sizeof *grown);
-    if (grown == NULL) {
-        naula_repository_list_release(repositories, count);
+    model->listings = grown == NULL ? model->listings : grown;
+    if (grown == NULL || kept.provider == NULL || (account->host != NULL && kept.host == NULL)) {
+        release_listing(&kept);
         return NAULA_OUT_OF_MEMORY;
     }
-    model->listings = grown;
-    model->listings[model->listing_count++] = (sync_listing){account, repositories, count};
+    model->listings[model->listing_count++] = kept;
     return NAULA_OK;
 }
 
 void sync_listings_release(sync_model *model) {
     for (size_t index = 0; index < model->listing_count; index++) {
-        naula_repository_list_release(model->listings[index].repositories, model->listings[index].count);
+        release_listing(&model->listings[index]);
     }
     naula_memory_release(model->listings);
     model->listings = NULL;
@@ -30,8 +38,8 @@ void sync_listings_release(sync_model *model) {
 static const naula_repository *listed_at(const sync_model *model, const naula_place *place) {
     for (size_t index = 0; index < model->listing_count; index++) {
         const sync_listing *listing = &model->listings[index];
-        if (strcmp(listing->account->provider, place->provider) != 0 ||
-            !naula_resolver_same_host(place->provider, listing->account->host, place->host)) {
+        if (strcmp(listing->provider, place->provider) != 0 ||
+            !naula_resolver_same_host(place->provider, listing->host, place->host)) {
             continue;
         }
         for (size_t repo = 0; repo < listing->count; repo++) {
