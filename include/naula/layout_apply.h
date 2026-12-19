@@ -75,7 +75,8 @@ typedef struct naula_apply_options {
  * refuses. A refusal that found the disk exactly at the step's start ends the journal as `stopped`, so a new plan may
  * be applied; one that came after part of a step's change, an allocation that failed, or a process that died leaves it
  * unfinished, and while any journal of the root is unfinished a new run is refused as `journal-unfinished`: that
- * journal is resumed first.
+ * journal is resumed first. An unfinished one that plans to remove a clone, as an earlier naula did, is refused as
+ * `journal-step-retired` by every run, resume and search; it is taken away by hand. One that ended stops nothing.
  *
  * The run holds `<root>/.naula-journal/lock`, made in one exclusive create naming its process id, and removes it at
  * the end. A lock another running naula holds refuses as `root-locked`; one whose process is gone, left by a run that

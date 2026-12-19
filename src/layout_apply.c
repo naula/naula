@@ -1118,10 +1118,11 @@ static naula_status resume_contents(const char *journal_file, const naula_apply_
                      "%s was written for the root %s, not %s", journal_file, contents->root, options->root);
         status = NAULA_REFUSED;
     }
-    if (status == NAULA_OK) {
+    int is_carried_on = !contents->finished && !contents->stopped;
+    if (status == NAULA_OK && is_carried_on) {
         status = check_input(&contents->plan, options, refusal);
     }
-    if (status == NAULA_OK) {
+    if (status == NAULA_OK && is_carried_on) {
         status = apply_check_aliases(options->root, &contents->plan, refusal);
     }
     return status;

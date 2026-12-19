@@ -293,7 +293,8 @@ A C library and command line that lays out, identifies and renames git repos fro
   stated before or after. A repo that never stated `homes` is admitted by its number and laid out where it now is. An unsettled repo others rest on, one that declares an
   org or whose `memberOf` goes unheard, refuses the run. A checkout in `repos/local-<12 hex>` goes back to its own
   folder, with its link, once custody settles its repo.
-  **naula removes no clone**, in no command. An archived repo's clone is kept and laid out as any other, its link at
+  **naula removes no clone**, in no command. A journal of an earlier naula that did is read where that run ended; one it
+  left unfinished refuses every run (`journal-step-retired`), naming what to look at before that file is moved away. An archived repo's clone is kept and laid out as any other, its link at
   `<org>/archive/<name>`; a missing one is not cloned. The only folders it takes away in a root are an org folder the org
   moved out of and its `repos`, and only by a call the system refuses for a folder that holds anything.
   **A checkout is of the repo it came from, never of any repo of its id**: the places its `naula-at` keeps, else what its

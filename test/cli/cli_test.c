@@ -11539,6 +11539,88 @@ static void rename_by_hand(const char *from, const char *to) {
     }
 }
 
+/** The one journal of the root, whose path `path` receives. */
+static void read_only_journal(const char *root, char *path, char *text) {
+    char folder[1100];
+    char **names = NULL;
+    size_t count = 0;
+    unsigned long error = 0;
+    path[0] = '\0';
+    snprintf(folder, sizeof folder, "%s/.naula-journal", root);
+    CHECK(disk_names(folder, &names, &count, &error) == NAULA_OK);
+    for (size_t index = 0; index < count; index++) {
+        if (strstr(names[index], ".jsonl") != NULL) {
+            snprintf(path, 1300, "%s/%s", folder, names[index]);
+        }
+    }
+    disk_names_release(names, count);
+    read_text(path, text, TEXT_SIZE * 4);
+}
+
+/** Has the journal, written by a run that died, plan the removal of a clone as well, as an earlier naula's might. */
+static void plan_a_removal(const char *root, char *path) {
+    static char text[TEXT_SIZE * 4];
+    static char changed[TEXT_SIZE * 5];
+    read_only_journal(root, path, text);
+    const char *steps = strstr(text, "\"steps\":");
+    const char *rest = steps == NULL ? NULL : strchr(steps, '\n');
+    CHECK(rest != NULL);
+    if (rest != NULL) {
+        unsigned long count = strtoul(steps + strlen("\"steps\":"), NULL, 10);
+        snprintf(changed, sizeof changed,
+                 "%.*s\"steps\":%lu}\n{\"step\":%lu,\"state\":\"planned\",\"kind\":6,\"path\":\"%s/repos/0123456789ab\"}%s",
+                 (int)(steps - text), text, count + 1, count, root, rest);
+        write_text(path, changed);
+    }
+}
+
+/** The clone has moved and neither of its worktrees is mended, which is what the message has somebody look at. */
+static void the_way_out_of_an_old_unfinished_journal_works(void) {
+    start_case();
+    hand_made made;
+    char journal[1300];
+    char away[1300];
+    char inside[1400];
+    make_by_hand(&made);
+    CHECK(init_dies(&made, "NAULA_TEST_DIE_AT_MENDING", 1));
+    plan_a_removal(made.root, journal);
+    for (int run = 0; run < 2; run++) {
+        expect_exit(naula("sync", "--root", made.root, "--accept-org", "alpha", NULL), 1, "a sync over it");
+        expect_output("journal-step-retired: ", 1, "is refused by a name of its own");
+        expect_output(journal, 1, "that says which journal");
+        expect_output("naula sync", 0, "and never to run what was refused");
+        expect_output("git worktree repair", 1, "and what to look at");
+        expect_output("move the journal out of .naula-journal", 1, "before it goes");
+        CHECK(exists(made.checkout) && !exists(made.clone));
+    }
+    snprintf(inside, sizeof inside, "%s/inside", made.checkout);
+    git(made.checkout, "worktree", "repair", made.beside, inside, NULL);
+    path_in(away, "old-journal.jsonl");
+    rename_by_hand(journal, away);
+    expect_exit(naula("sync", "--root", made.root, "--accept-org", "alpha", NULL), 0, "a sync once the journal is away");
+    expect_moved_with_its_worktrees(&made);
+}
+
+/** The removal an earlier naula finished stays among the journals for good. */
+static void a_finished_removal_of_an_earlier_naula_stops_no_run(void) {
+    start_case();
+    char root[1024];
+    char checkout[128];
+    char path[1300];
+    char text[TEXT_SIZE];
+    hold_alpha_and_beta(root, checkout);
+    snprintf(path, sizeof path, "%s/.naula-journal/0000000999-20261201T000000Z.jsonl", root);
+    snprintf(text, sizeof text,
+             "{\"journal\":1,\"root\":\"%s\",\"steps\":1}\n{\"step\":0,\"state\":\"planned\",\"kind\":6,\"path\":"
+             "\"%s/repos/0123456789ab\"}\n{\"step\":0,\"state\":\"intended\"}\n{\"step\":0,\"state\":\"done\"}\n"
+             "{\"state\":\"finished\"}\n",
+             root, root);
+    write_text(path, text);
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync");
+    expect_the_tool_where_it_was(root, checkout);
+    expect_exit(naula("hold", "forge:201", "--root", root, NULL), 0, "and a hold");
+}
+
 /** git still works in a worktree whose folder was renamed, although its clone's record names the old one. */
 static void a_worktree_renamed_by_hand_is_mended(void) {
     start_case();
@@ -14613,6 +14695,8 @@ static const test_entry tests[] = {
     {"a_clone_of_a_hidden_repo_is_never_taken_for_its_fork",
      a_clone_of_a_hidden_repo_is_never_taken_for_its_fork},
     {"a_stray_clone_keeps_no_repo_from_its_own", a_stray_clone_keeps_no_repo_from_its_own},
+    {"the_way_out_of_an_old_unfinished_journal_works", the_way_out_of_an_old_unfinished_journal_works},
+    {"a_finished_removal_of_an_earlier_naula_stops_no_run", a_finished_removal_of_an_earlier_naula_stops_no_run},
     {"two_new_repos_of_one_id_are_named_and_neither_is_cloned", two_new_repos_of_one_id_are_named_and_neither_is_cloned},
     {"a_repo_laid_out_nowhere_is_not_cloned_where_its_fork_goes", a_repo_laid_out_nowhere_is_not_cloned_where_its_fork_goes},
     {"a_fork_with_its_own_clone_never_takes_an_unsettled_repos", a_fork_with_its_own_clone_never_takes_an_unsettled_repos},

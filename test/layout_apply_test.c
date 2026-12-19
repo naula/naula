@@ -2013,24 +2013,56 @@ static void removing_a_folder_removes_only_an_empty_one(void) {
     finish("folder-remove");
 }
 
-/** 6 was the removal of a clone, and an unfinished journal from before may still hold one. */
+#define OLD_JOURNAL ".naula-journal/0000000001-20260101T000000Z.jsonl"
+
+/** A journal of one step 6, which was the removal of a clone, ending with the lines `ending`. */
+static void write_old_removal(const char *ending) {
+    char text[PATH_SIZE * 2];
+    make_folder(at(".naula-journal"));
+    snprintf(text, sizeof text,
+             "{\"journal\":1,\"root\":\"%s\",\"steps\":1}\n{\"step\":0,\"state\":\"planned\",\"kind\":6,\"path\":\"%s\"}\n"
+             "{\"step\":0,\"state\":\"intended\"}\n%s",
+             root, at("clone"), ending);
+    write_text(at(OLD_JOURNAL), text);
+}
+
 static void a_step_that_removed_a_clone_is_refused(void) {
     fresh("old-removal");
     make_checkout(at("clone"), "work");
     plan_start();
     plan_add((naula_layout_step_kind)6, at("clone"), NULL, NULL);
     CHECK(refused_with(apply_plan(), "apply-input-invalid"));
-    make_folder(at(".naula-journal"));
-    char text[PATH_SIZE * 2];
-    snprintf(text, sizeof text,
-             "{\"journal\":1,\"root\":\"%s\",\"steps\":1}\n{\"step\":0,\"state\":\"planned\",\"kind\":6,\"path\":\"%s\"}\n"
-             "{\"step\":0,\"state\":\"intended\"}\n",
-             root, at("clone"));
-    write_text(at(".naula-journal/0000000001-20260101T000000Z.jsonl"), text);
-    CHECK(resume(at(".naula-journal/0000000001-20260101T000000Z.jsonl")) == NAULA_REFUSED);
-    CHECK(strstr(refusal.detail, "of no kind naula knows") != NULL);
+    write_old_removal("");
+    plan_start();
+    plan_add(NAULA_MAKE_FOLDER, at("org"), NULL, NULL);
+    CHECK(refused_with(apply_plan(), "journal-step-retired"));
+    CHECK(strstr(refusal.detail, "0000000001-20260101T000000Z.jsonl") != NULL);
+    CHECK(strstr(refusal.fix, "move the journal out of .naula-journal") != NULL);
+    CHECK(strstr(refusal.fix, "naula sync") == NULL);
+    CHECK(refused_with(resume(at(OLD_JOURNAL)), "journal-step-retired"));
     CHECK(file_holds(at("clone/README.md"), "work"));
+    CHECK(kind_at(at("org")) == 0);
     finish("old-removal");
+}
+
+/** A root an earlier naula finished removing a clone in, or stopped cleanly before it, is laid out like any other. */
+static void an_ended_journal_that_removed_a_clone_stops_nothing(void) {
+    static const char *const endings[] = {"{\"step\":0,\"state\":\"done\"}\n{\"state\":\"finished\"}\n",
+                                          "{\"step\":0,\"state\":\"refused\",\"code\":\"folder-held\"}\n{\"state\":\"stopped\"}\n"};
+    for (size_t index = 0; index < 2; index++) {
+        fresh("ended-removal");
+        make_checkout(at("clone"), "work");
+        write_old_removal(endings[index]);
+        CHECK(unfinished_journal() == NULL);
+        plan_start();
+        plan_add(NAULA_MAKE_FOLDER, at("org"), NULL, NULL);
+        CHECK(apply_plan() == NAULA_OK);
+        CHECK(kind_at(at("org")) == 1);
+        naula_status resumed = resume(at(OLD_JOURNAL));
+        CHECK(index == 0 ? resumed == NAULA_OK : refused_with(resumed, "journal-stopped"));
+        CHECK(file_holds(at("clone/README.md"), "work"));
+        finish("ended-removal");
+    }
 }
 
 /**
@@ -3648,6 +3680,7 @@ static const named_test TESTS[] = {
     {"removing_a_file_removes_only_a_regular_file", removing_a_file_removes_only_a_regular_file},
     {"removing_a_folder_removes_only_an_empty_one", removing_a_folder_removes_only_an_empty_one},
     {"a_step_that_removed_a_clone_is_refused", a_step_that_removed_a_clone_is_refused},
+    {"an_ended_journal_that_removed_a_clone_stops_nothing", an_ended_journal_that_removed_a_clone_stops_nothing},
     {"removing_a_file_holding_bytes_removes_only_an_exact_match",
      removing_a_file_holding_bytes_removes_only_an_exact_match},
     {"a_fifo_swapped_in_for_a_file_is_refused_without_waiting", a_fifo_swapped_in_for_a_file_is_refused_without_waiting},

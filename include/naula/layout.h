@@ -157,7 +157,10 @@ typedef struct naula_layout_input {
     size_t owned_account_count;
 } naula_layout_input;
 
-/** Enums append only. 6 removed a clone, which naula never does, so a plan or journal that holds it is refused. */
+/**
+ * Enums append only. 6 removed a clone, which naula never does, so a plan that holds it is refused, and so is an unfinished
+ * journal.
+ */
 typedef enum naula_layout_step_kind {
     NAULA_MAKE_FOLDER = 1,
     NAULA_WRITE_FILE = 2,
