@@ -197,3 +197,18 @@ naula_status disk_link_remove(const char *root, const char *below, disk_walk_pur
     disk_walk_release(&walk);
     return status;
 }
+
+naula_status disk_folder_remove(const char *root, const char *below, disk_walk_purpose purpose, unsigned long *error) {
+    *error = 0;
+    disk_walk walk;
+    naula_status status = disk_walk_to_parent(root, below, purpose, &walk, error);
+    if (status == NAULA_OK && unlinkat(walk.parent, walk.name, AT_REMOVEDIR) != 0) {
+        *error = (unsigned long)errno;
+        status = NAULA_REFUSED;
+    }
+    if (status == NAULA_OK) {
+        fsync(walk.parent);
+    }
+    disk_walk_release(&walk);
+    return status;
+}

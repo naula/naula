@@ -91,24 +91,24 @@ void root_commit(const char *repository, char hex[65]) {
     naula_run_result_release(&result);
 }
 
+static void put_text(const char *path, const char *mode, const char *text) {
+    FILE *file = fopen(path, mode);
+    CHECK(file != NULL);
+    if (file != NULL) {
+        fputs(text, file);
+        fclose(file);
+    }
+}
+
 void write_text(const char *path, const char *text) {
     char folder[1024];
     snprintf(folder, sizeof folder, "%s", path);
     char *slash = strrchr(folder, '/');
     if (slash != NULL) {
         *slash = '\0';
-        const char *arguments[] = {NAULA_CMAKE, "-E", "make_directory", folder, NULL};
-        naula_run_result result;
-        if (run_in(NULL, arguments, NULL, &result)) {
-            naula_run_result_release(&result);
-        }
+        make_folder(folder);
     }
-    FILE *file = fopen(path, "wb");
-    CHECK(file != NULL);
-    if (file != NULL) {
-        fputs(text, file);
-        fclose(file);
-    }
+    put_text(path, "wb", text);
 }
 
 int exists(const char *path) {
@@ -134,14 +134,11 @@ void start_case(void) {
 /** A repo at `<case>/<folder>` on branch main, committed once with every file `files` names, NULL-terminated pairs. */
 void make_repo(const char *folder, const char *const *files) {
     char path[1024];
+    char config[1100];
     path_in(path, folder);
-    const char *make[] = {NAULA_CMAKE, "-E", "make_directory", path, NULL};
-    naula_run_result result;
-    if (run_in(NULL, make, NULL, &result)) {
-        naula_run_result_release(&result);
-    }
-    git(path, "init", "--quiet", "-b", "main", NULL);
-    git(path, "config", "uploadpack.allowFilter", "true", NULL);
+    git(NULL, "init", "--quiet", "-b", "main", path, NULL);
+    snprintf(config, sizeof config, "%s/.git/config", path);
+    put_text(config, "ab", "[uploadpack]\n\tallowFilter = true\n");
     for (size_t index = 0; files != NULL && files[index] != NULL; index += 2) {
         char file[1024];
         snprintf(file, sizeof file, "%s/%s", path, files[index]);
@@ -194,7 +191,7 @@ void write_forge(void) {
                                    "%s{\"number\":%u,\"account\":\"%s\",\"name\":\"%s\",\"path\":\"%s\",\"archived\":%s,"
                                    "\"timed_out\":%s,\"gone\":%s,\"forbidden\":%s,\"contents_forbidden\":%s,\"refuse_rename\":%s,\"topics_shown_for_reads\":%u,"
                                    "\"fork_parent\":%u,\"private\":%s,\"refuse_transfer\":%s,\"topics\":[%s],"
-                                   "\"checks_forbidden\":%s,\"checks\":%s}",
+                                   "\"checks_forbidden\":%s,\"refuse_rerun\":%s,\"checks\":%s}",
                                    index == 0 ? "" : ",", repo->number, repo->account, repo->name, repo->path,
                                    repo->archived ? "true" : "false", repo->timed_out ? "true" : "false",
                                    repo->gone ? "true" : "false", repo->forbidden ? "true" : "false",
@@ -202,6 +199,7 @@ void write_forge(void) {
                                    repo->topics_shown_for_reads, repo->fork_parent,
                                    repo->is_private ? "true" : "false", repo->refuse_transfer ? "true" : "false",
                                    repo->topics, repo->checks_forbidden ? "true" : "false",
+                                   repo->refuse_rerun ? "true" : "false",
                                    repo->checks[0] == '\0' ? "{}" : repo->checks);
     }
     length += (size_t)snprintf(text + length, sizeof text - length, "],\"accounts\":[");
@@ -298,7 +296,7 @@ size_t log_holds(const char *entry) {
 /** Whether one of the case's own variables sets the variable `entry` (`NAME=value`) names, so it takes its place. */
 static int names_variable(const char **entries, const char *entry) {
     size_t length = strcspn(entry, "=");
-    for (size_t index = 0; index < 4 && entries[index] != NULL; index++) {
+    for (size_t index = 0; index < CASE_VARIABLES && entries[index] != NULL; index++) {
         if (strncmp(entries[index], entry, length) == 0 && entries[index][length] == '=') {
             return 1;
         }
@@ -316,6 +314,10 @@ int naula(const char *first, ...) {
     }
     va_end(more);
     arguments[count] = NULL;
+    return run_program(arguments);
+}
+
+int run_program(const char *const *arguments) {
     write_forge();
     char forge[1100];
     char cache[1100];
@@ -325,9 +327,9 @@ int naula(const char *first, ...) {
     snprintf(cache, sizeof cache, "NAULA_CACHE=%s/cache", here.folder);
     snprintf(banks, sizeof banks, "NAULA_MEMORY_BANKS=%s/banks", here.folder);
     snprintf(secrets, sizeof secrets, "NAULA_SECRETS=%s/secrets", here.folder);
-    const char *environment[10] = {NULL};
+    const char *environment[CASE_VARIABLES + 6] = {NULL};
     size_t entry_count = 0;
-    for (size_t index = 0; index < 4 && here.environment[index] != NULL; index++) {
+    for (size_t index = 0; index < CASE_VARIABLES && here.environment[index] != NULL; index++) {
         environment[entry_count++] = here.environment[index];
     }
     const char *defaults[] = {forge, cache, banks, secrets, FIXTURE_CREDENTIAL};
@@ -439,7 +441,11 @@ void checkout_of(const char *hex, char *relative, const char *org) {
     snprintf(relative, 128, "%s%srepos/%.12s", org == NULL ? "" : org, org == NULL ? "" : "/", hex);
 }
 
+/** @implNote Most often there is nothing yet, and a program started to find that out is most of what a short case costs. */
 void remove_folder(const char *path) {
+    if (!exists(path)) {
+        return;
+    }
     const char *remove[] = {NAULA_CMAKE, "-E", "remove_directory", path, NULL};
     naula_run_result result;
     if (run_in(NULL, remove, NULL, &result)) {
@@ -448,6 +454,9 @@ void remove_folder(const char *path) {
 }
 
 void make_folder(const char *path) {
+    if (exists(path)) {
+        return;
+    }
     const char *make[] = {NAULA_CMAKE, "-E", "make_directory", path, NULL};
     naula_run_result result;
     if (run_in(NULL, make, NULL, &result)) {
@@ -460,8 +469,7 @@ void bare_clone(const char *from, const char *to) {
     char target[1024];
     path_in(source, from);
     path_in(target, to);
-    git(NULL, "clone", "--quiet", "--bare", source, target, NULL);
-    git(target, "config", "uploadpack.allowFilter", "true", NULL);
+    git(NULL, "clone", "--quiet", "--bare", "-c", "uploadpack.allowFilter=true", source, target, NULL);
 }
 
 /** The url the test forge serves a fixture folder at, which a clone of it must carry to be recognised as that home. */
@@ -525,3 +533,15 @@ void expect_same_branch(const char *left, const char *right, int same, const cha
     }
 }
 
+void configure_git(const char *text) {
+    static char home[1100];
+    static char profile[1100];
+    char path[1024];
+    path_in(path, "home/.gitconfig");
+    write_text(path, text);
+    path_in(path, "home");
+    snprintf(home, sizeof home, "HOME=%s", path);
+    snprintf(profile, sizeof profile, "USERPROFILE=%s", path);
+    here.environment[0] = home;
+    here.environment[1] = profile;
+}

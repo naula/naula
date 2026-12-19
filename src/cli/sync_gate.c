@@ -6,6 +6,7 @@
 #include "naula/memory.h"
 #include "naula/org.h"
 #include "naula/org_change.h"
+#include "resolve_internal.h"
 #include "sync_internal.h"
 
 #define GATE_ORG_LIMIT 64
@@ -272,17 +273,20 @@ static void print_outcome(FILE *say, const sync_gate_org *org, const naula_org_c
                       : change->outcome == NAULA_ORG_CHANGE_ACCEPTED ? "accepted"
                                                                      : "hosts already match";
     if (change->outcome == NAULA_ORG_CHANGE_PENDING) {
-        fprintf(say, "note org-change-pending: org %s: %s%s%s\n", org->name == NULL ? org->id : org->name,
-                change->pending == NULL ? "" : change->pending,
-                suborg_accounts[0] == '\0' ? "" : "; accepting it holds these sub-org accounts: ", suborg_accounts);
+        cli_print_plain_lines_format(say, "note org-change-pending: org %s: %s%s%s\n",
+                                     org->name == NULL ? org->id : org->name,
+                                     change->pending == NULL ? "" : change->pending,
+                                     suborg_accounts[0] == '\0' ? "" : "; accepting it holds these sub-org accounts: ",
+                                     suborg_accounts);
     } else if (carries && (change->outcome == NAULA_ORG_CHANGE_SIGNED || change->outcome == NAULA_ORG_CHANGE_ACCEPTED ||
                            change->outcome == NAULA_ORG_CHANGE_HOSTS_MATCH)) {
-        fprintf(say, "org %s: applying %s (%s)\n", org->name == NULL ? org->id : org->name, change->tip, why);
+        cli_print_plain_lines_format(say, "org %s: applying %s (%s)\n",
+                                     org->name == NULL ? org->id : org->name, change->tip, why);
     } else if (change->outcome == NAULA_ORG_CHANGE_SIGNED || change->outcome == NAULA_ORG_CHANGE_ACCEPTED ||
                change->outcome == NAULA_ORG_CHANGE_HOSTS_MATCH) {
-        fprintf(say, "note org-change-uncarried: org %s: %s (%s) applies once naula sync carries it; this works from "
-                     "the applied state\n",
-                org->name == NULL ? org->id : org->name, change->tip, why);
+        cli_print_plain_lines_format(say, "note org-change-uncarried: org %s: %s (%s) applies once naula sync carries "
+                                     "it; this works from the applied state\n",
+                                     org->name == NULL ? org->id : org->name, change->tip, why);
     }
 }
 
@@ -635,6 +639,16 @@ static naula_status load_accepted(const sync_gate *gate, sync_gate_org *org, nau
     return status;
 }
 
+/** The home of a repo custody admits none of, whose host answers an account its file does not state; NULL for none. */
+static const naula_verdict *moved_by_hand(const naula_resolution *resolution) {
+    for (size_t index = 0; resolution->home_count == 0 && index < resolution->verdict_count; index++) {
+        if (resolution->verdicts[index].expects[0] != '\0') {
+            return &resolution->verdicts[index];
+        }
+    }
+    return NULL;
+}
+
 /**
  * Judges the org the declaring repo `id` declares, from its resolution, pinning the commit judged. A repo the gate
  * cannot fetch, or whose judgement fails, refuses the run: an org is never taken as current without a judgement,
@@ -693,6 +707,12 @@ static naula_status judge_resolution(cli_context *context, const sync_request *r
         snprintf(org->tip, sizeof org->tip, "%s", resolution->true_tip);
     } else if (status == NAULA_OK && fetch_into_gate(context, id, resolution, &repository, &branch)) {
         status = judge_fetched(context, request, gate, org, repository, branch, resolution, applied, refusal);
+    } else if (status == NAULA_OK && moved_by_hand(resolution) != NULL) {
+        naula_refuse(refusal, "number-changed", NAULA_MOVED_BY_HAND_FIX,
+                     "the repo declaring org %s (%s) was moved by hand: %s; nothing says which accounts the org holds "
+                     "while that stands, so nothing of the root is laid out or written this run",
+                     org->name == NULL ? "?" : org->name, id, moved_by_hand(resolution)->detail);
+        status = NAULA_REFUSED;
     } else if (status == NAULA_OK) {
         naula_refuse(refusal, "org-gate-unread", "run naula sync again once the declaring repo's homes answer",
                      "the declaring repo %s of org %s could not be fetched with its true tip on its working branch for "
@@ -922,8 +942,8 @@ naula_status sync_gate_accept_suborg_accounts(sync_gate *gate, const cli_context
                                         home->host == NULL ? "" : home->host, home->account);
                 status = text == NULL ? NAULA_OUT_OF_MEMORY : add_accepted(org, suborg->name, text);
                 if (status == NAULA_OK) {
-                    fprintf(gate->say, "accepted %s for sub-org %s of org %s\n", text, suborg->name,
-                            org->name == NULL ? org->id : org->name);
+                    cli_print_plain_lines_format(gate->say, "accepted %s for sub-org %s of org %s\n",
+                                                 text, suborg->name, org->name == NULL ? org->id : org->name);
                 }
                 naula_memory_release(text);
             }
@@ -1006,8 +1026,8 @@ naula_status sync_gate_record(sync_gate *gate, const sync_request *request, int 
             naula_memory_release(lines);
         }
         if (status == NAULA_OK && org->unjudged && org->tip[0] != 0) {
-            fprintf(gate->say, "trust on first use: org %s applied at %s (%s)\n", org->name == NULL ? "?" : org->name,
-                    org->tip, org->id);
+            cli_print_plain_lines_format(gate->say, "trust on first use: org %s applied at %s (%s)\n",
+                                         org->name == NULL ? "?" : org->name, org->tip, org->id);
         }
     }
     return status;

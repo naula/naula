@@ -3,20 +3,14 @@
 
 #include "cJSON.h"
 #include "check_run.h"
+#include "checkout_places.h"
 #include "cli.h"
-#include "naula/git.h"
 #include "naula/home.h"
 #include "naula/memory.h"
 #include "naula/org.h"
-#include "resolve_internal.h"
 
 static const char *const UNRESOLVED_FIX =
     "run naula stamp again online once a home of the repo answers; a release is never stamped with a guessed url";
-
-typedef struct stamp_places {
-    naula_place items[CLI_LIST_LIMIT];
-    size_t count;
-} stamp_places;
 
 typedef struct stamp_homes {
     naula_home items[CLI_LIST_LIMIT];
@@ -31,7 +25,7 @@ typedef struct stamp_run {
     char id[80];
     cli_context context;
     int context_open;
-    stamp_places places;
+    checkout_places places;
     naula_resolution resolution;
     const char *repository_url;
     cli_org_chain orgs;
@@ -39,107 +33,6 @@ typedef struct stamp_run {
     const char *npm;
     const char *maven;
 } stamp_run;
-
-static int lists_place(const stamp_places *places, const naula_place *place) {
-    for (size_t index = 0; index < places->count; index++) {
-        const naula_place *known = &places->items[index];
-        if (known->number == place->number && naula_resolver_equals_ignoring_case(known->provider, place->provider) &&
-            naula_resolver_equals_ignoring_case(known->host, place->host)) {
-            return 1;
-        }
-    }
-    return 0;
-}
-
-static naula_status add_place(stamp_places *places, const char *provider, const char *host, uint64_t number) {
-    if (places->count == CLI_LIST_LIMIT || number == 0) {
-        return NAULA_OK;
-    }
-    naula_place *place = &places->items[places->count];
-    memset(place, 0, sizeof *place);
-    place->size = sizeof *place;
-    place->kind = NAULA_HOME_PROVIDER;
-    place->number = number;
-    place->provider = naula_memory_duplicate_text(provider);
-    place->host = host == NULL ? NULL : naula_memory_duplicate_text(host);
-    if (place->provider == NULL || (host != NULL && place->host == NULL)) {
-        naula_place_release(place);
-        return NAULA_OUT_OF_MEMORY;
-    }
-    if (lists_place(places, place)) {
-        naula_place_release(place);
-    } else {
-        places->count++;
-    }
-    return NAULA_OK;
-}
-
-static naula_status places_from_naula_at(stamp_run *run) {
-    char *kept = check_git_naula_at(run->repository);
-    naula_status status = NAULA_OK;
-    for (char *line = kept == NULL ? "" : kept; status == NAULA_OK && *line != '\0';) {
-        size_t length = strcspn(line, "\r\n");
-        char saved = line[length];
-        line[length] = '\0';
-        naula_place place;
-        memset(&place, 0, sizeof place);
-        place.size = sizeof place;
-        naula_refusal ignored = cli_fresh_refusal();
-        status = naula_place_parse(line, &place, &ignored);
-        if (status == NAULA_OK && place.kind == NAULA_HOME_PROVIDER) {
-            status = add_place(&run->places, place.provider, place.host, place.number);
-        }
-        status = status == NAULA_OUT_OF_MEMORY ? status : NAULA_OK;
-        naula_place_release(&place);
-        line[length] = saved;
-        line += length;
-        line += strspn(line, "\r\n");
-    }
-    naula_memory_release(kept);
-    return status;
-}
-
-static naula_status places_from_stated_homes(stamp_run *run) {
-    naula_status status = NAULA_OK;
-    for (size_t index = 0; status == NAULA_OK && index < run->file.home_count; index++) {
-        const naula_home *home = &run->file.homes[index];
-        if (home->kind == NAULA_HOME_PROVIDER) {
-            status = add_place(&run->places, home->provider, home->host,
-                               check_find_number(&run->context, home, run->file.name));
-        }
-    }
-    return status;
-}
-
-/** A checkout whose file leaves its homes to its org, as CI's checkout does, still names its host by its remotes. */
-static naula_status places_from_remotes(stamp_run *run, naula_refusal *refusal) {
-    char *urls[CLI_REMOTE_LIMIT];
-    size_t url_count = 0;
-    naula_status status = cli_remote_urls(run->repository, urls, &url_count, refusal);
-    for (size_t index = 0; index < url_count; index++) {
-        naula_home home;
-        memset(&home, 0, sizeof home);
-        char *name = NULL;
-        if (status == NAULA_OK && cli_home_for_url(urls[index], &home, &name)) {
-            status = add_place(&run->places, home.provider, home.host, check_find_number(&run->context, &home, name));
-        }
-        naula_home_release(&home);
-        naula_memory_release(name);
-        naula_memory_release(urls[index]);
-    }
-    return status;
-}
-
-static naula_status find_places(stamp_run *run, naula_refusal *refusal) {
-    naula_status status = places_from_naula_at(run);
-    if (status == NAULA_OK && run->places.count == 0 && !run->arguments->offline) {
-        status = places_from_stated_homes(run);
-    }
-    if (status == NAULA_OK && run->places.count == 0 && !run->arguments->offline) {
-        status = places_from_remotes(run, refusal);
-    }
-    return status;
-}
 
 /** `cause` is the resolver's own refusal, copied first since it is the refusal this one overwrites. */
 static naula_status refuse_unresolved(stamp_run *run, const naula_refusal *cause, const char *why,
@@ -153,7 +46,7 @@ static naula_status refuse_unresolved(stamp_run *run, const naula_refusal *cause
 
 /** The https clone url of the repo's primary home: the first admitted home serving the true tip of its own id. */
 static naula_status resolve_url(stamp_run *run, naula_refusal *refusal) {
-    naula_status status = find_places(run, refusal);
+    naula_status status = checkout_places_read(&run->context, run->repository, &run->file, &run->places, refusal);
     if (status == NAULA_OK && run->places.count == 0) {
         return refuse_unresolved(run, NULL,
                                  run->arguments->offline ? "offline, and the clone keeps no naula-at"
@@ -321,24 +214,10 @@ static naula_status read_file(stamp_run *run, naula_refusal *refusal) {
     return status;
 }
 
-/** The repo's id as `naula check` derives it: the id its file states, else the first-parent root of HEAD. */
-static naula_status read_own_id(stamp_run *run, naula_refusal *refusal) {
-    if (run->file.id != NULL) {
-        snprintf(run->id, sizeof run->id, "%s", run->file.id);
-        return NAULA_OK;
-    }
-    char root[65];
-    naula_status status = naula_git_first_parent_root(run->repository, "HEAD", root, refusal);
-    if (status == NAULA_OK) {
-        snprintf(run->id, sizeof run->id, "git:%s", root);
-    }
-    return status;
-}
-
 static naula_status stamp(stamp_run *run, naula_refusal *refusal) {
     naula_status status = run->repository == NULL ? NAULA_OUT_OF_MEMORY : read_file(run, refusal);
     if (status == NAULA_OK) {
-        status = read_own_id(run, refusal);
+        status = checkout_id_read(run->repository, &run->file, run->id, refusal);
     }
     if (status == NAULA_OK) {
         status = cli_context_open(run->arguments, &run->context, refusal);
@@ -354,9 +233,7 @@ static naula_status stamp(stamp_run *run, naula_refusal *refusal) {
 }
 
 static void release_run(stamp_run *run) {
-    for (size_t index = 0; index < run->places.count; index++) {
-        naula_place_release(&run->places.items[index]);
-    }
+    checkout_places_release(&run->places);
     cli_org_chain_release(&run->orgs);
     naula_resolution_release(&run->resolution);
     if (run->context_open) {

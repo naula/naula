@@ -9,6 +9,7 @@
 #include "disk_private.h"
 #include "naula/memory.h"
 
+#define NAME_SIZE 96
 #define NAME_ATTEMPTS 1000u
 
 struct cli_scratch {
@@ -17,11 +18,38 @@ struct cli_scratch {
     disk_private_folder *folder;
 };
 
-/** The process a folder `<process>-<UTC stamp>[-<n>]` belongs to; 0 for a name of another form. */
+/** `<process>-<UTC stamp>`, with `-<attempt>` behind it from the second on. */
+static void name_scratch(char name[NAME_SIZE], unsigned long process, const char *stamp, unsigned long attempt) {
+    snprintf(name, NAME_SIZE, attempt == 0 ? "%lu-%s" : "%lu-%s-%lu", process, stamp, attempt);
+}
+
+/** Copies the `yyyymmddThhmmssZ` at `text`; 0 where none is there. */
+static int read_stamp(const char *text, char stamp[17]) {
+    static const char form[] = "00000000T000000Z";
+    for (size_t index = 0; index < sizeof form - 1; index++) {
+        int is_digit = text[index] >= '0' && text[index] <= '9';
+        if (form[index] == '0' ? !is_digit : text[index] != form[index]) {
+            return 0;
+        }
+        stamp[index] = text[index];
+    }
+    stamp[sizeof form - 1] = '\0';
+    return 1;
+}
+
+/** The process a scratch folder belongs to; 0 for a name that is not, letter for letter, one name_scratch gives. */
 static unsigned long owner_of(const char *name) {
+    char stamp[17];
+    char given[NAME_SIZE];
     char *end = NULL;
     unsigned long process = strtoul(name, &end, 10);
-    return end != name && *end == '-' ? process : 0;
+    if (end == name || *end != '-' || !read_stamp(end + 1, stamp)) {
+        return 0;
+    }
+    const char *rest = end + sizeof stamp;
+    unsigned long attempt = *rest == '-' ? strtoul(rest + 1, NULL, 10) : 0;
+    name_scratch(given, process, stamp, attempt);
+    return attempt < NAME_ATTEMPTS && strcmp(given, name) == 0 ? process : 0;
 }
 
 static void sweep(const char *parent) {
@@ -33,7 +61,7 @@ static void sweep(const char *parent) {
     }
     for (size_t index = 0; index < count; index++) {
         unsigned long owner = owner_of(names[index]);
-        if (owner == 0 || !disk_process_is_alive(owner)) {
+        if (owner != 0 && !disk_process_is_alive(owner)) {
             disk_removal_refusal reason = DISK_REMOVAL_REFUSED;
             disk_tree_remove(parent, names[index], &reason, &error);
         }
@@ -67,9 +95,9 @@ static naula_status make_fresh_folder(const disk_private_folder *parent, cli_scr
     unsigned long error = 0;
     int exists = 1;
     disk_utc_stamp(stamp);
-    for (unsigned attempt = 0; attempt < NAME_ATTEMPTS && exists; attempt++) {
-        char name[96];
-        snprintf(name, sizeof name, attempt == 0 ? "%lu-%s" : "%lu-%s-%u", disk_process_id(), stamp, attempt);
+    for (unsigned long attempt = 0; attempt < NAME_ATTEMPTS && exists; attempt++) {
+        char name[NAME_SIZE];
+        name_scratch(name, disk_process_id(), stamp, attempt);
         char *path = cli_join(scratch->parent, name);
         if (path == NULL) {
             return NAULA_OUT_OF_MEMORY;

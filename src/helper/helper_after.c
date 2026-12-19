@@ -99,7 +99,7 @@ static void reconcile(helper *session, const char *root) {
 
 /**
  * The root laid out again as the true versions' files say, moving no checkout since git works inside this one; a fetch of
- * an org's declaring repo also clones that org's missing repos and removes its clean archived clones.
+ * an org's declaring repo also clones that org's missing repos.
  */
 static void relink(helper *session, const char *root) {
     naula_refusal refusal = cli_fresh_refusal();

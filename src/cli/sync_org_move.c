@@ -52,7 +52,7 @@ typedef struct move_context {
 
 static void print_line(void *opaque, const char *line) {
     const move_context *context = opaque;
-    fprintf(context->say, "%s\n", line);
+    cli_print_plain_lines_format(context->say, "%s\n", line);
 }
 
 static const naula_placement *placement_at(const naula_org_declaration *org, size_t index) {
@@ -489,10 +489,9 @@ static naula_status judge_hiding_source(cli_context *context, const judged_move 
     if (known.is_unheard || ownership == CLI_OWNERSHIP_UNHEARD) {
         return refuse_unheard_number(move, known.is_unheard ? &known.unheard : &why, refusal);
     }
-    fprintf(say,
-            "warning org-move-unproven: %s lists nothing the move takes and no such repo this root knows answers there, so "
-            "the move to %s counts as made; the listing may hide others that stayed behind\n",
-            move->from_account, move->to_account);
+    cli_print_plain_lines_format(say, "warning org-move-unproven: %s lists nothing the move takes and no such repo "
+                                 "this root knows answers there, so the move to %s counts as made; the listing may "
+                                 "hide others that stayed behind\n", move->from_account, move->to_account);
     return NAULA_OK;
 }
 
@@ -742,9 +741,9 @@ static int asked_this_run(void *opaque, const naula_org_move *move) {
 static naula_status refuse_org(const sync_request *request, const char *declaring_id, const char *name,
                                const naula_refusal *refusal, int *incomplete) {
     *incomplete = 1;
-    fprintf(stderr, "naula: org %s: %s: %s\n", name, refusal->code, refusal->detail);
+    cli_print_plain_lines_format(stderr, "naula: org %s: %s: %s\n", name, refusal->code, refusal->detail);
     if (refusal->fix != NULL) {
-        fprintf(stderr, "  fix: %s\n", refusal->fix);
+        cli_print_plain_lines_format(stderr, "  fix: %s\n", refusal->fix);
     }
     return sync_gate_hold_back(request->gate, declaring_id);
 }
@@ -786,8 +785,9 @@ static naula_status move_org(cli_context *context, const sync_request *request, 
         return NAULA_OK;
     }
     if (status != NAULA_OK && strcmp(refusal.code, "org-move-pending") == 0) {
-        fprintf(say, "note org-move-pending: %s%s\n", refusal.detail,
-                may_lack_any(planned) ? "; a listing may hide further repos it would take" : "");
+        cli_print_plain_lines_format(say, "note org-move-pending: %s%s\n",
+                                     refusal.detail,
+                                     may_lack_any(planned) ? "; a listing may hide further repos it would take" : "");
     } else if (status != NAULA_OK) {
         return refuse_org(request, declaring_id, name, &refusal, incomplete);
     }
@@ -818,7 +818,7 @@ static naula_status forget_unasked(cli_context *context, const sync_request *req
     naula_status status =
         naula_reconcile_org_forget(request->root, applied != NULL ? applied->name : tip->name, &options, &refusal);
     if (status == NAULA_REFUSED) {
-        fprintf(stderr, "naula: warning %s: %s\n", refusal.code, refusal.detail);
+        cli_print_plain_lines_format(stderr, "naula: warning %s: %s\n", refusal.code, refusal.detail);
         status = NAULA_OK;
     }
     return status;
@@ -954,10 +954,10 @@ static naula_status describe_pending(cli_context *context, const sync_request *r
                                         &refusal);
     }
     if (status == NAULA_OK && text != NULL) {
-        fprintf(say, "note org-move-pending: %s\n", text);
+        cli_print_plain_lines_format(say, "note org-move-pending: %s\n", text);
     } else if (status == NAULA_REFUSED) {
-        fprintf(say, "note org-move-pending: org %s waits to move, and what it moves could not be read: %s: %s\n",
-                applied->name, refusal.code, refusal.detail);
+        cli_print_plain_lines_format(say, "note org-move-pending: org %s waits to move, and what it moves could not be "
+                                     "read: %s: %s\n", applied->name, refusal.code, refusal.detail);
         status = NAULA_OK;
     }
     naula_memory_release(text);
@@ -992,8 +992,8 @@ static naula_status carry_org(cli_context *context, const sync_request *request,
     int gathered = 0;
     naula_status status = gather_applied(context, request, declaring_id, &model, &refusal, &gathered);
     if (status == NAULA_OK && !gathered) {
-        fprintf(say, "note org-move-pending: org %s waits to move, since its repos could not all be read: %s: %s\n",
-                applied->name, refusal.code, refusal.detail);
+        cli_print_plain_lines_format(say, "note org-move-pending: org %s waits to move, since its repos could not all "
+                                     "be read: %s: %s\n", applied->name, refusal.code, refusal.detail);
         status = sync_gate_hold_back(request->gate, declaring_id);
     } else if (status == NAULA_OK) {
         status = list_sources(context, &planned, &model, tip, &refusal);

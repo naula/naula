@@ -90,7 +90,7 @@ static naula_status judge_existing(sibling *item, naula_refusal *refusal) {
         naula_run_result_release(&result);
     }
     if (!item->kept) {
-        naula_refuse(refusal, "sibling-occupied", "remove what is there, or check the repo out afresh",
+        naula_refuse(refusal, "sibling-occupied", "move what is there away, or check the repo out afresh",
                      "%s already holds something other than %s at %s", item->relative, item->label,
                      item->dependency->commit);
         return NAULA_REFUSED;

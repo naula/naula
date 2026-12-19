@@ -67,6 +67,7 @@ typedef struct candidate {
     char code[64];
     char detail[NAULA_RESOLVE_DETAIL_SIZE];
     const char *fix;
+    char expects[256];
 } candidate;
 
 /** One account the session was asked about in this run, so each is asked once. */
@@ -184,6 +185,10 @@ size_t naula_resolver_lineage_numbers(const resolver *subject, const naula_home 
 
 /** The fix a refusal names when a lineage holds another number for an account that was not accepted. */
 #define NAULA_NUMBER_FIX "accept the new number through the session's accept_number to admit the home again"
+/** A version stating the new account is no way out by itself: the home is not admitted at the version before it. */
+#define NAULA_MOVED_BY_HAND_FIX                                                                                        \
+    "move the repo back, on its host, to the account it was admitted in, and run naula sync; state the new account in "  \
+    "its repo.json as well, if it belongs there, and naula sync then moves it there itself"
 
 naula_status naula_resolver_copy_place(const naula_place *from, naula_place *to);
 

@@ -27,11 +27,8 @@ typedef struct answer {
     char *failed_at;
 } answer;
 
-/** How much a verdict says against the commit, in commit_verdict's order; one that says passed ends the question. */
-static const int gravity[] = {0, 3, 5, 4, 2, 1};
-
-static naula_status tells_of_checks(const cli_context *context, const naula_place *home, int *tells,
-                                    naula_refusal *refusal) {
+naula_status passed_commit_host_tells(const cli_context *context, const naula_place *home, int *tells,
+                                      naula_refusal *refusal) {
     const naula_provider *provider = naula_providers_find(context->providers, home->provider, refusal);
     uint32_t supported = 0;
     int anonymous = 0;
@@ -47,9 +44,8 @@ static naula_status tells_of_checks(const cli_context *context, const naula_plac
     return status;
 }
 
-/** The branch the resolver read the home's tip from: `development`, or the default branch only where there is none. */
-static naula_status find_branch(const cli_context *context, const naula_resolution *resolution, size_t home,
-                                const char **branch, naula_refusal *refusal) {
+naula_status passed_commit_branch(const cli_context *context, const naula_resolution *resolution, size_t home,
+                                  const char **branch, naula_refusal *refusal) {
     const naula_history *history = cli_history_reader(context->history);
     const char *fallback = resolution->repositories[home].default_branch;
     naula_commit tip;
@@ -80,7 +76,7 @@ static naula_status add_unheard_judges(const cli_context *context, const naula_r
         if (verdict->home.kind != NAULA_HOME_PROVIDER || !is_unheard(verdict)) {
             continue;
         }
-        naula_status status = tells_of_checks(context, &verdict->home, &tells, &ignored);
+        naula_status status = passed_commit_host_tells(context, &verdict->home, &tells, &ignored);
         if (status == NAULA_OUT_OF_MEMORY) {
             return status;
         }
@@ -115,9 +111,9 @@ static naula_status find_judges(const cli_context *context, const naula_resoluti
         each->home = &resolution->homes[index];
         each->branch = NULL;
         each->refusal = cli_fresh_refusal();
-        each->status = tells_of_checks(context, each->home, &tells, &each->refusal);
+        each->status = passed_commit_host_tells(context, each->home, &tells, &each->refusal);
         if (each->status == NAULA_OK && tells) {
-            each->status = find_branch(context, resolution, index, &each->branch, &each->refusal);
+            each->status = passed_commit_branch(context, resolution, index, &each->branch, &each->refusal);
         }
         if (each->status == NAULA_OUT_OF_MEMORY) {
             return each->status;
@@ -161,8 +157,7 @@ static naula_status weigh_answer(answer *standing, const naula_place *home, comm
             return NAULA_OUT_OF_MEMORY;
         }
     }
-    int is_decided = standing->verdict == COMMIT_PASSED;
-    if (!is_decided && (said == COMMIT_PASSED || gravity[said] > gravity[standing->verdict])) {
+    if (commit_verdict_outweighs(said, standing->verdict)) {
         naula_memory_release(standing->url);
         standing->url = url;
         standing->verdict = said;
@@ -180,7 +175,7 @@ static naula_status ask(cli_context *context, judges *asked, const char *commit,
     given->verdict = COMMIT_WITHOUT_CI;
     for (size_t index = 0; status == NAULA_OK && index < asked->count; index++) {
         judge *each = &asked->items[index];
-        commit_verdict said = COMMIT_UNTESTED;
+        commit_verdict said = COMMIT_UNREAD;
         char *url = NULL;
         if (each->status == NAULA_OK) {
             each->status = commit_verdict_read(context, each->home, commit, each->branch, &said, &url, &each->refusal);
@@ -273,8 +268,15 @@ naula_status passed_commit_find(cli_context *context, const naula_resolution *re
 }
 
 char *passed_commit_reason(const passed_commit *found) {
-    static const char *const words[] = {"passed", "running", "failed", "no machine took a job", "untested",
-                                        "no CI any more, while the commit pinned now had one"};
+    static const char *const words[] = {
+        [COMMIT_UNREAD] = "not read",
+        [COMMIT_PASSED] = "passed",
+        [COMMIT_RUNNING] = "running",
+        [COMMIT_FAILED] = "failed",
+        [COMMIT_UNCLAIMED] = "no machine took a job",
+        [COMMIT_UNTESTED] = "untested",
+        [COMMIT_WITHOUT_CI] = "no CI any more, while the commit pinned now had one",
+    };
     int has_url = found->newest_url != NULL && (found->newest == COMMIT_FAILED || found->newest == COMMIT_UNCLAIMED);
     return cli_format("%s%s%s", words[found->newest], has_url ? " " : "", has_url ? found->newest_url : "");
 }

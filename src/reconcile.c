@@ -1143,6 +1143,14 @@ static naula_status serve_from_the_true_tip(reconciler *subject, naula_refusal *
             return status;
         }
     }
+    for (size_t index = 0; index < subject->resolution.verdict_count; index++) {
+        const naula_verdict *verdict = &subject->resolution.verdicts[index];
+        if (verdict->home.number == subject->serving.number && strcmp(verdict->code, "number-changed") == 0) {
+            naula_refuse(refusal, "number-changed", NAULA_MOVED_BY_HAND_FIX, "no home of %s is admitted: %s",
+                         subject->id_text, verdict->detail);
+            return NAULA_REFUSED;
+        }
+    }
     naula_refuse(refusal, "home-unheard", "run again once a home serving the true tip answers; nothing was changed",
                  "no admitted home serving the true tip %s of %s could be read", subject->resolution.true_tip,
                  subject->id_text);
@@ -1763,7 +1771,7 @@ static void push_home(reconciler *subject, planned_home *home) {
         const char *push[] = {"push", "--porcelain", "--end-of-options", repository.clone_url,
                               "refs/naula-reconcile/heads/*:refs/heads/*", "refs/naula-reconcile/tags/*:refs/tags/*",
                               NULL};
-        status = naula_git_run(subject->repository, push, NULL, 0, &result, &refusal);
+        status = naula_git_push(subject->repository, repository.clone_url, push, NULL, &result, &refusal);
     }
     char *text = place_text(home->wanted->provider, home->wanted->host, home->found.number);
     if (status == NAULA_OK && result.exit_code == 0) {

@@ -11,8 +11,8 @@ typedef struct cli_scratch cli_scratch;
 
 /**
  * Makes a folder no other run has used, `<cache_directory>/<kind>/<process>-<UTC stamp>[-<n>]`, and removes every one of
- * that kind whose process is gone, so nothing a crashed run left is ever read again. Refused `cache-unsafe` where another
- * user owns the cache folder or can write into it. It assumes a cache used from one machine and one process id namespace;
+ * that kind whose process is gone, a crashed run's included, and nothing of another name. Refused `cache-unsafe` where
+ * another user owns the cache folder or can write into it. It assumes a cache used from one machine and one process id namespace;
  * a cache shared across them could lose a live run's folder to another machine's sweep.
  */
 naula_status cli_scratch_open(const char *cache_directory, const char *kind, cli_scratch **scratch,

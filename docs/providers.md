@@ -45,7 +45,8 @@ live proof (plan task 20) is the first real write.
 - **Before any request**, a write refuses a missing token (`token_needed`) and a name or account that is not a
   plain name of at most 100 characters or that starts with `-` (`invalid_request`).
 - **A write is never redirected.** download follows redirects for GET only; any other method answers its 3xx as
-  a status, refused `redirected`, so a body and its token never reach an address the home does not name.
+  a status, refused `redirected`, so a body and its token never reach an address the home does not name. A git push
+  follows none either (`naula_git_push`), whatever git's configuration says of it.
 - **A 404 on a write** is settled by looking the number up: gone is NOT_FOUND, still there is `not_permitted` (the
   token lacks admin rights), and on Gitea and Forgejo a repository renamed between the lookup and the write is
   `repository_changed`.

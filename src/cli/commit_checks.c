@@ -10,16 +10,25 @@
 #define JOB_SEPARATOR " / "
 #define FOLDER_LIMIT 3
 
-/** The heavier of two verdicts stands, the first among equals; each table lists them in commit_verdict's order. */
+/** The heavier of two verdicts stands, the first among equals. */
 typedef struct verdict_weights {
     int of[COMMIT_WITHOUT_CI];
 } verdict_weights;
 
 /** Of one workflow's push runs a green one counts, then one that may still turn green, then one a machine never took. */
-static const verdict_weights best_of_runs = {{4, 3, 1, 2, 0}};
+static const verdict_weights best_of_runs = {{[COMMIT_PASSED] = 4, [COMMIT_RUNNING] = 3, [COMMIT_UNCLAIMED] = 2,
+                                              [COMMIT_FAILED] = 1}};
 /** Of one run's jobs the worst counts, and a skipped one is fine beside a green one. */
-static const verdict_weights worst_of_jobs = {{1, 2, 4, 3, 0}};
-static const verdict_weights worst_of_workflows = {{0, 2, 4, 3, 1}};
+static const verdict_weights worst_of_jobs = {{[COMMIT_FAILED] = 4, [COMMIT_UNCLAIMED] = 3, [COMMIT_RUNNING] = 2,
+                                               [COMMIT_PASSED] = 1}};
+static const verdict_weights worst_of_workflows = {{[COMMIT_FAILED] = 4, [COMMIT_UNCLAIMED] = 3, [COMMIT_RUNNING] = 2,
+                                                    [COMMIT_UNTESTED] = 1}};
+
+int commit_verdict_outweighs(commit_verdict said, commit_verdict standing) {
+    static const int gravity[] = {[COMMIT_UNREAD] = 6,   [COMMIT_FAILED] = 5,     [COMMIT_UNCLAIMED] = 4, [COMMIT_RUNNING] = 3,
+                                  [COMMIT_UNTESTED] = 2, [COMMIT_WITHOUT_CI] = 1, [COMMIT_PASSED] = 0};
+    return standing != COMMIT_PASSED && (said == COMMIT_PASSED || gravity[said] > gravity[standing]);
+}
 
 typedef struct judgement {
     commit_verdict verdict;
@@ -438,6 +447,7 @@ naula_status commit_workflows_in(const char *repository, const char *provider, c
         status = read_folder(repository, commit, places->folders[index], places->is_gitea, branch, &folder, refusal);
     }
     workflows->untold_count = folder.is_no_folder ? 1 : 0;
+    workflows->file_count = folder.count;
     for (size_t index = 0; status == NAULA_OK && index < folder.count; index++) {
         status = sort_file(&folder, index, workflows);
     }
@@ -482,27 +492,112 @@ static naula_status read_checks(cli_context *context, const naula_place *home, c
     return provider->read_checks(provider->context, home->host, home->number, commit, token, checks, count, refusal);
 }
 
-naula_status commit_verdict_read(cli_context *context, const naula_place *home, const char *commit, const char *branch,
-                                 commit_verdict *verdict, char **url, naula_refusal *refusal) {
+/** Moves the checks that ran on another branch than `branch` behind the others, and answers how many are left in front. */
+static size_t put_first(naula_check *checks, size_t count, const char *branch) {
+    size_t kept = 0;
+    for (size_t index = 0; index < count; index++) {
+        if (checks[index].branch == NULL || strcmp(checks[index].branch, branch) == 0) {
+            naula_check moved = checks[kept];
+            checks[kept++] = checks[index];
+            checks[index] = moved;
+        }
+    }
+    return kept;
+}
+
+/**
+ * Whether nothing more is to come for a commit that is untested: each workflow a push starts has a run, and the only ones
+ * that did not pass were skipped whole. `*skipped` is one of these.
+ */
+static int is_skipped_for_good(const commit_workflows *workflows, const naula_check *checks, size_t count,
+                               const naula_check **skipped) {
+    *skipped = NULL;
+    for (size_t index = 0; index < workflows->starting_count; index++) {
+        judgement found = judge_one(workflows, workflows->starting[index], checks, count);
+        if (!found.is_made) {
+            return 0;
+        }
+        *skipped = found.verdict == COMMIT_UNTESTED ? found.decisive : *skipped;
+    }
+    return *skipped != NULL && workflows->unreadable_count == 0 && workflows->untold_count == 0;
+}
+
+static naula_status keep_answer(commit_verdict verdict, const naula_check *decisive, commit_answer *answer) {
+    if (decisive != NULL && decisive->url != NULL) {
+        answer->url = naula_memory_duplicate_text(decisive->url);
+        if (answer->url == NULL) {
+            return NAULA_OUT_OF_MEMORY;
+        }
+    }
+    answer->verdict = verdict;
+    answer->number = decisive == NULL ? 0 : decisive->number;
+    answer->attempt = decisive == NULL ? 0 : decisive->attempt;
+    return NAULA_OK;
+}
+
+static naula_status read_answer(cli_context *context, const naula_place *home, const char *commit, const char *branch,
+                                int is_of_branch_alone, commit_answer *answer, naula_refusal *refusal) {
     commit_workflows workflows;
     naula_check *checks = NULL;
     size_t count = 0;
-    *verdict = COMMIT_UNTESTED;
-    *url = NULL;
+    memset(answer, 0, sizeof *answer);
     naula_status status = commit_workflows_read(context, home, commit, branch, &workflows, refusal);
     if (status == NAULA_OK) {
         status = read_checks(context, home, commit, &checks, &count, refusal);
     }
     if (status == NAULA_OK) {
         const naula_check *decisive = NULL;
-        commit_verdict judged = commit_judge(&workflows, checks, count, &decisive);
-        if (decisive != NULL && decisive->url != NULL) {
-            *url = naula_memory_duplicate_text(decisive->url);
-            status = *url == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
-        }
-        *verdict = status == NAULA_OK ? judged : COMMIT_UNTESTED;
+        size_t judged = is_of_branch_alone ? put_first(checks, count, branch) : count;
+        commit_verdict verdict = commit_judge(&workflows, checks, judged, &decisive);
+        const naula_check *skipped = NULL;
+        int is_skipped = verdict == COMMIT_UNTESTED && is_skipped_for_good(&workflows, checks, judged, &skipped);
+        status = keep_answer(verdict, is_skipped ? skipped : decisive, answer);
+        answer->is_skipped = is_skipped;
     }
     naula_check_list_release(checks, count);
     commit_workflows_release(&workflows);
+    return status;
+}
+
+naula_status workflow_answers_read(cli_context *context, const naula_place *home, const char *commit, const char *branch,
+                                   char *const *names, size_t name_count, workflow_answer *answers,
+                                   naula_refusal *refusal) {
+    commit_workflows told;
+    naula_check *checks = NULL;
+    size_t count = 0;
+    memset(answers, 0, name_count * sizeof *answers);
+    naula_status status = commit_workflows_read(context, home, commit, branch, &told, refusal);
+    if (status == NAULA_OK) {
+        status = read_checks(context, home, commit, &checks, &count, refusal);
+    }
+    size_t judged = status == NAULA_OK ? put_first(checks, count, branch) : 0;
+    for (size_t index = 0; status == NAULA_OK && index < name_count; index++) {
+        judgement found = judge_one(&told, names[index], checks, judged);
+        const char *url = found.decisive == NULL ? NULL : found.decisive->url;
+        answers[index].verdict = found.verdict;
+        answers[index].url = url == NULL ? NULL : naula_memory_duplicate_text(url);
+        status = url != NULL && answers[index].url == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+    }
+    naula_check_list_release(checks, count);
+    commit_workflows_release(&told);
+    return status;
+}
+
+naula_status commit_answer_read(cli_context *context, const naula_place *home, const char *commit, const char *branch,
+                                commit_answer *answer, naula_refusal *refusal) {
+    return read_answer(context, home, commit, branch, 0, answer, refusal);
+}
+
+naula_status commit_answer_read_on(cli_context *context, const naula_place *home, const char *commit, const char *branch,
+                                   commit_answer *answer, naula_refusal *refusal) {
+    return read_answer(context, home, commit, branch, 1, answer, refusal);
+}
+
+naula_status commit_verdict_read(cli_context *context, const naula_place *home, const char *commit, const char *branch,
+                                 commit_verdict *verdict, char **url, naula_refusal *refusal) {
+    commit_answer answer;
+    naula_status status = commit_answer_read(context, home, commit, branch, &answer, refusal);
+    *verdict = answer.verdict;
+    *url = answer.url;
     return status;
 }

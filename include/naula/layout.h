@@ -38,12 +38,14 @@ extern "C" {
  * holds the accounts of its homes, the deepest where they lie in one org tree; homes in two orgs that are not one tree
  * give it no place and are reported `homes-in-two-orgs` (spec 8.3). `current_path` is where its checkout is now,
  * NULL when it is not cloned; a held repo whose checkout is outside the root is left alone and reported
- * `path-outside-root`. `clean_and_pushed` says
- * every commit of the checkout, stashed, detached and tagged ones too, is on a home and nothing in it is uncommitted or
- * ignored; only then may an archived clone be removed.
+ * `path-outside-root`. The clone of an `archived` repo is laid out as any other, with its link below `archive`; naula
+ * removes no clone.
  * `member_of` is the `org.memberOf` of its repo.json, NULL when it states none: it confirms the accounts of `homes`,
- * and no other, for the org the referenced repo declares. First shape ends at `current_path`; a struct without
- * `adopted` is read as adopted, and one without `member_of` confirms nothing.
+ * and no other, for the org the referenced repo declares. `left_code`, NULL for every other repo, leaves the repo as it
+ * is, for the reason `left_why`, as when custody cannot tell its homes: it is never taken for one with no home, it is
+ * neither moved, cloned nor removed, gets no link, and is reported under that code; the caller keeps the links it has,
+ * marked as `kept_for_hidden`. First shape ends at `current_path`; a struct without `adopted` is read as adopted, one
+ * without `member_of` confirms nothing, and one without `left_why` is laid out.
  */
 typedef struct naula_layout_repo {
     uint32_t size;
@@ -54,10 +56,11 @@ typedef struct naula_layout_repo {
     naula_home *homes;
     size_t home_count;
     int archived;
-    int clean_and_pushed;
     char *current_path;
     int adopted;
     const naula_reference *member_of;
+    const char *left_code;
+    const char *left_why;
 } naula_layout_repo;
 
 /**
@@ -102,8 +105,8 @@ typedef struct naula_layout_repo {
  * journal or root file), never inferred from where the link sits or what it points at: a link without it is never
  * removed, so a first sync with no record removes nothing. First shape ends at `made_by_naula`; `kept_for_hidden`,
  * appended, says that a link not marked so is one naula made and the caller keeps, since the repo it is for may only be
- * hidden from the credential in use, or who owns its account is unknown: what it is in the way of is then told that,
- * not that naula never made it.
+ * hidden from the credential in use, who owns its account is unknown, or custody could not settle its homes: what it is
+ * in the way of is then told that, not that naula never made it.
  */
 typedef struct naula_layout_link {
     uint32_t size;
@@ -154,14 +157,16 @@ typedef struct naula_layout_input {
     size_t owned_account_count;
 } naula_layout_input;
 
-/** Enums append only. */
+/**
+ * Enums append only. 6 removed a clone, which naula never does, so a plan that holds it is refused, and so is an unfinished
+ * journal.
+ */
 typedef enum naula_layout_step_kind {
     NAULA_MAKE_FOLDER = 1,
     NAULA_WRITE_FILE = 2,
     NAULA_MAKE_LINK = 3,
     NAULA_MOVE_CHECKOUT = 4,
     NAULA_REMOVE_LINK = 5,
-    NAULA_REMOVE_CLONE = 6,
     NAULA_REPORT = 7
 } naula_layout_step_kind;
 
@@ -177,8 +182,6 @@ typedef enum naula_layout_step_kind {
  *   pointing at a checkout folder (twelve lowercase hex, or `local-...`) directly in that org folder's `repos`, and
  *   outside every checkout, never at or above a `current_path`. Task 14 removes it only after verifying that `path`
  *   is a reparse point or symlink whose target is exactly the recorded one, and never falls back to removing a folder.
- * - REMOVE_CLONE removes the archived checkout at `path`, which is a real folder and never a link: the applier refuses
- *   a link at `path` and never follows a link or other reparse point inside it, removing the link itself instead.
  * - WRITE_FILE gives the file at `path` exactly `content`.
  * - MAKE_LINK makes `path` a link to `target`, replacing only a link.
  * - REPORT names what the layout left alone: `code`, the repo or org at `path`, another one involved at `target` or
@@ -204,7 +207,7 @@ typedef struct naula_layout_plan {
 
 /**
  * Derives the plan for `input`, its steps in the order they are to run: link removals, org and `repos` folders, moves,
- * clone removals, project and archive folders, the org `CLAUDE.md` files, links, then reports. A repo it cannot place
+ * project and archive folders, the org `CLAUDE.md` files, links, then reports. A repo it cannot place
  * safely is reported and left where it is; the whole plan is refused only when the org tree itself is undefined:
  * `account-held-twice`, `parent-cycle`, `name-collides` or `name-invalid` for an org or project folder, and
  * `path-occupied` for a checkout, or a link the plan does not remove first, at or above an org or `repos` folder. A

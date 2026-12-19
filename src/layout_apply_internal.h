@@ -48,6 +48,9 @@ naula_status link_record_forget(const char *root, link_record *record, const cha
 const naula_layout_link *link_record_find(const link_record *record, const char *path);
 void link_record_release(link_record *record);
 
+/** Whether a plan may hold a step of `kind`. */
+int layout_is_step_kind(uint32_t kind);
+
 /** How far a journal saw a step go. A link step is complete only once its record is written. */
 typedef enum journal_progress {
     JOURNAL_NONE = 0,
@@ -120,11 +123,13 @@ typedef struct journal_contents {
     int stopped;
     int ends_mid_line;
     int progressed;
+    int holds_a_retired_step;
 } journal_contents;
 
 /**
  * Reads a journal back. A last line cut short by a crash is ignored; any other malformed line refuses. One whose
- * opening append was cut short, its plan incomplete and no step begun, reads as stopped with an empty plan.
+ * opening append was cut short, its plan incomplete and no step begun, reads as stopped with an empty plan. One that
+ * neither finished nor stopped and plans a step of a kind naula has retired is refused as `journal-step-retired`.
  */
 naula_status journal_load(const char *path, journal_contents *contents, naula_refusal *refusal);
 /** Opens an existing journal to append to, first ending a line a crash cut short. */
