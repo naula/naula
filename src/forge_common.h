@@ -15,6 +15,7 @@
 #define FORGE_HISTORY_BODY_CAPACITY (8u * 1024u * 1024u)
 #define FORGE_INDEX_BODY_CAPACITY (4u * 1024u * 1024u)
 #define FORGE_NAME_LENGTH_LIMIT 100u
+#define FORGE_LARGEST_EXACT_INTEGER 9007199254740991.0
 
 typedef struct forge_flavor {
     const char *label;
@@ -198,9 +199,28 @@ cJSON *naula_forge_parse_release(const forge_flavor *flavor, const forge_reply *
 int naula_forge_read_exact_number(const cJSON *object, const char *member, uint64_t *number);
 const char *naula_forge_text_member(const cJSON *object, const char *member);
 
-int naula_forge_covers_first_shape(const naula_repository *out);
-naula_status naula_forge_fill_repository(const forge_flavor *flavor, const cJSON *json, naula_repository *out,
-                                         naula_refusal *refusal);
+
+/**
+ * The facts an answer leaves open that its host may tell in another: those whose member it may lack (`missing`), and those
+ * it may write empty although the repo has one (`empty`). They stay unread; of any other, a gap says there is none.
+ */
+typedef struct forge_silence {
+    uint32_t missing;
+    uint32_t empty;
+} forge_silence;
+
+/** Fills `out` from a repository answer. A fact of another type than its host documents is unread and refuses nothing. */
+naula_status naula_forge_fill_repository(const forge_flavor *flavor, const cJSON *json, const forge_silence *silence,
+                                         naula_repository *out, naula_refusal *refusal);
+
+/** The facts of naula_forge_fill_repository alone, into an `out` without any. */
+naula_status naula_forge_fill_facts(const cJSON *json, const forge_silence *silence, naula_repository *out);
+
+/**
+ * States the topics a host lists, and leaves them unread where `list` is none of text. Null is a list without entries, as
+ * Gitea writes one.
+ */
+naula_status naula_forge_fill_topics(const cJSON *list, naula_repository *out);
 
 /** Whether a repository answer belongs to account/name, which a host that follows renames with a redirect may not. */
 int naula_forge_answers_to_the_name(const cJSON *json, const char *account, const char *name);

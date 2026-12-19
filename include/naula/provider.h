@@ -47,9 +47,31 @@ typedef enum naula_account_role {
     NAULA_ACCOUNT_OWNER = 3
 } naula_account_role;
 
+/** What a host may state of a repo beside where it is, as bits of naula_repository's `stated` and `absent`. Append only. */
+typedef enum naula_repository_fact {
+    NAULA_FACT_DESCRIPTION = 1u << 0,
+    NAULA_FACT_LANGUAGE = 1u << 1,
+    NAULA_FACT_TOPICS = 1u << 2,
+    NAULA_FACT_IS_FORK = 1u << 3,
+    NAULA_FACT_IS_PRIVATE = 1u << 4,
+    NAULA_FACT_SIZE_BYTES = 1u << 5
+} naula_repository_fact;
+
+#define NAULA_FACTS_ALL ((1u << 6) - 1u)
+
+/** UNREAD says nothing about the repo: the answer that would tell was not had, or could not be read. */
+typedef enum naula_fact_state { NAULA_FACT_UNREAD = 0, NAULA_FACT_ABSENT = 1, NAULA_FACT_STATED = 2 } naula_fact_state;
+
 /**
  * What a provider knows of one repo. `fork_parent` is 0 for a repo that is no fork, `etag` NULL when the answer
  * carried none (kept for the cache). Release with naula_repository_release. First shape ends at `etag`.
+ *
+ * The facts, `description` to `size_bytes`, were appended after it. One is read only once naula_repository_fact_state
+ * answers NAULA_FACT_STATED for it: `stated` holds the bits of those the host gave a value, `absent` of those it says the
+ * repo has none of, as a repo without a description, and a fact in neither is unread, as every one of a zeroed struct is.
+ * So are all facts from a provider built before them: nobody asked its host, and to call them absent would say that a
+ * private repo is none. No topics at all is a list the host states, an empty one. `size_bytes` is the size the host
+ * counts, in its own steps of 1024 bytes.
  */
 typedef struct naula_repository {
     uint32_t size;
@@ -61,7 +83,18 @@ typedef struct naula_repository {
     char *clone_url;
     uint64_t fork_parent;
     char *etag;
+    char *description;
+    char *language;
+    char **topics;
+    size_t topic_count;
+    int is_fork;
+    int is_private;
+    int64_t size_bytes;
+    uint32_t stated;
+    uint32_t absent;
 } naula_repository;
+
+naula_fact_state naula_repository_fact_state(const naula_repository *repository, naula_repository_fact fact);
 
 void naula_repository_release(naula_repository *repository);
 void naula_repository_list_release(naula_repository *repositories, size_t count);
@@ -169,6 +202,15 @@ void naula_check_list_release(naula_check *checks, size_t count);
  * one that does and for none, which has nothing to say: that an anonymous listing lacks every private repository, and
  * one by no owner of the account may lack some, is the caller's to know, on every provider. A provider that cannot say
  * leaves it NULL, or has a `size` that does not cover it (naula_provider_tells_hiding).
+ *
+ * `complete_facts`, appended after that, asks for the facts a lookup or a listing left unread in `repository` although
+ * the host states them in another answer, and fills in those alone; one already stated or absent stays as it is, and
+ * where nothing is unread nothing is asked. It costs requests of its own, so a caller asks it for a repo whose facts it
+ * needs, once the answers it had anyway are used up. A refusal leaves them unread. A provider whose lookup tells all its
+ * host states leaves it NULL, as GitHub's does (naula_provider_completes_facts).
+ *
+ * An element of a list is as long as its `size` says, which for a provider built before the facts is shorter than
+ * naula's: a registry made to remember or to rehearse answers every list in naula's own size.
  */
 typedef struct naula_provider {
     uint32_t size;
@@ -215,6 +257,8 @@ typedef struct naula_provider {
                           naula_refusal *refusal);
     naula_status (*listing_may_hide)(void *context, const char *host, const char *token, int *may_hide,
                                      naula_refusal *refusal);
+    naula_status (*complete_facts)(void *context, const char *host, const char *token, naula_repository *repository,
+                                   naula_refusal *refusal);
 } naula_provider;
 
 /** Whether provider's size covers the writes, so its write members may be read. */
@@ -228,6 +272,9 @@ int naula_provider_offers_checks(const naula_provider *provider);
 
 /** Whether provider says if a listing may hide repositories, so `listing_may_hide` may be called. */
 int naula_provider_tells_hiding(const naula_provider *provider);
+
+/** Whether provider can ask for the facts its other answers leave unread, so `complete_facts` may be called. */
+int naula_provider_completes_facts(const naula_provider *provider);
 
 typedef struct naula_providers naula_providers;
 
@@ -253,7 +300,8 @@ void naula_providers_close(naula_providers *providers);
  * Makes every registered provider a rehearsal of itself, for a dry run: reads go to the host, and no write is sent.
  * Each write answers as the host would and is kept, and every later read answers as the host would after it: a
  * transferred repo is looked up and listed under its new account, a renamed one under its new name, a created one
- * under a number far above any a host gives, with nothing in it to read, and written metadata is taken as kept.
+ * under a number far above any a host gives, with nothing in it to read, and written metadata is taken as kept: the
+ * description, topics and visibility are the repo's facts from then on.
  * A commit's checks are always the host's own answer, also after a rehearsed `rerun`.
  * A provider registered afterwards is refused, `providers-rehearsed`.
  */
