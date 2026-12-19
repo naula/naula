@@ -728,6 +728,22 @@ add_test(NAME commit_checks_test COMMAND commit_checks_test)
 set_tests_properties(commit_checks_test PROPERTIES TIMEOUT 600
     ENVIRONMENT "${NAULA_CLI_ENVIRONMENT};NAULA_TEST_FORGE=${NAULA_VERDICT_SCRATCH}/c0/forge.json;NAULA_CACHE=${NAULA_VERDICT_SCRATCH}/c0/cache")
 
+# What keeps a clone where it is, judged in the test's own process so each allocation can be made to fail.
+set(NAULA_MOVING_SCRATCH "${CMAKE_CURRENT_BINARY_DIR}/moving")
+file(MAKE_DIRECTORY "${NAULA_MOVING_SCRATCH}")
+add_executable(worktrees_test worktrees_test.c cli_fixture.c)
+add_dependencies(worktrees_test naula_cli_test)
+target_include_directories(worktrees_test PRIVATE ${PROJECT_SOURCE_DIR}/test)
+target_link_libraries(worktrees_test PRIVATE naula_cli_testing naula_allocator_counting)
+target_compile_definitions(worktrees_test PRIVATE NAULA_PROGRAM="$<TARGET_FILE:naula_cli_test>"
+    NAULA_TEST_SCRATCH="${NAULA_MOVING_SCRATCH}" NAULA_CMAKE="${CMAKE_COMMAND}")
+naula_strict_warnings(worktrees_test)
+if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
+    target_compile_options(worktrees_test PRIVATE -Wno-format-truncation -Wno-restrict)
+endif()
+add_test(NAME worktrees_test COMMAND worktrees_test)
+set_tests_properties(worktrees_test PROPERTIES TIMEOUT 600 ENVIRONMENT "${NAULA_CLI_ENVIRONMENT}")
+
 add_executable(chain_order_test chain_order_test.c)
 target_include_directories(chain_order_test PRIVATE ${PROJECT_SOURCE_DIR}/test)
 target_link_libraries(chain_order_test PRIVATE naula_cli_testing naula_allocator_counting)

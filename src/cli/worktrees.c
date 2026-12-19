@@ -5,6 +5,7 @@
 #include "cli.h"
 #include "disk.h"
 #include "layout_internal.h"
+#include "naula/git.h"
 #include "naula/memory.h"
 #include "worktrees.h"
 
@@ -88,11 +89,21 @@ naula_status cli_git_folder_named_by(const char *folder, char **git_folder) {
     return status;
 }
 
-static int is_there(const char *folder, const char *name) {
+/** What `name` in `folder` is, DISK_MISSING where the system does not say. */
+static naula_status kind_in(const char *folder, const char *name, disk_kind *kind) {
     char *path = cli_join(folder, name);
-    int there = path != NULL && cli_exists(path);
+    unsigned long error = 0;
+    *kind = DISK_MISSING;
+    naula_status status = path == NULL ? NAULA_OUT_OF_MEMORY : disk_kind_of(path, kind, &error);
     naula_memory_release(path);
-    return there;
+    return status == NAULA_OUT_OF_MEMORY ? status : NAULA_OK;
+}
+
+static naula_status look_for(const char *folder, const char *name, int *is_there) {
+    disk_kind kind = DISK_MISSING;
+    naula_status status = kind_in(folder, name, &kind);
+    *is_there = kind != DISK_MISSING;
+    return status;
 }
 
 /** Cuts the trailing `/.git` off the path a `gitdir` file holds, leaving the worktree's folder. */
@@ -175,10 +186,11 @@ static naula_status records_of(const char *git_folder, cli_paths *records) {
     char **names = NULL;
     size_t count = 0;
     unsigned long error = 0;
-    naula_status status = folder == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
-    if (folder != NULL && disk_names(folder, &names, &count, &error) != NAULA_OK) {
+    naula_status status = folder == NULL ? NAULA_OUT_OF_MEMORY : disk_names(folder, &names, &count, &error);
+    if (status != NAULA_OK) {
         names = NULL;
         count = 0;
+        status = status == NAULA_OUT_OF_MEMORY ? status : NAULA_OK;
     }
     for (size_t index = 0; status == NAULA_OK && index < count; index++) {
         status = take_path(records, cli_join(folder, names[index]));
@@ -251,8 +263,10 @@ static naula_status add_modules(const char *modules, cli_paths *found) {
         naula_memory_release(reason);
         for (size_t index = 0; status == NAULA_OK && index < count; index++) {
             char *path = cli_join(waiting.items[next], names[index]);
-            int is_git_folder = path != NULL && is_there(path, "HEAD");
-            status = take_path(is_git_folder ? found : &waiting, path);
+            int is_git_folder = 0;
+            status = path == NULL ? NAULA_OUT_OF_MEMORY : look_for(path, "HEAD", &is_git_folder);
+            naula_status taken = take_path(is_git_folder ? found : &waiting, path);
+            status = status == NAULA_OK ? taken : status;
         }
         release_names(names, count);
     }
@@ -272,9 +286,11 @@ static naula_status add_git_folder(git_tree *tree, char *path) {
         }
         for (size_t index = 0; status == NAULA_OK && index < holders.count; index++) {
             char *modules = cli_join(holders.items[index], "modules");
-            status = modules == NULL         ? NAULA_OUT_OF_MEMORY
-                     : cli_is_folder(modules) ? add_modules(modules, &tree->git_folders)
-                                              : NAULA_OK;
+            disk_kind kind = DISK_MISSING;
+            status = modules == NULL ? NAULA_OUT_OF_MEMORY : kind_in(holders.items[index], "modules", &kind);
+            if (status == NAULA_OK && kind == DISK_FOLDER) {
+                status = add_modules(modules, &tree->git_folders);
+            }
             naula_memory_release(modules);
         }
         cli_paths_release(&holders);
@@ -295,8 +311,11 @@ static naula_status look_into(git_tree *tree, const char *folder, cli_paths *wai
         tree->unread = cli_format("%s: %s", folder, reason);
         status = tree->unread == NULL ? NAULA_OUT_OF_MEMORY : status;
     }
-    int is_bare = kind == CLI_GIT_NONE && holds_name(names, count, "objects") && holds_name(names, count, "refs") &&
-                  is_there(folder, "HEAD");
+    int is_bare = 0;
+    if (status == NAULA_OK && kind == CLI_GIT_NONE && holds_name(names, count, "objects") &&
+        holds_name(names, count, "refs")) {
+        status = look_for(folder, "HEAD", &is_bare);
+    }
     if (status == NAULA_OK && kind == CLI_GIT_LEADS_ELSEWHERE) {
         status = cli_paths_add(&tree->leading, folder);
     } else if (status == NAULA_OK && (kind == CLI_GIT_CLONE || is_bare)) {
@@ -416,7 +435,12 @@ static naula_status judge_pair(judging *judged, const char *record, const char *
     int record_moves = layout_path_encloses(judged->clone, record);
     disk_writability written[] = {writability(folder, ".git"), writability(record, "gitdir")};
     char *why = NULL;
-    if (is_there(record, "modules") && !(folder_moves && record_moves)) {
+    int holds_submodules = 0;
+    naula_status status = look_for(record, "modules", &holds_submodules);
+    if (status != NAULA_OK) {
+        return status;
+    }
+    if (holds_submodules && !(folder_moves && record_moves)) {
         return block(judged, folder, "holds submodules, whose own folders naula does not mend, so the clone stays while "
                                      "that worktree has them");
     }
@@ -432,7 +456,7 @@ static naula_status judge_pair(judging *judged, const char *record, const char *
         return block(judged, folder, "cannot be mended after the move, since its .git, or the clone's record of it, is "
                                      "read-only; make both writable");
     }
-    naula_status status = ask_git(folder, &why);
+    status = ask_git(folder, &why);
     if (status == NAULA_OK && why != NULL) {
         judged->made->why = cli_format("git already fails in the linked worktree %s, so the clone stays until that is "
                                        "mended: %s",
@@ -562,7 +586,9 @@ static naula_status add_away(judging *judged, const char *record, const char *na
                                     "hand, write two files once the clone is moved: <its folder>/.git must hold the "
                                     "line gitdir: %s%s, and %s/gitdir the line <its folder>/.git",
                                     new_record, HIDDEN_HINT, new_record);
-    if (advice != NULL && is_there(record, "modules")) {
+    int holds_submodules = 0;
+    naula_status status = look_for(record, "modules", &holds_submodules);
+    if (advice != NULL && holds_submodules) {
         char *longer = cli_format("%s; each submodule in it keeps its own folder below %s/modules, whose config must then "
                                   "name the submodule's folder as core.worktree, and whose path the submodule's .git must "
                                   "hold after gitdir:",
@@ -571,7 +597,9 @@ static naula_status add_away(judging *judged, const char *record, const char *na
         advice = longer;
     }
     naula_memory_release(new_record);
-    naula_status status = advice == NULL ? NAULA_OUT_OF_MEMORY : cli_paths_add(&judged->made->away, named);
+    if (status == NAULA_OK) {
+        status = advice == NULL ? NAULA_OUT_OF_MEMORY : cli_paths_add(&judged->made->away, named);
+    }
     if (status != NAULA_OK) {
         naula_memory_release(advice);
         return status;
@@ -623,7 +651,12 @@ static naula_status judge_lost_record(judging *judged, const char *record, const
 
 /** A worktree that is locked while its folder is away keeps the clone. */
 static naula_status judge_away(judging *judged, const char *record, const char *named) {
-    if (is_there(record, "locked")) {
+    int is_locked = 0;
+    naula_status status = look_for(record, "locked", &is_locked);
+    if (status != NAULA_OK) {
+        return status;
+    }
+    if (is_locked) {
         judged->made->why = cli_format("the linked worktree %s is locked and away, so it could not be mended; bring it "
                                        "back, then run again, or, where that folder is gone for good, let the clone move "
                                        "without it, its record kept: git --git-dir=\"%.*s\" worktree unlock \"%s\"",
@@ -652,7 +685,11 @@ static naula_status judge_record(judging *judged, const char *record) {
         if (status == NAULA_OK && named != NULL) {
             status = judge_lost_record(judged, record, named);
         }
-        if (named != NULL && status == NAULA_OK && judged->made->why == NULL && !is_there(named, ".git")) {
+        int is_taken = 1;
+        if (named != NULL && status == NAULA_OK && judged->made->why == NULL) {
+            status = look_for(named, ".git", &is_taken);
+        }
+        if (status == NAULA_OK && !is_taken) {
             status = judge_away(judged, record, named);
         }
     }
@@ -693,8 +730,12 @@ static naula_status find_takeover(const cli_paths *records, int *takes_over) {
         lead how = LEADS_NOT;
         status = recorded_folder(records->items[index], records->items[index], &named);
         if (status == NAULA_OK && named != NULL) {
+            int is_taken = 0;
             status = lead_of(named, records->items[index], &how);
-            *takes_over |= how == LEADS_NOT && is_there(named, ".git");
+            if (status == NAULA_OK && how == LEADS_NOT) {
+                status = look_for(named, ".git", &is_taken);
+            }
+            *takes_over |= is_taken;
         }
         naula_memory_release(named);
     }
@@ -713,9 +754,11 @@ static naula_status judge_leading(judging *judged, const char *folder) {
         naula_memory_release(record);
         return status;
     }
-    if (!is_there(record, "gitdir")) {
+    int is_a_worktrees = 0;
+    status = look_for(record, "gitdir", &is_a_worktrees);
+    if (status == NAULA_OK && !is_a_worktrees) {
         status = judge_other(judged, folder, record);
-    } else if (!record_moves) {
+    } else if (status == NAULA_OK && !record_moves) {
         status = recorded_folder(record, record, &named);
         if (status == NAULA_OK && named != NULL && !layout_path_equal(named, folder)) {
             status = lead_of(named, record, &how);
@@ -755,13 +798,35 @@ static naula_status judge_tree(judging *judged) {
     return status;
 }
 
-static int file_mentions(const char *path, const char *word) {
+static naula_status block_unread(judging *judged, const naula_refusal *why) {
+    judged->made->why = cli_format("naula cannot tell whether a setting names a path the move would break, so the clone "
+                                   "stays until that can be read: %s",
+                                   why->detail);
+    return judged->made->why == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+}
+
+/** Whether `bytes`, lowered in place since git reads a setting's name in any case, holds either word. */
+static int holds_either(uint8_t *bytes, const char *first, const char *second) {
+    for (uint8_t *each = bytes; *each != '\0'; each++) {
+        *each = *each >= 'A' && *each <= 'Z' ? (uint8_t)(*each + 32) : *each;
+    }
+    return strstr((const char *)bytes, first) != NULL || strstr((const char *)bytes, second) != NULL;
+}
+
+/** Whether the configuration might set `core.worktree`, itself or through a file it includes; none there sets nothing. */
+static naula_status might_set_a_worktree(judging *judged, const char *config, int *might) {
     uint8_t *bytes = NULL;
     size_t length = 0;
-    naula_refusal ignored = cli_fresh_refusal();
-    int found = cli_read_file(path, &bytes, &length, &ignored) == NAULA_OK && strstr((const char *)bytes, word) != NULL;
-    naula_memory_release(bytes);
-    return found;
+    naula_refusal why = cli_fresh_refusal();
+    *might = 0;
+    naula_status status = cli_read_file(config, &bytes, &length, &why);
+    if (status == NAULA_OK) {
+        *might = holds_either(bytes, "worktree", "include");
+        naula_memory_release(bytes);
+    }
+    return status == NAULA_OK || status == NAULA_OUT_OF_MEMORY ? status
+           : status == NAULA_NOT_FOUND                         ? NAULA_OK
+                                                               : block_unread(judged, &why);
 }
 
 /** `target` as a path from `folder`, both absolute; a copy of `target` where they share no drive. */
@@ -838,6 +903,8 @@ static naula_status judge_own_folder(judging *judged, const char *git_folder, co
     return status;
 }
 
+#define GIT_CONFIG_NOT_SET 1
+
 /** @implNote Most configurations say nothing of it, and git is started only for one that might. */
 static naula_status judge_configuration(judging *judged, const char *git_folder, const char *name) {
     char *config = cli_join(git_folder, name);
@@ -846,18 +913,26 @@ static naula_status judge_configuration(judging *judged, const char *git_folder,
     }
     const char *arguments[] = {"config", "--file", config, "--includes", "--get", "core.worktree", NULL};
     naula_run_result result;
-    naula_refusal ignored = cli_fresh_refusal();
-    naula_status status = NAULA_OK;
-    if (file_mentions(config, "orktree") || file_mentions(config, "nclude")) {
-        status = cli_git(NULL, arguments, &result, &ignored);
-        if (status == NAULA_OK) {
-            result.output[strcspn(result.output, "\r\n")] = '\0';
-            status = judge_own_folder(judged, git_folder, config, result.output);
+    naula_refusal why = cli_fresh_refusal();
+    int might = 0;
+    naula_status status = might_set_a_worktree(judged, config, &might);
+    if (status == NAULA_OK && might) {
+        status = naula_git_run(NULL, arguments, NULL, 0, &result, &why);
+        if (status != NAULA_OK) {
+            status = status == NAULA_OUT_OF_MEMORY ? status : block_unread(judged, &why);
+        } else {
+            if (result.exit_code == 0) {
+                result.output[strcspn(result.output, "\r\n")] = '\0';
+                status = judge_own_folder(judged, git_folder, config, result.output);
+            } else if (result.exit_code != GIT_CONFIG_NOT_SET) {
+                cli_git_refusal(arguments, &result, &why);
+                status = block_unread(judged, &why);
+            }
             naula_run_result_release(&result);
         }
     }
     naula_memory_release(config);
-    return status == NAULA_OUT_OF_MEMORY ? status : NAULA_OK;
+    return status;
 }
 
 /** Whether the git folder is that of a submodule in a worktree nobody found, which git in the clone never looks at. */
