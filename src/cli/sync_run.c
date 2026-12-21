@@ -636,10 +636,16 @@ static naula_status say_bank_left(const char *root) {
     char *banks = memory_banks();
     naula_status status = banks == NULL ? NAULA_NOT_FOUND : journal_find_bank_left(root, banks, &left);
     if (status == NAULA_OK) {
-        cli_print_plain_lines_format(stdout, "note memory-bank-left: the clone moved from %s to %s and its memory bank did "
-                                     "not: %s %s to %s%s\n",
-                                     left.from, left.to, left.is_taken ? "add what is in" : "rename", left.bank_from,
-                                     left.bank_to, left.is_taken ? ", which is there already, and remove it" : "");
+        if (left.is_taken) {
+            cli_print_plain_lines_format(stdout, "note memory-bank-left: the clone moved from %s to %s and its memory bank "
+                                         "did not: move every file of %s into %s, which is there already, joining any "
+                                         "file both hold, then remove %s\n",
+                                         left.from, left.to, left.bank_from, left.bank_to, left.bank_from);
+        } else {
+            cli_print_plain_lines_format(stdout, "note memory-bank-left: the clone moved from %s to %s and its memory bank "
+                                         "did not: rename %s to %s\n",
+                                         left.from, left.to, left.bank_from, left.bank_to);
+        }
         journal_bank_left_release(&left);
     }
     naula_memory_release(banks);

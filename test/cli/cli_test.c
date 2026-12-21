@@ -11674,7 +11674,7 @@ static void the_way_out_of_an_old_unfinished_journal_takes_the_memory_bank_along
     CHECK(strstr(old_bank, "old-place") != NULL && strstr(new_bank, "new-place") != NULL);
     make_folder(new_bank);
     expect_exit(naula("init", root, "forge:101", NULL), 1, "a run with a bank at the new place too");
-    expect_output("which is there already, and remove it", 1, "never asks for a rename that cannot be");
+    expect_output("which is there already, joining any file both hold, then remove ", 1, "never asks for a rename that cannot be");
     remove_folder(new_bank);
     git(to, "status", "--short", NULL);
     rename_by_hand(old_bank, new_bank);
