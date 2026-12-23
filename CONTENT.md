@@ -1,3 +1,63 @@
+A repo lists what it depends on in its file `repo.json`: each entry has an id that never changes, a place to look first
+and the exact commit. `naula siblings` checks them all out into the folder `siblings/`, also when one of them has a new
+name or a new owner by now.
+
+It also shows which checkouts below a folder hold work that is only on this disk, moves dependencies to the newest
+commit that passed its tests, and lays out all repos of an organization in one folder.
+
+## Part of
+
+- [naula/workflows](https://github.com/naula/workflows) runs naula in GitHub Actions, before a repo is built and tested.
+- The repos of [spisor](https://github.com/spisor), [forebay](https://github.com/forebay) and
+  [weivel](https://github.com/weivel) need it to be built.
+
+## State
+
+It works, and the organizations above are built with it. It has no release yet, so you build it yourself.
+
+## Build
+
+You need git 2.24 or newer, CMake 3.19 or newer and a C compiler. naula builds on
+[intisy/download](https://github.com/intisy/download), which has to be put in place by hand this once: `<commit>` is the
+one `repo.json` names for `siblings/download`.
+
+```
+git clone https://github.com/naula/naula
+cd naula
+git clone https://github.com/intisy/download siblings/download
+git -C siblings/download checkout <commit>
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DNAULA_TESTS=OFF
+cmake --build build --config Release
+```
+
+Both programs, `naula` and `git-remote-naula`, are now in `build/bin`, on Windows in `build/bin/Release`; add that
+folder to your `PATH`. `naula help` lists every command.
+
+naula asks GitHub about each repo. It uses the login git has stored for `github.com`; without one GitHub answers only 60
+questions an hour.
+
+## Test
+
+With naula on the `PATH`:
+
+```
+naula siblings
+cmake -S . -B build-test -DCMAKE_BUILD_TYPE=Debug
+cmake --build build-test --config Debug
+ctest --test-dir build-test --output-on-failure -C Debug
+```
+
+There are over 800 tests, and on Windows they take most of an hour.
+
+## Docs
+
+- [docs/providers.md](docs/providers.md): what GitHub, Gitea and Forgejo answer, as measured.
+- [docs/standards.md](docs/standards.md): the standards a repo can state that it follows, and how they are checked.
+
+## Reference
+
+The rest is for people who work on this repository or build on it.
+
 ## What this is
 
 A C library and command line that lays out, identifies and renames git repos from one name.

@@ -1,0 +1,7 @@
+kind: generic
+description: "Checks out what a git repo depends on, at fixed commits, and still finds those repos after a rename or a move."
+sections:
+  - title
+  - description
+  - content
+  - license-badge
