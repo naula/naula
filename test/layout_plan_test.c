@@ -917,6 +917,8 @@ static void plan_refuses_two_repos_with_one_id(void) {
     if (first != NULL && second != NULL) {
         CHECK(check_text(first->target, ROOT "/old/shelf-data", "first names the second"));
         CHECK(strstr(first->content, "shelf-data") != NULL && strstr(first->content, "library") != NULL);
+        CHECK(strstr(first->content, "naula adopt --fork-id") != NULL);
+        CHECK(strstr(second->content, "naula adopt --fork-id") != NULL);
     }
     CHECK(count_kind(&plan, NAULA_MOVE_CHECKOUT) == 0);
     CHECK(find_step(&plan, NAULA_MAKE_LINK, ROOT "/spisor/shared/library") == NULL);
@@ -990,48 +992,24 @@ static void a_mirror_account_never_decides_the_org(void) {
     naula_layout_plan_release(&plan);
 }
 
-static void plan_keeps_an_archived_clone_with_unpushed_commits(void) {
+static void plan_lays_an_archived_clone_out_below_archive(void) {
     scenario world;
     start_world(&world);
     naula_layout_repo *old = add_repo(&world, repo_at(hex_of('1'), "backend", "spisor", ROOT "/old/backend"));
     old->archived = 1;
-    old->clean_and_pushed = 0;
+    naula_layout_repo *never_cloned = add_repo(&world, repo_at(hex_of('2'), "argocd", "spisor", NULL));
+    never_cloned->archived = 1;
     add_link(&world, ROOT "/spisor/backend", ROOT "/old/backend");
     naula_layout_plan plan;
     naula_refusal refusal;
     CHECK(plan_world(&world, &plan, &refusal) == NAULA_OK);
-    CHECK(find_step(&plan, NAULA_REMOVE_CLONE, ROOT "/old/backend") == NULL);
     const naula_layout_step *move = find_step(&plan, NAULA_MOVE_CHECKOUT, ROOT "/old/backend");
     CHECK(move != NULL && strcmp(move->target, ROOT "/spisor/repos/111111111111") == 0);
     CHECK(links_to(&plan, ROOT "/spisor/archive/backend", ROOT "/spisor/repos/111111111111"));
     CHECK(find_step(&plan, NAULA_MAKE_FOLDER, ROOT "/spisor/archive") != NULL);
-    CHECK(find_report(&plan, "archived-kept-dirty", ROOT "/spisor/repos/111111111111") != NULL);
     CHECK(find_step(&plan, NAULA_MAKE_LINK, ROOT "/spisor/backend") == NULL);
     const naula_layout_step *old_link = find_step(&plan, NAULA_REMOVE_LINK, ROOT "/spisor/backend");
     CHECK(old_link != NULL && strcmp(old_link->target, ROOT "/old/backend") == 0);
-    naula_layout_plan_release(&plan);
-}
-
-static void plan_removes_a_clean_pushed_archived_clone(void) {
-    scenario world;
-    start_world(&world);
-    naula_layout_repo *old =
-        add_repo(&world, repo_at(hex_of('1'), "backend", "spisor", ROOT "/spisor/repos/111111111111"));
-    old->archived = 1;
-    old->clean_and_pushed = 1;
-    naula_layout_repo *never_cloned = add_repo(&world, repo_at(hex_of('2'), "argocd", "spisor", NULL));
-    never_cloned->archived = 1;
-    add_link(&world, ROOT "/spisor/archive/backend", ROOT "/spisor/repos/111111111111");
-    add_foreign_link(&world, ROOT "/spisor/backend", ROOT "/spisor/repos/111111111111");
-    naula_layout_plan plan;
-    naula_refusal refusal;
-    CHECK(plan_world(&world, &plan, &refusal) == NAULA_OK);
-    CHECK(find_step(&plan, NAULA_REMOVE_CLONE, ROOT "/spisor/repos/111111111111") != NULL);
-    CHECK(find_step(&plan, NAULA_REMOVE_LINK, ROOT "/spisor/archive/backend") != NULL);
-    CHECK(find_step(&plan, NAULA_MAKE_LINK, ROOT "/spisor/archive/backend") == NULL);
-    CHECK(find_step(&plan, NAULA_REMOVE_LINK, ROOT "/spisor/backend") == NULL);
-    CHECK(step_index(&plan, NAULA_REMOVE_LINK, ROOT "/spisor/archive/backend") <
-          step_index(&plan, NAULA_REMOVE_CLONE, ROOT "/spisor/repos/111111111111"));
     for (size_t index = 0; index < plan.step_count; index++) {
         CHECK(plan.steps[index].path == NULL || strstr(plan.steps[index].path, "222222222222") == NULL);
         CHECK(plan.steps[index].path == NULL || strstr(plan.steps[index].path, "argocd") == NULL);
@@ -1039,17 +1017,15 @@ static void plan_removes_a_clean_pushed_archived_clone(void) {
     naula_layout_plan_release(&plan);
 }
 
-static void never_removes_a_clone_holding_another_checkout(void) {
+static void never_moves_a_clone_holding_another_checkout(void) {
     scenario world;
     start_world(&world);
     naula_layout_repo *old = add_repo(&world, repo_at(hex_of('1'), "kendo", "spisor", ROOT "/store/kendo"));
     old->archived = 1;
-    old->clean_and_pushed = 1;
     add_repo(&world, repo_at(hex_of('2'), "inner", "nobody", ROOT "/store/kendo/inner"));
     naula_layout_plan plan;
     naula_refusal refusal;
     CHECK(plan_world(&world, &plan, &refusal) == NAULA_OK);
-    CHECK(find_step(&plan, NAULA_REMOVE_CLONE, ROOT "/store/kendo") == NULL);
     CHECK(find_step(&plan, NAULA_MOVE_CHECKOUT, ROOT "/store/kendo") == NULL);
     CHECK(find_report(&plan, "path-occupied", ROOT "/store/kendo") != NULL);
     CHECK(find_report(&plan, "not-held", ROOT "/store/kendo/inner") != NULL);
@@ -1145,6 +1121,28 @@ static void a_homeless_repo_is_kept_local_without_a_link(void) {
     loose->current_path = ROOT "/spisor/repos/local-scratch";
     CHECK(plan_world(&world, &plan, &refusal) == NAULA_OK);
     CHECK(count_kind(&plan, NAULA_MOVE_CHECKOUT) == 0);
+    naula_layout_plan_release(&plan);
+}
+
+static void a_repo_left_as_it_is_is_never_taken_for_a_homeless_one(void) {
+    scenario world;
+    start_world(&world);
+    naula_layout_repo *moved = add_repo(&world, repo_at(hex_of('1'), "moved", "spisor", ROOT "/spisor/repos/111111111111"));
+    moved->home_count = 0;
+    moved->left_code = "repo-unsettled";
+    moved->left_why = "its number answers another account";
+    naula_layout_plan plan;
+    naula_refusal refusal;
+    CHECK(plan_world(&world, &plan, &refusal) == NAULA_OK);
+    CHECK(find_step(&plan, NAULA_MOVE_CHECKOUT, ROOT "/spisor/repos/111111111111") == NULL);
+    const naula_layout_step *report = find_report(&plan, "repo-unsettled", ROOT "/spisor/repos/111111111111");
+    CHECK(report != NULL && strstr(report->content, "its number answers another account") != NULL);
+    CHECK(find_report(&plan, "not-held", ROOT "/spisor/repos/111111111111") == NULL);
+    naula_layout_plan_release(&plan);
+
+    moved->size = (uint32_t)offsetof(naula_layout_repo, left_code);
+    CHECK(plan_world(&world, &plan, &refusal) == NAULA_OK);
+    CHECK(find_step(&plan, NAULA_MOVE_CHECKOUT, ROOT "/spisor/repos/111111111111") != NULL);
     naula_layout_plan_release(&plan);
 }
 
@@ -1274,8 +1272,6 @@ static void lay_out(scenario *world, const naula_layout_plan *plan) {
             }
             if (step->kind == NAULA_MOVE_CHECKOUT) {
                 world->repos[repo].current_path = step->target;
-            } else if (step->kind == NAULA_REMOVE_CLONE) {
-                world->repos[repo].current_path = NULL;
             }
         }
     }
@@ -1315,11 +1311,10 @@ static void plan_is_stable_for_unchanged_input(void) {
     old->archived = 1;
     naula_layout_repo *gone = add_repo(&world, repo_at(hex_of('2'), "argocd", "spisor", ROOT "/old/argocd"));
     gone->archived = 1;
-    gone->clean_and_pushed = 1;
     naula_layout_plan first;
     naula_refusal refusal;
     CHECK(plan_world(&world, &first, &refusal) == NAULA_OK);
-    CHECK(count_kind(&first, NAULA_MOVE_CHECKOUT) == 4);
+    CHECK(count_kind(&first, NAULA_MOVE_CHECKOUT) == 5);
     naula_layout_plan again;
     CHECK(plan_world(&world, &again, &refusal) == NAULA_OK);
     CHECK(plans_equal(&first, &again));
@@ -1336,7 +1331,6 @@ static void plan_is_stable_for_unchanged_input(void) {
     naula_layout_plan second;
     CHECK(plan_world(&world, &second, &refusal) == NAULA_OK);
     CHECK(count_kind(&second, NAULA_MOVE_CHECKOUT) == 0);
-    CHECK(count_kind(&second, NAULA_REMOVE_CLONE) == 0);
     for (size_t index = 0; index < second.step_count; index++) {
         const naula_layout_step *step = &second.steps[index];
         const naula_layout_step *made =
@@ -1492,18 +1486,17 @@ static void a_held_repo_outside_the_root_is_left_alone(void) {
     world.repos[1].current_path = "T:/old/naula";
     naula_layout_repo *old = add_repo(&world, repo_at(hex_of('1'), "backend", "spisor", "C:/Users/finn"));
     old->archived = 1;
-    old->clean_and_pushed = 1;
     naula_layout_plan plan;
     naula_refusal refusal;
     CHECK(plan_world(&world, &plan, &refusal) == NAULA_OK);
     CHECK(find_step(&plan, NAULA_MOVE_CHECKOUT, "T:/old/naula") == NULL);
     CHECK(find_report(&plan, "path-outside-root", "T:/old/naula") != NULL);
     CHECK(find_step(&plan, NAULA_MAKE_LINK, ROOT "/tools/naula") == NULL);
-    CHECK(find_step(&plan, NAULA_REMOVE_CLONE, "C:/Users/finn") == NULL);
+    CHECK(find_step(&plan, NAULA_MOVE_CHECKOUT, "C:/Users/finn") == NULL);
     CHECK(find_report(&plan, "path-outside-root", "C:/Users/finn") != NULL);
     for (size_t index = 0; index < plan.step_count; index++) {
         const naula_layout_step *step = &plan.steps[index];
-        if (step->kind == NAULA_MOVE_CHECKOUT || step->kind == NAULA_REMOVE_CLONE || step->kind == NAULA_REMOVE_LINK) {
+        if (step->kind == NAULA_MOVE_CHECKOUT || step->kind == NAULA_REMOVE_LINK) {
             CHECK(strncmp(step->path, ROOT "/", strlen(ROOT "/")) == 0);
         }
     }
@@ -1523,25 +1516,7 @@ static void a_filesystem_root_is_refused_as_the_root(void) {
     }
 }
 
-static void never_removes_or_moves_a_clone_at_a_naula_made_path(void) {
-    const char *removed_at[] = {ROOT "/spisor/archive/backend", ROOT "/spisor/shared", ROOT "/spisor/backend",
-                                ROOT "/spisor/shared/library"};
-    for (size_t index = 0; index < sizeof removed_at / sizeof removed_at[0]; index++) {
-        scenario world;
-        start_world(&world);
-        naula_layout_repo *old = add_repo(&world, repo_at(hex_of('1'), "backend", "spisor", removed_at[index]));
-        old->archived = 1;
-        old->clean_and_pushed = 1;
-        naula_layout_plan plan;
-        naula_refusal refusal;
-        CHECK(plan_world(&world, &plan, &refusal) == NAULA_OK);
-        if (find_step(&plan, NAULA_REMOVE_CLONE, removed_at[index]) != NULL) {
-            fprintf(stderr, "  the clone at %s was removed\n", removed_at[index]);
-            check_failures++;
-        }
-        CHECK(find_report(&plan, "path-occupied", removed_at[index]) != NULL);
-        naula_layout_plan_release(&plan);
-    }
+static void never_moves_a_clone_at_a_naula_made_path(void) {
     const char *moved_from[] = {ROOT "/spisor/shared", ROOT "/spisor/archive/x", ROOT "/spisor/archive"};
     for (size_t index = 0; index < sizeof moved_from / sizeof moved_from[0]; index++) {
         scenario world;
@@ -1642,7 +1617,6 @@ static void removes_the_links_of_a_dropped_org(void) {
     naula_refusal refusal;
     CHECK(plan_world(&world, &plan, &refusal) == NAULA_OK);
     CHECK(find_step(&plan, NAULA_REMOVE_LINK, ROOT "/weivel/records") != NULL);
-    CHECK(count_kind(&plan, NAULA_REMOVE_CLONE) == 0);
     naula_layout_plan_release(&plan);
 }
 
@@ -1665,12 +1639,11 @@ static void a_checkout_reached_through_an_existing_link_is_left_alone(void) {
     world.repos[0].current_path = ROOT "/repos/aaaaaaaaaaaa";
     naula_layout_repo *old = add_repo(&world, repo_at(hex_of('1'), "backend", "spisor", ROOT "/oldlink/x"));
     old->archived = 1;
-    old->clean_and_pushed = 1;
     add_link(&world, ROOT "/oldlink", ROOT "/repos/aaaaaaaaaaaa");
     naula_layout_plan plan;
     naula_refusal refusal;
     CHECK(plan_world(&world, &plan, &refusal) == NAULA_OK);
-    CHECK(find_step(&plan, NAULA_REMOVE_CLONE, ROOT "/oldlink/x") == NULL);
+    CHECK(find_step(&plan, NAULA_MOVE_CHECKOUT, ROOT "/oldlink/x") == NULL);
     CHECK(find_report(&plan, "under-existing-link", ROOT "/oldlink/x") != NULL);
     naula_layout_plan_release(&plan);
 
@@ -2385,7 +2358,6 @@ static void no_link_is_removed_through_an_unrecorded_link(void) {
     naula_layout_repo *old =
         add_repo(&world, repo_at(hex_of('1'), "backend", "spisor", ROOT "/spisor/repos/111111111111"));
     old->archived = 1;
-    old->clean_and_pushed = 1;
     add_link(&world, ROOT "/spisor/archive/backend", ROOT "/spisor/repos/111111111111");
     add_foreign_link(&world, ROOT "/spisor/archive", "D:/foreign");
     naula_layout_plan plan;
@@ -2599,14 +2571,14 @@ int main(void) {
     plan_keeps_the_recorded_link_of_two_repos_with_one_id();
     plan_refuses_a_twelve_hex_collision_naming_both();
     a_mirror_account_never_decides_the_org();
-    plan_keeps_an_archived_clone_with_unpushed_commits();
-    plan_removes_a_clean_pushed_archived_clone();
-    never_removes_a_clone_holding_another_checkout();
+    plan_lays_an_archived_clone_out_below_archive();
+    never_moves_a_clone_holding_another_checkout();
     places_an_unadopted_repo_from_its_host_with_a_note();
     a_first_shape_repo_reads_as_adopted();
     a_dropped_org_is_not_laid_out();
     an_extra_repo_is_kept_in_its_named_org();
     a_homeless_repo_is_kept_local_without_a_link();
+    a_repo_left_as_it_is_is_never_taken_for_a_homeless_one();
     a_homeless_repo_outside_the_root_is_left_alone();
     two_repos_claiming_one_checkout_are_left_alone();
     moves_a_checkout_out_of_its_link_path_before_linking();
@@ -2621,7 +2593,7 @@ int main(void) {
     refuses_an_unclean_root_or_current_path();
     a_held_repo_outside_the_root_is_left_alone();
     a_filesystem_root_is_refused_as_the_root();
-    never_removes_or_moves_a_clone_at_a_naula_made_path();
+    never_moves_a_clone_at_a_naula_made_path();
     a_foreign_checkout_in_a_target_folder_blocks_the_repo();
     a_checkout_nested_in_another_is_left_alone();
     removes_the_link_left_by_a_rename();

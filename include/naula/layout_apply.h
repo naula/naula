@@ -48,7 +48,10 @@ extern "C" {
  * `memory-banks-unreadable` before any change. With `dry_run` nothing is written and no lock is taken: each step
  * the disk does not already hold is passed to `report`, read from the disk as it stands. `report`, when set, is told
  * each step once it is applied and changed the disk, with NAULA_OK, or with the status of the refusal that stopped
- * the run there. First shape ends at `context`.
+ * the run there. First shape ends at `context`. `moved`, appended, is called once a checkout stands at its target and
+ * before the step is done, to mend what led to its old place; it may be called again for the same move by a resumed run.
+ * Where it refuses, the checkout and its memory bank go back, `moved` is called with both paths exchanged, and the run
+ * stops cleanly; where they cannot go back it stops with the journal to be resumed.
  */
 typedef struct naula_apply_options {
     uint32_t size;
@@ -57,6 +60,7 @@ typedef struct naula_apply_options {
     int dry_run;
     void (*report)(void *context, const naula_layout_step *step, naula_status status);
     void *context;
+    naula_status (*moved)(void *context, const char *from, const char *to, naula_refusal *refusal);
 } naula_apply_options;
 
 /**
@@ -71,7 +75,8 @@ typedef struct naula_apply_options {
  * refuses. A refusal that found the disk exactly at the step's start ends the journal as `stopped`, so a new plan may
  * be applied; one that came after part of a step's change, an allocation that failed, or a process that died leaves it
  * unfinished, and while any journal of the root is unfinished a new run is refused as `journal-unfinished`: that
- * journal is resumed first.
+ * journal is resumed first. An unfinished one that plans to remove a clone, as an earlier naula did, is refused as
+ * `journal-step-retired` by every run, resume and search; it is taken away by hand. One that ended stops nothing.
  *
  * The run holds `<root>/.naula-journal/lock`, made in one exclusive create naming its process id, and removes it at
  * the end. A lock another running naula holds refuses as `root-locked`; one whose process is gone, left by a run that
@@ -87,21 +92,6 @@ typedef struct naula_apply_options {
  *   a link naula's record says it made, with the target recorded; the link is recorded once it is made.
  * - REMOVE_LINK removes only a link whose target is exactly the recorded one and which the record holds, by one
  *   non-recursive call, never falling back to removing a folder; the record forgets it once it is gone.
- * - REMOVE_CLONE refuses a link at `path` and removes the real folder, never entering a link or other reparse point
- *   inside it: each is removed itself. The root is opened once and every folder from it down to and inside the clone
- *   through the open handle of the one before it, judged by its own handle, never by a listing or a path, so a link
- *   swapped in anywhere on the way is refused or removed, never followed. On Windows each folder is held against
- *   rename while it is emptied, and read-only is ignored rather than cleared, since a file's attributes belong to all
- *   its hard links. Any depth is removed. A file another process holds against deletion stops the run with
- *   `folder-held`, and a folder another program keeps filling, found refilled on 8 listings after its first whole
- *   one or holding more entries on one listing than on the one before, with `folder-refills`; either leaves the
- *   journal to be resumed. On POSIX a folder inside the clone with
- *   another file system mounted on it, a bind mount included, is never entered, and a file mounted there is never
- *   removed: the run stops with `mount-inside`, to be resumed once it is unmounted. So does a clone folder that is
- *   itself a mount point, before anything is removed. On Linux a bind mount is told apart by its mount id alone;
- *   where neither statx nor a file handle gives one (Linux before 5.8 on a file system without file handles), the run
- *   stops with `mount-unverifiable` before it removes anything it cannot tell apart. On Windows a mounted folder is a
- *   reparse point, removed itself.
  * - REPORT changes nothing.
  *
  * What it does not guard: each step reads the disk and then changes it, so another program that makes something at a

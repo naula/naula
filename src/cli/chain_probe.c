@@ -28,7 +28,10 @@ static naula_status ask(const char *path, const char *const *arguments, char **a
     return NAULA_OK;
 }
 
-/** Whether naula knows the host of the url and may ask it as it stands. */
+/**
+ * Whether naula knows the host of the url and may ask it as it stands. One with a user is left to custody, as it may hold a
+ * password too, which the arguments of the git that asks would show to every program here.
+ */
 static int is_askable(const char *url) {
     naula_home home;
     char *name = NULL;
@@ -38,7 +41,7 @@ static int is_askable(const char *url) {
     int is_known = cli_home_for_url(url, &home, &name);
     naula_home_release(&home);
     naula_memory_release(name);
-    return is_known;
+    return is_known && !cli_read_url(url).has_user;
 }
 
 /** Lists the two branches custody may read, outside any checkout, so that none's configuration has a say in it. */

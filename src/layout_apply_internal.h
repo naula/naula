@@ -48,6 +48,9 @@ naula_status link_record_forget(const char *root, link_record *record, const cha
 const naula_layout_link *link_record_find(const link_record *record, const char *path);
 void link_record_release(link_record *record);
 
+/** Whether a plan may hold a step of `kind`. */
+int layout_is_step_kind(uint32_t kind);
+
 /** How far a journal saw a step go. A link step is complete only once its record is written. */
 typedef enum journal_progress {
     JOURNAL_NONE = 0,
@@ -120,18 +123,39 @@ typedef struct journal_contents {
     int stopped;
     int ends_mid_line;
     int progressed;
+    int holds_a_retired_step;
 } journal_contents;
 
 /**
  * Reads a journal back. A last line cut short by a crash is ignored; any other malformed line refuses. One whose
- * opening append was cut short, its plan incomplete and no step begun, reads as stopped with an empty plan.
+ * opening append was cut short, its plan incomplete and no step begun, reads as stopped with an empty plan. One that
+ * neither finished nor stopped and plans a step of a kind naula has retired is refused as `journal-step-retired`.
  */
 naula_status journal_load(const char *path, journal_contents *contents, naula_refusal *refusal);
+/** journal_load without the refusal of a retired step, for what such a journal still tells. */
+naula_status journal_read(const char *path, journal_contents *contents, naula_refusal *refusal);
 /** Opens an existing journal to append to, first ending a line a crash cut short. */
 /** Reopens the journal `path` names below `root`, by a walk from the root. */
 naula_status journal_reopen(const char *root, const char *path, int ends_mid_line, journal *journal,
                             naula_refusal *refusal);
 void journal_contents_release(journal_contents *contents);
+
+/** A clone moved from `from` to `to` while its memory bank stayed at `bank_from`; `is_taken`: `bank_to` is there too. */
+typedef struct journal_bank_left {
+    char *from;
+    char *to;
+    char *bank_from;
+    char *bank_to;
+    int is_taken;
+} journal_bank_left;
+
+/**
+ * The memory bank under `banks` that the newest unfinished journal of `root` left behind, which a run stopped between a
+ * clone's rename and its bank's does; NAULA_NOT_FOUND for none. Read only, and it reads a journal of a retired step too,
+ * which nothing carries on. Release it with journal_bank_left_release.
+ */
+naula_status journal_find_bank_left(const char *root, const char *banks, journal_bank_left *left);
+void journal_bank_left_release(journal_bank_left *left);
 
 /** The memory bank folder of `real_path` under `banks`, NULL when memory runs out or the key does not fit. */
 char *memory_bank_path(const char *banks, const char *real_path);

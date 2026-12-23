@@ -1010,6 +1010,52 @@ static void what_answers_only_after_the_landing_is_named(void) {
     cJSON_Delete(summary);
 }
 
+/** The host answers what the working branch says as a whole, and is silent when asked for the one workflow. */
+static void a_workflow_that_could_not_be_read_is_never_said_to_have_passed(void) {
+    static const char checks[] = "{\"*\":[[" RUN_ON("naula-update/x", "passed") "],[" RUN_ON("naula-update/x", "passed") ","
+                                 RUN_OF("integration.yml", "main", "failed") "],\"silent\"]}";
+    size_t count = 0;
+    make_mixed("failed");
+    answer(402, checks);
+    expect_exit(land(), 0, "a host silent for the last question");
+    expect_said("\n    .github/workflows/integration.yml could not be read there\n", 1, "the workflow");
+    expect_said("; its CI failed there: https://forge.example/402/checks/", 1, "what was read is still said");
+    expect_said("passed there", 0, "nobody said that it passed");
+    make_mixed("failed");
+    answer(402, checks);
+    expect_exit(land_as("--json"), 0, "the same as JSON");
+    cJSON *summary = read_lines(&count, "the same as JSON");
+    const cJSON *left = named(member(summary, "landed"), "org/left");
+    check_text(text_at(left, "later"), "failed", "what its CI says as a whole");
+    check_text(text_at(cJSON_GetArrayItem(member(left, "later_runs"), 0), "state"), "unread", "the workflow");
+    cJSON_Delete(summary);
+}
+
+/** The plan leaves `aside` out for a pin beside its branch, which keeps nothing that needs it from landing. */
+static void what_a_stop_kept_from_its_turn_is_not_left_out(void) {
+    make_two();
+    publish_those_left_out();
+    publish_on(411, "zlast", 402, "left", 408, "aside");
+    answer(402, EVERY("failed"));
+    expect_exit(land(), 1, "a stop before a repo that needs one left out as well");
+    expect_said("\nnot reached\n  org/zlast  waits for org/left, which failed\n", 1, "what kept it");
+    expect_said("waits for org/aside", 0, "and not what kept nothing");
+}
+
+/** behind needs left, whose CI skips every other branch, and right, whose CI fails. */
+static void a_failure_weighs_more_than_a_need_left_out(void) {
+    start_landing();
+    publish(401, "base", NULL);
+    publish_on(402, "left", 401, "base", 0, NULL);
+    publish_on(403, "right", 401, "base", 0, NULL);
+    publish_on(406, "behind", 402, "left", 403, "right");
+    go_on("base");
+    answer(402, EACH("[" SKIPPED_ONE "]"));
+    answer(403, EVERY("failed"));
+    expect_exit(land(), 1, "one need left out and one failed");
+    expect_said("\nnot reached\n  org/behind  waits for org/right, which failed\n", 1, "why");
+}
+
 static void expect_development_taken(const char *point) {
     char left[1024];
     char before[65];
@@ -1177,6 +1223,9 @@ static const struct {
     CASE(ci_that_skips_every_branch_but_its_own_is_left_out),
     CASE(a_skipped_run_is_no_answer_before_every_workflow_ran),
     CASE(what_answers_only_after_the_landing_is_named),
+    CASE(a_workflow_that_could_not_be_read_is_never_said_to_have_passed),
+    CASE(what_a_stop_kept_from_its_turn_is_not_left_out),
+    CASE(a_failure_weighs_more_than_a_need_left_out),
     CASE(a_development_made_since_the_look_is_seen),
     CASE(a_development_deleted_since_the_look_is_not_made_anew),
     CASE(what_the_plan_could_not_read_is_no_success),

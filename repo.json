@@ -1,7 +1,7 @@
 {
   "format": 2,
   "name": "naula",
-  "description": "Lays out, identifies and renames git repos from one name.",
+  "description": "Checks out what a git repo depends on, at fixed commits, and still finds those repos after a rename or a move.",
   "topics": [
     "tools"
   ],
@@ -11,7 +11,7 @@
       "at": [
         "github:1426141679"
       ],
-      "commit": "709bb17946b52fd3d40fa75344ac2fcb6759a5e1",
+      "commit": "60c22ba0a630f5d132a0a3f1b396e166c1e2d0de",
       "path": "siblings/conformance"
     },
     {

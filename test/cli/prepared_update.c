@@ -60,7 +60,7 @@ static const char *shown(const char *text) {
 }
 
 static void print(const chain_update *update) {
-    static const char *const words[] = {"nothing", "ready", "taken-up", "foreign"};
+    static const char *const words[] = {"unprepared", "nothing", "ready", "taken-up", "foreign"};
     printf("%s\nbranch %s\ncommit %s\nstart %s\nworking %s\nhome %s\nclone %s\nurl %s\nbeside %d\n", words[update->prepared],
            shown(update->branch), shown(update->commit), shown(update->start), shown(update->working_branch),
            shown(update->home), shown(update->clone), shown(update->branch_url), update->has_pin_beside);

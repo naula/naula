@@ -935,6 +935,20 @@ static naula_status append_name(char ***names, size_t *count, size_t *capacity, 
     return NAULA_OK;
 }
 
+disk_writability disk_file_writability(const char *path) {
+    struct stat facts;
+    char *folder = naula_memory_duplicate_text(path);
+    char *slash = folder == NULL ? NULL : strrchr(folder, '/');
+    int can = slash != NULL && lstat(path, &facts) == 0 && S_ISREG(facts.st_mode) && (facts.st_mode & 0222) != 0 &&
+              access(path, W_OK) == 0;
+    if (can) {
+        slash[slash == folder] = '\0';
+        can = access(folder, W_OK | X_OK) == 0;
+    }
+    naula_memory_release(folder);
+    return can ? DISK_WRITABLE : DISK_READ_ONLY;
+}
+
 naula_status disk_names(const char *path, char ***names, size_t *count, unsigned long *error) {
     *names = NULL;
     *count = 0;

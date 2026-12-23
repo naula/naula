@@ -41,6 +41,19 @@ static naula_status add_home(naula_repo_file *file, naula_home *home) {
     return NAULA_OK;
 }
 
+static naula_status say_not_a_home(const char *url) {
+    cli_url read = cli_read_url(url);
+    char *shown = cli_url_shown(url);
+    char *fault = cli_url_fault(&read);
+    naula_status status = shown == NULL || fault == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+    if (status == NAULA_OK) {
+        cli_print_plain_lines_format(stdout, "note remote-not-a-home: %s: %s, so it is no home\n", shown, fault);
+    }
+    naula_memory_release(fault);
+    naula_memory_release(shown);
+    return status;
+}
+
 /**
  * `homes` from the file's format 1 `hosts`, else from the remotes by account; `name` from the first home's host. A
  * remote whose host naula cannot tell is left out, and no home at all is refused.
@@ -59,7 +72,7 @@ static naula_status take_homes_and_name(adoption *run, naula_refusal *refusal) {
             naula_home_release(&found[found_count]);
             naula_memory_release(names[found_count]);
             if (strncmp(urls[index], "naula::", 7) != 0) {
-                printf("note remote-not-a-home: %s names no host naula knows, so it is no home\n", urls[index]);
+                status = say_not_a_home(urls[index]);
             }
         }
     }

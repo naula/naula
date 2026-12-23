@@ -13,12 +13,14 @@
 
 #if defined(_WIN32)
 #include <direct.h>
+#include <windows.h>
 #include <fcntl.h>
 #include <io.h>
 #define GETCWD _getcwd
 #define CHDIR _chdir
 #define NAULA_PROGRAM_SUFFIX ".exe"
 #else
+#include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #define GETCWD getcwd
@@ -461,8 +463,146 @@ static int flood(void) {
     return 3;
 }
 
+#if defined(_WIN32)
+#define close_output(descriptor) _close(descriptor)
+#define pause_seconds(seconds) Sleep((seconds) * 1000u)
+#else
+#define close_output(descriptor) close(descriptor)
+#define pause_seconds(seconds) sleep(seconds)
+#endif
+
+/** Closes both outputs and lives on, so its caller sees them end long before it does. */
+static int outlive_output(void) {
+    close_output(1);
+    close_output(2);
+    pause_seconds(15u);
+    return 0;
+}
+
+static void run_stops_a_program_that_closed_its_output(void) {
+    const char *arguments[] = {own_program, "--outlive-output", NULL};
+    naula_run_limits limits = {sizeof limits, 1000, NULL, NULL};
+    naula_run_result result;
+    naula_refusal refusal;
+    CHECK(naula_run_limited(arguments, NULL, NULL, NULL, 0, &limits, &result, &refusal) == NAULA_TIMED_OUT);
+    check_text(refusal.code, "run-timed-out", "a program without outputs");
+}
+
+#if defined(_WIN32)
+#define LONG_PART L"a folder whose name is long enough that two of them reach past what Windows calls the longest path, " \
+                  L"which is two hundred and sixty characters"
+
+/** Makes `<fixtures>/<long>/<long>` and copies this program into it; `folder` answers the plain path as UTF-8. */
+static void copy_below_a_long_path(wchar_t *wide, size_t capacity, char *folder, size_t folder_capacity) {
+    wchar_t root[512];
+    wchar_t from[1024];
+    wchar_t to[1024];
+    CHECK(GetFullPathNameW(L"" NAULA_FIXTURE_ROOT, 512, root, NULL) > 0);
+    swprintf(wide, capacity, L"\\\\?\\%ls\\%ls", root, LONG_PART);
+    CreateDirectoryW(wide, NULL);
+    swprintf(wide, capacity, L"\\\\?\\%ls\\%ls\\%ls", root, LONG_PART, LONG_PART);
+    CreateDirectoryW(wide, NULL);
+    swprintf(to, 1024, L"%ls\\copy.exe", wide);
+    CHECK(GetModuleFileNameW(NULL, from, 1024) > 0 && CopyFileW(from, to, FALSE));
+    CHECK(WideCharToMultiByte(CP_UTF8, 0, wide + 4, -1, folder, (int)folder_capacity, NULL, NULL) > 0);
+}
+
+static void remove_long_path(wchar_t *wide) {
+    wchar_t copy[1024];
+    swprintf(copy, 1024, L"%ls\\copy.exe", wide);
+    for (int attempt = 0; attempt < 50 && !DeleteFileW(copy); attempt++) {
+        Sleep(20);
+    }
+    CHECK(RemoveDirectoryW(wide));
+    *wcsrchr(wide, L'\\') = L'\0';
+    CHECK(RemoveDirectoryW(wide));
+}
+
+static void run_starts_a_program_at_a_long_path(void) {
+    wchar_t wide[1024];
+    char folder[2048];
+    char program[2100];
+    copy_below_a_long_path(wide, 1024, folder, sizeof folder);
+    snprintf(program, sizeof program, "%s\\copy.exe", folder);
+    const char *arguments[] = {program, "--print-arguments", "found", NULL};
+    naula_run_result result;
+    naula_refusal refusal;
+    CHECK(strlen(program) > 260);
+    naula_status status = naula_run(arguments, NULL, NULL, &result, &refusal);
+    check_text(status == NAULA_OK ? result.output : refusal.detail, "[found]\n", "a program at a long path");
+    if (status == NAULA_OK) {
+        naula_run_result_release(&result);
+    }
+    remove_long_path(wide);
+}
+
+/** Without naula asking otherwise Windows shows a dialog for such a file, and the start waits for somebody to close it. */
+static void run_refuses_a_file_that_is_no_program_without_a_dialog(void) {
+    const char *path = NAULA_FIXTURE_ROOT "/no-program.exe";
+    const char *arguments[] = {path, NULL};
+    naula_run_result result;
+    naula_refusal refusal;
+    FILE *file = fopen(path, "wb");
+    CHECK(file != NULL && fputs("text", file) >= 0);
+    CHECK(file != NULL && fclose(file) == 0);
+    UINT before = SetErrorMode(0);
+    CHECK(naula_run(arguments, NULL, NULL, &result, &refusal) == NAULA_REFUSED);
+    CHECK(GetErrorMode() == 0);
+    SetErrorMode(before);
+    check_text(refusal.code, "run-failed", "a file that is no program");
+}
+
+static void run_says_a_directory_is_too_long_to_run_in(void) {
+    wchar_t wide[1024];
+    char folder[2048];
+    copy_below_a_long_path(wide, 1024, folder, sizeof folder);
+    const char *arguments[] = {own_program, "--print-arguments", NULL};
+    naula_run_result result;
+    naula_refusal refusal;
+    CHECK(naula_run(arguments, folder, NULL, &result, &refusal) == NAULA_REFUSED);
+    check_text(refusal.code, "run-directory-too-long", "a directory Windows starts no program in");
+    remove_long_path(wide);
+}
+#endif
+
+#if !defined(_WIN32)
+#define LOW_DESCRIPTOR 9
+#define HIGH_DESCRIPTOR 200
+
+static void run_passes_no_descriptor_of_the_caller(void) {
+    int held = open("/dev/null", O_RDONLY);
+    CHECK(held >= 0 && dup2(held, LOW_DESCRIPTOR) == LOW_DESCRIPTOR && dup2(held, HIGH_DESCRIPTOR) == HIGH_DESCRIPTOR);
+    const char *arguments[] = {own_program, "--count-descriptors", NULL};
+    naula_run_result result;
+    naula_refusal refusal;
+    CHECK(naula_run(arguments, NULL, NULL, &result, &refusal) == NAULA_OK);
+    CHECK(result.exit_code == 0);
+    naula_run_result_release(&result);
+    close(held);
+    close(LOW_DESCRIPTOR);
+    close(HIGH_DESCRIPTOR);
+}
+
+/** How many descriptors beside the three standard ones are open here. */
+static int count_descriptors(void) {
+    int open_ones = 0;
+    for (int descriptor = 3; descriptor < 1024; descriptor++) {
+        open_ones += fcntl(descriptor, F_GETFD) >= 0;
+    }
+    return open_ones;
+}
+#endif
+
 int main(int count, char **values) {
     naula_json_use_allocator();
+    if (count > 1 && strcmp(values[1], "--outlive-output") == 0) {
+        return outlive_output();
+    }
+#if !defined(_WIN32)
+    if (count > 1 && strcmp(values[1], "--count-descriptors") == 0) {
+        return count_descriptors();
+    }
+#endif
     if (count > 1 && strcmp(values[1], "--print-arguments") == 0) {
         return print_arguments(count, values);
     }
@@ -502,5 +642,13 @@ int main(int count, char **values) {
     run_never_runs_a_program_from_the_current_directory();
     run_passes_input_and_then_end_of_file();
     run_refuses_input_past_its_limit();
+    run_stops_a_program_that_closed_its_output();
+#if defined(_WIN32)
+    run_starts_a_program_at_a_long_path();
+    run_says_a_directory_is_too_long_to_run_in();
+    run_refuses_a_file_that_is_no_program_without_a_dialog();
+#else
+    run_passes_no_descriptor_of_the_caller();
+#endif
     return check_summary("git_test");
 }

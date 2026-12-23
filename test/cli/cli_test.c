@@ -38,8 +38,8 @@
 #ifndef NAULA_CMAKE
 #error "NAULA_CMAKE names cmake, which removes a case's folder"
 #endif
-#ifndef NAULA_STOPPED_MOVE
-#error "NAULA_STOPPED_MOVE names the helper that leaves an unfinished move"
+#ifndef NAULA_STOPPED_STEP
+#error "NAULA_STOPPED_STEP names the helper that leaves an unfinished step"
 #endif
 
 #define SNAPSHOT_SIZE (64 * 1024)
@@ -1984,7 +1984,25 @@ static int holds_a_temporary_pack(const char *folder) {
     return found;
 }
 
+/** Where the suite found the git.exe a person's PATH holds, which starts the real one, this case runs with that one. */
+static void expect_the_git_a_person_has(void) {
+#if defined(_WIN32)
+    const char *wanted = getenv("NAULA_TEST_PERSONS_GIT");
+    const char *where[] = {"where.exe", "git", NULL};
+    naula_run_result result;
+    if (wanted != NULL && run_in(NULL, where, NULL, &result)) {
+        result.output[strcspn(result.output, "\r\n")] = '\0';
+        for (char *each = result.output; *each != '\0'; each++) {
+            *each = *each == '\\' ? '/' : *each;
+        }
+        check_text(result.output, wanted, "the git this case runs with");
+        naula_run_result_release(&result);
+    }
+#endif
+}
+
 static void siblings_stops_a_fetch_past_its_byte_limit(void) {
+    expect_the_git_a_person_has();
     start_case();
     char app[1024];
     make_app_with_lib(741, NULL, app);
@@ -2032,6 +2050,7 @@ static void cache_paths(char cache[1100], char packs[1200]) {
  * until the file is gone and only then refuses for the limit, and names the file when it never goes.
  */
 static void siblings_removes_a_held_temporary_pack_of_a_stopped_fetch(void) {
+    expect_the_git_a_person_has();
     start_case();
     char app[1024];
     make_app_with_lib_holding(743, NULL, 4u * 1024u * 1024u, app);
@@ -2056,6 +2075,7 @@ static void siblings_removes_a_held_temporary_pack_of_a_stopped_fetch(void) {
 
 /** A temporary pack another run's fetch was writing before ours began survives our refused fetch; ours does not. */
 static void siblings_keeps_a_temporary_pack_that_was_there_before_the_fetch(void) {
+    expect_the_git_a_person_has();
     start_case();
     char app[1024];
     make_app_with_lib_holding(744, NULL, 4u * 1024u * 1024u, app);
@@ -2673,7 +2693,7 @@ static int stop_between_move_and_bank(const char *root, const char *from, const 
         naula_memory_bank_key(from, key, sizeof key);
         snprintf(bank, sizeof bank, "%s/%s", banks, key);
         make_folder(bank);
-        const char *arguments[] = {NAULA_STOPPED_MOVE, root, from, to, banks, text, NULL};
+        const char *arguments[] = {NAULA_STOPPED_STEP, "move", root, from, to, banks, text, NULL};
         naula_run_result result;
         if (!run_in(NULL, arguments, NULL, &result)) {
             return 0;
@@ -3253,7 +3273,7 @@ static void sync_keeps_the_checkout_of_a_deleted_repo_and_passes(void) {
     for (int run = 0; run < 2; run++) {
         expect_exit(naula("sync", "--root", root, NULL), 0, run == 0 ? "a sync after the tool was deleted" : "again");
         expect_output("note orphaned-checkout", 1, "the kept checkout is noted");
-        expect_output("if the repo was deleted on purpose, copy what you need", 1, "the note names the fix");
+        expect_output("if the repo was deleted on purpose, the folder is yours to keep", 1, "the note names the fix");
         expect_output("no-home-found", 0, "never a refusal");
         expect_path(root, checkout, 0, "the checkout is kept");
     }
@@ -3890,6 +3910,9 @@ static void sync_dry_run_writes_nothing_and_says_what_the_real_run_does(void) {
     snprintf(leftover, sizeof leftover, "%s/cache/rehearsals/999999999-20260101T000000Z/identities/left.json",
              here.folder);
     write_text(leftover, "not a record\n");
+    char unknown[1200];
+    snprintf(unknown, sizeof unknown, "%s/cache/rehearsals/mine/work.txt", here.folder);
+    write_text(unknown, "none of naula's\n");
     char lock[1300];
     snprintf(lock, sizeof lock, "%s/.naula-journal/lock", root);
     write_text(lock, "999999999\n");
@@ -3920,7 +3943,7 @@ static void sync_dry_run_writes_nothing_and_says_what_the_real_run_does(void) {
     size_t left_count = 0;
     unsigned long error = 0;
     if (exists(rehearsals) && disk_names(rehearsals, &left, &left_count, &error) == NAULA_OK) {
-        CHECK(left_count == 0);
+        CHECK(left_count == 1 && exists(unknown));
         disk_names_release(left, left_count);
     }
 
@@ -4241,7 +4264,7 @@ static void adopt_takes_the_home_and_the_name_from_the_remote(void) {
 /** The two ssh forms of one home are one home, and the remotes stay as the person wrote them. */
 static void adopt_takes_the_home_from_an_ssh_remote(void) {
     static const char first[] = "git@forge.invalid:alpha/solo.git";
-    static const char second[] = "ssh://git@forge.invalid:2222/alpha/solo";
+    static const char second[] = "ssh://git@forge.invalid:22/alpha/solo";
     start_case();
     const char *files[] = {"repo.json", "{\"format\":1,\"importName\":\"solo\"}\n", NULL};
     make_repo("solo", files);
@@ -4266,6 +4289,34 @@ static void adopt_takes_the_home_from_an_ssh_remote(void) {
     read_text(path, text, sizeof text);
     expect_text(text, first, 1, "the first remote stays");
     expect_text(text, second, 1, "the second remote stays");
+}
+
+/** A token in a remote's url is nobody's to read, wherever the remote leads. */
+static void adopt_shows_no_credential_of_a_remote(void) {
+    start_case();
+    const char *files[] = {"repo.json", "{\"format\":1,\"importName\":\"solo\"}\n", NULL};
+    make_repo("solo", files);
+    serve(701, "alpha", "solo", "solo", NULL);
+    char url[1100];
+    char local[1024];
+    char path[1100];
+    char text[TEXT_SIZE];
+    forge_url("solo", url);
+    path_in(local, "solo-local");
+    git(NULL, "clone", "--quiet", url, local, NULL);
+    git(local, "remote", "set-url", "origin", "https://me:hunter2@forge.invalid/alpha/solo.git", NULL);
+    git(local, "remote", "add", "other", "https://me:hunter2@git.example.org/alpha/solo.git", NULL);
+    git(local, "remote", "add", "port", "https://me:hunter2@forge.invalid:8443/alpha/solo.git", NULL);
+    expect_exit(naula("adopt", "--repo", local, NULL), 0, "adopt a clone whose remotes hold a token");
+    expect_output("remote-not-a-home: https://git.example.org/alpha/solo.git: naula knows no host git.example.org", 1,
+                  "the remote of no known host");
+    expect_output("https://forge.invalid:8443/alpha/solo.git: naula knows the host forge.invalid, but", 1,
+                  "the one at another port");
+    expect_output("hunter2", 0, "and no token");
+    snprintf(path, sizeof path, "%s/repo.json", local);
+    read_text(path, text, sizeof text);
+    expect_text(text, "\"account\": \"alpha\"", 1, "the home from the remote");
+    expect_text(text, "hunter2", 0, "and no token");
 }
 
 /** A dependency whose home still serves format 1 states no id, so its id is its history's root. */
@@ -6971,6 +7022,7 @@ static int names_a_remote(const char *store) {
 }
 
 static void sync_reads_the_whole_history_where_the_commits_alone_are_too_slow(void) {
+    expect_the_git_a_person_has();
     start_case();
     char tip[65];
     char noise[65];
@@ -7073,7 +7125,9 @@ static void expect_archived_checkout_kept(const char *account, const char *origi
     served(102)->archived = 1;
     snprintf(served(102)->name, sizeof served(102)->name, "old-tool");
     naula("sync", "--root", root, NULL);
-    expect_output("archived-kept-dirty", 1, "the archived tool's checkout is kept for its work");
+    if (origin == NULL) {
+        expect_path(root, "archive/tool", 0, "the archived tool's checkout is linked");
+    }
     forge_url("alpha-tool", url);
     path_in(fork, "taker");
     git(NULL, "clone", "--quiet", url, fork, NULL);
@@ -7082,7 +7136,7 @@ static void expect_archived_checkout_kept(const char *account, const char *origi
     commit_file("taker", "repo.json", file);
     serve(290, account, "taker", "taker", NULL);
     expect_exit(naula("sync", "--root", root, NULL), 1, "a sync beside a live fork of the archived tool");
-    expect_output("id-contested", 1, "the fork never takes the checkout");
+    expect_output("left-alone id-held: ", 1, "the fork never takes the checkout");
     expect_path(root, relative, 0, "the archived tool keeps its checkout");
 }
 
@@ -7096,116 +7150,6 @@ static void sync_never_gives_an_archived_repos_checkout_to_a_live_fork_in_anothe
 
 static void sync_never_gives_a_hand_made_clone_of_an_archived_repo_to_a_live_fork(void) {
     expect_archived_checkout_kept("alpha", "git@forge.example:alpha/tool.git");
-}
-
-typedef enum unpushed_work { WORK_NONE, WORK_STASHED, WORK_DETACHED, WORK_TAGGED, WORK_IGNORED, WORK_LOOPED } unpushed_work;
-
-/** Leaves in the checkout at `path` work that no branch holds and `git status` alone does not show. */
-static void leave_work(const char *path, unpushed_work work) {
-    char file[1300];
-    if (work == WORK_STASHED) {
-        snprintf(file, sizeof file, "%s/repo.json", path);
-        write_text(file, "{}\n");
-        git(path, "stash", "--quiet", NULL);
-    } else if (work == WORK_DETACHED) {
-        git(path, "checkout", "--quiet", "--detach", NULL);
-        git(path, "commit", "--quiet", "--allow-empty", "-m", "detached work", NULL);
-    } else if (work == WORK_TAGGED) {
-        git(path, "checkout", "--quiet", "--detach", NULL);
-        git(path, "commit", "--quiet", "--allow-empty", "-m", "tagged work", NULL);
-        git(path, "tag", "kept", NULL);
-        git(path, "checkout", "--quiet", "main", NULL);
-    } else if (work == WORK_IGNORED) {
-        snprintf(file, sizeof file, "%s/.git/info/exclude", path);
-        write_text(file, "secrets.env\n");
-        snprintf(file, sizeof file, "%s/secrets.env", path);
-        write_text(file, "a key only this folder holds\n");
-    } else if (work == WORK_LOOPED) {
-        char siblings[1300];
-        snprintf(siblings, sizeof siblings, "%s/siblings", path);
-        make_folder(siblings);
-        make_link(siblings, "first", path);
-        make_link(siblings, "second", path);
-        make_link(siblings, "third", path);
-    }
-}
-
-static void expect_archived_checkout(unpushed_work work, int kept) {
-    start_case();
-    char alpha[65];
-    char beta_app[65];
-    char gamma[65];
-    char root[1024];
-    char tool[65];
-    char relative[128];
-    char path[1200];
-    make_orgs(alpha, beta_app, gamma);
-    init_root(root);
-    path_in(path, "alpha-tool");
-    root_commit(path, tool);
-    checkout_of(tool, relative, NULL);
-    snprintf(path, sizeof path, "%s/%s", root, relative);
-    leave_work(path, work);
-    served(102)->archived = 1;
-    naula("sync", "--root", root, NULL);
-    CHECK(exists(path) == kept);
-}
-
-static void sync_removes_an_archived_checkout_a_clone_would_bring_back(void) {
-    expect_archived_checkout(WORK_NONE, 0);
-}
-
-static void sync_keeps_an_archived_checkout_holding_a_stash(void) {
-    expect_archived_checkout(WORK_STASHED, 1);
-}
-
-static void sync_keeps_an_archived_checkout_holding_a_detached_commit(void) {
-    expect_archived_checkout(WORK_DETACHED, 1);
-}
-
-static void sync_keeps_an_archived_checkout_holding_a_commit_only_a_tag_names(void) {
-    expect_archived_checkout(WORK_TAGGED, 1);
-}
-
-static void sync_keeps_an_archived_checkout_holding_an_ignored_file(void) {
-    expect_archived_checkout(WORK_IGNORED, 1);
-}
-
-/** Siblings linked back to their own checkout double every walk that follows a link, so one never ends. */
-static void sync_never_walks_through_a_checkouts_links_to_itself(void) {
-    time_t started = time(NULL);
-    expect_archived_checkout(WORK_LOOPED, 1);
-    CHECK(difftime(time(NULL), started) < 300);
-}
-
-/** alpha's tool moves to another repo number of alpha: the old one is archived, and the clean checkout moves with it. */
-static void sync_gives_a_clean_checkout_of_an_archived_repo_to_the_repo_it_moved_to(void) {
-    start_case();
-    char alpha[65];
-    char beta_app[65];
-    char gamma[65];
-    char root[1024];
-    char tool[65];
-    char relative[128];
-    char path[1024];
-    char url[1100];
-    char moved[1024];
-    make_orgs(alpha, beta_app, gamma);
-    init_root(root);
-    path_in(path, "alpha-tool");
-    root_commit(path, tool);
-    checkout_of(tool, relative, NULL);
-    forge_url("alpha-tool", url);
-    path_in(moved, "moved-tool");
-    git(NULL, "clone", "--quiet", url, moved, NULL);
-    git(moved, "config", "uploadpack.allowFilter", "true", NULL);
-    served(102)->archived = 1;
-    snprintf(served(102)->name, sizeof served(102)->name, "old-tool");
-    serve(291, "alpha", "tool", "moved-tool", NULL);
-    naula("sync", "--root", root, NULL);
-    expect_output("id-contested", 0, "a clean checkout holds nothing to lose");
-    expect_path(root, relative, 0, "the moved repo keeps the checkout");
-    expect_path(root, "tools/tool", 1, "and its link");
 }
 
 static void repos_lists_an_archived_fork_in_the_account_of_the_repo_it_forks_as_a_copy(void) {
@@ -10542,6 +10486,2493 @@ static void expect_a_finished_move_believed(const char *role, const char *creden
     expect_path(root, "kit/gear", 1, "gear is still there");
 }
 
+/** alpha and beta held and settled; the tool, whose file states alpha, is laid out in alpha as number 102. */
+static void hold_alpha_and_beta(char *root, char *checkout) {
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    char tool[1024];
+    char tool_root[65];
+    make_orgs(alpha, beta_app, gamma);
+    init_root(root);
+    expect_exit(naula("hold", "forge:201", "--root", root, NULL), 0, "hold beta");
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a settled sync");
+    path_in(tool, "alpha-tool");
+    root_commit(tool, tool_root);
+    checkout_of(tool_root, checkout, NULL);
+}
+
+static void move_by_hand(unsigned number, const char *account) {
+    snprintf(served(number)->account, sizeof served(number)->account, "%s", account);
+}
+
+static void expect_the_tool_where_it_was(const char *root, const char *checkout) {
+    expect_path(root, "tools/tool", 1, "the tool's link stays");
+    expect_path(root, checkout, 0, "and its checkout");
+}
+
+static void expect_the_tool_left_alone(const char *root, const char *checkout) {
+    char file[TEXT_SIZE];
+    app_file(file, "other", "alpha", NULL);
+    const char *files[] = {"repo.json", file, NULL};
+    make_repo("alpha-other", files);
+    serve(103, "alpha", "other", "alpha-other", NULL);
+    for (int run = 0; run < 2; run++) {
+        expect_exit(naula("sync", "--root", root, NULL), 1, run == 0 ? "a sync after the tool was moved" : "the next");
+        expect_output("left-alone repo-unsettled: ", 1, "names the tool");
+        expect_output("repository 102 answers account", 1, "says where its number answers");
+        expect_output("move the repo back, on its host", 1, "says what to do");
+        expect_output("home-unheard", 0, "and not that a host is silent");
+        expect_output("unlink ", 0, "nothing is unlinked");
+        expect_the_tool_where_it_was(root, checkout);
+        expect_path(root, "other", 1, "everything else is laid out");
+        expect_path(root, "beta/app", 1, "in every org");
+    }
+}
+
+static void a_repo_moved_by_hand_to_another_held_org_stays_where_it_is(void) {
+    start_case();
+    char root[1024];
+    char checkout[128];
+    hold_alpha_and_beta(root, checkout);
+    move_by_hand(102, "beta");
+    expect_the_tool_left_alone(root, checkout);
+    expect_absent(root, "beta/tool", "custody admits no home of it in beta");
+    check_text(served(102)->account, "beta", "nothing is written to its host");
+}
+
+static void a_repo_moved_by_hand_to_an_account_no_org_holds_stays_where_it_is(void) {
+    start_case();
+    char root[1024];
+    char checkout[128];
+    hold_alpha_and_beta(root, checkout);
+    move_by_hand(102, "gamma");
+    expect_the_tool_left_alone(root, checkout);
+}
+
+/** What the run tells him to do: the repo goes back, its file states beta, and naula sync moves it there. */
+static void a_repo_moved_by_hand_reaches_its_new_org_the_way_the_run_says(void) {
+    start_case();
+    char root[1024];
+    char checkout[128];
+    char moved[160];
+    char file[TEXT_SIZE];
+    hold_alpha_and_beta(root, checkout);
+    move_by_hand(102, "beta");
+    expect_exit(naula("sync", "--root", root, NULL), 1, "a sync after the tool was moved");
+    move_by_hand(102, "alpha");
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync once it is back");
+    expect_output("repo-unsettled", 0, "nothing is left open");
+    expect_the_tool_where_it_was(root, checkout);
+    app_file(file, "tool", "beta", NULL);
+    commit_file("alpha-tool", "repo.json", file);
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync once its file states beta");
+    snprintf(moved, sizeof moved, "beta/%s", checkout);
+    expect_path(root, moved, 0, "the checkout moved into beta");
+    expect_path(root, "beta/tool", 1, "and its link");
+    expect_absent(root, "tools/tool", "alpha let go of it");
+}
+
+/** No version of the gadget ever stated homes, so custody keeps it by its number, in whichever account it answers. */
+static void a_repo_stating_no_homes_moved_by_hand_is_laid_out_in_its_new_org(void) {
+    start_case();
+    char root[1024];
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    char gadget[1024];
+    char gadget_root[65];
+    char moved[128];
+    make_orgs(alpha, beta_app, gamma);
+    commit_file("alpha-docs", "repo.json", PLACED_ORG("alpha", "alpha"));
+    commit_file("beta-docs", "repo.json", PLACED_ORG("beta", "beta"));
+    const char *files[] = {"repo.json", "{\"format\":2,\"name\":\"gadget\"}\n", NULL};
+    make_repo("alpha-gadget", files);
+    serve(104, "alpha", "gadget", "alpha-gadget", NULL);
+    init_root(root);
+    expect_exit(naula("hold", "forge:201", "--root", root, NULL), 0, "hold beta");
+    expect_path(root, "gadget", 1, "the gadget is laid out in alpha");
+    path_in(gadget, "alpha-gadget");
+    root_commit(gadget, gadget_root);
+    checkout_of(gadget_root, moved, "beta");
+    move_by_hand(104, "beta");
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync after it was moved");
+    expect_path(root, moved, 0, "its checkout moved into beta");
+    expect_path(root, "beta/gadget", 1, "and its link");
+    expect_absent(root, "gadget", "alpha let go of it");
+}
+
+/** What the fault left behind: no link, and the checkout in the folder of a repo with no home. */
+static void put_aside(const char *root, const char *checkout, char *local) {
+    char from[1200];
+    char to[1200];
+    unsigned long error = 0;
+    snprintf(local, 160, "repos/local-%s", checkout + strlen("repos/"));
+    snprintf(from, sizeof from, "%s/%s", root, checkout);
+    snprintf(to, sizeof to, "%s/%s", root, local);
+    CHECK(disk_link_remove(root, "tools/tool", DISK_FOR_PLAN_STEP, &error) == NAULA_OK);
+    const char *rename_folder[] = {NAULA_CMAKE, "-E", "rename", from, to, NULL};
+    naula_run_result result;
+    if (run_in(NULL, rename_folder, NULL, &result)) {
+        naula_run_result_release(&result);
+    }
+    expect_path(root, local, 0, "the harmed root");
+}
+
+static void a_checkout_the_fault_put_aside_comes_back_once_custody_settles_it(void) {
+    start_case();
+    char root[1024];
+    char checkout[128];
+    char local[160];
+    hold_alpha_and_beta(root, checkout);
+    put_aside(root, checkout, local);
+    move_by_hand(102, "beta");
+    expect_exit(naula("sync", "--root", root, NULL), 1, "a sync while custody settles nothing");
+    expect_output("left-alone repo-unsettled: ", 1, "names it");
+    expect_path(root, local, 0, "its checkout stays");
+    move_by_hand(102, "alpha");
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync once it settles again");
+    expect_absent(root, local, "nothing is left aside");
+    expect_the_tool_where_it_was(root, checkout);
+}
+
+/** Which read of a run asks first for the repo numbered `number`, counted from 1; 0 for none. */
+static unsigned first_lookup_of(const char *reads, unsigned number) {
+    static char text[SNAPSHOT_SIZE];
+    char wanted[64];
+    snprintf(wanted, sizeof wanted, "lookup - %u\n", number);
+    read_text(reads, text, sizeof text);
+    const char *found = strstr(text, wanted);
+    unsigned line = 1;
+    for (const char *each = text; found != NULL && each < found; each++) {
+        line += *each == '\n';
+    }
+    return found == NULL ? 0 : line;
+}
+
+/** Lays alpha out once more from its declaring repo, which reconciles nothing first. */
+static int init_again(const char *root) {
+    char file[1100];
+    snprintf(file, sizeof file, "%s/.naula.json", root);
+    remove_file(file);
+    return naula("init", root, "forge:101", NULL);
+}
+
+/** The reads such a run takes before it first asks for the number `number`. */
+static unsigned reads_before(const char *root, unsigned number) {
+    static char reading[1100];
+    char reads[1024];
+    path_in(reads, "reads");
+    snprintf(reading, sizeof reading, "NAULA_TEST_FORGE_READS=%s", reads);
+    here.environment[0] = reading;
+    expect_exit(init_again(root), 0, "a run that is counted");
+    here.environment[0] = NULL;
+    unsigned asked = first_lookup_of(reads, number);
+    CHECK(asked > 1);
+    return asked - 1;
+}
+
+/** Such a run with a forge that answers `budget` reads and is spent for the rest. */
+static void run_on_a_budget(const char *root, unsigned budget) {
+    static char spent[64];
+    snprintf(spent, sizeof spent, "NAULA_TEST_FORGE_RATE_LIMITED=%u", budget);
+    here.environment[0] = spent;
+    init_again(root);
+    here.environment[0] = NULL;
+    expect_output("out_of_memory", 0, "a silent host is no failure of this machine");
+}
+
+/** The forge shows the tool's file and is spent at one of the questions about its number that follow. */
+static void a_repo_whose_number_goes_unheard_stays_where_it_is(void) {
+    start_case();
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    char root[1024];
+    char tool[1024];
+    char tool_root[65];
+    char checkout[128];
+    make_orgs(alpha, beta_app, gamma);
+    init_root(root);
+    path_in(tool, "alpha-tool");
+    root_commit(tool, tool_root);
+    checkout_of(tool_root, checkout, NULL);
+    unsigned before = reads_before(root, 102);
+    int named = 0;
+    for (unsigned budget = before; budget < before + 3; budget++) {
+        run_on_a_budget(root, budget);
+        named += strstr(here.last.output, "left-alone repo-unsettled: ") != NULL &&
+                 strstr(here.last.output, "run naula sync again") != NULL;
+        expect_the_tool_where_it_was(root, checkout);
+    }
+    CHECK(named > 0);
+}
+
+/** gamma is alpha's by the memberOf of its thing alone: while that goes unheard, gamma's other repo keeps its link. */
+static void an_unheard_repo_that_confirms_an_account_lets_go_of_nothing(void) {
+    start_case();
+    char root[1024];
+    char path[1024];
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    char extra[TEXT_SIZE];
+    char text[TEXT_SIZE];
+    make_orgs(alpha, beta_app, gamma);
+    commit_file("alpha-docs", "repo.json", ORG_LISTING("alpha", "gamma"));
+    path_in(path, "alpha-docs");
+    root_commit(path, alpha);
+    snprintf(extra, sizeof extra, ",\"org\":{\"memberOf\":{\"id\":\"git:%s\",\"at\":[\"forge:101\"]}}", alpha);
+    app_file(text, "thing", "gamma", extra);
+    commit_file("gamma-thing", "repo.json", text);
+    const char *files[] = {"repo.json", "{\"format\":2,\"name\":\"more\"}\n", NULL};
+    make_repo("gamma-more", files);
+    serve(302, "gamma", "more", "gamma-more", NULL);
+    set_role("gamma", "none");
+    init_root(root);
+    expect_path(root, "more", 1, "more is laid out");
+    unsigned before = reads_before(root, 301);
+    for (unsigned budget = before; budget < before + 3; budget++) {
+        run_on_a_budget(root, budget);
+        expect_path(root, "thing", 1, "the thing's link stays");
+        expect_path(root, "more", 1, "and more's");
+    }
+}
+
+/** beta's own declaring repo left beta: without it nothing says which accounts beta holds. */
+static void a_declaring_repo_moved_by_hand_changes_nothing(void) {
+    start_case();
+    char root[1024];
+    char checkout[128];
+    hold_alpha_and_beta(root, checkout);
+    move_by_hand(201, "gamma");
+    expect_exit(naula("sync", "--root", root, NULL), 1, "a sync after beta's docs were moved");
+    expect_output("unlink ", 0, "unlinks nothing");
+    expect_path(root, "beta/app", 1, "beta's app stays linked");
+    expect_path(root, "beta/docs", 1, "and its docs");
+    expect_the_tool_where_it_was(root, checkout);
+}
+
+/** The tool's second home is in an account no org of the root holds, and the run does not reconcile the hosts first. */
+static void a_repo_moved_by_hand_beside_a_home_no_org_holds_stays_where_it_is(void) {
+    start_case();
+    char root[1024];
+    char checkout[128];
+    char file[TEXT_SIZE];
+    char thing[1024];
+    char thing_root[65];
+    char id[80];
+    hold_alpha_and_beta(root, checkout);
+    homes_file(file, "tool", "alpha", "delta", ",\"topics\":[\"tools\"]");
+    commit_file("alpha-tool", "repo.json", file);
+    bare_clone("alpha-tool", "delta-tool.git");
+    serve(402, "delta", "tool", "delta-tool.git", NULL);
+    expect_exit(naula("sync", "--root", root, "--accept-home", "forge:delta", NULL), 0, "a sync with both homes");
+    move_by_hand(102, "beta");
+    path_in(thing, "gamma-thing");
+    root_commit(thing, thing_root);
+    snprintf(id, sizeof id, "git:%s", thing_root);
+    expect_exit(naula("clone", id, "--at", "forge:301", "--root", root, NULL), 0, "a clone after the tool was moved");
+    expect_output("left-alone repo-unsettled: ", 1, "names the tool");
+    expect_the_tool_where_it_was(root, checkout);
+}
+
+/** alpha has a repo named beta, so naula linked it at the root, where beta's folder goes once beta is held. */
+static void link_a_repo_where_beta_goes(const char *root) {
+    expect_exit(naula("init", root, "forge:101", NULL), 0, "init");
+    expect_path(root, "beta", 1, "alpha's repo named beta is linked");
+}
+
+static void make_orgs_and_a_repo_named_beta(void) {
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    char file[TEXT_SIZE];
+    make_orgs(alpha, beta_app, gamma);
+    app_file(file, "beta", "alpha", NULL);
+    const char *files[] = {"repo.json", file, NULL};
+    make_repo("alpha-beta", files);
+    serve(105, "alpha", "beta", "alpha-beta", NULL);
+}
+
+static int hold_beta(const char *root) {
+    return naula("hold", "forge:201", "--root", root, NULL);
+}
+
+static void checkout_of_served(unsigned number, const char *org, char *relative) {
+    char hex[65];
+    root_commit(served(number)->path, hex);
+    checkout_of(hex, relative, org);
+}
+
+static void expect_beta_laid_out(const char *root) {
+    char checkout[128];
+    char path[1100];
+    snprintf(path, sizeof path, "%s/beta", root);
+    CHECK(exists(path) && !is_link(path));
+    expect_path(root, "beta/app", 1, "beta's app is linked");
+    expect_path(root, "beta/docs", 1, "and its docs");
+    checkout_of_served(105, NULL, checkout);
+    expect_path(root, checkout, 0, "the checkout the link led to stays");
+    expect_path(root, "tools/tool", 1, "and so does the tool");
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync after it");
+    expect_output("unlink ", 0, "has nothing left to clear");
+    expect_output("clone ", 0, "nor to clone");
+}
+
+static void hold_clears_the_link_naula_made_where_the_org_goes(void) {
+    start_case();
+    char root[1024];
+    make_orgs_and_a_repo_named_beta();
+    path_in(root, "root");
+    link_a_repo_where_beta_goes(root);
+    expect_exit(hold_beta(root), 0, "hold beta");
+    expect_output("folder-not-made", 0, "its folder is made");
+    const char *unlinked = strstr(here.last.output, "unlink ");
+    const char *cloned = strstr(here.last.output, "clone ");
+    CHECK(unlinked != NULL && cloned != NULL && unlinked < cloned);
+    CHECK(output_count("unlink ") == 1);
+    expect_beta_laid_out(root);
+}
+
+static void hold_refuses_a_link_naula_did_not_make_where_the_org_goes(void) {
+    start_case();
+    char root[1024];
+    char link[1100];
+    char elsewhere[1024];
+    char held[TEXT_SIZE];
+    char after[TEXT_SIZE];
+    char file[1100];
+    unsigned long error = 0;
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    make_orgs(alpha, beta_app, gamma);
+    init_root(root);
+    path_in(elsewhere, "elsewhere");
+    make_folder(elsewhere);
+    snprintf(link, sizeof link, "%s/beta", root);
+    CHECK(disk_link_make(root, "beta", elsewhere, DISK_FOR_PLAN_STEP, &error) == NAULA_OK);
+    snprintf(file, sizeof file, "%s/.naula.json", root);
+    read_text(file, held, sizeof held);
+    expect_exit(hold_beta(root), 1, "hold beta");
+    expect_output("path-occupied", 1, "refuses");
+    expect_output(link, 1, "naming the link");
+    expect_output("replace that link with a real folder", 1, "and the fix");
+    CHECK(is_link(link));
+    expect_output("clone ", 0, "nothing is cloned");
+    read_text(file, after, sizeof after);
+    check_text(after, held, "the root file is as it was");
+}
+
+static void remove_lock_of(const char *root) {
+    char lock[1100];
+    snprintf(lock, sizeof lock, "%s/.naula-journal/lock", root);
+    remove_file(lock);
+}
+
+/** Kills the hold after its `change`-th change; 0 once it ends before that. */
+static int hold_dies_after(const char *root, unsigned change) {
+    static char die[64];
+    snprintf(die, sizeof die, "NAULA_TEST_DIE_AFTER_CHANGES=%u", change);
+    here.environment[0] = die;
+    int code = hold_beta(root);
+    here.environment[0] = NULL;
+    remove_lock_of(root);
+    return code == 70;
+}
+
+/** Every place to kill a run at is tried by this many tests together, each stepping over the places of the others. */
+#define KILL_PARTS 4
+
+static void kill_a_hold_after_each_change(unsigned change) {
+    start_case();
+    make_orgs_and_a_repo_named_beta();
+    for (int died = 1; died && change < 32; change += died ? KILL_PARTS : 0) {
+        char root[1024];
+        char name[32];
+        snprintf(name, sizeof name, "r%u", change);
+        path_in(root, name);
+        link_a_repo_where_beta_goes(root);
+        died = hold_dies_after(root, change);
+        if (died) {
+            expect_exit(naula("sync", "--root", root, "--accept-org", "beta", NULL), 0, "a sync after the kill");
+        }
+        expect_beta_laid_out(root);
+    }
+    CHECK(change > 5);
+}
+
+static void a_hold_killed_after_any_change_is_finished_by_the_next_run_1(void) {
+    kill_a_hold_after_each_change(1);
+}
+
+static void a_hold_killed_after_any_change_is_finished_by_the_next_run_2(void) {
+    kill_a_hold_after_each_change(2);
+}
+
+static void a_hold_killed_after_any_change_is_finished_by_the_next_run_3(void) {
+    kill_a_hold_after_each_change(3);
+}
+
+static void a_hold_killed_after_any_change_is_finished_by_the_next_run_4(void) {
+    kill_a_hold_after_each_change(4);
+}
+
+/** Leaves the journal of the link's removal as a process that died at boundary `stop` would; 0 once there is none. */
+static int unlink_dies_at(const char *root, const char *target, unsigned stop) {
+    char link[1100];
+    char banks[1024];
+    char text[16];
+    snprintf(link, sizeof link, "%s/beta", root);
+    path_in(banks, "banks");
+    snprintf(text, sizeof text, "%u", stop);
+    const char *arguments[] = {NAULA_STOPPED_STEP, "unlink", root, link, target, banks, text, NULL};
+    naula_run_result result;
+    if (!run_in(NULL, arguments, NULL, &result)) {
+        return 0;
+    }
+    int stopped = result.exit_code == 0;
+    naula_run_result_release(&result);
+    remove_lock_of(root);
+    return stopped;
+}
+
+/** The kills inside the removal itself: its journal is resumed, and the org laid out after it. */
+static void kill_a_hold_inside_the_links_removal(unsigned stop) {
+    start_case();
+    unsigned resumed = 0;
+    make_orgs_and_a_repo_named_beta();
+    for (int died = 1; died && stop < 16; stop += died ? KILL_PARTS : 0) {
+        char root[1024];
+        char name[32];
+        char checkout[128];
+        char target[1200];
+        snprintf(name, sizeof name, "r%u", stop);
+        path_in(root, name);
+        link_a_repo_where_beta_goes(root);
+        checkout_of_served(105, NULL, checkout);
+        snprintf(target, sizeof target, "%s/%s", root, checkout);
+        CHECK(hold_dies_after(root, 1));
+        expect_path(root, "beta", 1, "beta is held and its link still there");
+        died = unlink_dies_at(root, target, stop);
+        expect_exit(naula("sync", "--root", root, "--accept-org", "beta", NULL), 0, "a sync after the kill");
+        resumed += output_count("resume ") > 0;
+        expect_beta_laid_out(root);
+    }
+    CHECK(stop > 5 && resumed > 0);
+}
+
+static void a_hold_killed_inside_the_links_removal_is_finished_by_the_next_run_1(void) {
+    kill_a_hold_inside_the_links_removal(1);
+}
+
+static void a_hold_killed_inside_the_links_removal_is_finished_by_the_next_run_2(void) {
+    kill_a_hold_inside_the_links_removal(2);
+}
+
+static void a_hold_killed_inside_the_links_removal_is_finished_by_the_next_run_3(void) {
+    kill_a_hold_inside_the_links_removal(3);
+}
+
+static void a_hold_killed_inside_the_links_removal_is_finished_by_the_next_run_4(void) {
+    kill_a_hold_inside_the_links_removal(4);
+}
+
+static void a_dry_run_says_the_link_goes_before_the_org_is_cloned(void) {
+    start_case();
+    char root[1024];
+    make_orgs_and_a_repo_named_beta();
+    path_in(root, "root");
+    link_a_repo_where_beta_goes(root);
+    CHECK(hold_dies_after(root, 1));
+    expect_exit(naula("sync", "--root", root, "--accept-org", "beta", "--dry-run", NULL), 0, "a dry run");
+    const char *unlinked = strstr(here.last.output, "would unlink ");
+    const char *cloned = strstr(here.last.output, "would clone ");
+    CHECK(unlinked != NULL && cloned != NULL && unlinked < cloned);
+    CHECK(output_count("would unlink ") == 1);
+    expect_path(root, "beta", 1, "the link is still there");
+}
+
+/** A clone of `folder` served as number `number` by `account`, with `file` committed as its repo.json where given. */
+static void serve_a_fork_of(const char *folder, unsigned number, const char *account, const char *name, const char *file) {
+    char url[1100];
+    char path[1024];
+    char fork[64];
+    snprintf(fork, sizeof fork, "fork-%u", number);
+    forge_url(folder, url);
+    path_in(path, fork);
+    git(NULL, "clone", "--quiet", url, path, NULL);
+    if (file != NULL) {
+        commit_file(fork, "repo.json", file);
+    }
+    serve(number, account, name, fork, NULL);
+}
+
+/** The tool is listed in gamma, unsettled, while beta's fork of it settles the same id: the checkout is the tool's. */
+static void a_settled_fork_never_takes_an_unsettled_repos_checkout(void) {
+    start_case();
+    char root[1024];
+    char checkout[128];
+    char file[TEXT_SIZE];
+    hold_alpha_and_beta(root, checkout);
+    const char *docs[] = {"repo.json", PLACED_ORG("gamma", "gamma"), NULL};
+    make_repo("gamma-docs", docs);
+    serve(302, "gamma", "docs", "gamma-docs", NULL);
+    expect_exit(naula("hold", "forge:302", "--root", root, NULL), 0, "hold gamma");
+    app_file(file, "tool", "beta", ",\"topics\":[\"tools\"]");
+    serve_a_fork_of("alpha-tool", 203, "beta", "tool", file);
+    move_by_hand(102, "gamma");
+    for (int run = 0; run < 2; run++) {
+        expect_exit(naula("sync", "--root", root, NULL), 1, "a sync beside the fork");
+        expect_output("left-alone id-held: ", 1, "names the fork");
+        expect_output("forge:203 carries the id", 1, "by its number");
+        expect_the_tool_where_it_was(root, checkout);
+        expect_absent(root, "beta/tool", "the fork gets no link");
+    }
+}
+
+/** How the fork beside the late repo stands: adopted, as it came from its host, or archived. */
+typedef enum fork_kind { FORK_ADOPTED, FORK_UNADOPTED, FORK_ARCHIVED } fork_kind;
+
+/** The late repo of alpha, whose first commit holds no repo.json, leaves for an account no org of the root names. */
+static void expect_a_fork_to_take_nothing(const char *account, fork_kind kind, const char *late_file) {
+    start_case();
+    char root[1024];
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    char late[1024];
+    char late_root[65];
+    char checkout[128];
+    char moved[160];
+    char fork_file[TEXT_SIZE];
+    make_orgs(alpha, beta_app, gamma);
+    if (late_file != NULL) {
+        commit_file("alpha-docs", "repo.json", PLACED_ORG("alpha", "alpha"));
+    }
+    const char *first[] = {"README", "first", NULL};
+    make_repo("alpha-late", first);
+    path_in(late, "alpha-late");
+    root_commit(late, late_root);
+    app_file(fork_file, "late-fork", account, NULL);
+    serve_a_fork_of("alpha-late", 210, account, "late-fork", kind == FORK_ADOPTED ? fork_file : NULL);
+    here.repo_count--;
+    char file[TEXT_SIZE];
+    app_file(file, "late", "alpha", NULL);
+    commit_file("alpha-late", "repo.json", late_file != NULL ? late_file : file);
+    serve(110, "alpha", "late", "alpha-late", NULL);
+    init_root(root);
+    expect_exit(naula("hold", "forge:201", "--root", root, NULL), 0, "hold beta");
+    checkout_of(late_root, checkout, NULL);
+    expect_path(root, "late", 1, "the late repo is laid out");
+    serve(210, account, "late-fork", "fork-210", NULL);
+    served(210)->archived = kind == FORK_ARCHIVED;
+    move_by_hand(110, "gamma");
+    for (int run = 0; run < 2; run++) {
+        naula("sync", "--root", root, NULL);
+        expect_output("left-alone repo-unsettled: ", 1, "names the late repo");
+        expect_output(kind == FORK_ARCHIVED ? "forge:210" : "left-alone id-held: ", 1, "and the fork beside it");
+        expect_path(root, "late", 1, "its link stays");
+        expect_path(root, checkout, 0, "and its checkout");
+        expect_absent(root, "late-fork", "the fork gets no link");
+        expect_absent(root, "beta/late-fork", "in no org");
+        snprintf(moved, sizeof moved, "beta/%s", checkout);
+        expect_absent(root, moved, "nor the checkout");
+    }
+}
+
+static void an_archived_fork_never_takes_the_checkout_of_a_repo_that_left(void) {
+    expect_a_fork_to_take_nothing("beta", FORK_ARCHIVED, NULL);
+}
+
+static void an_archived_fork_in_the_same_org_never_takes_the_checkout_of_a_repo_that_left(void) {
+    expect_a_fork_to_take_nothing("alpha", FORK_ARCHIVED, NULL);
+}
+
+static void an_adopted_fork_never_takes_the_checkout_of_a_repo_that_left(void) {
+    expect_a_fork_to_take_nothing("beta", FORK_ADOPTED, NULL);
+}
+
+static void an_unadopted_fork_never_takes_the_checkout_of_a_repo_that_left(void) {
+    expect_a_fork_to_take_nothing("beta", FORK_UNADOPTED, NULL);
+}
+
+static void a_fork_in_the_same_org_never_takes_the_checkout_of_a_repo_that_left(void) {
+    expect_a_fork_to_take_nothing("alpha", FORK_UNADOPTED, NULL);
+}
+
+/** The late repo states no homes, so custody settles it where it went: it lives, and is still no fork's. */
+static void a_fork_never_takes_the_checkout_of_a_repo_settled_elsewhere(void) {
+    expect_a_fork_to_take_nothing("beta", FORK_UNADOPTED, "{\"format\":2,\"name\":\"late\"}\n");
+}
+
+/** The clone he made by hand keeps no naula-at, and its remote is none naula knows: its file and history say it. */
+static void a_clone_made_by_hand_keeps_its_link_when_its_repo_is_moved(void) {
+    start_case();
+    char root[1024];
+    char checkout[128];
+    char path[1300];
+    hold_alpha_and_beta(root, checkout);
+    snprintf(path, sizeof path, "%s/%s", root, checkout);
+    git(path, "config", "--unset-all", "remote.origin.naula-at", NULL);
+    git(path, "remote", "set-url", "origin", "git@forge.example:alpha/tool.git", NULL);
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a settled sync");
+    expect_the_tool_where_it_was(root, checkout);
+    move_by_hand(102, "gamma");
+    for (int run = 0; run < 2; run++) {
+        expect_exit(naula("sync", "--root", root, NULL), 1, "a sync after the tool was moved");
+        expect_output("left-alone repo-unsettled: ", 1, "names it");
+        expect_output("repository 102 answers account gamma", 1, "and why");
+        expect_the_tool_where_it_was(root, checkout);
+    }
+}
+
+static void a_kept_repo_moved_by_hand_stops_nothing_else(void) {
+    start_case();
+    char root[1024];
+    char checkout[128];
+    char thing[1024];
+    char thing_root[65];
+    char kept[128];
+    char id[80];
+    char file[TEXT_SIZE];
+    hold_alpha_and_beta(root, checkout);
+    path_in(thing, "gamma-thing");
+    root_commit(thing, thing_root);
+    checkout_of(thing_root, kept, NULL);
+    snprintf(id, sizeof id, "git:%s", thing_root);
+    expect_exit(naula("clone", id, "--at", "forge:301", "--root", root, NULL), 0, "clone the thing");
+    expect_path(root, "thing", 1, "the thing is kept");
+    move_by_hand(301, "delta");
+    app_file(file, "other", "alpha", NULL);
+    const char *files[] = {"repo.json", file, NULL};
+    make_repo("alpha-other", files);
+    serve(103, "alpha", "other", "alpha-other", NULL);
+    naula("sync", "--root", root, NULL);
+    expect_output("repos-unread", 0, "the run is not refused");
+    expect_output("left-alone repo-unsettled: ", 1, "names the thing");
+    expect_output("move the repo back to gamma", 1, "and the way out");
+    expect_path(root, "thing", 1, "its link stays");
+    expect_path(root, kept, 0, "and its checkout");
+    expect_path(root, "other", 1, "and the new repo is laid out");
+}
+
+/** He stated beta after he had moved the repo there, so to send it back to the account its file states says nothing. */
+static void the_way_back_follows_what_the_file_says_now(void) {
+    start_case();
+    char root[1024];
+    char checkout[128];
+    char moved[160];
+    char file[TEXT_SIZE];
+    hold_alpha_and_beta(root, checkout);
+    move_by_hand(102, "beta");
+    expect_exit(naula("sync", "--root", root, NULL), 1, "a sync after the tool was moved");
+    expect_output("move the repo back to alpha", 1, "names the account it came from");
+    expect_output("state that account in its repo.json's homes as well", 1, "and what to state");
+    app_file(file, "tool", "beta", ",\"topics\":[\"tools\"]");
+    commit_file("alpha-tool", "repo.json", file);
+    expect_exit(naula("sync", "--root", root, NULL), 1, "a sync once the file states beta");
+    expect_output("move the repo back to alpha", 1, "still names the account it came from");
+    expect_output("which then moves it to beta itself", 1, "and that nothing is left to state");
+    expect_output("state that account", 0, "so it asks for no more");
+    move_by_hand(102, "alpha");
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync once it is back");
+    snprintf(moved, sizeof moved, "beta/%s", checkout);
+    expect_path(root, moved, 0, "the checkout went to beta");
+    expect_path(root, "beta/tool", 1, "with its link");
+}
+
+static void a_link_in_an_orgs_way_names_the_unsettled_repo_it_is_for(void) {
+    start_case();
+    char root[1024];
+    make_orgs_and_a_repo_named_beta();
+    path_in(root, "root");
+    link_a_repo_where_beta_goes(root);
+    move_by_hand(105, "beta");
+    expect_exit(hold_beta(root), 1, "hold beta");
+    expect_output("path-occupied", 1, "refuses");
+    expect_output("is beta's, which is left as it is", 1, "naming the repo");
+    expect_output("repository 105 answers account beta", 1, "and why");
+    expect_path(root, "beta", 1, "its link stays");
+}
+
+static void an_unsettled_repo_keeps_its_link_while_its_org_is_renamed(void) {
+    start_case();
+    char root[1024];
+    char checkout[128];
+    char path[1024];
+    char alpha[65];
+    char app[128];
+    char renamed[TEXT_SIZE];
+    hold_alpha_and_beta(root, checkout);
+    path_in(path, "alpha-docs");
+    root_commit(path, alpha);
+    checkout_of_served(202, "beta", app);
+    move_by_hand(202, "gamma");
+    snprintf(renamed, sizeof renamed,
+             "{\"format\":2,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
+             "\"beta\"}],\"org\":{\"name\":\"delta\",\"parent\":{\"id\":\"git:%s\",\"at\":[\"forge:101\"]},"
+             "\"accounts\":[{\"provider\":\"forge\",\"account\":\"beta\"}],\"rules\":\"RULES.md\"}}\n",
+             alpha);
+    commit_file("beta-docs", "repo.json", renamed);
+    naula("sync", "--root", root, "--accept-org", "beta", NULL);
+    expect_path(root, "delta/docs", 1, "the org goes by its new name");
+    expect_path(root, "beta/app", 1, "the app keeps its link");
+    naula("sync", "--root", root, NULL);
+    expect_path(root, "beta/app", 1, "and the next sync leaves it");
+    expect_path(root, app, 0, "with its checkout");
+}
+
+static void a_file_where_an_orgs_folder_goes_is_refused_before_anything_is_written(void) {
+    start_case();
+    char root[1024];
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    char path[1100];
+    char before[TEXT_SIZE];
+    char after[TEXT_SIZE];
+    make_orgs(alpha, beta_app, gamma);
+    init_root(root);
+    snprintf(path, sizeof path, "%s/beta", root);
+    write_text(path, "a file of mine");
+    snprintf(path, sizeof path, "%s/.naula.json", root);
+    read_text(path, before, sizeof before);
+    expect_exit(hold_beta(root), 1, "hold beta");
+    expect_output("path-occupied", 1, "refuses");
+    expect_output("folder-not-made", 0, "before it makes a folder");
+    read_text(path, after, sizeof after);
+    check_text(after, before, "the root file is as it was");
+    snprintf(path, sizeof path, "%s/beta", root);
+    read_text(path, after, sizeof after);
+    check_text(after, "a file of mine", "and so is his file");
+}
+
+/** A folder of his stands where a repo's link goes: it stays, and only that link is not made. */
+static void a_folder_where_a_link_goes_stops_nothing_else(void) {
+    start_case();
+    char root[1024];
+    char notes[1100];
+    char text[64];
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    make_orgs(alpha, beta_app, gamma);
+    path_in(root, "root");
+    snprintf(notes, sizeof notes, "%s/docs/notes.txt", root);
+    write_text(notes, "mine");
+    expect_exit(naula("init", root, "forge:101", NULL), 0, "init");
+    expect_output("left-alone path-occupied: ", 1, "names the folder");
+    read_text(notes, text, sizeof text);
+    check_text(text, "mine", "his file is untouched");
+    expect_path(root, "tools/tool", 1, "the tool is linked");
+}
+
+static void clone_by_hand(unsigned number, const char *root, const char *relative, char *path) {
+    char url[1100];
+    snprintf(url, sizeof url, "file://%s%s", served(number)->path[0] == '/' ? "" : "/", served(number)->path);
+    snprintf(path, 1300, "%s/%s", root, relative);
+    git(NULL, "clone", "--quiet", url, path, NULL);
+}
+
+static void add_worktree(const char *clone, const char *branch, const char *path) {
+    char dirty[1500];
+    git(clone, "worktree", "add", "--quiet", "-b", branch, path, NULL);
+    snprintf(dirty, sizeof dirty, "%s/not-committed.txt", path);
+    write_text(dirty, branch);
+}
+
+/** Whether git works in the worktree, finds his file there, and the clone at `clone` lists it where it is. */
+static void expect_worktree_usable(const char *clone, const char *path, const char *branch) {
+    const char *status[] = {"git", "status", "--porcelain", "--branch", NULL};
+    const char *list[] = {"git", "worktree", "list", "--porcelain", NULL};
+    char wanted[100];
+    naula_run_result result;
+    snprintf(wanted, sizeof wanted, "## %s\n?? not-committed.txt", branch);
+    if (run_in(path, status, NULL, &result)) {
+        expect_text(result.output, wanted, 1, "the worktree is as it was");
+        naula_run_result_release(&result);
+    }
+    if (run_in(clone, list, NULL, &result)) {
+        expect_text(result.output, path, 1, "its clone knows where it is");
+        expect_text(result.output, "prunable", 0, "and holds none for lost");
+        naula_run_result_release(&result);
+    }
+}
+
+/** A clone of the tool made by hand that sorts after its own worktrees, one beside it and one inside it. */
+typedef struct hand_made {
+    char root[1024];
+    char clone[1300];
+    char beside[1300];
+    char inside[1400];
+    char checkout[1300];
+    char relative[128];
+} hand_made;
+
+static void make_by_hand_with(hand_made *made, const char *relative_paths) {
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    char tool_root[65];
+    make_orgs(alpha, beta_app, gamma);
+    path_in(made->root, "root");
+    make_folder(made->root);
+    clone_by_hand(102, made->root, "zz-tool", made->clone);
+    git(made->clone, "config", "worktree.useRelativePaths", relative_paths, NULL);
+    root_commit(made->clone, tool_root);
+    checkout_of(tool_root, made->relative, NULL);
+    snprintf(made->beside, sizeof made->beside, "%s/sandbox/tool-fix", made->root);
+    snprintf(made->inside, sizeof made->inside, "%s/inside", made->clone);
+    snprintf(made->checkout, sizeof made->checkout, "%s/%s", made->root, made->relative);
+    add_worktree(made->clone, "beside", made->beside);
+    add_worktree(made->clone, "inside", made->inside);
+}
+
+static void make_by_hand(hand_made *made) {
+    make_by_hand_with(made, "false");
+}
+
+static void expect_moved_with_its_worktrees(const hand_made *made) {
+    char git_folder[1400];
+    char inside[1400];
+    snprintf(git_folder, sizeof git_folder, "%s/.git/HEAD", made->checkout);
+    snprintf(inside, sizeof inside, "%s/inside", made->checkout);
+    CHECK(exists(git_folder));
+    CHECK(!exists(made->clone));
+    expect_path(made->root, "tools/tool", 1, "the clone is linked");
+    expect_worktree_usable(made->checkout, made->beside, "beside");
+    expect_worktree_usable(made->checkout, inside, "inside");
+}
+
+static void a_linked_worktree_is_never_taken_for_the_checkout(void) {
+    start_case();
+    hand_made made;
+    make_by_hand(&made);
+    expect_exit(naula("init", made.root, "forge:101", NULL), 0, "init");
+    expect_output("note passed-over: ", 1, "names the worktree");
+    CHECK(output_count("note passed-over: ") == 1);
+    expect_output("a linked worktree of ", 1, "and what it is");
+    expect_moved_with_its_worktrees(&made);
+    expect_exit(naula("sync", "--root", made.root, NULL), 0, "the next sync");
+    expect_output("move ", 0, "moves nothing");
+    expect_moved_with_its_worktrees(&made);
+}
+
+#define TURNS_AROUND "\xE2\x80\xAE"
+
+static void expect_nothing_a_terminal_obeys(void) {
+    expect_output("\x1b", 0, "no command reaches the terminal");
+    expect_output(TURNS_AROUND, 0, "and no change of direction");
+}
+
+/** The folder of a clone, and what a `.git` names, are whatever somebody wrote there. */
+static void a_layout_run_prints_no_path_as_a_command_to_the_terminal(void) {
+    start_case();
+    char root[1024];
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    char path[1300];
+    make_orgs(alpha, beta_app, gamma);
+    path_in(root, "root");
+    make_folder(root);
+    clone_by_hand(102, root, "zz-" TURNS_AROUND "tool", path);
+    clone_by_hand(101, root, "repos/" TURNS_AROUND "docs", path);
+    snprintf(path, sizeof path, "%s/strange/.git", root);
+    write_text(path, "gitdir: /nowhere/\x1b[31mred\n");
+    expect_exit(naula("init", root, "forge:101", NULL), 0, "init");
+    expect_output("zz-?tool -> ", 1, "the move is named");
+    expect_output("leads to /nowhere/?[31mred, so it is no checkout", 1, "and the folder passed over");
+    expect_nothing_a_terminal_obeys();
+    clone_by_hand(102, root, "again-" TURNS_AROUND "tool", path);
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync beside a second clone");
+    expect_output("/again-?tool: another clone of tool", 1, "the second clone is named");
+    expect_nothing_a_terminal_obeys();
+}
+
+/** The account is what the host says: of a repo no listing shows, and of one `naula clone` keeps. */
+static void a_layout_run_prints_no_word_of_a_host_as_a_command_to_the_terminal(void) {
+    start_case();
+    char root[1024];
+    char checkout[128];
+    char thing[1024];
+    char thing_root[65];
+    char id[80];
+    hold_alpha_and_beta(root, checkout);
+    path_in(thing, "gamma-thing");
+    root_commit(thing, thing_root);
+    snprintf(id, sizeof id, "git:%s", thing_root);
+    expect_exit(naula("clone", id, "--at", "forge:301", "--root", root, NULL), 0, "clone the thing");
+    move_by_hand(102, "de\\u001b[31mlta");
+    move_by_hand(301, "de\\u001b[31mlta");
+    expect_exit(naula("sync", "--root", root, NULL), 1, "a sync after both were moved");
+    CHECK(output_count("left-alone repo-unsettled: ") == 2);
+    expect_output("repository 102 answers account de?[31mlta", 1, "names the tool's account");
+    expect_output("repository 301 answers account de?[31mlta", 1, "and the thing's");
+    expect_nothing_a_terminal_obeys();
+}
+
+/** git 2.48 and newer write both paths relative where they are asked to; an older one knows no such setting. */
+static void worktrees_held_by_relative_paths_are_mended_too(void) {
+    start_case();
+    hand_made made;
+    make_by_hand_with(&made, "true");
+    expect_exit(naula("init", made.root, "forge:101", NULL), 0, "init");
+    expect_moved_with_its_worktrees(&made);
+}
+
+/** Kills the first run where `variable` says; 0 once it ended by itself. */
+static int init_dies(const hand_made *made, const char *variable, unsigned count) {
+    static char die[64];
+    snprintf(die, sizeof die, "%s=%u", variable, count);
+    here.environment[0] = die;
+    int code = naula("init", made->root, "forge:101", NULL);
+    here.environment[0] = NULL;
+    remove_lock_of(made->root);
+    return code == 70;
+}
+
+static unsigned kill_a_move(const char *variable) {
+    unsigned kills = 0;
+    int died = 1;
+    for (unsigned count = 1; died && count < 16; count++) {
+        start_case();
+        hand_made made;
+        make_by_hand(&made);
+        died = init_dies(&made, variable, count);
+        kills += (unsigned)died;
+        expect_exit(died ? naula("sync", "--root", made.root, "--accept-org", "alpha", NULL) : 0, 0, "a sync after it");
+        expect_moved_with_its_worktrees(&made);
+        naula_run_result_release(&here.last);
+    }
+    return kills;
+}
+
+/** Before either worktree is mended and between the two. */
+static void a_move_killed_before_its_worktrees_are_mended_is_finished_by_the_next_run(void) {
+    CHECK(kill_a_move("NAULA_TEST_DIE_AT_MENDING") > 2);
+}
+
+static void a_move_killed_after_any_change_is_finished_by_the_next_run(void) {
+    CHECK(kill_a_move("NAULA_TEST_DIE_AFTER_CHANGES") > 5);
+}
+
+/** naula mends no submodule inside a linked worktree, and without it not even a status works there. */
+static void a_clone_whose_worktree_holds_a_submodule_is_not_moved(void) {
+    start_case();
+    hand_made made;
+    char tool[1024];
+    char url[1100];
+    make_by_hand(&made);
+    path_in(tool, "alpha-tool");
+    forge_url("gamma-thing", url);
+    git(made.beside, "-c", "protocol.file.allow=always", "submodule", "add", "--quiet", url, "thing", NULL);
+    expect_exit(naula("init", made.root, "forge:101", NULL), 0, "init");
+    expect_output("left-alone worktree-in-the-way: ", 1, "names the clone it leaves");
+    expect_output("holds submodules", 1, "and why");
+    CHECK(exists(made.clone) && !exists(made.checkout));
+    const char *status[] = {"git", "status", "--porcelain", NULL};
+    naula_run_result result;
+    if (run_in(made.beside, status, NULL, &result)) {
+        CHECK(result.exit_code == 0);
+        expect_text(result.output, "?? not-committed.txt", 1, "the worktree still works");
+        naula_run_result_release(&result);
+    }
+}
+
+/** Both clones move, and the worktree of the one with the folder of the other it lies in. */
+static void a_worktree_lying_in_another_clone_is_mended_with_both(void) {
+    start_case();
+    hand_made made;
+    char docs[1300];
+    char foreign[1500];
+    char moved[1300];
+    char relative[128];
+    make_by_hand(&made);
+    clone_by_hand(101, made.root, "yy-docs", docs);
+    snprintf(foreign, sizeof foreign, "%s/foreign", made.clone);
+    add_worktree(docs, "foreign", foreign);
+    expect_exit(naula("init", made.root, "forge:101", NULL), 0, "init");
+    expect_moved_with_its_worktrees(&made);
+    checkout_of_served(101, NULL, relative);
+    snprintf(moved, sizeof moved, "%s/%s", made.root, relative);
+    snprintf(foreign, sizeof foreign, "%s/foreign", made.checkout);
+    expect_worktree_usable(moved, foreign, "foreign");
+}
+
+/** The clone the tool holds in an untracked folder is none naula knows, and its worktrees lie elsewhere. */
+static void a_worktree_of_a_clone_nested_in_a_moved_one_is_mended(void) {
+    start_case();
+    hand_made made;
+    char nested[1500];
+    char inside_root[1300];
+    char outside[1300];
+    make_by_hand(&made);
+    clone_by_hand(301, made.clone, "siblings/deep/thing", nested);
+    snprintf(inside_root, sizeof inside_root, "%s/sandbox/thing-fix", made.root);
+    path_in(outside, "outside/thing-far");
+    add_worktree(nested, "nested-near", inside_root);
+    add_worktree(nested, "nested-far", outside);
+    expect_exit(naula("init", made.root, "forge:101", NULL), 0, "init");
+    expect_moved_with_its_worktrees(&made);
+    snprintf(nested, sizeof nested, "%s/siblings/deep/thing", made.checkout);
+    expect_worktree_usable(nested, inside_root, "nested-near");
+    expect_worktree_usable(nested, outside, "nested-far");
+}
+
+static void a_worktree_of_a_submodules_repo_is_mended(void) {
+    start_case();
+    hand_made made;
+    char url[1100];
+    char submodule[1500];
+    char far_away[1300];
+    make_by_hand(&made);
+    forge_url("gamma-thing", url);
+    git(made.clone, "-c", "protocol.file.allow=always", "submodule", "add", "--quiet", url, "parts/thing", NULL);
+    snprintf(submodule, sizeof submodule, "%s/parts/thing", made.clone);
+    path_in(far_away, "outside/part-fix");
+    add_worktree(submodule, "part", far_away);
+    expect_exit(naula("init", made.root, "forge:101", NULL), 0, "init");
+    expect_moved_with_its_worktrees(&made);
+    snprintf(submodule, sizeof submodule, "%s/parts/thing", made.checkout);
+    expect_worktree_usable(submodule, far_away, "part");
+}
+
+/** The tool keeps a record for a folder that is gone, and another clone has made its own worktree there since. */
+static void a_stale_record_never_takes_another_clones_worktree(void) {
+    start_case();
+    hand_made made;
+    char elsewhere[1024];
+    char second[1300];
+    char reused[1300];
+    make_by_hand(&made);
+    path_in(reused, "outside/reused");
+    add_worktree(made.clone, "old-use", reused);
+    remove_folder(reused);
+    path_in(elsewhere, "elsewhere");
+    make_folder(elsewhere);
+    clone_by_hand(102, elsewhere, "second", second);
+    add_worktree(second, "other-use", reused);
+    expect_exit(naula("init", made.root, "forge:101", NULL), 0, "init");
+    expect_worktree_usable(second, reused, "other-use");
+    expect_worktree_usable(made.checkout, made.beside, "beside");
+}
+
+static void rename_by_hand(const char *from, const char *to) {
+    const char *arguments[] = {NAULA_CMAKE, "-E", "rename", from, to, NULL};
+    naula_run_result result;
+    if (run_in(NULL, arguments, NULL, &result)) {
+        CHECK(result.exit_code == 0);
+        naula_run_result_release(&result);
+    }
+}
+
+/** The one journal of the root, whose path `path` receives. */
+static void read_only_journal(const char *root, char *path, char *text) {
+    char folder[1100];
+    char **names = NULL;
+    size_t count = 0;
+    unsigned long error = 0;
+    path[0] = '\0';
+    snprintf(folder, sizeof folder, "%s/.naula-journal", root);
+    CHECK(disk_names(folder, &names, &count, &error) == NAULA_OK);
+    for (size_t index = 0; index < count; index++) {
+        if (strstr(names[index], ".jsonl") != NULL) {
+            snprintf(path, 1300, "%s/%s", folder, names[index]);
+        }
+    }
+    disk_names_release(names, count);
+    read_text(path, text, TEXT_SIZE * 4);
+}
+
+/** Has the journal, written by a run that died, plan the removal of a clone as well, as an earlier naula's might. */
+static void plan_a_removal(const char *root, char *path) {
+    static char text[TEXT_SIZE * 4];
+    static char changed[TEXT_SIZE * 5];
+    read_only_journal(root, path, text);
+    const char *steps = strstr(text, "\"steps\":");
+    const char *rest = steps == NULL ? NULL : strchr(steps, '\n');
+    CHECK(rest != NULL);
+    if (rest != NULL) {
+        unsigned long count = strtoul(steps + strlen("\"steps\":"), NULL, 10);
+        snprintf(changed, sizeof changed,
+                 "%.*s\"steps\":%lu}\n{\"step\":%lu,\"state\":\"planned\",\"kind\":6,\"path\":\"%s/repos/0123456789ab\"}%s",
+                 (int)(steps - text), text, count + 1, count, root, rest);
+        write_text(path, changed);
+    }
+}
+
+/** The clone has moved and neither of its worktrees is mended, which is what the message has somebody look at. */
+static void the_way_out_of_an_old_unfinished_journal_works(void) {
+    start_case();
+    hand_made made;
+    char journal[1300];
+    char away[1300];
+    char inside[1400];
+    make_by_hand(&made);
+    CHECK(init_dies(&made, "NAULA_TEST_DIE_AT_MENDING", 1));
+    plan_a_removal(made.root, journal);
+    for (int run = 0; run < 2; run++) {
+        expect_exit(naula("sync", "--root", made.root, "--accept-org", "alpha", NULL), 1, "a sync over it");
+        expect_output("journal-step-retired: ", 1, "is refused by a name of its own");
+        expect_output(journal, 1, "that says which journal");
+        expect_output("naula sync", 0, "and never to run what was refused");
+        expect_output("git worktree repair", 1, "and what to look at");
+        expect_output("move the journal out of .naula-journal", 1, "before it goes");
+        CHECK(exists(made.checkout) && !exists(made.clone));
+    }
+    snprintf(inside, sizeof inside, "%s/inside", made.checkout);
+    git(made.checkout, "worktree", "repair", made.beside, inside, NULL);
+    path_in(away, "old-journal.jsonl");
+    rename_by_hand(journal, away);
+    expect_exit(naula("sync", "--root", made.root, "--accept-org", "alpha", NULL), 0, "a sync once the journal is away");
+    expect_moved_with_its_worktrees(&made);
+}
+
+/** The folder the output names after `words`, cut at the end of the line or at `end`. */
+static void named_after(const char *words, const char *end, char *path, size_t capacity) {
+    const char *found = here.last.output == NULL ? NULL : strstr(here.last.output, words);
+    const char *start = found == NULL ? "" : found + strlen(words);
+    const char *stop = strstr(start, end);
+    size_t line = strcspn(start, "\r\n");
+    size_t length = stop != NULL && (size_t)(stop - start) < line ? (size_t)(stop - start) : line;
+    CHECK(found != NULL);
+    snprintf(path, capacity, "%.*s", (int)length, start);
+}
+
+/** Stopped between the clone's move and its memory bank's, as a run that could be resumed would have made good. */
+static void the_way_out_of_an_old_unfinished_journal_takes_the_memory_bank_along(void) {
+    start_case();
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    char root[1024];
+    char banks[1024];
+    char from[1300];
+    char to[1300];
+    char journal[1300];
+    char away[1300];
+    char old_bank[1800];
+    char new_bank[1800];
+    char words[1900];
+    make_orgs(alpha, beta_app, gamma);
+    path_in(root, "root");
+    path_in(banks, "banks");
+    snprintf(from, sizeof from, "%s/old-place", root);
+    snprintf(to, sizeof to, "%s/new-place", root);
+    CHECK(stop_between_move_and_bank(root, from, to, banks));
+    plan_a_removal(root, journal);
+    expect_exit(naula("init", root, "forge:101", NULL), 1, "a run over it");
+    expect_output("journal-step-retired: ", 1, "is refused by a name of its own");
+    expect_output("the memory bank of one that moved", 1, "and says what has to be true of memory banks");
+    expect_output("note memory-bank-left: ", 1, "and that this one did not move");
+    named_after("did not: rename ", " to ", old_bank, sizeof old_bank);
+    snprintf(words, sizeof words, "%s to ", old_bank);
+    named_after(words, "\n", new_bank, sizeof new_bank);
+    CHECK(strstr(old_bank, "old-place") != NULL && strstr(new_bank, "new-place") != NULL);
+    make_folder(new_bank);
+    expect_exit(naula("init", root, "forge:101", NULL), 1, "a run with a bank at the new place too");
+    expect_output("which is there already, joining any file both hold, then remove ", 1, "never asks for a rename that cannot be");
+    remove_folder(new_bank);
+    git(to, "status", "--short", NULL);
+    rename_by_hand(old_bank, new_bank);
+    expect_exit(naula("init", root, "forge:101", NULL), 1, "a run with the bank in place");
+    expect_output("note memory-bank-left: ", 0, "has no bank to name");
+    path_in(away, "old-journal.jsonl");
+    rename_by_hand(journal, away);
+    expect_exit(naula("init", root, "forge:101", NULL), 0, "a run once the journal is away");
+    CHECK(exists(to) && has_bank_for(banks, root, "new-place") && !has_bank_for(banks, root, "old-place"));
+}
+
+/** The removal an earlier naula finished stays among the journals for good. */
+static void a_finished_removal_of_an_earlier_naula_stops_no_run(void) {
+    start_case();
+    char root[1024];
+    char checkout[128];
+    char path[1300];
+    char text[TEXT_SIZE];
+    hold_alpha_and_beta(root, checkout);
+    snprintf(path, sizeof path, "%s/.naula-journal/0000000999-20261201T000000Z.jsonl", root);
+    snprintf(text, sizeof text,
+             "{\"journal\":1,\"root\":\"%s\",\"steps\":1}\n{\"step\":0,\"state\":\"planned\",\"kind\":6,\"path\":"
+             "\"%s/repos/0123456789ab\"}\n{\"step\":0,\"state\":\"intended\"}\n{\"step\":0,\"state\":\"done\"}\n"
+             "{\"state\":\"finished\"}\n",
+             root, root);
+    write_text(path, text);
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync");
+    expect_the_tool_where_it_was(root, checkout);
+    expect_exit(naula("hold", "forge:201", "--root", root, NULL), 0, "and a hold");
+}
+
+/** git still works in a worktree whose folder was renamed, although its clone's record names the old one. */
+static void a_worktree_renamed_by_hand_is_mended(void) {
+    start_case();
+    hand_made made;
+    char renamed[1300];
+    char inside[1400];
+    make_by_hand(&made);
+    snprintf(renamed, sizeof renamed, "%s/sandbox/renamed", made.root);
+    rename_by_hand(made.beside, renamed);
+    snprintf(inside, sizeof inside, "%s/inside-renamed", made.clone);
+    rename_by_hand(made.inside, inside);
+    expect_exit(naula("init", made.root, "forge:101", NULL), 0, "init");
+    expect_output("worktree-not-found", 0, "both were found");
+    expect_worktree_usable(made.checkout, renamed, "beside");
+    snprintf(inside, sizeof inside, "%s/inside-renamed", made.checkout);
+    expect_worktree_usable(made.checkout, inside, "inside");
+}
+
+static void a_worktree_nobody_finds_is_named_with_the_way_to_mend_it(void) {
+    start_case();
+    hand_made made;
+    char there[1300];
+    char renamed[1300];
+    make_by_hand(&made);
+    path_in(there, "outside/there");
+    path_in(renamed, "outside/renamed");
+    add_worktree(made.clone, "far", there);
+    rename_by_hand(there, renamed);
+    expect_exit(naula("init", made.root, "forge:101", NULL), 0, "init");
+    expect_output("note worktree-not-found: ", 1, "names it");
+    expect_output("outside/there: ", 1, "by where it was");
+    char advice[1600];
+    snprintf(advice, sizeof advice, "once the clone is moved and before any other worktree is made: git -C \"%s\" worktree repair", made.checkout);
+    expect_output(advice, 1, "with the way to mend it, where the clone is now");
+    expect_output("prune", 0, "which never drops the record");
+    CHECK(!exists(made.clone));
+    git(made.checkout, "worktree", "repair", renamed, NULL);
+    expect_worktree_usable(made.checkout, renamed, "far");
+}
+
+/** A folder of his stands where the rules repo's link goes: what it holds is nobody's rules. */
+static void no_rules_are_imported_through_a_folder_naula_did_not_make(void) {
+    start_case();
+    char root[1024];
+    char path[1100];
+    char text[200];
+    char wanted[200];
+    char checkout[128];
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    make_orgs(alpha, beta_app, gamma);
+    checkout_of(alpha, checkout, NULL);
+    path_in(root, "root");
+    snprintf(path, sizeof path, "%s/docs/RULES.md", root);
+    write_text(path, "somebody else's rules");
+    snprintf(wanted, sizeof wanted, "@%s/RULES.md\n", checkout);
+    for (int run = 0; run < 2; run++) {
+        expect_exit(run == 0 ? naula("init", root, "forge:101", NULL) : naula("sync", "--root", root, NULL), 0, "a run");
+        expect_output("left-alone path-occupied: ", 1, "names the folder");
+        snprintf(path, sizeof path, "%s/CLAUDE.md", root);
+        read_text(path, text, sizeof text);
+        check_text(text, wanted, "the rules come from the checkout");
+    }
+}
+
+static void a_worktree_of_a_clone_outside_the_root_is_mended_on_both_sides(void) {
+    start_case();
+    hand_made made;
+    char elsewhere[1024];
+    char outer[1300];
+    char foreign[1500];
+    make_by_hand(&made);
+    path_in(elsewhere, "elsewhere");
+    make_folder(elsewhere);
+    clone_by_hand(301, elsewhere, "thing", outer);
+    snprintf(foreign, sizeof foreign, "%s/foreign", made.clone);
+    add_worktree(outer, "foreign", foreign);
+    expect_exit(naula("init", made.root, "forge:101", NULL), 0, "init");
+    expect_moved_with_its_worktrees(&made);
+    snprintf(foreign, sizeof foreign, "%s/foreign", made.checkout);
+    expect_worktree_usable(outer, foreign, "foreign");
+}
+
+static void set_read_only(const char *path, int read_only) {
+#if defined(_WIN32)
+    char local[1500];
+    snprintf(local, sizeof local, "%s", path);
+    for (char *each = local; *each != '\0'; each++) {
+        *each = *each == '/' ? '\\' : *each;
+    }
+    const char *arguments[] = {"attrib", read_only ? "+R" : "-R", "+H", local, NULL};
+#else
+    const char *arguments[] = {"chmod", read_only ? "444" : "644", path, NULL};
+#endif
+    naula_run_result result;
+    if (run_in(NULL, arguments, NULL, &result)) {
+        CHECK(result.exit_code == 0);
+        naula_run_result_release(&result);
+    }
+}
+
+static void a_clone_with_a_read_only_worktree_is_not_moved(void) {
+    start_case();
+    hand_made made;
+    char git_file[1400];
+    make_by_hand(&made);
+    snprintf(git_file, sizeof git_file, "%s/.git", made.beside);
+    set_read_only(git_file, 1);
+    expect_exit(naula("init", made.root, "forge:101", NULL), 0, "init");
+    expect_output("left-alone worktree-in-the-way: ", 1, "names the clone it leaves");
+    expect_output("read-only", 1, "and why");
+    CHECK(exists(made.clone) && !exists(made.checkout));
+    expect_worktree_usable(made.clone, made.beside, "beside");
+    expect_path(made.root, "docs", 1, "everything else is laid out");
+    set_read_only(git_file, 0);
+    expect_exit(naula("sync", "--root", made.root, NULL), 0, "a sync once it is writable");
+    expect_moved_with_its_worktrees(&made);
+}
+
+/** git is asked in each worktree after the move; where it fails the clone stands where it did, all of it working. */
+static void a_move_that_breaks_a_worktree_is_taken_back(void) {
+    start_case();
+    hand_made made;
+    make_by_hand(&made);
+    here.environment[0] = "NAULA_TEST_MENDING_FAILS=1";
+    expect_exit(naula("init", made.root, "forge:101", NULL), 1, "init where git fails after the move");
+    here.environment[0] = NULL;
+    expect_output("worktree-not-mended", 1, "says that one clone went back");
+    expect_output("left-alone worktree-in-the-way: ", 1, "and names it");
+    CHECK(exists(made.clone) && !exists(made.checkout));
+    expect_worktree_usable(made.clone, made.beside, "beside");
+    expect_worktree_usable(made.clone, made.inside, "inside");
+    expect_path(made.root, "docs", 1, "everything else is laid out");
+    expect_exit(naula("sync", "--root", made.root, NULL), 0, "the next run");
+    expect_output("resume ", 0, "has no journal to finish");
+    expect_moved_with_its_worktrees(&made);
+}
+
+/** Its folder is gone for good, so it is never brought back: the lock goes, and the record stays. */
+static void a_clone_whose_locked_worktree_is_gone_moves_once_it_is_unlocked(void) {
+    start_case();
+    hand_made made;
+    char gone[1300];
+    char advice[1600];
+    char git_folder[1400];
+    char record[1500];
+    make_by_hand(&made);
+    git(made.clone, "worktree", "lock", made.beside, NULL);
+    path_in(gone, "gone");
+    rename_by_hand(made.beside, gone);
+    expect_exit(naula("init", made.root, "forge:101", NULL), 0, "init");
+    expect_output("is locked and away", 1, "names the worktree");
+    snprintf(advice, sizeof advice, "git --git-dir=\"%s/.git\" worktree unlock \"%s\"", made.clone, made.beside);
+    expect_output(advice, 1, "and the way out");
+    CHECK(exists(made.clone) && !exists(made.checkout));
+    snprintf(git_folder, sizeof git_folder, "--git-dir=%s/.git", made.clone);
+    git(NULL, git_folder, "worktree", "unlock", made.beside, NULL);
+    expect_exit(naula("sync", "--root", made.root, NULL), 0, "a sync once it is unlocked");
+    expect_output("note worktree-not-found: ", 1, "names it as gone");
+    CHECK(exists(made.checkout) && !exists(made.clone));
+    snprintf(record, sizeof record, "%s/.git/worktrees/tool-fix/gitdir", made.checkout);
+    CHECK(exists(record));
+}
+
+/** He moved the folder a worktree lies in and left a link at its old place: both paths are that one worktree. */
+static void a_worktree_reached_by_two_paths_is_one(void) {
+    start_case();
+    hand_made made;
+    char old_folder[1300];
+    char new_folder[1300];
+    char worktree[1400];
+    unsigned long error = 0;
+    make_by_hand(&made);
+    snprintf(old_folder, sizeof old_folder, "%s/sandbox", made.root);
+    snprintf(new_folder, sizeof new_folder, "%s/workshop", made.root);
+    rename_by_hand(old_folder, new_folder);
+    CHECK(disk_link_make(made.root, "sandbox", new_folder, DISK_FOR_PLAN_STEP, &error) == NAULA_OK);
+    expect_exit(naula("init", made.root, "forge:101", NULL), 0, "init");
+    expect_output("git can keep only one", 0, "no copy is seen");
+    snprintf(worktree, sizeof worktree, "%s/tool-fix", new_folder);
+    expect_worktree_usable(made.checkout, worktree, "beside");
+}
+
+static void copy_folder(const char *from, const char *to) {
+    const char *arguments[] = {NAULA_CMAKE, "-E", "copy_directory", from, to, NULL};
+    naula_run_result result;
+    if (run_in(NULL, arguments, NULL, &result)) {
+        CHECK(result.exit_code == 0);
+        naula_run_result_release(&result);
+    }
+}
+
+/** Both folders hold work, so neither is ever to be removed. */
+static void a_copied_worktree_is_named_and_neither_is_to_be_removed(void) {
+    start_case();
+    hand_made made;
+    char copy[1300];
+    char file[1400];
+    make_by_hand(&made);
+    snprintf(copy, sizeof copy, "%s/sandbox/copied", made.root);
+    copy_folder(made.beside, copy);
+    expect_exit(naula("init", made.root, "forge:101", NULL), 0, "init");
+    expect_output("left-alone worktree-in-the-way: ", 1, "names the clone it leaves");
+    expect_output("git can keep only one; rename the .git file", 1, "and what to do");
+    expect_output("remove", 0, "never to remove a folder");
+    CHECK(exists(made.clone) && !exists(made.checkout));
+    snprintf(file, sizeof file, "%s/.git", copy);
+    snprintf(copy, sizeof copy, "%s.put-aside", file);
+    rename_by_hand(file, copy);
+    expect_exit(naula("sync", "--root", made.root, NULL), 0, "a sync once the copy leads nowhere");
+    expect_moved_with_its_worktrees(&made);
+}
+
+/** The record of one worktree names its clone by its full path, which only the move shows to break. */
+static void name_the_clone_by_its_full_path(const char *clone, const char *worktree, int full) {
+    char path[1500];
+    char text[1500];
+    snprintf(path, sizeof path, "%s/.git/worktrees/%s/commondir", clone, worktree);
+    snprintf(text, sizeof text, full ? "%s/.git\n" : "../..\n", clone);
+    write_text(path, text);
+}
+
+static void a_worktree_that_fails_after_the_move_can_be_left_out(void) {
+    start_case();
+    hand_made made;
+    char file[1400];
+    char aside[1500];
+    make_by_hand(&made);
+    git(made.clone, "config", "extensions.worktreeConfig", "true", NULL);
+    git(made.inside, "config", "--worktree", "core.worktree", made.inside, NULL);
+    expect_exit(naula("init", made.root, "forge:101", NULL), 1, "init where git fails after the move");
+    expect_output("or rename the .git file in that worktree", 1, "names the way that always works");
+    CHECK(exists(made.clone) && !exists(made.checkout));
+    snprintf(file, sizeof file, "%s/.git", made.inside);
+    snprintf(aside, sizeof aside, "%s.put-aside", file);
+    rename_by_hand(file, aside);
+    expect_exit(naula("sync", "--root", made.root, NULL), 0, "a sync without it");
+    CHECK(exists(made.checkout) && !exists(made.clone));
+    snprintf(aside, sizeof aside, "%s/inside/.git.put-aside", made.checkout);
+    CHECK(exists(aside));
+    git(made.checkout, "fetch", "--quiet", NULL);
+}
+
+/** What the record of a lost worktree calls its clone, and whether another repo stands in that worktree's folder now. */
+static void expect_kept_for_its_record(const char *commondir, int is_taken) {
+    start_case();
+    hand_made made;
+    char gone[1300];
+    char path[1500];
+    make_by_hand(&made);
+    name_the_clone_by_its_full_path(made.clone, "tool-fix", 1);
+    if (commondir != NULL) {
+        snprintf(path, sizeof path, "%s/.git/worktrees/tool-fix/commondir", made.clone);
+        write_text(path, commondir);
+    }
+    path_in(gone, "gone");
+    rename_by_hand(made.beside, gone);
+    if (is_taken) {
+        git(NULL, "init", "--quiet", "-b", "main", made.beside, NULL);
+    }
+    git(made.clone, "fetch", "--quiet", NULL);
+    expect_exit(naula("init", made.root, "forge:101", NULL), 0, "init");
+    expect_output("left-alone worktree-in-the-way: ", 1, "names the clone it leaves");
+    expect_output("/.git/worktrees/tool-fix/commondir must hold ../.. alone", 1, "and what to do");
+    CHECK(exists(made.clone) && !exists(made.checkout));
+    name_the_clone_by_its_full_path(made.clone, "tool-fix", 0);
+    expect_exit(naula("sync", "--root", made.root, NULL), 0, "a sync once it is written as git does");
+    CHECK(exists(made.checkout) && !exists(made.clone));
+    git(made.checkout, "fetch", "--quiet", NULL);
+}
+
+/** git reads every record of a clone when it fetches, so one that names the old place breaks more than its worktree. */
+static void a_clone_stays_while_the_record_of_a_lost_worktree_names_its_full_path(void) {
+    expect_kept_for_its_record(NULL, 0);
+}
+
+static void a_clone_stays_for_such_a_record_though_another_repo_took_the_folder(void) {
+    expect_kept_for_its_record(NULL, 1);
+}
+
+static void a_clone_stays_while_a_record_leaves_it_and_comes_back_by_its_name(void) {
+    expect_kept_for_its_record("../../../../zz-tool/.git\n", 0);
+}
+
+static void expect_git_works(const char *path) {
+    const char *status[] = {"git", "status", "--porcelain", NULL};
+    naula_run_result result;
+    if (run_in(path, status, NULL, &result)) {
+        CHECK(result.exit_code == 0);
+        naula_run_result_release(&result);
+    }
+}
+
+/** Its linked worktrees do not read the setting, so only the clone itself would show it. */
+static void expect_kept_for_its_own_path(const char *setting) {
+    start_case();
+    hand_made made;
+    char value[1500];
+    make_by_hand(&made);
+    snprintf(value, sizeof value, "%s%s", setting, setting[0] == '.' ? "" : made.clone);
+    git(made.clone, "config", "core.worktree", value, NULL);
+    expect_git_works(made.clone);
+    expect_exit(naula("init", made.root, "forge:101", NULL), 0, "init");
+    expect_output("left-alone worktree-in-the-way: ", 1, "names the clone it leaves");
+    expect_output("core.worktree", 1, "and the setting");
+    CHECK(exists(made.clone) && !exists(made.checkout));
+    expect_git_works(made.clone);
+    expect_path(made.root, "docs", 1, "everything else is laid out");
+    git(made.clone, "config", "--unset", "core.worktree", NULL);
+    expect_exit(naula("sync", "--root", made.root, NULL), 0, "a sync without the setting");
+    expect_moved_with_its_worktrees(&made);
+}
+
+static void a_clone_whose_settings_name_its_full_path_is_not_moved(void) {
+    expect_kept_for_its_own_path("");
+}
+
+static void a_clone_whose_settings_leave_it_and_come_back_is_not_moved(void) {
+    expect_kept_for_its_own_path("../../zz-tool");
+}
+
+/** The setting leads through a link beside the root, which naula cannot read from the path alone. */
+static void set_the_submodule_right(const hand_made *made) {
+    char path[1500];
+    char text[1500];
+    char folder[1400];
+    snprintf(folder, sizeof folder, "%s/.git/worktrees/tool-fix/modules/thing", made->checkout);
+    snprintf(path, sizeof path, "%s/thing/.git", made->beside);
+    snprintf(text, sizeof text, "gitdir: %s\n", folder);
+    remove_file(path);
+    write_text(path, text);
+    snprintf(path, sizeof path, "%s/config", folder);
+    snprintf(text, sizeof text, "%s/thing", made->beside);
+    git(NULL, "config", "--file", path, "core.worktree", text, NULL);
+}
+
+/** git keeps the submodule's own folder in the record of the worktree, and works in the clone whatever that says. */
+static void a_lost_worktree_that_held_a_submodule_does_not_keep_its_clone(void) {
+    start_case();
+    hand_made made;
+    char url[1100];
+    char gone[1300];
+    char submodule[1400];
+    const char *log[] = {"git", "log", "-1", "--format=%s", NULL};
+    naula_run_result result;
+    make_by_hand(&made);
+    forge_url("gamma-thing", url);
+    git(made.beside, "-c", "protocol.file.allow=always", "submodule", "add", "--quiet", url, "thing", NULL);
+    snprintf(submodule, sizeof submodule, "%s/thing", made.beside);
+    git(submodule, "commit", "--quiet", "--allow-empty", "-m", "only here", NULL);
+    path_in(gone, "gone");
+    rename_by_hand(made.beside, gone);
+    expect_exit(naula("init", made.root, "forge:101", NULL), 0, "init");
+    expect_output("worktree-in-the-way", 0, "keeps nothing for it");
+    expect_output("note worktree-not-found: ", 1, "names the worktree");
+    expect_output(".git/worktrees/tool-fix/modules", 1, "and where its submodules are kept");
+    CHECK(exists(made.checkout) && !exists(made.clone));
+    expect_git_works(made.checkout);
+    git(made.checkout, "fetch", "--quiet", NULL);
+    rename_by_hand(gone, made.beside);
+    git(made.checkout, "worktree", "repair", made.beside, NULL);
+    set_the_submodule_right(&made);
+    expect_git_works(made.beside);
+    if (run_in(submodule, log, NULL, &result)) {
+        expect_text(result.output, "only here", 1, "the submodule holds what only it has");
+        naula_run_result_release(&result);
+    }
+}
+
+/** The setting of a submodule in a clone that moves leads to a folder in it by its full path. */
+static void the_way_out_of_a_submodules_full_path_works(void) {
+    start_case();
+    hand_made made;
+    char url[1100];
+    char config[1500];
+    char submodule[1400];
+    char wanted[3300];
+    make_by_hand(&made);
+    forge_url("gamma-thing", url);
+    git(made.clone, "-c", "protocol.file.allow=always", "submodule", "add", "--quiet", url, "thing", NULL);
+    snprintf(submodule, sizeof submodule, "%s/thing", made.clone);
+    snprintf(config, sizeof config, "%s/.git/modules/thing/config", made.clone);
+    git(NULL, "config", "--file", config, "core.worktree", submodule, NULL);
+    expect_git_works(submodule);
+    expect_exit(naula("init", made.root, "forge:101", NULL), 0, "init");
+    snprintf(wanted, sizeof wanted, "git config --file \"%s\" core.worktree \"../../../thing\"", config);
+    expect_output(wanted, 1, "names what to write");
+    expect_output("the clone's own folder", 0, "and calls it nothing it is not");
+    CHECK(exists(made.clone) && !exists(made.checkout));
+    git(NULL, "config", "--file", config, "core.worktree", "../../../thing", NULL);
+    expect_exit(naula("sync", "--root", made.root, NULL), 0, "a sync once it is written so");
+    expect_moved_with_its_worktrees(&made);
+    snprintf(submodule, sizeof submodule, "%s/thing", made.checkout);
+    expect_git_works(submodule);
+}
+
+/** Work in linked worktrees alone, the clone beside them marked bare: git has no files to look at in it. */
+static void a_clone_marked_bare_moves_with_its_worktrees(void) {
+    start_case();
+    hand_made made;
+    make_by_hand(&made);
+    git(made.clone, "config", "core.bare", "true", NULL);
+    expect_exit(naula("init", made.root, "forge:101", NULL), 0, "init");
+    expect_output("worktree-in-the-way", 0, "keeps nothing for it");
+    expect_moved_with_its_worktrees(&made);
+    git(made.checkout, "fetch", "--quiet", NULL);
+    expect_exit(naula("sync", "--root", made.root, NULL), 0, "the next sync");
+    expect_output("move ", 0, "moves nothing");
+    expect_moved_with_its_worktrees(&made);
+}
+
+static void a_clone_that_fails_after_its_move_is_put_back(void) {
+    start_case();
+    hand_made made;
+    char alias[1024];
+    unsigned long error = 0;
+    make_by_hand(&made);
+    path_in(alias, "alias");
+    CHECK(disk_link_make(here.folder, "alias", made.clone, DISK_FOR_PLAN_STEP, &error) == NAULA_OK);
+    git(made.clone, "config", "core.worktree", alias, NULL);
+    expect_git_works(made.clone);
+    expect_exit(naula("init", made.root, "forge:101", NULL), 1, "init where git fails after the move");
+    expect_output("left-alone worktree-in-the-way: ", 1, "names the clone it leaves");
+    expect_output("git fails in it: ", 1, "with git's words");
+    expect_output("worktree-not-mended", 1, "and ends on it");
+    CHECK(exists(made.clone) && !exists(made.checkout));
+    expect_git_works(made.clone);
+    expect_worktree_usable(made.clone, made.beside, "beside");
+    expect_path(made.root, "docs", 1, "everything else is laid out");
+    git(made.clone, "config", "--unset", "core.worktree", NULL);
+    expect_exit(naula("sync", "--root", made.root, NULL), 0, "a sync without the setting");
+    expect_moved_with_its_worktrees(&made);
+}
+
+static void expect_put_back(const hand_made *made, const char *far_away) {
+    expect_output("left-alone worktree-in-the-way: ", 1, "names the clone");
+    expect_output("git fails in its linked worktree", 1, "with the worktree and what git says");
+    expect_output("commondir in the clone's record of it must hold ../.. alone", 1, "and what to write");
+    expect_output("worktree-not-mended", 1, "and ends on it");
+    expect_output("stopped at ", 0, "having stopped nowhere");
+    CHECK(exists(made->clone) && !exists(made->checkout));
+    expect_worktree_usable(made->clone, made->beside, "beside");
+    expect_worktree_usable(made->clone, made->inside, "inside");
+    expect_worktree_usable(made->clone, far_away, "far");
+    expect_path(made->root, "docs", 1, "everything else is laid out");
+}
+
+/** One clone moves before the one that is put back, a worktree of it renamed by hand, and one after it. */
+static void a_clone_put_back_stops_neither_this_run_nor_the_next(void) {
+    start_case();
+    hand_made made;
+    char docs[1300];
+    char docs_fix[1300];
+    char docs_renamed[1300];
+    char other[1300];
+    char far_away[1300];
+    char relative[128];
+    char file[TEXT_SIZE];
+    make_by_hand(&made);
+    app_file(file, "other", "alpha", NULL);
+    const char *files[] = {"repo.json", file, NULL};
+    make_repo("alpha-other", files);
+    serve(103, "alpha", "other", "alpha-other", NULL);
+    clone_by_hand(101, made.root, "zzz-docs", docs);
+    clone_by_hand(103, made.root, "aa-other", other);
+    snprintf(docs_fix, sizeof docs_fix, "%s/sandbox/docs-fix", made.root);
+    snprintf(docs_renamed, sizeof docs_renamed, "%s/sandbox/docs-renamed", made.root);
+    add_worktree(docs, "docs-fix", docs_fix);
+    rename_by_hand(docs_fix, docs_renamed);
+    path_in(far_away, "outside/far");
+    add_worktree(made.clone, "far", far_away);
+    name_the_clone_by_its_full_path(made.clone, "far", 1);
+    for (int run = 0; run < 2; run++) {
+        expect_exit(run == 0 ? naula("init", made.root, "forge:101", NULL) : naula("sync", "--root", made.root, NULL), 1,
+                    run == 0 ? "init" : "the next sync");
+        expect_put_back(&made, far_away);
+        expect_path(made.root, "other", 1, "and so is the repo after it");
+        CHECK(!exists(docs) && !exists(other));
+        checkout_of_served(101, NULL, relative);
+        snprintf(docs, sizeof docs, "%s/%s", made.root, relative);
+        expect_worktree_usable(docs, docs_renamed, "docs-fix");
+        snprintf(docs, sizeof docs, "%s/zzz-docs", made.root);
+    }
+    name_the_clone_by_its_full_path(made.clone, "far", 0);
+    expect_exit(naula("sync", "--root", made.root, NULL), 0, "a sync once it is written relative");
+    expect_moved_with_its_worktrees(&made);
+    expect_worktree_usable(made.checkout, far_away, "far");
+}
+
+/** Killed after the move, the next run finds the worktree failing, takes the clone back and goes on all the same. */
+static void a_resumed_run_that_puts_a_clone_back_goes_on(void) {
+    start_case();
+    hand_made made;
+    char far_away[1300];
+    make_by_hand(&made);
+    path_in(far_away, "outside/far");
+    add_worktree(made.clone, "far", far_away);
+    name_the_clone_by_its_full_path(made.clone, "far", 1);
+    CHECK(init_dies(&made, "NAULA_TEST_DIE_AT_MENDING", 1));
+    expect_exit(naula("sync", "--root", made.root, "--accept-org", "alpha", NULL), 1, "a sync after the kill");
+    expect_output("resume ", 1, "resumes");
+    expect_put_back(&made, far_away);
+    expect_exit(naula("sync", "--root", made.root, NULL), 1, "the next one");
+    expect_output("resume ", 0, "has nothing to resume");
+    expect_put_back(&made, far_away);
+}
+
+/** The tool goes where the clone of docs lay, and only then a third one is put back: the rest is planned from there. */
+static void clones_moved_one_after_the_other_into_one_place_are_followed(void) {
+    start_case();
+    hand_made made;
+    char docs[1300];
+    char other[1300];
+    char far_away[1300];
+    char relative[128];
+    char file[TEXT_SIZE];
+    make_by_hand(&made);
+    app_file(file, "other", "alpha", NULL);
+    const char *files[] = {"repo.json", file, NULL};
+    make_repo("alpha-other", files);
+    serve(103, "alpha", "other", "alpha-other", NULL);
+    clone_by_hand(101, made.root, made.relative, docs);
+    clone_by_hand(103, made.root, "aa-other", other);
+    path_in(far_away, "outside/far");
+    add_worktree(other, "far", far_away);
+    name_the_clone_by_its_full_path(other, "far", 1);
+    expect_exit(naula("init", made.root, "forge:101", NULL), 1, "init");
+    checkout_of_served(101, NULL, relative);
+    expect_path(made.root, relative, 0, "the docs went to their own place");
+    expect_path(made.root, "docs", 1, "with their link");
+    expect_moved_with_its_worktrees(&made);
+    CHECK(exists(other));
+}
+
+/** Its repo goes to another org, so its link went before the move: a clone that is put back gets that back as well. */
+static void a_clone_put_back_keeps_its_link(void) {
+    start_case();
+    char root[1024];
+    char checkout[128];
+    char clone[1300];
+    char worktree[1300];
+    char moved[160];
+    char file[TEXT_SIZE];
+    hold_alpha_and_beta(root, checkout);
+    snprintf(clone, sizeof clone, "%s/%s", root, checkout);
+    path_in(worktree, "outside/far");
+    add_worktree(clone, "far", worktree);
+    name_the_clone_by_its_full_path(clone, "far", 1);
+    app_file(file, "tool", "beta", ",\"topics\":[\"tools\"]");
+    commit_file("alpha-tool", "repo.json", file);
+    for (int run = 0; run < 2; run++) {
+        expect_exit(naula("sync", "--root", root, NULL), 1, "a sync once the tool is beta's");
+        expect_output("worktree-not-mended", 1, "puts it back");
+        expect_the_tool_where_it_was(root, checkout);
+        expect_worktree_usable(clone, worktree, "far");
+    }
+    name_the_clone_by_its_full_path(clone, "far", 0);
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync once it is written relative");
+    snprintf(moved, sizeof moved, "beta/%s", checkout);
+    expect_path(root, moved, 0, "the checkout went to beta");
+    expect_path(root, "beta/tool", 1, "with its link");
+    expect_absent(root, "tools/tool", "and none where it was");
+}
+
+/** What a command has to do after laying the root out is done too: a release takes the org's rules away. */
+static void a_clone_put_back_keeps_no_release_from_its_end(void) {
+    start_case();
+    hand_made made;
+    make_by_hand(&made);
+    name_the_clone_by_its_full_path(made.clone, "inside", 1);
+    expect_exit(naula("init", made.root, "forge:101", NULL), 1, "init");
+    expect_exit(hold_beta(made.root), 1, "hold beta");
+    expect_path(made.root, "beta/CLAUDE.md", 0, "beta has its rules");
+    expect_exit(naula("release", "beta", "--root", made.root, NULL), 1, "release beta");
+    expect_output("worktree-not-mended", 1, "ends on the clone");
+    expect_absent(made.root, "beta/CLAUDE.md", "with beta's rules gone");
+    CHECK(exists(made.clone) && !exists(made.checkout));
+}
+
+/** Only Windows keeps a file from being replaced while a program holds it open. */
+static void a_git_file_a_program_holds_open_is_said_to_be_held(void) {
+#if defined(_WIN32)
+    start_case();
+    hand_made made;
+    char git_file[1400];
+    wchar_t wide[1400];
+    make_by_hand(&made);
+    snprintf(git_file, sizeof git_file, "%s/.git", made.beside);
+    MultiByteToWideChar(CP_UTF8, 0, git_file, -1, wide, 1400);
+    HANDLE held = CreateFileW(wide, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+    CHECK(held != INVALID_HANDLE_VALUE);
+    expect_exit(naula("init", made.root, "forge:101", NULL), 0, "init");
+    expect_output("while a program holds its .git", 1, "says that it is held");
+    expect_output("read-only", 0, "and not that it is read-only");
+    CHECK(exists(made.clone) && !exists(made.checkout));
+    CloseHandle(held);
+    expect_exit(naula("sync", "--root", made.root, NULL), 0, "a sync once the program let go");
+    expect_moved_with_its_worktrees(&made);
+#endif
+}
+
+#if !defined(_WIN32)
+static void expect_kept_for_a_line_break(const hand_made *made, const char *broken) {
+    expect_exit(naula("init", made->root, "forge:101", NULL), 0, "init");
+    expect_output("left-alone worktree-in-the-way: ", 1, "names the clone it leaves");
+    expect_output("a path with a line break", 1, "and why");
+    CHECK(exists(made->clone) && !exists(made->checkout));
+    const char *status[] = {"git", "status", "--porcelain", NULL};
+    naula_run_result result;
+    if (run_in(broken, status, NULL, &result)) {
+        expect_text(result.output, "?? not-committed.txt", 1, "the worktree still works");
+        naula_run_result_release(&result);
+    }
+}
+#endif
+
+/** Windows takes no line break in a name. */
+static void a_worktree_whose_path_holds_a_line_break_keeps_its_clone(void) {
+#if !defined(_WIN32)
+    start_case();
+    hand_made made;
+    char broken[1300];
+    make_by_hand(&made);
+    path_in(broken, "outside/two\nlines");
+    add_worktree(made.clone, "broken", broken);
+    expect_kept_for_a_line_break(&made, broken);
+    start_case();
+    make_by_hand(&made);
+    snprintf(broken, sizeof broken, "%s/sandbox/two\nlines", made.root);
+    rename_by_hand(made.beside, broken);
+    expect_kept_for_a_line_break(&made, broken);
+#endif
+}
+
+static void an_archived_clone_stays_for_a_worktree_whose_path_holds_a_line_break(void) {
+#if !defined(_WIN32)
+    start_case();
+    char root[1024];
+    char checkout[128];
+    char clone[1300];
+    char broken[1300];
+    hold_alpha_and_beta(root, checkout);
+    snprintf(clone, sizeof clone, "%s/%s", root, checkout);
+    path_in(broken, "outside/two\nlines");
+    git(clone, "worktree", "add", "--quiet", "--detach", broken, NULL);
+    served(102)->archived = 1;
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync once the tool is archived");
+    expect_path(root, checkout, 0, "its clone stays");
+#endif
+}
+
+/** A repair would take the other clone's worktree over, so the two files are named, and they mend it. */
+static void the_way_to_mend_a_lost_worktree_takes_over_no_other(void) {
+    start_case();
+    hand_made made;
+    char elsewhere[1024];
+    char second[1300];
+    char reused[1300];
+    char there[1300];
+    char renamed[1300];
+    char record[1500];
+    char wanted[3200];
+    make_by_hand(&made);
+    path_in(reused, "outside/reused");
+    add_worktree(made.clone, "old-use", reused);
+    remove_folder(reused);
+    path_in(elsewhere, "elsewhere");
+    make_folder(elsewhere);
+    clone_by_hand(102, elsewhere, "second", second);
+    add_worktree(second, "other-use", reused);
+    path_in(there, "outside/there");
+    path_in(renamed, "outside/renamed");
+    add_worktree(made.clone, "far", there);
+    rename_by_hand(there, renamed);
+    expect_exit(naula("init", made.root, "forge:101", NULL), 0, "init");
+    snprintf(record, sizeof record, "%s/.git/worktrees/there", made.checkout);
+    snprintf(wanted, sizeof wanted, "<its folder>/.git must hold the line gitdir: %s", record);
+    expect_output(wanted, 1, "names the one file");
+    snprintf(wanted, sizeof wanted, "%s/gitdir the line <its folder>/.git", record);
+    expect_output(wanted, 1, "and the other");
+    expect_output("worktree repair", 0, "but no repair");
+    expect_output("prune", 0, "and no prune");
+    char file[1500];
+    snprintf(file, sizeof file, "%s/.git", renamed);
+    remove_file(file);
+    snprintf(wanted, sizeof wanted, "gitdir: %s\n", record);
+    write_text(file, wanted);
+    snprintf(wanted, sizeof wanted, "%s/.git\n", renamed);
+    snprintf(file, sizeof file, "%s/gitdir", record);
+    write_text(file, wanted);
+    expect_worktree_usable(second, reused, "other-use");
+    const char *status[] = {"git", "status", "--porcelain", "--branch", NULL};
+    naula_run_result result;
+    if (run_in(renamed, status, NULL, &result)) {
+        expect_text(result.output, "## far\n?? not-committed.txt", 1, "the lost worktree works again");
+        naula_run_result_release(&result);
+    }
+}
+
+static void an_archived_clone_whose_worktree_was_renamed_is_never_removed(void) {
+    start_case();
+    char root[1024];
+    char checkout[128];
+    char clone[1300];
+    char worktree[1300];
+    char renamed[1300];
+    hold_alpha_and_beta(root, checkout);
+    snprintf(clone, sizeof clone, "%s/%s", root, checkout);
+    snprintf(worktree, sizeof worktree, "%s/sandbox/tool-fix", root);
+    snprintf(renamed, sizeof renamed, "%s/sandbox/renamed", root);
+    add_worktree(clone, "fix", worktree);
+    git(clone, "push", "--quiet", served(102)->path, "fix", NULL);
+    git(clone, "fetch", "--quiet", served(102)->path, "+refs/heads/*:refs/remotes/origin/*", NULL);
+    rename_by_hand(worktree, renamed);
+    served(102)->archived = 1;
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync once the tool is archived");
+    expect_path(root, checkout, 0, "its clone stays");
+    const char *status[] = {"git", "status", "--porcelain", NULL};
+    naula_run_result result;
+    if (run_in(renamed, status, NULL, &result)) {
+        expect_text(result.output, "?? not-committed.txt", 1, "the worktree still works");
+        naula_run_result_release(&result);
+    }
+}
+
+static void an_archived_clone_with_a_living_worktree_is_never_removed(void) {
+    start_case();
+    char root[1024];
+    char checkout[128];
+    char clone[1300];
+    char worktree[1300];
+    hold_alpha_and_beta(root, checkout);
+    snprintf(clone, sizeof clone, "%s/%s", root, checkout);
+    snprintf(worktree, sizeof worktree, "%s/sandbox/tool-fix", root);
+    add_worktree(clone, "fix", worktree);
+    served(102)->archived = 1;
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync once the tool is archived");
+    expect_path(root, checkout, 0, "its clone stays");
+    expect_worktree_usable(clone, worktree, "fix");
+    expect_path(root, "archive/tool", 1, "linked below archive");
+}
+
+static void sync_keeps_an_archived_repos_clone_and_links_it_below_archive(void) {
+    start_case();
+    char root[1024];
+    char checkout[128];
+    hold_alpha_and_beta(root, checkout);
+    served(102)->archived = 1;
+    for (int run = 0; run < 2; run++) {
+        expect_exit(naula("sync", "--root", root, NULL), 0, "a sync once the tool is archived");
+        expect_output("\nremove ", 0, "removes nothing");
+        expect_path(root, checkout, 0, "its clean clone stays");
+        expect_path(root, "archive/tool", 1, "linked below archive");
+        expect_absent(root, "tools/tool", "and no more among the living");
+    }
+}
+
+/** A new number of alpha carries the tool on. The checkout's own words still name the old one, so nothing takes it. */
+static void sync_leaves_the_checkout_of_an_archived_repo_to_it(void) {
+    start_case();
+    char root[1024];
+    char checkout[128];
+    char url[1100];
+    char moved[1024];
+    hold_alpha_and_beta(root, checkout);
+    forge_url("alpha-tool", url);
+    path_in(moved, "moved-tool");
+    git(NULL, "clone", "--quiet", "-c", "uploadpack.allowFilter=true", url, moved, NULL);
+    served(102)->archived = 1;
+    snprintf(served(102)->name, sizeof served(102)->name, "old-tool");
+    serve(291, "alpha", "tool", "moved-tool", NULL);
+    for (int run = 0; run < 2; run++) {
+        naula("sync", "--root", root, NULL);
+        expect_output("left-alone id-held: ", 1, "names the repo that gets nothing");
+        expect_output("forge:102", 1, "and whose the checkout is");
+        expect_path(root, checkout, 0, "the checkout stays");
+    }
+}
+
+/** What says whose the clone `mine` is not: its repo is deleted, only hidden, or at a host naula knows nothing of. */
+typedef enum lost_origin { ORIGIN_DELETED, ORIGIN_HIDDEN, ORIGIN_UNKNOWN } lost_origin;
+
+/** Beside his clone of delta's late repo, which no listing shows, beta holds a fork of it with the same first commit. */
+static void expect_his_clone_kept(lost_origin origin, int fork_is_archived) {
+    start_case();
+    char root[1024];
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    char clone[1300];
+    char before[65];
+    char after[65];
+    make_orgs(alpha, beta_app, gamma);
+    const char *first[] = {"README", "first", NULL};
+    make_repo("delta-late", first);
+    serve_a_fork_of("delta-late", 210, "beta", "late-fork", "{\"format\":2,\"name\":\"late-fork\"}\n");
+    served(210)->archived = fork_is_archived;
+    commit_file("delta-late", "secret.txt", "secret\n");
+    serve(110, "delta", "late", "delta-late", NULL);
+    path_in(root, "root");
+    make_folder(root);
+    clone_by_hand(110, root, "mine", clone);
+    revision(clone, "HEAD", before);
+    if (origin == ORIGIN_UNKNOWN) {
+        git(clone, "remote", "set-url", "origin", "git@host.invalid:delta/late.git", NULL);
+    }
+    served(110)->gone = 1;
+    here.environment[0] = origin == ORIGIN_HIDDEN ? NO_CREDENTIAL : NULL;
+    expect_exit(naula("init", root, "forge:101", NULL), 0, "init");
+    naula("hold", "forge:201", "--root", root, NULL);
+    expect_output("left-alone repo-unsettled: ", 1, "names the clone");
+    expect_output("/root/mine: ", 1, "by its folder");
+    expect_output("\nremove ", 0, "removes nothing");
+    expect_path(root, "mine", 0, "the clone stays where it is");
+    expect_absent(root, "beta/late-fork", "and is linked as no other repo");
+    revision(clone, "HEAD", after);
+    check_text(after, before, "with the commit only it holds");
+    served(110)->gone = 0;
+    here.environment[0] = NULL;
+    naula("sync", "--root", root, NULL);
+    expect_path(root, "mine", 0, "and stays once its repo is shown again");
+}
+
+static void a_clone_of_a_deleted_repo_is_never_taken_for_an_archived_one(void) {
+    expect_his_clone_kept(ORIGIN_DELETED, 1);
+}
+
+static void a_clone_of_a_hidden_repo_is_never_taken_for_an_archived_one(void) {
+    expect_his_clone_kept(ORIGIN_HIDDEN, 1);
+}
+
+static void a_clone_of_a_hidden_repo_is_never_taken_for_its_fork(void) {
+    expect_his_clone_kept(ORIGIN_HIDDEN, 0);
+}
+
+/** beta's repo has its own clone. A clone of something else with the same first commit is named and changes nothing for it. */
+static void a_stray_clone_keeps_no_repo_from_its_own(void) {
+    start_case();
+    char root[1024];
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    char clone[1300];
+    make_orgs(alpha, beta_app, gamma);
+    const char *files[] = {"repo.json", "{\"format\":2,\"name\":\"late\"}\n", NULL};
+    make_repo("beta-late", files);
+    serve(210, "beta", "late", "beta-late", NULL);
+    init_root(root);
+    naula("hold", "forge:201", "--root", root, NULL);
+    expect_path(root, "beta/late", 1, "the repo is laid out");
+    clone_by_hand(210, root, "stray", clone);
+    git(clone, "remote", "set-url", "origin", "git@host.invalid:delta/late.git", NULL);
+    naula("sync", "--root", root, NULL);
+    expect_output("/root/stray: ", 1, "names the stray clone");
+    expect_output("id-held", 0, "and holds nothing up");
+    expect_output("second-clone", 0, "nor calls it one of the repo's");
+    expect_path(root, "beta/late", 1, "the repo keeps its link");
+    expect_path(root, "stray", 0, "and the clone its place");
+}
+
+/** The text git prints for `key` in the clone at `root`/`relative`. */
+static void expect_setting(const char *root, const char *relative, const char *key, const char *wanted) {
+    const char *arguments[] = {"git", "config", "--get", key, NULL};
+    char path[1300];
+    naula_run_result result;
+    snprintf(path, sizeof path, "%s/%s", root, relative);
+    if (run_in(path, arguments, NULL, &result)) {
+        expect_text(result.output, wanted, 1, "the clone is still that repo's");
+        naula_run_result_release(&result);
+    }
+}
+
+/** beta's fork of the tool, `my-fork` its clone, beside the tool, which was moved to gamma by hand and is unsettled. */
+static void hold_a_fork_beside_the_unsettled_tool(char *root, char *checkout) {
+    char file[TEXT_SIZE];
+    char clone[1300];
+    hold_alpha_and_beta(root, checkout);
+    const char *docs[] = {"repo.json", PLACED_ORG("gamma", "gamma"), NULL};
+    make_repo("gamma-docs", docs);
+    serve(302, "gamma", "docs", "gamma-docs", NULL);
+    expect_exit(naula("hold", "forge:302", "--root", root, NULL), 0, "hold gamma");
+    app_file(file, "tool", "beta", ",\"topics\":[\"tools\"]");
+    serve_a_fork_of("alpha-tool", 203, "beta", "tool", file);
+    clone_by_hand(203, root, "my-fork", clone);
+    move_by_hand(102, "gamma");
+}
+
+static void expect_the_fork_to_take_its_own_clone(const char *root, const char *checkout) {
+    char forked[160];
+    snprintf(forked, sizeof forked, "beta/%s", checkout);
+    for (int run = 0; run < 2; run++) {
+        naula("sync", "--root", root, NULL);
+        expect_output("left-alone repo-unsettled: ", 1, "names the tool");
+        expect_output("second-clone", 0, "and calls no clone another repo's");
+        expect_output("path-occupied", 0, "nothing stands in the fork's way");
+        expect_the_tool_where_it_was(root, checkout);
+        expect_setting(root, checkout, "remote.origin.naula-at", "forge:102");
+        expect_absent(root, "my-fork", "the fork's own clone is laid out");
+        expect_path(root, "beta/tool", 1, "and linked");
+        expect_setting(root, forked, "remote.origin.url", "fork-203");
+    }
+}
+
+static void a_fork_with_its_own_clone_never_takes_an_unsettled_repos(void) {
+    start_case();
+    char root[1024];
+    char checkout[128];
+    hold_a_fork_beside_the_unsettled_tool(root, checkout);
+    expect_the_fork_to_take_its_own_clone(root, checkout);
+}
+
+static void expect_two_clones_of_an_unsettled_repo_kept(const char *second) {
+    start_case();
+    char root[1024];
+    char checkout[128];
+    char clone[1300];
+    hold_a_fork_beside_the_unsettled_tool(root, checkout);
+    char url[1100];
+    forge_url("alpha-tool", url);
+    snprintf(clone, sizeof clone, "%s/%s", root, second);
+    git(NULL, "clone", "--quiet", url, clone, NULL);
+    expect_the_fork_to_take_its_own_clone(root, checkout);
+    expect_path(root, second, 0, "the second clone stays");
+}
+
+static void a_fork_never_takes_one_of_two_clones_of_an_unsettled_repo(void) {
+    expect_two_clones_of_an_unsettled_repo_kept("aa-tool");
+}
+
+static void a_fork_never_takes_an_unsettled_repos_clone_for_one_found_later(void) {
+    expect_two_clones_of_an_unsettled_repo_kept("zz-tool");
+}
+
+/** A clone whose remote was taken out may be either repo's, so the fork, which has its own, leaves it. */
+static void a_fork_with_its_own_clone_leaves_one_that_names_no_repo(void) {
+    start_case();
+    char root[1024];
+    char checkout[128];
+    char clone[1300];
+    hold_a_fork_beside_the_unsettled_tool(root, checkout);
+    snprintf(clone, sizeof clone, "%s/%s", root, checkout);
+    git(clone, "remote", "remove", "origin", NULL);
+    naula("sync", "--root", root, NULL);
+    expect_the_tool_where_it_was(root, checkout);
+    expect_output("second-clone", 0, "calls it no clone of the fork");
+    expect_path(root, "beta/tool", 1, "the fork's own is laid out");
+}
+
+/** gamma, which alpha lists, is not its, so gamma's thing is laid out nowhere; beta holds a fork of it. */
+static void a_repo_laid_out_nowhere_is_not_cloned_where_its_fork_goes(void) {
+    start_case();
+    char root[1024];
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    char thing[1024];
+    char thing_root[65];
+    char checkout[128];
+    char forked[160];
+    char file[TEXT_SIZE];
+    make_orgs(alpha, beta_app, gamma);
+    commit_file("alpha-docs", "repo.json", ORG_LISTING("alpha", "gamma"));
+    set_role("gamma", "none");
+    app_file(file, "thing", "beta", NULL);
+    serve_a_fork_of("gamma-thing", 203, "beta", "thing", file);
+    path_in(thing, "gamma-thing");
+    root_commit(thing, thing_root);
+    checkout_of(thing_root, checkout, NULL);
+    snprintf(forked, sizeof forked, "beta/%s", checkout);
+    init_root(root);
+    naula("hold", "forge:201", "--root", root, NULL);
+    expect_path(root, "beta/thing", 1, "the fork is laid out");
+    expect_setting(root, forked, "remote.origin.naula-at", "forge:203");
+}
+
+/** alpha's tool and beta's fork of it appear at once, so no link says which of them the root knew first. */
+static void two_new_repos_of_one_id_are_named_and_neither_is_cloned(void) {
+    start_case();
+    char root[1024];
+    char checkout[128];
+    char tool[1024];
+    char tool_root[65];
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    char file[TEXT_SIZE];
+    char forked[160];
+    make_orgs(alpha, beta_app, gamma);
+    served(102)->gone = 1;
+    init_root(root);
+    expect_exit(naula("hold", "forge:201", "--root", root, NULL), 0, "hold beta");
+    app_file(file, "tool-fork", "beta", NULL);
+    serve_a_fork_of("alpha-tool", 203, "beta", "tool-fork", file);
+    served(102)->gone = 0;
+    path_in(tool, "alpha-tool");
+    root_commit(tool, tool_root);
+    checkout_of(tool_root, checkout, NULL);
+    snprintf(forked, sizeof forked, "beta/%s", checkout);
+    for (int run = 0; run < 2; run++) {
+        expect_exit(naula("sync", "--root", root, NULL), 0, "a sync with two repos of one id");
+        expect_output("left-alone id-collision: ", 1, "names them");
+        expect_absent(root, checkout, "clones neither the one");
+        expect_absent(root, forked, "nor the other");
+    }
+}
+
+/** Does what the line of an id-collision says for the fork 203, in a clone of it beside the root. */
+static void give_the_fork_an_id_of_its_own(void) {
+    char url[1100];
+    char clone[1024];
+    char served_path[1024];
+    char own[65];
+    expect_output("run naula adopt --fork-id <its first own commit>", 1, "the line says what to run");
+    expect_output("commit and push its repo.json", 1, "and what to do with it");
+    path_in(served_path, "fork-203");
+    git(served_path, "config", "receive.denyCurrentBranch", "updateInstead", NULL);
+    forge_url("fork-203", url);
+    path_in(clone, "beside");
+    git(NULL, "clone", "--quiet", url, clone, NULL);
+    revision(clone, "HEAD", own);
+    expect_exit(naula("adopt", "--fork-id", own, "--repo", clone, NULL), 0, "adopt with the fork's own commit");
+    git(clone, "commit", "--quiet", "-am", "take an id of its own", NULL);
+    git(clone, "push", "--quiet", "origin", "HEAD", NULL);
+}
+
+static void the_way_out_of_two_new_repos_of_one_id_works(void) {
+    static const char *const accounts[] = {"alpha", "beta"};
+    for (size_t index = 0; index < sizeof accounts / sizeof accounts[0]; index++) {
+        start_case();
+        char root[1024];
+        char alpha[65];
+        char beta_app[65];
+        char gamma[65];
+        char file[TEXT_SIZE];
+        make_orgs(alpha, beta_app, gamma);
+        app_file(file, "tool-fork", accounts[index], NULL);
+        serve_a_fork_of("alpha-tool", 203, accounts[index], "tool-fork", file);
+        served(102)->gone = index == 1;
+        init_root(root);
+        if (index == 1) {
+            served(203)->gone = 1;
+            expect_exit(naula("hold", "forge:201", "--root", root, NULL), 0, "hold beta");
+            served(102)->gone = 0;
+            served(203)->gone = 0;
+            expect_exit(naula("sync", "--root", root, NULL), 0, "a sync with two repos of one id");
+        }
+        CHECK(output_count("left-alone id-collision: ") == 2);
+        give_the_fork_an_id_of_its_own();
+        expect_exit(naula("sync", "--root", root, NULL), 0, "a sync once the fork has its own id");
+        expect_output("id-collision", 0, "finds nothing shared");
+        expect_path(root, "tools/tool", 1, "the one is laid out");
+        expect_setting(root, "tools/tool", "remote.origin.naula-at", "forge:102");
+        expect_path(root, index == 0 ? "tool-fork" : "beta/tool-fork", 1, "and the other");
+        expect_setting(root, index == 0 ? "tool-fork" : "beta/tool-fork", "remote.origin.naula-at", "forge:203");
+    }
+}
+
+/** A root whose one clone of alpha's late repo, `mine`, has the origin `url`; `file` is the repo's repo.json. */
+static void clone_with_origin(const char *url, const char *file, char *root, char *clone, char *checkout) {
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    char hex[65];
+    make_orgs(alpha, beta_app, gamma);
+    const char *files[] = {"repo.json", file, NULL};
+    make_repo("alpha-late", files);
+    serve(110, "alpha", "late", "alpha-late", NULL);
+    path_in(root, "root");
+    make_folder(root);
+    clone_by_hand(110, root, "mine", clone);
+    git(clone, "commit", "--quiet", "--allow-empty", "-m", "only here", NULL);
+    root_commit(clone, hex);
+    checkout_of(hex, checkout, NULL);
+    git(clone, "remote", "set-url", "origin", url, NULL);
+}
+
+/** A fork keeps the file of the repo it came from, so the homes stated there say nothing of where the clone is from. */
+static void a_clone_from_an_unknown_host_stays_whatever_its_file_states(void) {
+    static const char *const urls[] = {"git@gitlab.invalid:me/late-fork.git", "https://gitlab.invalid/me/late-fork",
+                                       "git@github-work:alpha/late.git"};
+    char file[TEXT_SIZE];
+    char root[1024];
+    char clone[1300];
+    char checkout[128];
+    start_case();
+    app_file(file, "late", "alpha", NULL);
+    clone_with_origin(urls[0], file, root, clone, checkout);
+    for (size_t index = 0; index < sizeof urls / sizeof urls[0]; index++) {
+        git(clone, "remote", "set-url", "origin", urls[index], NULL);
+        expect_exit(index == 0 ? naula("init", root, "forge:101", NULL) : naula("sync", "--root", root, NULL), 0, "a run");
+        expect_output("left-alone repo-unsettled: ", 1, "names the clone");
+        expect_output(urls[index], 1, "by what its origin says");
+        expect_output("its repo.json states no home", 0, "and says nothing untrue of its file");
+        expect_path(root, "mine", 0, "the clone stays");
+        expect_absent(root, "late", "and is no other repo's");
+    }
+}
+
+typedef struct odd_origin {
+    const char *url;
+    const char *what;
+    const char *way;
+} odd_origin;
+
+static void what_a_clone_of_no_known_host_is_told_is_true(void) {
+    static const odd_origin cases[] = {
+        {"git@github-work:alpha/late.git", "naula knows no host github-work", "only your ssh configuration"},
+        {"ssh://git@git.example.org:2222/alpha/late.git", "naula knows no host git.example.org", "git remote set-url origin"},
+        {"F:/backup/late.git", "F:/backup/late.git, a place on a disk", "git remote set-url origin"},
+        {"/srv/backup/late.git", "/srv/backup/late.git, a place on a disk", "git remote set-url origin"},
+        {"https://git.example.org/alpha/late", "naula knows no host git.example.org", "git remote set-url origin"},
+        {"https://forge.invalid:hunter2@git.example.org/a/b", "naula knows no host git.example.org", "set-url origin"},
+        {"https://me:hunter2@forge.invalid:8443/alpha/late", "naula knows the host forge.invalid, but", "set-url origin"},
+    };
+    char root[1024];
+    char clone[1300];
+    char checkout[128];
+    char url[1100];
+    start_case();
+    clone_with_origin(cases[0].url, "{\"format\":2,\"name\":\"late\"}\n", root, clone, checkout);
+    for (size_t index = 0; index < sizeof cases / sizeof cases[0]; index++) {
+        git(clone, "remote", "set-url", "origin", cases[index].url, NULL);
+        expect_exit(index == 0 ? naula("init", root, "forge:101", NULL) : naula("sync", "--root", root, NULL), 0, "a run");
+        expect_output(cases[index].what, 1, "says what the origin is");
+        expect_output(cases[index].way, 1, "and what to do");
+        expect_output("custody settles no home", 0, "and not that custody was asked");
+        expect_output("hunter2", 0, "and no credential");
+        expect_output("knows no host forge.invalid", 0, "nor that it does not know a host it knows");
+        expect_path(root, "mine", 0, "the clone stays");
+    }
+    forge_url("alpha-late", url);
+    git(clone, "remote", "set-url", "origin", url, NULL);
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync once the origin is the repo's url");
+    expect_path(root, checkout, 0, "the clone is laid out");
+    expect_path(root, "late", 1, "and linked");
+}
+
+static void a_clone_is_its_repos_by_every_url_of_a_known_host(void) {
+    static const char *const urls[] = {"https://me:hunter2@forge.invalid/alpha/late.git",
+                                       "https://www.FORGE.invalid/alpha/late/",
+                                       "ssh://git@ssh.forge.invalid:443/alpha/late.git", "forge.invalid:/alpha/late.git"};
+    char file[TEXT_SIZE];
+    char root[1024];
+    char clone[1300];
+    char checkout[128];
+    for (size_t index = 0; index < sizeof urls / sizeof urls[0]; index++) {
+        start_case();
+        app_file(file, "late", "alpha", NULL);
+        clone_with_origin(urls[index], file, root, clone, checkout);
+        expect_exit(naula("init", root, "forge:101", NULL), 0, urls[index]);
+        expect_output("left-alone", 0, urls[index]);
+        expect_output("hunter2", 0, "shows no credential");
+        expect_path(root, checkout, 0, "the clone is laid out");
+        expect_path(root, "late", 1, "and linked");
+    }
+}
+
+/** origin is the person's own fork and upstream the org's repo, as a host's guide to pull requests has it. */
+static void the_way_out_for_a_clone_of_ones_own_fork_works(void) {
+    start_case();
+    char root[1024];
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    char clone[1300];
+    char url[1100];
+    make_orgs(alpha, beta_app, gamma);
+    serve_a_fork_of("alpha-tool", 310, "me", "tool", NULL);
+    path_in(root, "root");
+    make_folder(root);
+    clone_by_hand(310, root, "mine", clone);
+    forge_url("alpha-tool", url);
+    git(clone, "remote", "add", "upstream", url, NULL);
+    git(clone, "fetch", "--quiet", "upstream", NULL);
+    expect_exit(naula("init", root, "forge:101", NULL), 0, "init");
+    expect_output("it is a clone of forge:310, a fork or copy of the repo naula lays out", 1, "says what its origin is");
+    expect_output("git remote rename origin fork", 1, "names the one step");
+    expect_output("git remote rename upstream origin", 1, "and the other");
+    expect_path(root, "mine", 0, "the clone stays");
+    expect_absent(root, "tools/tool", "unlinked");
+    git(clone, "remote", "rename", "origin", "fork", NULL);
+    git(clone, "remote", "rename", "upstream", "origin", NULL);
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync after both");
+    expect_path(root, "tools/tool", 1, "the clone is the tool's");
+    expect_setting(root, "tools/tool", "remote.fork.url", "fork-310");
+}
+
+/** Every process named here is gone; only a name exactly as a dry run gives it is one of its folders. */
+static void a_dry_run_removes_no_folder_another_hand_made(void) {
+    static const char *const kept[] = {"2024-notes", "999999999-", "999999999-20260101", "999999999-20260101T000000Z-notes",
+                                       "999999999-20260101T000000Z-", "999999999-20260101T000000Z-01",
+                                       "999999999-20260101T000000Z-0", "999999999-20260101T000000Z-1000",
+                                       "999999999-20260101-000000Z", "0999999999-20260101T000000Z",
+                                       "-999999999-20260101T000000Z", " 999999999-20260101T000000Z", "+9-20260101T000000Z"};
+    static const char *const removed[] = {"999999999-20260101T000000Z", "999999999-20260101T000000Z-7",
+                                          "999999999-20260101T000000Z-999"};
+    start_case();
+    char root[1024];
+    char checkout[128];
+    char path[1300];
+    hold_alpha_and_beta(root, checkout);
+    for (size_t index = 0; index < sizeof kept / sizeof kept[0]; index++) {
+        snprintf(path, sizeof path, "%s/cache/rehearsals/%s/work.txt", here.folder, kept[index]);
+        write_text(path, "mine\n");
+    }
+    for (size_t index = 0; index < sizeof removed / sizeof removed[0]; index++) {
+        snprintf(path, sizeof path, "%s/cache/rehearsals/%s/left.json", here.folder, removed[index]);
+        write_text(path, "left\n");
+    }
+    expect_exit(naula("sync", "--root", root, "--dry-run", NULL), 0, "a dry run");
+    for (size_t index = 0; index < sizeof kept / sizeof kept[0]; index++) {
+        snprintf(path, sizeof path, "%s/cache/rehearsals/%s/work.txt", here.folder, kept[index]);
+        if (!exists(path)) {
+            fprintf(stderr, "the dry run removed %s\n", path);
+            check_failures++;
+        }
+    }
+    for (size_t index = 0; index < sizeof removed / sizeof removed[0]; index++) {
+        snprintf(path, sizeof path, "%s/cache/rehearsals/%s", here.folder, removed[index]);
+        if (exists(path)) {
+            fprintf(stderr, "the dry run left %s\n", path);
+            check_failures++;
+        }
+    }
+}
+
+static void a_clone_from_a_host_naula_does_not_know_is_never_taken_by_its_first_commit(void) {
+    expect_his_clone_kept(ORIGIN_UNKNOWN, 0);
+}
+
+static void several_clones_of_a_repo_all_stay_until_one_is_left(void) {
+    start_case();
+    hand_made made;
+    char second[1300];
+    char dirty[1400];
+    make_by_hand(&made);
+    clone_by_hand(102, made.root, "aa-tool", second);
+    snprintf(dirty, sizeof dirty, "%s/mine.txt", second);
+    write_text(dirty, "mine");
+    for (int run = 0; run < 2; run++) {
+        expect_exit(run == 0 ? naula("init", made.root, "forge:101", NULL) : naula("sync", "--root", made.root, NULL), 0,
+                    "a run over two clones");
+        expect_output("left-alone several-clones: ", 1, "names them");
+        expect_output("zz-tool", 1, "the one");
+        expect_output("aa-tool", 1, "and the other");
+        CHECK(exists(dirty) && exists(made.clone) && !exists(made.checkout));
+        expect_path(made.root, "docs", 1, "everything else is laid out");
+    }
+}
+
+static void a_second_clone_beside_the_checkout_stops_no_sync(void) {
+    start_case();
+    char root[1024];
+    char checkout[128];
+    char second[1300];
+    hold_alpha_and_beta(root, checkout);
+    clone_by_hand(102, root, "aaa-second", second);
+    for (int run = 0; run < 2; run++) {
+        expect_exit(naula("sync", "--root", root, NULL), 0, "a sync beside a second clone");
+        expect_output("note second-clone: ", 1, "names it");
+        expect_output("path-occupied", 0, "and goes on");
+        expect_the_tool_where_it_was(root, checkout);
+        CHECK(exists(second));
+    }
+}
+
 /** The owner of another person's org moved it: its repos answer at the new account, which is all a member can know. */
 static void an_org_moved_by_its_owner_is_done_for_a_member(void) {
     expect_a_finished_move_believed("member", FIXTURE_CREDENTIAL);
@@ -10632,33 +13063,35 @@ static void another_persons_org_keeps_no_link_of_his_own(void) {
     expect_absent(root, "tool", "so its link goes");
 }
 
-/**
- * alpha's file lists gamma no more while beta, where he is a member, may hide repos, and in the second case lists gamma
- * itself: gamma's repo is alpha's no longer.
- */
-static void an_account_its_org_no_longer_lists_is_let_go_beside_a_hiding_one(void) {
-    static const char *const things[] = {
-        "{\"format\":2,\"name\":\"thing\"}\n",
-        "{\"format\":2,\"name\":\"thing\",\"importName\":\"thing\",\"homes\":[{\"provider\":\"forge\",\"account\":"
-        "\"gamma\"}]}\n"};
-    for (size_t index = 0; index < 2; index++) {
-        start_case();
-        char root[1024];
-        init_root_owning_gamma(root);
-        commit_file("gamma-thing", "repo.json", things[index]);
-        naula("sync", "--root", root, NULL);
-        expect_path(root, "thing", 1, "thing is linked");
-        set_role("beta", "member");
-        set_role("gamma", "member");
-        if (index == 0) {
-            commit_file("beta-docs", "repo.json", PLACED_ORG("beta", "beta"));
-        }
-        commit_file("alpha-docs", "repo.json", PLACED_ORG("alpha", "alpha"));
-        naula("hold", "forge:201", "--root", root, NULL);
-        naula("sync", "--root", root, "--accept-org", "alpha", NULL);
-        expect_absent(root, "thing", "alpha lets go of gamma's repo");
-        expect_output("orphaned-checkout", 0, "which lives on and is not called deleted");
+/** alpha's file lists gamma no more while beta, where he is a member, may hide repos. */
+static void expect_gamma_let_go(const char *thing, const char *beta_docs) {
+    start_case();
+    char root[1024];
+    init_root_owning_gamma(root);
+    commit_file("gamma-thing", "repo.json", thing);
+    naula("sync", "--root", root, NULL);
+    expect_path(root, "thing", 1, "thing is linked");
+    set_role("beta", "member");
+    set_role("gamma", "member");
+    if (beta_docs != NULL) {
+        commit_file("beta-docs", "repo.json", beta_docs);
     }
+    commit_file("alpha-docs", "repo.json", PLACED_ORG("alpha", "alpha"));
+    naula("hold", "forge:201", "--root", root, NULL);
+    naula("sync", "--root", root, "--accept-org", "alpha", NULL);
+    expect_absent(root, "thing", "alpha lets go of gamma's repo");
+    expect_output("orphaned-checkout", 0, "which lives on and is not called deleted");
+}
+
+static void an_account_its_org_no_longer_lists_is_let_go_beside_a_hiding_one(void) {
+    expect_gamma_let_go("{\"format\":2,\"name\":\"thing\"}\n", PLACED_ORG("beta", "beta"));
+}
+
+/** Its repo states gamma itself, and is alpha's no longer all the same. */
+static void an_account_its_repo_states_is_let_go_beside_a_hiding_one(void) {
+    expect_gamma_let_go("{\"format\":2,\"name\":\"thing\",\"importName\":\"thing\",\"homes\":[{\"provider\":\"forge\","
+                        "\"account\":\"gamma\"}]}\n",
+                        NULL);
 }
 
 /** kit's project is named like the org released, and holds a link kept for a hidden repo. */
@@ -12399,6 +14832,7 @@ static const test_entry tests[] = {
     {"adopt_proposes_the_fork_exception_on_a_shared_root", adopt_proposes_the_fork_exception_on_a_shared_root},
     {"adopt_drops_claims_and_place", adopt_drops_claims_and_place},
     {"adopt_takes_the_home_from_an_ssh_remote", adopt_takes_the_home_from_an_ssh_remote},
+    {"adopt_shows_no_credential_of_a_remote", adopt_shows_no_credential_of_a_remote},
     {"stamp_finds_the_home_of_an_ssh_clone", stamp_finds_the_home_of_an_ssh_clone},
     {"adopt_takes_the_home_and_the_name_from_the_remote", adopt_takes_the_home_and_the_name_from_the_remote},
     {"adopt_derives_the_id_of_a_dependency_still_on_format_one", adopt_derives_the_id_of_a_dependency_still_on_format_one},
@@ -12455,21 +14889,8 @@ static const test_entry tests[] = {
      init_never_asks_a_shallow_repo_for_the_commits_it_lacks},
     {"sync_reads_the_whole_history_where_the_commits_alone_are_too_slow",
      sync_reads_the_whole_history_where_the_commits_alone_are_too_slow},
-    {"sync_removes_an_archived_checkout_a_clone_would_bring_back",
-     sync_removes_an_archived_checkout_a_clone_would_bring_back},
-    {"sync_keeps_an_archived_checkout_holding_a_stash",
-     sync_keeps_an_archived_checkout_holding_a_stash},
-    {"sync_keeps_an_archived_checkout_holding_a_detached_commit",
-     sync_keeps_an_archived_checkout_holding_a_detached_commit},
-    {"sync_keeps_an_archived_checkout_holding_a_commit_only_a_tag_names",
-     sync_keeps_an_archived_checkout_holding_a_commit_only_a_tag_names},
-    {"sync_keeps_an_archived_checkout_holding_an_ignored_file",
-     sync_keeps_an_archived_checkout_holding_an_ignored_file},
-    {"sync_never_walks_through_a_checkouts_links_to_itself", sync_never_walks_through_a_checkouts_links_to_itself},
     {"sync_never_gives_a_hand_made_clone_of_an_archived_repo_to_a_live_fork",
      sync_never_gives_a_hand_made_clone_of_an_archived_repo_to_a_live_fork},
-    {"sync_gives_a_clean_checkout_of_an_archived_repo_to_the_repo_it_moved_to",
-     sync_gives_a_clean_checkout_of_an_archived_repo_to_the_repo_it_moved_to},
     {"repos_never_answers_from_an_earlier_fetch_where_the_home_is_now_shallow",
      repos_never_answers_from_an_earlier_fetch_where_the_home_is_now_shallow},
     {"sync_never_gives_an_archived_repos_checkout_to_a_live_fork_in_its_account",
@@ -12538,9 +14959,169 @@ static const test_entry tests[] = {
     {"another_persons_org_keeps_no_link_of_his_own", another_persons_org_keeps_no_link_of_his_own},
     {"an_account_its_org_no_longer_lists_is_let_go_beside_a_hiding_one",
      an_account_its_org_no_longer_lists_is_let_go_beside_a_hiding_one},
+    {"an_account_its_repo_states_is_let_go_beside_a_hiding_one",
+     an_account_its_repo_states_is_let_go_beside_a_hiding_one},
     {"a_release_leaves_a_project_of_the_same_name_alone", a_release_leaves_a_project_of_the_same_name_alone},
     {"a_repo_naming_another_org_lets_go_of_its_account", a_repo_naming_another_org_lets_go_of_its_account},
     {"a_silence_about_the_credential_is_heard_once", a_silence_about_the_credential_is_heard_once},
+    {"a_repo_moved_by_hand_to_another_held_org_stays_where_it_is",
+     a_repo_moved_by_hand_to_another_held_org_stays_where_it_is},
+    {"a_repo_moved_by_hand_to_an_account_no_org_holds_stays_where_it_is",
+     a_repo_moved_by_hand_to_an_account_no_org_holds_stays_where_it_is},
+    {"a_repo_moved_by_hand_reaches_its_new_org_the_way_the_run_says",
+     a_repo_moved_by_hand_reaches_its_new_org_the_way_the_run_says},
+    {"a_repo_stating_no_homes_moved_by_hand_is_laid_out_in_its_new_org",
+     a_repo_stating_no_homes_moved_by_hand_is_laid_out_in_its_new_org},
+    {"a_checkout_the_fault_put_aside_comes_back_once_custody_settles_it",
+     a_checkout_the_fault_put_aside_comes_back_once_custody_settles_it},
+    {"a_repo_whose_number_goes_unheard_stays_where_it_is", a_repo_whose_number_goes_unheard_stays_where_it_is},
+    {"an_unheard_repo_that_confirms_an_account_lets_go_of_nothing",
+     an_unheard_repo_that_confirms_an_account_lets_go_of_nothing},
+    {"a_declaring_repo_moved_by_hand_changes_nothing", a_declaring_repo_moved_by_hand_changes_nothing},
+    {"a_repo_moved_by_hand_beside_a_home_no_org_holds_stays_where_it_is",
+     a_repo_moved_by_hand_beside_a_home_no_org_holds_stays_where_it_is},
+    {"hold_clears_the_link_naula_made_where_the_org_goes", hold_clears_the_link_naula_made_where_the_org_goes},
+    {"hold_refuses_a_link_naula_did_not_make_where_the_org_goes",
+     hold_refuses_a_link_naula_did_not_make_where_the_org_goes},
+    {"a_hold_killed_after_any_change_is_finished_by_the_next_run_1",
+     a_hold_killed_after_any_change_is_finished_by_the_next_run_1},
+    {"a_hold_killed_after_any_change_is_finished_by_the_next_run_2",
+     a_hold_killed_after_any_change_is_finished_by_the_next_run_2},
+    {"a_hold_killed_after_any_change_is_finished_by_the_next_run_3",
+     a_hold_killed_after_any_change_is_finished_by_the_next_run_3},
+    {"a_hold_killed_after_any_change_is_finished_by_the_next_run_4",
+     a_hold_killed_after_any_change_is_finished_by_the_next_run_4},
+    {"a_hold_killed_inside_the_links_removal_is_finished_by_the_next_run_1",
+     a_hold_killed_inside_the_links_removal_is_finished_by_the_next_run_1},
+    {"a_hold_killed_inside_the_links_removal_is_finished_by_the_next_run_2",
+     a_hold_killed_inside_the_links_removal_is_finished_by_the_next_run_2},
+    {"a_hold_killed_inside_the_links_removal_is_finished_by_the_next_run_3",
+     a_hold_killed_inside_the_links_removal_is_finished_by_the_next_run_3},
+    {"a_hold_killed_inside_the_links_removal_is_finished_by_the_next_run_4",
+     a_hold_killed_inside_the_links_removal_is_finished_by_the_next_run_4},
+    {"a_dry_run_says_the_link_goes_before_the_org_is_cloned", a_dry_run_says_the_link_goes_before_the_org_is_cloned},
+    {"a_settled_fork_never_takes_an_unsettled_repos_checkout", a_settled_fork_never_takes_an_unsettled_repos_checkout},
+    {"an_archived_fork_never_takes_the_checkout_of_a_repo_that_left",
+     an_archived_fork_never_takes_the_checkout_of_a_repo_that_left},
+    {"an_archived_fork_in_the_same_org_never_takes_the_checkout_of_a_repo_that_left",
+     an_archived_fork_in_the_same_org_never_takes_the_checkout_of_a_repo_that_left},
+    {"an_adopted_fork_never_takes_the_checkout_of_a_repo_that_left",
+     an_adopted_fork_never_takes_the_checkout_of_a_repo_that_left},
+    {"an_unadopted_fork_never_takes_the_checkout_of_a_repo_that_left",
+     an_unadopted_fork_never_takes_the_checkout_of_a_repo_that_left},
+    {"a_fork_in_the_same_org_never_takes_the_checkout_of_a_repo_that_left",
+     a_fork_in_the_same_org_never_takes_the_checkout_of_a_repo_that_left},
+    {"a_fork_never_takes_the_checkout_of_a_repo_settled_elsewhere",
+     a_fork_never_takes_the_checkout_of_a_repo_settled_elsewhere},
+    {"a_clone_made_by_hand_keeps_its_link_when_its_repo_is_moved",
+     a_clone_made_by_hand_keeps_its_link_when_its_repo_is_moved},
+    {"a_kept_repo_moved_by_hand_stops_nothing_else", a_kept_repo_moved_by_hand_stops_nothing_else},
+    {"a_link_in_an_orgs_way_names_the_unsettled_repo_it_is_for",
+     a_link_in_an_orgs_way_names_the_unsettled_repo_it_is_for},
+    {"an_unsettled_repo_keeps_its_link_while_its_org_is_renamed",
+     an_unsettled_repo_keeps_its_link_while_its_org_is_renamed},
+    {"a_file_where_an_orgs_folder_goes_is_refused_before_anything_is_written",
+     a_file_where_an_orgs_folder_goes_is_refused_before_anything_is_written},
+    {"a_folder_where_a_link_goes_stops_nothing_else", a_folder_where_a_link_goes_stops_nothing_else},
+    {"a_linked_worktree_is_never_taken_for_the_checkout", a_linked_worktree_is_never_taken_for_the_checkout},
+    {"a_layout_run_prints_no_path_as_a_command_to_the_terminal", a_layout_run_prints_no_path_as_a_command_to_the_terminal},
+    {"a_layout_run_prints_no_word_of_a_host_as_a_command_to_the_terminal",
+     a_layout_run_prints_no_word_of_a_host_as_a_command_to_the_terminal},
+    {"a_move_killed_before_its_worktrees_are_mended_is_finished_by_the_next_run",
+     a_move_killed_before_its_worktrees_are_mended_is_finished_by_the_next_run},
+    {"a_move_killed_after_any_change_is_finished_by_the_next_run",
+     a_move_killed_after_any_change_is_finished_by_the_next_run},
+    {"a_clone_whose_worktree_holds_a_submodule_is_not_moved", a_clone_whose_worktree_holds_a_submodule_is_not_moved},
+    {"a_worktree_lying_in_another_clone_is_mended_with_both", a_worktree_lying_in_another_clone_is_mended_with_both},
+    {"a_worktree_of_a_clone_nested_in_a_moved_one_is_mended", a_worktree_of_a_clone_nested_in_a_moved_one_is_mended},
+    {"a_worktree_of_a_submodules_repo_is_mended", a_worktree_of_a_submodules_repo_is_mended},
+    {"a_stale_record_never_takes_another_clones_worktree", a_stale_record_never_takes_another_clones_worktree},
+    {"a_worktree_renamed_by_hand_is_mended", a_worktree_renamed_by_hand_is_mended},
+    {"a_worktree_nobody_finds_is_named_with_the_way_to_mend_it",
+     a_worktree_nobody_finds_is_named_with_the_way_to_mend_it},
+    {"no_rules_are_imported_through_a_folder_naula_did_not_make",
+     no_rules_are_imported_through_a_folder_naula_did_not_make},
+    {"a_worktree_of_a_clone_outside_the_root_is_mended_on_both_sides",
+     a_worktree_of_a_clone_outside_the_root_is_mended_on_both_sides},
+    {"a_clone_with_a_read_only_worktree_is_not_moved", a_clone_with_a_read_only_worktree_is_not_moved},
+    {"a_move_that_breaks_a_worktree_is_taken_back", a_move_that_breaks_a_worktree_is_taken_back},
+    {"a_clone_whose_locked_worktree_is_gone_moves_once_it_is_unlocked",
+     a_clone_whose_locked_worktree_is_gone_moves_once_it_is_unlocked},
+    {"a_worktree_that_fails_after_the_move_can_be_left_out", a_worktree_that_fails_after_the_move_can_be_left_out},
+    {"a_clone_stays_for_such_a_record_though_another_repo_took_the_folder",
+     a_clone_stays_for_such_a_record_though_another_repo_took_the_folder},
+    {"a_clone_stays_while_a_record_leaves_it_and_comes_back_by_its_name",
+     a_clone_stays_while_a_record_leaves_it_and_comes_back_by_its_name},
+    {"a_clone_whose_settings_name_its_full_path_is_not_moved",
+     a_clone_whose_settings_name_its_full_path_is_not_moved},
+    {"a_clone_whose_settings_leave_it_and_come_back_is_not_moved",
+     a_clone_whose_settings_leave_it_and_come_back_is_not_moved},
+    {"a_clone_that_fails_after_its_move_is_put_back",
+     a_clone_that_fails_after_its_move_is_put_back},
+    {"a_clone_stays_while_the_record_of_a_lost_worktree_names_its_full_path",
+     a_clone_stays_while_the_record_of_a_lost_worktree_names_its_full_path},
+    {"a_worktree_reached_by_two_paths_is_one", a_worktree_reached_by_two_paths_is_one},
+    {"a_copied_worktree_is_named_and_neither_is_to_be_removed",
+     a_copied_worktree_is_named_and_neither_is_to_be_removed},
+    {"a_clone_put_back_stops_neither_this_run_nor_the_next", a_clone_put_back_stops_neither_this_run_nor_the_next},
+    {"a_resumed_run_that_puts_a_clone_back_goes_on", a_resumed_run_that_puts_a_clone_back_goes_on},
+    {"clones_moved_one_after_the_other_into_one_place_are_followed",
+     clones_moved_one_after_the_other_into_one_place_are_followed},
+    {"a_clone_put_back_keeps_its_link", a_clone_put_back_keeps_its_link},
+    {"a_clone_put_back_keeps_no_release_from_its_end", a_clone_put_back_keeps_no_release_from_its_end},
+    {"an_archived_clone_stays_for_a_worktree_whose_path_holds_a_line_break",
+     an_archived_clone_stays_for_a_worktree_whose_path_holds_a_line_break},
+    {"a_git_file_a_program_holds_open_is_said_to_be_held", a_git_file_a_program_holds_open_is_said_to_be_held},
+    {"a_worktree_whose_path_holds_a_line_break_keeps_its_clone",
+     a_worktree_whose_path_holds_a_line_break_keeps_its_clone},
+    {"the_way_to_mend_a_lost_worktree_takes_over_no_other", the_way_to_mend_a_lost_worktree_takes_over_no_other},
+    {"an_archived_clone_whose_worktree_was_renamed_is_never_removed",
+     an_archived_clone_whose_worktree_was_renamed_is_never_removed},
+    {"an_archived_clone_with_a_living_worktree_is_never_removed",
+     an_archived_clone_with_a_living_worktree_is_never_removed},
+    {"a_second_clone_beside_the_checkout_stops_no_sync", a_second_clone_beside_the_checkout_stops_no_sync},
+    {"the_way_back_follows_what_the_file_says_now", the_way_back_follows_what_the_file_says_now},
+    {"worktrees_held_by_relative_paths_are_mended_too", worktrees_held_by_relative_paths_are_mended_too},
+    {"sync_keeps_an_archived_repos_clone_and_links_it_below_archive",
+     sync_keeps_an_archived_repos_clone_and_links_it_below_archive},
+    {"sync_leaves_the_checkout_of_an_archived_repo_to_it",
+     sync_leaves_the_checkout_of_an_archived_repo_to_it},
+    {"a_clone_of_a_deleted_repo_is_never_taken_for_an_archived_one",
+     a_clone_of_a_deleted_repo_is_never_taken_for_an_archived_one},
+    {"a_clone_of_a_hidden_repo_is_never_taken_for_an_archived_one",
+     a_clone_of_a_hidden_repo_is_never_taken_for_an_archived_one},
+    {"a_clone_of_a_hidden_repo_is_never_taken_for_its_fork",
+     a_clone_of_a_hidden_repo_is_never_taken_for_its_fork},
+    {"a_stray_clone_keeps_no_repo_from_its_own", a_stray_clone_keeps_no_repo_from_its_own},
+    {"a_dry_run_removes_no_folder_another_hand_made", a_dry_run_removes_no_folder_another_hand_made},
+    {"a_clone_from_an_unknown_host_stays_whatever_its_file_states",
+     a_clone_from_an_unknown_host_stays_whatever_its_file_states},
+    {"what_a_clone_of_no_known_host_is_told_is_true",
+     what_a_clone_of_no_known_host_is_told_is_true},
+    {"a_clone_is_its_repos_by_every_url_of_a_known_host", a_clone_is_its_repos_by_every_url_of_a_known_host},
+    {"the_way_out_for_a_clone_of_ones_own_fork_works",
+     the_way_out_for_a_clone_of_ones_own_fork_works},
+    {"a_lost_worktree_that_held_a_submodule_does_not_keep_its_clone",
+     a_lost_worktree_that_held_a_submodule_does_not_keep_its_clone},
+    {"the_way_out_of_a_submodules_full_path_works",
+     the_way_out_of_a_submodules_full_path_works},
+    {"a_clone_marked_bare_moves_with_its_worktrees",
+     a_clone_marked_bare_moves_with_its_worktrees},
+    {"the_way_out_of_an_old_unfinished_journal_works", the_way_out_of_an_old_unfinished_journal_works},
+    {"the_way_out_of_an_old_unfinished_journal_takes_the_memory_bank_along",
+     the_way_out_of_an_old_unfinished_journal_takes_the_memory_bank_along},
+    {"a_finished_removal_of_an_earlier_naula_stops_no_run", a_finished_removal_of_an_earlier_naula_stops_no_run},
+    {"two_new_repos_of_one_id_are_named_and_neither_is_cloned", two_new_repos_of_one_id_are_named_and_neither_is_cloned},
+    {"the_way_out_of_two_new_repos_of_one_id_works", the_way_out_of_two_new_repos_of_one_id_works},
+    {"a_repo_laid_out_nowhere_is_not_cloned_where_its_fork_goes", a_repo_laid_out_nowhere_is_not_cloned_where_its_fork_goes},
+    {"a_fork_with_its_own_clone_never_takes_an_unsettled_repos", a_fork_with_its_own_clone_never_takes_an_unsettled_repos},
+    {"a_fork_never_takes_one_of_two_clones_of_an_unsettled_repo", a_fork_never_takes_one_of_two_clones_of_an_unsettled_repo},
+    {"a_fork_never_takes_an_unsettled_repos_clone_for_one_found_later",
+     a_fork_never_takes_an_unsettled_repos_clone_for_one_found_later},
+    {"a_fork_with_its_own_clone_leaves_one_that_names_no_repo", a_fork_with_its_own_clone_leaves_one_that_names_no_repo},
+    {"a_clone_from_a_host_naula_does_not_know_is_never_taken_by_its_first_commit",
+     a_clone_from_a_host_naula_does_not_know_is_never_taken_by_its_first_commit},
+    {"several_clones_of_a_repo_all_stay_until_one_is_left", several_clones_of_a_repo_all_stay_until_one_is_left},
     {"a_toggle_made_by_its_owner_is_done_for_a_member", a_toggle_made_by_its_owner_is_done_for_a_member},
     {"a_toggle_that_left_its_member_behind_is_not_done", a_toggle_that_left_its_member_behind_is_not_done},
     {"a_known_number_the_host_refuses_proves_no_move", a_known_number_the_host_refuses_proves_no_move},

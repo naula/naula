@@ -100,10 +100,10 @@ static naula_status report_undecided(cli_context *context, sync_model *model, co
                      why->detail);
         sync_record_unread(model, "owner-unheard", name, &refusal);
     } else if (is_first) {
-        printf("warning %s: %s: whether its owner owns the org %s too is unknown, so no org holds it by its owner this "
-               "run, and what is laid out of it stays: %s: %s\n",
-               ownership == CLI_OWNERSHIP_UNHEARD ? "owner-unheard" : "owner-untold", name, org_name, why->code,
-               why->detail);
+        cli_print_plain_lines_format(stdout, "warning %s: %s: whether its owner owns the org %s too is unknown, so no "
+                                     "org holds it by its owner this run, and what is laid out of it stays: %s: %s\n",
+                                     ownership == CLI_OWNERSHIP_UNHEARD ? "owner-unheard" : "owner-untold", name,
+                                     org_name, why->code, why->detail);
     }
     naula_memory_release(name);
     return NAULA_OK;

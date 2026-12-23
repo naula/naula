@@ -30,7 +30,7 @@ struct sync_held {
 
 static void print_line(void *context, const char *line) {
     (void)context;
-    printf("%s\n", line);
+    cli_print_plain_lines_format(stdout, "%s\n", line);
 }
 
 static int same_text(const char *left, const char *right) {
@@ -542,20 +542,21 @@ static naula_status find_absence(cli_context *context, const sync_held *held, co
 /** Says why a checkout with no home found is left as it is; 0 where nothing explains it, which is a failure. */
 static int note_absence(const char *path, repo_absence absence) {
     if (absence == ABSENCE_GONE) {
-        printf("note orphaned-checkout: %s: its account, read with your credential, no longer holds it, and naula never "
-               "deletes a checkout, which may hold the only copy of its work\n  fix: if the repo was deleted on "
-               "purpose, copy what you need from the folder, then delete it\n",
-               path);
+        cli_print_plain_lines_format(stdout, "note orphaned-checkout: %s: its account, read with your credential, no "
+                                     "longer holds it, and naula never deletes a checkout, which may hold the only "
+                                     "copy of its work\n"
+                                     "  fix: if the repo was deleted on purpose, the folder is yours to keep, or to "
+                                     "move out of the root\n", path);
     } else if (absence == ABSENCE_HIDDEN) {
-        printf("note repo-may-be-hidden: %s: no home of it was found, and the listing of its account may hide it, so its "
-               "checkout and its link stay\n  fix: run again with a credential of the account's owner; if the repo was "
-               "deleted, remove the link by hand\n",
-               path);
+        cli_print_plain_lines_format(stdout, "note repo-may-be-hidden: %s: no home of it was found, and the listing of "
+                                     "its account may hide it, so its checkout and its link stay\n"
+                                     "  fix: run again with a credential of the account's owner; if the repo was "
+                                     "deleted, remove the link by hand\n", path);
     }
     if (absence == ABSENCE_ELSEWHERE) {
-        printf("note repo-elsewhere: %s: its repo still answers by its number, in an account its org does not name, so its "
-               "checkout is left as it is\n  fix: list that account in the org's file, or move the repo back\n",
-               path);
+        cli_print_plain_lines_format(stdout, "note repo-elsewhere: %s: its repo still answers by its number, in an "
+                                     "account its org does not name, so its checkout is left as it is\n"
+                                     "  fix: list that account in the org's file, or move the repo back\n", path);
     }
     return absence != ABSENCE_UNPROVEN;
 }
@@ -620,12 +621,13 @@ static int count_layout_only(layout_only_accounts *accounts, const char *name) {
 
 static void say_layout_only(const layout_only_accounts *accounts) {
     for (size_t index = 0; index < accounts->count; index++) {
-        fprintf(stderr,
-                "naula: account-layout-only: %s: its owner owns the org that lists it, which lays its repos out and "
-                "lets no run write there, so %zu of them keep what their host shows\n"
-                "  fix: run again with --accept-home %s to write there; a repo whose repo.json states no homes needs "
-                "them stated too, or a repo there that names the org with memberOf\n",
-                accounts->names[index], accounts->counts[index], accounts->names[index]);
+        cli_print_plain_lines_format(stderr, "naula: account-layout-only: %s: its owner owns the org that lists it, "
+                                     "which lays its repos out and lets no run write there, so %zu of them keep what "
+                                     "their host shows\n"
+                                     "  fix: run again with --accept-home %s to write there; a repo whose repo.json "
+                                     "states no homes needs them stated too, or a repo there that names the org with "
+                                     "memberOf\n",
+                                     accounts->names[index], accounts->counts[index], accounts->names[index]);
     }
 }
 
@@ -665,7 +667,7 @@ naula_status sync_push_half(cli_context *context, const sync_request *request, i
         if (reconciled == NAULA_OUT_OF_MEMORY) {
             status = reconciled;
         } else if (reconciled != NAULA_OK && strcmp(refusal.code, "org-change-pending") == 0) {
-            printf("note org-change-pending: %s: %s\n", path, refusal.detail);
+            cli_print_plain_lines_format(stdout, "note org-change-pending: %s: %s\n", path, refusal.detail);
         } else if (reconciled != NAULA_OK && strcmp(refusal.code, "no-home-found") == 0 &&
                    ((status = find_absence(context, held, request, path, &absence)) != NAULA_OK ||
                     note_absence(path, absence))) {
@@ -679,9 +681,9 @@ naula_status sync_push_half(cli_context *context, const sync_request *request, i
             if (one_of_them && count_layout_only(layout_only, report.unheld_account)) {
                 continue;
             }
-            fprintf(stderr, "naula: %s: %s: %s\n", path, refusal.code, refusal.detail);
+            cli_print_plain_lines_format(stderr, "naula: %s: %s: %s\n", path, refusal.code, refusal.detail);
             if (refusal.fix != NULL) {
-                fprintf(stderr, "  fix: %s\n", refusal.fix);
+                cli_print_plain_lines_format(stderr, "  fix: %s\n", refusal.fix);
             }
         }
     }

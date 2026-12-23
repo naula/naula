@@ -65,21 +65,33 @@ void cli_print_plain_lines(FILE *file, const char *text) {
     print(file, text, strlen(text), 1);
 }
 
-void cli_print_plain_format(FILE *file, const char *format, ...) {
+static void print_format(FILE *file, int keeps_lines, const char *format, va_list arguments) {
     char line[LINE_SIZE];
-    va_list arguments;
-    va_start(arguments, format);
+    va_list again;
+    va_copy(again, arguments);
     int length = vsnprintf(line, sizeof line, format, arguments);
-    va_end(arguments);
     char *whole = length < LINE_SIZE ? NULL : naula_memory_allocate((size_t)length + 1);
     if (whole != NULL) {
-        va_start(arguments, format);
-        vsnprintf(whole, (size_t)length + 1, format, arguments);
-        va_end(arguments);
+        vsnprintf(whole, (size_t)length + 1, format, again);
     }
+    va_end(again);
     const char *text = whole == NULL ? line : whole;
-    cli_print_plain(file, length < 0 ? "" : text, length < 0 ? 0 : strlen(text));
+    print(file, length < 0 ? "" : text, length < 0 ? 0 : strlen(text), keeps_lines);
     naula_memory_release(whole);
+}
+
+void cli_print_plain_format(FILE *file, const char *format, ...) {
+    va_list arguments;
+    va_start(arguments, format);
+    print_format(file, 0, format, arguments);
+    va_end(arguments);
+}
+
+void cli_print_plain_lines_format(FILE *file, const char *format, ...) {
+    va_list arguments;
+    va_start(arguments, format);
+    print_format(file, 1, format, arguments);
+    va_end(arguments);
 }
 
 void cli_print_json_line(FILE *file, const char *json) {

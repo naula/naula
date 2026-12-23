@@ -1,3 +1,63 @@
+A repo lists what it depends on in its file `repo.json`: each entry has an id that never changes, a place to look first
+and the exact commit. `naula siblings` checks them all out into the folder `siblings/`, also when one of them has a new
+name or a new owner by now.
+
+It also shows which checkouts below a folder hold work that is only on this disk, moves dependencies to the newest
+commit that passed its tests, and lays out all repos of an organization in one folder.
+
+## Part of
+
+- [naula/workflows](https://github.com/naula/workflows) runs naula in GitHub Actions, before a repo is built and tested.
+- The repos of [spisor](https://github.com/spisor), [forebay](https://github.com/forebay) and
+  [weivel](https://github.com/weivel) need it to be built.
+
+## State
+
+It works, and the organizations above are built with it. It has no release yet, so you build it yourself.
+
+## Build
+
+You need git 2.24 or newer, CMake 3.19 or newer and a C compiler. naula builds on
+[intisy/download](https://github.com/intisy/download), which has to be put in place by hand this once: `<commit>` is the
+one `repo.json` names for `siblings/download`.
+
+```
+git clone https://github.com/naula/naula
+cd naula
+git clone https://github.com/intisy/download siblings/download
+git -C siblings/download checkout <commit>
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DNAULA_TESTS=OFF
+cmake --build build --config Release
+```
+
+Both programs, `naula` and `git-remote-naula`, are now in `build/bin`, on Windows in `build/bin/Release`; add that
+folder to your `PATH`. `naula help` lists every command.
+
+naula asks GitHub about each repo. It uses the login git has stored for `github.com`; without one GitHub answers only 60
+questions an hour.
+
+## Test
+
+With naula on the `PATH`:
+
+```
+naula siblings
+cmake -S . -B build-test -DCMAKE_BUILD_TYPE=Debug
+cmake --build build-test --config Debug
+ctest --test-dir build-test --output-on-failure -C Debug
+```
+
+There are over 800 tests, and on Windows they take most of an hour.
+
+## Docs
+
+- [docs/providers.md](docs/providers.md): what GitHub, Gitea and Forgejo answer, as measured.
+- [docs/standards.md](docs/standards.md): the standards a repo can state that it follows, and how they are checked.
+
+## Reference
+
+The rest is for people who work on this repository or build on it.
+
 ## What this is
 
 A C library and command line that lays out, identifies and renames git repos from one name.
@@ -188,11 +248,20 @@ A C library and command line that lays out, identifies and renames git repos fro
   fail or left out, and of each landed commit what its run on the working branch said by then. Exit 0 and `whole` only
   when everything was read and everything planned landed; `unread` says what was not. A reader of the output that goes
   away stops nothing and is answered `output-closed`.
-- **What a person reads** (`cli_print_plain`): in text, `status`, `update --chain` and every refusal print what came from a
-  host, a repo or git with `?` for each control character and change of direction; `update --chain --json` escapes them.
-- **Where a clone is from** (`cli_home_for_url`): a remote of github.com or codeberg.org names its home over https and over
-  ssh, as `git@<host>:<account>/<name>` or `ssh://[user@]<host>[:port]/<account>/<name>`. `adopt`, `stamp` and
-  `update --chain` read it; what naula fetches from and pushes to is the url the home's host gives.
+- **What a person reads** (`cli_print_plain`): in text, `status`, `update --chain`, every refusal and what the layout
+  commands say of a repo, a folder or a step print what came from a host, a repo, git or a path with `?` for each
+  control character and change of direction. Other commands still hold lines that print a text as it is:
+  `raw_printing.txt` names each, and `raw_printing_test` refuses a call of a printing function of C or the system that is
+  not in it and does not show by its own text that it prints only words of the source and numbers. It reads calls and
+  follows no text, so one handed to a function that prints it is seen where that function prints, not where it is called.
+  `update --chain --json` escapes those characters.
+- **Where a clone is from** (`cli_read_url`, the one reading of a remote's url): a remote of github.com or codeberg.org
+  names its home over https, http, git and ssh, as `<scheme>://[user[:password]@]<host>[:port]/<account>/<name>` or
+  `[user@]<host>:<account>/<name>`, with or without `.git` and a last slash, the host in any case. www.github.com,
+  ssh.github.com (ssh alone, at port 443 too) and www.codeberg.org (web alone) are those hosts. A port the host does not
+  serve git at, or a path that is not `<account>/<name>`, names no home, and a url git, curl and ssh could take for
+  different hosts names none either. Every command reads a home by it; what naula fetches
+  from and pushes to is the url the home's host gives. A url is shown without its user and password.
 - **Nested dependencies**: a dependency's `nested` names the folders below its own `siblings` a build needs too, and `siblings`
   checks each out there at the commit the dependency's own repo.json pins, so no consumer copies a commit. A dependency only
   passed through, as `tool` in `tool/core`, is checked out nowhere, so its home is asked every time. A name not listed
@@ -223,7 +292,7 @@ A C library and command line that lays out, identifies and renames git repos fro
   root, `hold` for the one org it adds when the root has no applied state of it). Every layout run, `new`, `adopt
   <sub-org>` and the helper run the gate for every org the root holds, a sub-org declared by its own repo included,
   fetching each declaring repo's working branch into its own repo under `<cache>/org-gate/<hex>`, so no checkout is
-  needed, and requiring the true tip on that branch; one it cannot fetch refuses the run (`org-gate-unread`) rather
+  needed, and requiring the true tip on that branch; one it cannot fetch refuses the run (`org-gate-unread`, and `number-changed` with the way out for one moved by hand) rather
   than being trusted, and the helper then writes to no home but the one git pushes to. The gate keeps its own copy of
   each declaring repo's file at the commit it judged, and the whole run works from it, never from a tip that moved
   since. A pending org is laid out and written from its applied state's `accounts`, placements, `hold`, `rules` and
@@ -268,7 +337,7 @@ A C library and command line that lays out, identifies and renames git repos fro
   resolver asks for is never remembered: each run names it and `--accept-rewrite` or `--accept-number` grants it for
   that run.
 - **What a refused layout command leaves:** `init`, `hold`, `release`, `sync` and `clone` read every home first, and
-  a repo of a held account or kept in `extra` that gets no definite answer (unreachable, refused, without its branch,
+  a repo of a held account that gets no definite answer (unreachable, refused, without its branch,
   with an invalid `repo.json`, unconfirmed) refuses the whole run as `repos-unread`, naming each, before any link,
   clone or file is touched, and so does a refused plan. A repo a home it lists disowns, or a fork
   of the repo holding its id, is a definite answer and skipped with a warning (`copy-skipped`), unless naula recorded a
@@ -280,12 +349,64 @@ A C library and command line that lays out, identifies and renames git repos fro
   a held id is cloned, moved or linked, its links and checkout stay exactly as they are (never unlinked), it is named
   on standard error with both places, every other repo of the root is laid out as usual, and the run then refuses with
   `id-contested`, so a fork or copy of our id never takes our checkout or link. With no such link two repos of one id
-  in different accounts are left where they are (`id-collision`), and the plan never removes a recorded link to a
-  checkout two repos' ids name. An
+  in different accounts are left where they are, none of them cloned (`id-collision`, saying how the
+  one that is a fork takes an id of its own), and the plan never removes a recorded link to a
+  checkout two repos' ids name. A repo custody cannot settle (its number answers an account its `repo.json` does not
+  state, as after a move by hand, or its host went silent) is never taken for one with no home: its checkout and its
+  link stay as they are, it is named `repo-unsettled` with what settles it, as its file and its host stand now, and
+  everything else is laid out.
+  A repo kept by `naula clone` is left the same way while none of its homes confirms it.
+  To a root that already knew the repo, stating the new account settles nothing by itself, since the home is not
+  admitted at the version before: the repo goes back on its host, and `naula sync` moves it where its `homes` say,
+  stated before or after. A repo that never stated `homes` is admitted by its number and laid out where it now is. An unsettled repo others rest on, one that declares an
+  org or whose `memberOf` goes unheard, refuses the run. A checkout in `repos/local-<12 hex>` goes back to its own
+  folder, with its link, once custody settles its repo.
+  **naula removes no clone**, in no command. A journal of an earlier naula that did is read where that run ended; one
+  it left unfinished refuses every run (`journal-step-retired`), naming what to look at before that file is moved
+  away, the memory bank too that stayed behind where the run stopped between a clone's move and its bank's (`note
+  memory-bank-left`). An archived repo's clone is kept and laid out as any other, its link at `<org>/archive/<name>`;
+  a missing one is not cloned. The only folders it takes away in a root are an org folder the org moved out of and its
+  `repos`, and only by a call the system refuses for a folder that holds anything.
+  **A checkout is of the repo it came from, never of any repo of its id**: the places its `naula-at` keeps, else what its
+  first remote names, else, where no remote names a place, the homes its `repo.json` states, each by the number the id was
+  admitted at there before or the one its host finds. Where that repo is unsettled, or is none this run lays out (it lives
+  in an account where no org of the root showed it, is a copy, is deleted, is not shown by its host, or its remote names a
+  host naula knows nothing of, or no repo at one it knows), the checkout stays where it is, named `repo-unsettled` with
+  the reason, and holds the id for the whole run: every other repo of that id without a clone of its own, in any org,
+  archived or live, is named
+  `id-held` and gets neither the checkout nor a link; one that has its own is laid out with that one. Only a clone without
+  a remote, whose file names no home either, is a repo's by its first commit alone, and where several repos carry that
+  commit only one without a clone of its own takes it. A link whose checkout no listing explains is asked of custody
+  before it goes, and stays where nothing says which repo the checkout is of.
+  **Only a clone is a checkout**: a folder whose `.git` is a file, as a linked worktree's or a submodule's, is passed over
+  and named (`note passed-over`), never moved, linked or counted. Of several clones of one repo the one where naula keeps
+  it counts and the others are named (`note second-clone`); with none there, all stay (`several-clones`). A move breaks
+  linked worktrees, whose paths are absolute, so naula looks through all of what moves first, nested clones and submodules
+  included, and right after the rename writes git's two files of every worktree that has to do with it: one of a clone in
+  it, wherever the worktree lies, and one of another clone lying in it. What counts is where the worktree's own `.git`
+  leads: one renamed by hand is mended with the record corrected, and a record whose folder is gone or another clone's by
+  now is left as it is (a gone one named, `note worktree-not-found`, with what mends it at the clone's new path: `git
+  worktree repair` where it can take over no other clone's worktree, else the two files and their lines). It writes the
+  files itself, since `git worktree repair` came with git 2.29 and goes over every record, another clone's worktree
+  included. Then git is asked in each, and in the clone itself; where one fails the checkout, its memory bank and its link
+  go back, that clone is left and named with git's words, the command does everything else and ends refused
+  (`worktree-not-mended`), and the next run tries again. All of it is one journalled step, which a run killed in between
+  leaves to the next. A clone is not moved and the worktree named (`worktree-in-the-way`) where one holds submodules while
+  only one side moves, is locked and away, is lost, its folder gone or another repo's by now, while the clone's record of
+  it names the clone by a path the move breaks (which would stop `git fetch`), is reached through a link, was copied, has
+  a `.git` that is read-only or that a program holds open, has a line break in its path, or fails before the move already;
+  nor one whose own `core.worktree` the move would break, whose settings cannot be read, or in which git fails already.
+  What git keeps of a lost worktree's submodules keeps no clone, and one marked bare moves like any other. Two paths to
+  one folder are one worktree. No advice says to remove a folder that holds a clone or a worktree.
+  A folder or file where a link goes keeps its place and only that link is left out, and an org's `CLAUDE.md` then imports
+  its rules from the checkout, never from what stands there; a file where an org's folder goes refuses the plan before the
+  first write (both `path-occupied`). An
   empty repo with no branch is unadopted, a note, unless naula linked a repo of its name to a checkout no repo of the
   run holds: then it refuses (`empty-linked`) rather than remove that link. From the first write on, the run holds the
   root's lock: it writes
   `.naula.json`, clones what is missing straight into its `repos/<12 hex>` folder, then applies the plan journalled. A
+  link naula recorded making where a clone goes, or above it, as at the folder of an org just held, is removed right
+  before that clone, in a journal of its own; any other link there refuses the plan (`path-occupied`), naming it. A
   refusal after that point can leave `.naula.json` written and clones already in `repos/`, which the next run finds and
   keeps, and a journal the next run resumes; it never leaves a half-made link or move. `release` holds the lock for the
   whole command, and also removes the released org's `CLAUDE.md` while its bytes are exactly what naula's plan writes
@@ -333,11 +454,10 @@ A C library and command line that lays out, identifies and renames git repos fro
   out. A checkout no home holds any more is kept, since it may hold the only copy of its work, and naula never
   deletes it. Only when every place its `naula-at` names is a number its account, listed whole (the accounts its
   `repo.json` states, else all its org names), no longer holds, and no host answers for, is it noted once a run as
-  `orphaned-checkout` with its folder and the fix (if the repo was deleted on purpose, copy what you need, then delete
-  the folder), and the run does not fail for it. A 404 is also what a token that lost access answers, so a listing
-  that may hide it makes it the note `repo-may-be-hidden` instead, a number that still answers the note
-  `repo-elsewhere`, and an account that cannot be listed or an unknown provider leaves it `no-home-found`, which fails
-  the run.
+  `orphaned-checkout` with its folder, and the run does not fail for it. A 404 is also what a token that lost access
+  answers, so a listing that may hide it makes it the note `repo-may-be-hidden` instead, a number that still answers the
+  note `repo-elsewhere`, and an account that cannot be listed or an unknown provider leaves it `no-home-found`, which
+  fails the run.
   An accepted org change moves repos between accounts by pairing, per provider and host, each account entry the
   tip lists and the applied state does not with the applied entry the tip no longer lists, in order: so a renamed
   second account moves its repos like a renamed first one, an account only added moves nothing, and a new first
@@ -483,4 +603,4 @@ A C library and command line that lays out, identifies and renames git repos fro
   acceptance is a warning naming `naula sync --accept-home`, and a home that fails is a warning the next push or sync
   retries. After any fetch or push of a checkout under a root it lays the root out again, moving no checkout, since
   git works inside one (`relink-needs-move` waits for `naula sync`) and resuming no journal; a fetch of an org's
-  declaring repo also clones that org's missing repos and removes its clean archived clones. It never writes a commit.
+  declaring repo also clones that org's missing repos. It never writes a commit.

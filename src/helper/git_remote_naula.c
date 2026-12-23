@@ -124,6 +124,7 @@ static int start(helper *session, int count, char **values) {
 }
 
 int main(int count, char **values) {
+    cli_forbid_dialogs();
     naula_json_use_allocator();
     helper session;
     memset(&session, 0, sizeof session);

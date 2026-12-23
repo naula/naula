@@ -9,14 +9,14 @@ set_target_properties(naula_cli_test PROPERTIES OUTPUT_NAME naula RUNTIME_OUTPUT
 naula_strict_warnings(naula_cli_test)
 
 # Leaves an unfinished journal the way a process that died would, through the applier's test hooks.
-add_executable(stopped_move EXCLUDE_FROM_ALL stopped_move.c)
-target_include_directories(stopped_move PRIVATE ${PROJECT_SOURCE_DIR}/src)
-target_compile_definitions(stopped_move PRIVATE NAULA_TEST_HOOKS)
-target_link_libraries(stopped_move PRIVATE naula_test_hooks naula_allocator)
-naula_strict_warnings(stopped_move)
+add_executable(stopped_step EXCLUDE_FROM_ALL stopped_step.c)
+target_include_directories(stopped_step PRIVATE ${PROJECT_SOURCE_DIR}/src)
+target_compile_definitions(stopped_step PRIVATE NAULA_TEST_HOOKS)
+target_link_libraries(stopped_step PRIVATE naula_test_hooks naula_allocator)
+naula_strict_warnings(stopped_step)
 
 add_executable(cli_test cli_test.c cli_fixture.c redirecting_home.c ${PROJECT_SOURCE_DIR}/test/http_fixture.c)
-add_dependencies(cli_test naula_cli_test stopped_move)
+add_dependencies(cli_test naula_cli_test stopped_step)
 target_include_directories(cli_test PRIVATE ${PROJECT_SOURCE_DIR}/src ${PROJECT_SOURCE_DIR}/test)
 target_link_libraries(cli_test PRIVATE naula_git naula naula_allocator Threads::Threads)
 if(WIN32)
@@ -24,7 +24,7 @@ if(WIN32)
 endif()
 target_compile_definitions(cli_test PRIVATE NAULA_PROGRAM="$<TARGET_FILE:naula_cli_test>"
     NAULA_TEST_SCRATCH="${CMAKE_CURRENT_BINARY_DIR}" NAULA_CMAKE="${CMAKE_COMMAND}"
-    NAULA_STOPPED_MOVE="$<TARGET_FILE:stopped_move>")
+    NAULA_STOPPED_STEP="$<TARGET_FILE:stopped_step>")
 naula_strict_warnings(cli_test)
 # The driver builds paths and JSON in fixed buffers sized for its own fixtures; GCC cannot see those bounds.
 if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
@@ -35,9 +35,10 @@ set(NAULA_CLI_HOME "${CMAKE_CURRENT_BINARY_DIR}/home")
 file(MAKE_DIRECTORY "${NAULA_CLI_HOME}")
 # Git for Windows stops at MAX_PATH inside nested checkouts unless told otherwise; other systems ignore the key.
 # naula's own git children never see GIT_CONFIG_GLOBAL, so the same settings sit where git looks under HOME too.
+# A commit leaves git maintenance running behind it, whose lock would come and go in a folder a test compares.
 foreach(config IN ITEMS gitconfig .gitconfig)
     file(WRITE "${NAULA_CLI_HOME}/${config}"
-        "[core]\n\tlongpaths = true\n[init]\n\tdefaultBranch = main\n[user]\n\tname = Fixture\n\temail = fixture@example.invalid\n")
+        "[core]\n\tlongpaths = true\n[init]\n\tdefaultBranch = main\n[user]\n\tname = Fixture\n\temail = fixture@example.invalid\n[maintenance]\n\tauto = false\n")
 endforeach()
 set(NAULA_CLI_ENVIRONMENT "NAULA_SECRETS=${CMAKE_CURRENT_BINARY_DIR}/secrets;HOME=${NAULA_CLI_HOME};USERPROFILE=${NAULA_CLI_HOME};XDG_CONFIG_HOME=${NAULA_CLI_HOME}/xdg;GIT_CONFIG_GLOBAL=${NAULA_CLI_HOME}/gitconfig;GIT_CONFIG_NOSYSTEM=1;CI=;GITHUB_ACTIONS=")
 
@@ -124,7 +125,7 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         adopt_drops_claims_and_place new_creates_every_home_and_the_link add_writes_id_at_and_commit
         reconcile_refuses_a_home_no_held_org_owns reconcile_creates_in_a_held_account_without_acceptance
         sync_of_an_org_reconciles_only_its_repos adopt_refuses_to_invent_an_org adopt_takes_the_home_and_the_name_from_the_remote
-        adopt_takes_the_home_from_an_ssh_remote stamp_finds_the_home_of_an_ssh_clone
+        adopt_takes_the_home_from_an_ssh_remote adopt_shows_no_credential_of_a_remote stamp_finds_the_home_of_an_ssh_clone
         a_literal_names_a_repo_the_org_holds only_files_where_a_literal_executes_are_checked
         a_name_after_a_slash_is_a_path
         an_owner_and_name_after_a_host_stay_a_literal
@@ -263,14 +264,7 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         sync_reads_the_whole_history_where_the_commits_alone_are_broken
         init_never_asks_a_shallow_repo_for_the_commits_it_lacks
         sync_reads_the_whole_history_where_the_commits_alone_are_too_slow
-        sync_removes_an_archived_checkout_a_clone_would_bring_back
-        sync_keeps_an_archived_checkout_holding_a_stash
-        sync_keeps_an_archived_checkout_holding_a_detached_commit
-        sync_keeps_an_archived_checkout_holding_a_commit_only_a_tag_names
-        sync_keeps_an_archived_checkout_holding_an_ignored_file
-        sync_never_walks_through_a_checkouts_links_to_itself
         sync_never_gives_a_hand_made_clone_of_an_archived_repo_to_a_live_fork
-        sync_gives_a_clean_checkout_of_an_archived_repo_to_the_repo_it_moved_to
         repos_never_answers_from_an_earlier_fetch_where_the_home_is_now_shallow
         sync_never_gives_an_archived_repos_checkout_to_a_live_fork_in_its_account
         sync_never_gives_an_archived_repos_checkout_to_a_live_fork_in_another_org
@@ -306,6 +300,105 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         a_run_asks_each_accounts_role_once
         a_listing_by_another_person_removes_nothing
         a_listing_by_a_member_removes_nothing
+        a_repo_moved_by_hand_to_another_held_org_stays_where_it_is
+        a_repo_moved_by_hand_to_an_account_no_org_holds_stays_where_it_is
+        a_repo_moved_by_hand_reaches_its_new_org_the_way_the_run_says
+        a_repo_stating_no_homes_moved_by_hand_is_laid_out_in_its_new_org
+        a_checkout_the_fault_put_aside_comes_back_once_custody_settles_it
+        a_repo_whose_number_goes_unheard_stays_where_it_is
+        an_unheard_repo_that_confirms_an_account_lets_go_of_nothing
+        a_declaring_repo_moved_by_hand_changes_nothing
+        a_repo_moved_by_hand_beside_a_home_no_org_holds_stays_where_it_is
+        hold_clears_the_link_naula_made_where_the_org_goes
+        hold_refuses_a_link_naula_did_not_make_where_the_org_goes
+        a_hold_killed_after_any_change_is_finished_by_the_next_run_1
+        a_hold_killed_after_any_change_is_finished_by_the_next_run_2
+        a_hold_killed_after_any_change_is_finished_by_the_next_run_3
+        a_hold_killed_after_any_change_is_finished_by_the_next_run_4
+        a_hold_killed_inside_the_links_removal_is_finished_by_the_next_run_1
+        a_hold_killed_inside_the_links_removal_is_finished_by_the_next_run_2
+        a_hold_killed_inside_the_links_removal_is_finished_by_the_next_run_3
+        a_hold_killed_inside_the_links_removal_is_finished_by_the_next_run_4
+        a_dry_run_says_the_link_goes_before_the_org_is_cloned
+        a_settled_fork_never_takes_an_unsettled_repos_checkout
+        an_archived_fork_never_takes_the_checkout_of_a_repo_that_left
+        an_archived_fork_in_the_same_org_never_takes_the_checkout_of_a_repo_that_left
+        an_adopted_fork_never_takes_the_checkout_of_a_repo_that_left
+        an_unadopted_fork_never_takes_the_checkout_of_a_repo_that_left
+        a_fork_in_the_same_org_never_takes_the_checkout_of_a_repo_that_left
+        a_fork_never_takes_the_checkout_of_a_repo_settled_elsewhere
+        a_clone_made_by_hand_keeps_its_link_when_its_repo_is_moved
+        a_kept_repo_moved_by_hand_stops_nothing_else
+        a_link_in_an_orgs_way_names_the_unsettled_repo_it_is_for
+        an_unsettled_repo_keeps_its_link_while_its_org_is_renamed
+        a_file_where_an_orgs_folder_goes_is_refused_before_anything_is_written
+        a_folder_where_a_link_goes_stops_nothing_else
+        a_linked_worktree_is_never_taken_for_the_checkout
+        a_layout_run_prints_no_path_as_a_command_to_the_terminal
+        a_layout_run_prints_no_word_of_a_host_as_a_command_to_the_terminal
+        a_move_killed_before_its_worktrees_are_mended_is_finished_by_the_next_run
+        a_move_killed_after_any_change_is_finished_by_the_next_run
+        a_clone_whose_worktree_holds_a_submodule_is_not_moved
+        a_worktree_lying_in_another_clone_is_mended_with_both
+        a_worktree_of_a_clone_nested_in_a_moved_one_is_mended
+        a_worktree_of_a_submodules_repo_is_mended
+        a_stale_record_never_takes_another_clones_worktree
+        a_worktree_renamed_by_hand_is_mended
+        a_worktree_nobody_finds_is_named_with_the_way_to_mend_it
+        no_rules_are_imported_through_a_folder_naula_did_not_make
+        a_worktree_of_a_clone_outside_the_root_is_mended_on_both_sides
+        a_clone_with_a_read_only_worktree_is_not_moved
+        a_move_that_breaks_a_worktree_is_taken_back
+        a_clone_whose_locked_worktree_is_gone_moves_once_it_is_unlocked
+        a_worktree_that_fails_after_the_move_can_be_left_out
+        a_clone_stays_while_the_record_of_a_lost_worktree_names_its_full_path
+        a_clone_stays_for_such_a_record_though_another_repo_took_the_folder
+        a_clone_stays_while_a_record_leaves_it_and_comes_back_by_its_name
+        a_clone_whose_settings_name_its_full_path_is_not_moved
+        a_clone_whose_settings_leave_it_and_come_back_is_not_moved
+        a_clone_that_fails_after_its_move_is_put_back
+        a_worktree_reached_by_two_paths_is_one
+        a_copied_worktree_is_named_and_neither_is_to_be_removed
+        a_clone_put_back_stops_neither_this_run_nor_the_next
+        a_resumed_run_that_puts_a_clone_back_goes_on
+        clones_moved_one_after_the_other_into_one_place_are_followed
+        a_clone_put_back_keeps_its_link
+        a_clone_put_back_keeps_no_release_from_its_end
+        an_archived_clone_stays_for_a_worktree_whose_path_holds_a_line_break
+        a_git_file_a_program_holds_open_is_said_to_be_held
+        a_worktree_whose_path_holds_a_line_break_keeps_its_clone
+        the_way_to_mend_a_lost_worktree_takes_over_no_other
+        an_archived_clone_whose_worktree_was_renamed_is_never_removed
+        an_archived_clone_with_a_living_worktree_is_never_removed
+        a_second_clone_beside_the_checkout_stops_no_sync
+        the_way_back_follows_what_the_file_says_now
+        worktrees_held_by_relative_paths_are_mended_too
+        sync_keeps_an_archived_repos_clone_and_links_it_below_archive
+        sync_leaves_the_checkout_of_an_archived_repo_to_it
+        a_clone_of_a_deleted_repo_is_never_taken_for_an_archived_one
+        a_clone_of_a_hidden_repo_is_never_taken_for_an_archived_one
+        a_clone_of_a_hidden_repo_is_never_taken_for_its_fork
+        a_stray_clone_keeps_no_repo_from_its_own
+        a_dry_run_removes_no_folder_another_hand_made
+        a_clone_from_an_unknown_host_stays_whatever_its_file_states
+        what_a_clone_of_no_known_host_is_told_is_true
+        a_clone_is_its_repos_by_every_url_of_a_known_host
+        the_way_out_for_a_clone_of_ones_own_fork_works
+        a_lost_worktree_that_held_a_submodule_does_not_keep_its_clone
+        the_way_out_of_a_submodules_full_path_works
+        a_clone_marked_bare_moves_with_its_worktrees
+        the_way_out_of_an_old_unfinished_journal_works
+        the_way_out_of_an_old_unfinished_journal_takes_the_memory_bank_along
+        a_finished_removal_of_an_earlier_naula_stops_no_run
+        two_new_repos_of_one_id_are_named_and_neither_is_cloned
+        the_way_out_of_two_new_repos_of_one_id_works
+        a_repo_laid_out_nowhere_is_not_cloned_where_its_fork_goes
+        a_fork_with_its_own_clone_never_takes_an_unsettled_repos
+        a_fork_never_takes_one_of_two_clones_of_an_unsettled_repo
+        a_fork_never_takes_an_unsettled_repos_clone_for_one_found_later
+        a_fork_with_its_own_clone_leaves_one_that_names_no_repo
+        a_clone_from_a_host_naula_does_not_know_is_never_taken_by_its_first_commit
+        several_clones_of_a_repo_all_stay_until_one_is_left
         a_toggle_made_by_its_owner_is_done_for_a_member
         a_toggle_that_left_its_member_behind_is_not_done
         a_known_number_the_host_refuses_proves_no_move
@@ -319,6 +412,7 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         a_repo_hidden_in_an_extra_account_is_never_called_deleted
         another_persons_org_keeps_no_link_of_his_own
         an_account_its_org_no_longer_lists_is_let_go_beside_a_hiding_one
+        an_account_its_repo_states_is_let_go_beside_a_hiding_one
         a_release_leaves_a_project_of_the_same_name_alone
         a_repo_naming_another_org_lets_go_of_its_account
         a_silence_about_the_credential_is_heard_once
@@ -421,6 +515,29 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
     add_test(NAME cli/${name} COMMAND cli_test ${name})
     set_tests_properties(cli/${name} PROPERTIES TIMEOUT 300 ENVIRONMENT "${NAULA_CLI_ENVIRONMENT}")
 endforeach()
+# Each lays a root out several times, once for every place a run can be killed at that it takes.
+set(NAULA_KILL_TESTS cli/a_move_killed_before_its_worktrees_are_mended_is_finished_by_the_next_run
+    cli/a_move_killed_after_any_change_is_finished_by_the_next_run)
+foreach(part RANGE 1 4)
+    list(APPEND NAULA_KILL_TESTS cli/a_hold_killed_after_any_change_is_finished_by_the_next_run_${part}
+        cli/a_hold_killed_inside_the_links_removal_is_finished_by_the_next_run_${part})
+endforeach()
+set_tests_properties(${NAULA_KILL_TESTS} PROPERTIES TIMEOUT 900)
+
+# A root as a person has it before the first run, laid out and held against what it held.
+add_executable(root_shape_test root_shape_test.c cli_fixture.c)
+add_dependencies(root_shape_test naula_cli_test)
+target_include_directories(root_shape_test PRIVATE ${PROJECT_SOURCE_DIR}/src ${PROJECT_SOURCE_DIR}/test)
+target_link_libraries(root_shape_test PRIVATE naula_git naula naula_allocator)
+target_compile_definitions(root_shape_test PRIVATE NAULA_PROGRAM="$<TARGET_FILE:naula_cli_test>"
+    NAULA_TEST_SCRATCH="${CMAKE_CURRENT_BINARY_DIR}/shape" NAULA_CMAKE="${CMAKE_COMMAND}")
+naula_strict_warnings(root_shape_test)
+if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
+    target_compile_options(root_shape_test PRIVATE -Wno-format-truncation -Wno-restrict)
+endif()
+file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/shape")
+add_test(NAME root_shape_test COMMAND root_shape_test)
+set_tests_properties(root_shape_test PROPERTIES TIMEOUT 1800 ENVIRONMENT "${NAULA_CLI_ENVIRONMENT}")
 
 # naula status, by its functions and as the program, in case folders of its own.
 set(NAULA_STATUS_SCRATCH "${CMAKE_CURRENT_BINARY_DIR}/status")
@@ -538,6 +655,22 @@ add_executable(fake_old_git fake_old_git.c)
 set_target_properties(fake_old_git PROPERTIES OUTPUT_NAME git RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/old-git)
 naula_strict_warnings(fake_old_git)
 
+if(WIN32)
+    add_executable(error_mode_git EXCLUDE_FROM_ALL error_mode_git.c)
+    set_target_properties(error_mode_git PROPERTIES OUTPUT_NAME git RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/error-mode-git)
+    naula_strict_warnings(error_mode_git)
+    add_executable(error_mode_test error_mode_test.c)
+    add_dependencies(error_mode_test error_mode_git naula_command git_remote_naula)
+    target_include_directories(error_mode_test PRIVATE ${PROJECT_SOURCE_DIR}/test)
+    target_link_libraries(error_mode_test PRIVATE naula_git naula naula_allocator)
+    target_compile_definitions(error_mode_test PRIVATE NAULA_COMMAND="$<TARGET_FILE:naula_command>"
+        NAULA_HELPER="$<TARGET_FILE:git_remote_naula>" NAULA_FAKE_GIT_FOLDER="$<TARGET_FILE_DIR:error_mode_git>"
+        NAULA_MODE_FILE="${CMAKE_CURRENT_BINARY_DIR}/error-mode.txt")
+    naula_strict_warnings(error_mode_test)
+    add_test(NAME error_mode_test COMMAND error_mode_test)
+    set_tests_properties(error_mode_test PROPERTIES TIMEOUT 60 ENVIRONMENT "${NAULA_CLI_ENVIRONMENT}")
+endif()
+
 function(naula_expect_exit name expected)
     cmake_parse_arguments(PARSE_ARGV 2 expect "" "HAS;HAS_ALSO;SEARCH_PATH" "ARGUMENTS")
     list(JOIN expect_ARGUMENTS "|" arguments)
@@ -604,6 +737,22 @@ add_test(NAME commit_checks_test COMMAND commit_checks_test)
 set_tests_properties(commit_checks_test PROPERTIES TIMEOUT 600
     ENVIRONMENT "${NAULA_CLI_ENVIRONMENT};NAULA_TEST_FORGE=${NAULA_VERDICT_SCRATCH}/c0/forge.json;NAULA_CACHE=${NAULA_VERDICT_SCRATCH}/c0/cache")
 
+# What keeps a clone where it is, judged in the test's own process so each allocation can be made to fail.
+set(NAULA_MOVING_SCRATCH "${CMAKE_CURRENT_BINARY_DIR}/moving")
+file(MAKE_DIRECTORY "${NAULA_MOVING_SCRATCH}")
+add_executable(worktrees_test worktrees_test.c cli_fixture.c)
+add_dependencies(worktrees_test naula_cli_test)
+target_include_directories(worktrees_test PRIVATE ${PROJECT_SOURCE_DIR}/test)
+target_link_libraries(worktrees_test PRIVATE naula_cli_testing naula_allocator_counting)
+target_compile_definitions(worktrees_test PRIVATE NAULA_PROGRAM="$<TARGET_FILE:naula_cli_test>"
+    NAULA_TEST_SCRATCH="${NAULA_MOVING_SCRATCH}" NAULA_CMAKE="${CMAKE_COMMAND}")
+naula_strict_warnings(worktrees_test)
+if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
+    target_compile_options(worktrees_test PRIVATE -Wno-format-truncation -Wno-restrict)
+endif()
+add_test(NAME worktrees_test COMMAND worktrees_test)
+set_tests_properties(worktrees_test PROPERTIES TIMEOUT 600 ENVIRONMENT "${NAULA_CLI_ENVIRONMENT}")
+
 add_executable(chain_order_test chain_order_test.c)
 target_include_directories(chain_order_test PRIVATE ${PROJECT_SOURCE_DIR}/test)
 target_link_libraries(chain_order_test PRIVATE naula_cli_testing naula_allocator_counting)
@@ -631,3 +780,38 @@ target_link_libraries(repo_file_edit_test PRIVATE naula_cli_testing naula_alloca
 naula_strict_warnings(repo_file_edit_test)
 add_test(NAME repo_file_edit_test COMMAND repo_file_edit_test)
 set_tests_properties(repo_file_edit_test PROPERTIES TIMEOUT 60)
+
+add_executable(raw_printing_test raw_printing_test.c)
+target_include_directories(raw_printing_test PRIVATE ${PROJECT_SOURCE_DIR}/src ${PROJECT_SOURCE_DIR}/test)
+target_link_libraries(raw_printing_test PRIVATE naula naula_allocator)
+target_compile_definitions(raw_printing_test PRIVATE NAULA_SOURCE_FOLDER="${PROJECT_SOURCE_DIR}/src"
+    NAULA_RAW_PRINTING_LIST="${CMAKE_CURRENT_SOURCE_DIR}/raw_printing.txt")
+naula_strict_warnings(raw_printing_test)
+if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
+    target_compile_options(raw_printing_test PRIVATE -Wno-format-truncation)
+endif()
+add_test(NAME raw_printing_test COMMAND raw_printing_test)
+set_tests_properties(raw_printing_test PROPERTIES TIMEOUT 60)
+
+# The git.exe Git for Windows puts on the PATH only starts another one, which is nearly half of what a short git run takes,
+# and a case starts hundreds. That one fails without its own sh, which the first puts on the PATH for it. CMake before 3.22
+# does not know the property and leaves the PATH as it is.
+if(WIN32)
+    execute_process(COMMAND git --exec-path OUTPUT_VARIABLE git_core OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+    get_filename_component(git_folder "${git_core}/../../bin" ABSOLUTE)
+    get_filename_component(shell_folder "${git_core}/../../../usr/bin" ABSOLUTE)
+    if(git_core AND EXISTS "${git_folder}/git.exe" AND EXISTS "${shell_folder}/sh.exe")
+        get_property(tests DIRECTORY PROPERTY TESTS)
+        set_tests_properties(${tests} PROPERTIES
+            ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${git_folder};PATH=path_list_append:${shell_folder}")
+    endif()
+    # A fetch that is stopped ends every process of git's, so these stop one the way it runs for a person.
+    get_filename_component(persons_folder "${git_core}/../../../cmd" ABSOLUTE)
+    if(git_core AND EXISTS "${persons_folder}/git.exe")
+        set_tests_properties(cli/siblings_stops_a_fetch_past_its_byte_limit
+            cli/siblings_removes_a_held_temporary_pack_of_a_stopped_fetch
+            cli/siblings_keeps_a_temporary_pack_that_was_there_before_the_fetch
+            cli/sync_reads_the_whole_history_where_the_commits_alone_are_too_slow PROPERTIES
+            ENVIRONMENT_MODIFICATION "NAULA_TEST_PERSONS_GIT=set:${persons_folder}/git.exe;PATH=path_list_prepend:${persons_folder}")
+    endif()
+endif()

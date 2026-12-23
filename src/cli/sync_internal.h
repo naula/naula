@@ -7,8 +7,21 @@
 #include "cli.h"
 #include "naula/layout.h"
 #include "naula/layout_apply.h"
+#include "worktrees.h"
 
 typedef struct sync_gate sync_gate;
+
+/**
+ * Clones this run moved and took back, since a linked worktree failed in the new place, with what git said there.
+ * `done` are the moves and link removals of the plans that stopped at one, `failed_move` the clone whose mending the
+ * applier was refused last.
+ */
+typedef struct sync_put_back {
+    cli_paths paths;
+    cli_paths reasons;
+    naula_layout_plan done;
+    char *failed_move;
+} sync_put_back;
 
 /**
  * sync_request's `trust_first_use`: none, the one org `trusted_org` names when the root has no applied state of it
@@ -23,8 +36,7 @@ typedef struct sync_gate sync_gate;
  * command changed that, whether it records the applied org state of an org it lays out first (`trust_first_use`), the
  * org whose missing repos are cloned (NULL for all), the org `naula release` leaves out (`released`), and the org
  * change gate's judgement while a sync runs it. With `relink_only` the run moves no checkout, resumes no journal,
- * clones nothing and removes no clone, except that it clones the missing repos and removes the clean archived clones of
- * the org `relink_org` names, when it names one. `carries_org_changes` says the run carries an applied org change to
+ * clones nothing, except that it clones the missing repos of the org `relink_org` names, when it names one. `carries_org_changes` says the run carries an applied org change to
  * the hosts (naula sync's own run, and the helper's after his push); every other run works from each org's applied
  * state, whatever its change (spec 7.6).
  */
@@ -48,11 +60,16 @@ typedef struct sync_request {
     char **rules_contents;
     size_t rules_file_count;
     sync_gate *gate;
+    sync_put_back put_back;
 } sync_request;
 
 /**
  * One repo of a held account, as its host and its checkout show it, owning every text it points at. `at` is the `at`
  * it was resolved with, in its normal text form, which a checkout naula clones keeps as its remote's `naula-at`.
+ * `declares_an_org` and `names_an_org` (its `memberOf`) are what the file of its listed home says, which outlives an
+ * answer from the cache alone. `unsettled` is what custody left open about a repo it admits no home of in an account of
+ * the root's orgs, else NULL; `left_why` is the text the layout leaves the repo as it is for. `listed_account` and
+ * `listed_name` are what its host calls it.
  */
 typedef struct sync_repo {
     naula_layout_repo layout;
@@ -64,13 +81,26 @@ typedef struct sync_repo {
     char **at;
     size_t at_count;
     int unjudged;
+    int declares_an_org;
+    int names_an_org;
+    char *unsettled;
+    char *left_why;
+    char *listed_account;
+    char *listed_name;
 } sync_repo;
 
-/** A checkout found under the root, by the id its history gives. */
+#define SYNC_NO_OWNER ((size_t)-1)
+#define SYNC_DROPPED_OWNER ((size_t)-2)
+
+/**
+ * A checkout found under the root, by the id its history gives. `owner` is the place in the model's `repos` of the repo it
+ * is a clone of, the only one that may take it; SYNC_NO_OWNER where nothing says which that is, and SYNC_DROPPED_OWNER once
+ * that repo is out of the run.
+ */
 typedef struct sync_checkout {
     char *path;
     naula_id id;
-    int clean_and_pushed;
+    size_t owner;
 } sync_checkout;
 
 /**
@@ -107,6 +137,30 @@ typedef struct sync_empty {
     char detail[1024];
 } sync_empty;
 
+/** A place to name under `code`: a folder the scan passed over, or one where a worktree is no more. */
+typedef struct sync_passed {
+    char *path;
+    char *why;
+    const char *code;
+} sync_passed;
+
+/**
+ * The homes a checkout is a clone of: the places naula kept for it, else the repo its remote names, else, where no remote
+ * names a place, those its repo.json states, each by the number the id was admitted at there before, or the one its host finds. `is_known` says
+ * one of them named something naula could ask about; `unheard` why a host did not answer. `elsewhere`, where there is no
+ * place, says which repo it is a clone of all the same, one its host does not show or none of naula's hosts holds, so that
+ * its first commit alone makes it no other repo's, and `way`, where not NULL, what to do about that. `is_gone`: that repo is deleted, as the owner of its account sees it.
+ */
+typedef struct sync_origin {
+    naula_place *places;
+    size_t count;
+    int is_known;
+    char *unheard;
+    char *elsewhere;
+    const char *way;
+    int is_gone;
+} sync_origin;
+
 typedef struct sync_model {
     sync_org *orgs;
     size_t org_count;
@@ -138,7 +192,111 @@ typedef struct sync_model {
     size_t denied_count;
     const naula_home **hiding;
     size_t hiding_count;
+    sync_passed *passed;
+    size_t passed_count;
+    cli_paths movable;
+    cli_paths stale_records;
+    cli_paths true_folders;
 } sync_model;
+
+/** An empty repo at the end of the model, NULL when memory ran out. Every sync_repo pointer taken before is void. */
+sync_repo *sync_model_add_repo(sync_model *model);
+
+/** Takes the repo at `index` out of the run as a copy that yields its link to the repo of its id another listing settles. */
+naula_status sync_model_yield_repo(sync_model *model, size_t index);
+
+/** Leaves the repo as it is under `code`, for `why`, which the repo takes over; a NULL `why` is memory that ran out. */
+naula_status sync_leave(sync_repo *repo, const char *code, char *why);
+
+/** sync_leave for what `repo->unsettled` says. */
+naula_status sync_leave_unsettled(sync_repo *repo);
+
+/** Keeps `path`, whose `.git` leads elsewhere, among the folders passed over, which sync_say_passed_over names. */
+naula_status sync_pass_over(sync_model *model, const char *path);
+
+/** Names every folder passed over, and every clone beside the one that is a repo's checkout. */
+void sync_say_passed_over(const sync_model *model);
+
+/**
+ * Says of every checkout which repo it is of, before any repo takes it by its id alone. One whose own repo is unsettled,
+ * or is none this run lays out, holds the id for the whole run: every other repo of it that has no checkout of its own is
+ * left as it is and named. An unsettled repo without a checkout yields to a settled one of its id.
+ */
+naula_status sync_settle_checkouts(cli_context *context, sync_model *model);
+
+/** Gives each repo its checkout: the one where naula keeps it, else the only one; several elsewhere are all left. */
+naula_status sync_place_checkouts(sync_model *model);
+
+/** Whether another repo of the run carries the id of the one at `index`. */
+int sync_shares_its_id(const sync_model *model, size_t index);
+
+/** The repo the checkout at `path` is a clone of, NULL where that is not known. */
+const sync_repo *sync_owner_at(const sync_model *model, const char *path);
+
+/**
+ * Leaves every repo whose checkout `plan` moves although a linked worktree would break for good, `left` receiving how
+ * many, so a plan made again moves none of them, and neither one this run took back already (`put_back`). What the
+ * other moves need corrected first is kept for sync_correct_records.
+ */
+naula_status sync_leave_unmovable(sync_model *model, const sync_put_back *put_back, const naula_layout_plan *plan,
+                                  size_t *left);
+
+/** The code of a refusal for a linked worktree that fails once its clone has moved. */
+extern const char SYNC_NOT_MENDED[];
+
+void sync_put_back_release(sync_put_back *put_back);
+
+/** Why the clone at `path` was put back, NULL where it was not. */
+const char *sync_put_back_reason(const sync_put_back *put_back, const char *path);
+
+/** Keeps `failed_move` as put back for what `why` says, and empties `why`, since the run goes on. */
+naula_status sync_put_back_keep(sync_put_back *put_back, naula_refusal *why);
+
+/** Refuses a command that did everything else, where a clone was put back; NAULA_OK where none was. */
+naula_status sync_refuse_put_back(const sync_put_back *put_back, naula_refusal *refusal);
+
+/**
+ * Brings the model to the disk after `plan` stopped at `failed_move`, so the rest can be planned from there, and takes
+ * the moves and link removals it got through into `done`.
+ */
+naula_status sync_follow_done(const char *root, sync_model *model, sync_put_back *put_back, naula_layout_plan *plan,
+                              naula_refusal *refusal);
+
+/** Has `next` make the links again that were removed for the move of a clone that was put back. */
+naula_status sync_put_links_back(const sync_put_back *put_back, naula_layout_plan *next);
+
+/** Gives the last plan, once applied, the moves of those before it, as what reads it wants every move of the run. */
+naula_status sync_join_moves(sync_put_back *put_back, naula_layout_plan *plan);
+
+/** Makes each record a move rests on name its worktree, which was moved by hand, right before the plan is applied. */
+naula_status sync_correct_records(sync_model *model, naula_refusal *refusal);
+
+/**
+ * Holds the plan against what stands on the disk before anything is written: a file where a folder goes refuses it, and a
+ * link whose place something naula did not make has becomes a report, no CLAUDE.md importing through it.
+ */
+naula_status sync_weigh_the_disk(const char *root, naula_layout_plan *plan, naula_refusal *refusal);
+
+/** Whether the checkout keeps the repo's own number or url as its origin. */
+int sync_is_cloned_from(const sync_checkout *checkout, const sync_repo *repo);
+
+/** A remote that names no home naula knows: its url without its credentials, NULL for no remote, and why it names none. */
+typedef struct sync_foreign_remote {
+    cli_url_names names;
+    char *url;
+    char *fault;
+} sync_foreign_remote;
+
+void sync_foreign_remote_release(sync_foreign_remote *foreign);
+
+/**
+ * The home and name the checkout's first remote names, `origin` before any other; NAULA_NOT_FOUND where it names none.
+ * `foreign`, empty before the call or NULL, then receives what it does name, for the caller to release.
+ */
+naula_status sync_remote_home(const char *path, naula_home *home, char **name, sync_foreign_remote *foreign);
+
+naula_status sync_origin_of(cli_context *context, const char *path, const naula_id *id, sync_origin *origin);
+void sync_origin_release(sync_origin *origin);
 
 /**
  * Reads everything the plan needs: the orgs the root holds, every repo of their accounts, the extra repos, the
@@ -162,11 +320,38 @@ naula_status sync_note_hiding(cli_context *context, sync_model *model, const nau
 
 /**
  * Counts each link the plan takes from a checkout it no longer knows as one naula keeps and never removes, where the
- * repo may only be hidden by the listing of an account its org names, or nobody told who owns the account it was found
- * in, so a plan made again keeps it; `kept` receives how many. The links of an org being released go.
+ * repo may only be hidden by the listing of an account its org names, nobody told who owns the account it was found in,
+ * or custody could not settle its homes, so a plan made again keeps it; `kept` receives how many. A repo no listing of
+ * the run showed is asked of custody then, and named. The links of an org being released go.
  */
-naula_status sync_keep_hidden_links(const sync_request *request, sync_model *model, const naula_layout_plan *plan,
-                                    size_t *kept);
+naula_status sync_keep_hidden_links(cli_context *context, const sync_request *request, sync_model *model,
+                                    const naula_layout_plan *plan, size_t *kept);
+
+/**
+ * Marks every repo custody admits no home of in an account the root's orgs name, and whose listed home it did not call a
+ * copy or gone, as `unsettled`. One an org of the root rests on is recorded unread instead, which refuses the gather:
+ * letting go of it would let go of every repo it speaks for. Run once every account is gathered, since an org found in
+ * one may name another.
+ */
+naula_status sync_judge_unsettled(cli_context *context, sync_model *model);
+
+const naula_verdict *sync_verdict_on(const naula_resolution *resolution, const naula_place *place);
+
+/** What custody left open about the home and what settles it, as its file and host stand now; NULL without memory. */
+char *sync_reason_of(cli_context *context, const naula_verdict *verdict);
+
+/**
+ * Why no other repo of its id may take the checkout: custody leaves its own repo open, or it is another repo, shown to this
+ * run or not. NULL where nothing at all says which it was.
+ */
+naula_status sync_why_not_yours(cli_context *context, const sync_model *model, const sync_checkout *checkout,
+                                const sync_origin *origin, char **reason);
+
+/**
+ * What custody leaves open about the homes the clone at `path` came from (sync_origin_of), or that nothing says which
+ * they are, for the caller to release; NULL where it settles every one of them, dead ones included.
+ */
+naula_status sync_why_unsettled(cli_context *context, const sync_model *model, const char *path, char **reason);
 
 /**
  * Asks the hosts which extra accounts of the orgs this root still holds their owner vouches for (naula_layout_input's
@@ -251,10 +436,12 @@ void sync_model_release(sync_model *model);
 
 /**
  * Plans, clones what is missing, and applies, writing nothing when the plan is refused, all under the root's lock,
- * taken before the first write unless `root_held` says the command holds it already. `rules_files` ends holding every
+ * taken before the first write unless `root_held` says the command holds it already. A link naula made where a clone goes,
+ * or above it, is removed right before that clone, in a journal of its own. `rules_files` ends holding every
  * org `CLAUDE.md` the final plan writes and `rules_contents` what it writes there; with `plan_only` the run stops
  * there, having applied and cloned nothing. With `reconcile` the push half runs first, under the same lock, and a
  * checkout whose hosts it left unmatched refuses the run as `reconcile-incomplete` once the root is laid out.
+ * A clone put back does not stop it: the command does what it still has to, then ends on sync_refuse_put_back.
  */
 naula_status sync_run(cli_context *context, sync_request *request, naula_refusal *refusal);
 

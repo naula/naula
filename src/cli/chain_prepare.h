@@ -14,17 +14,18 @@ typedef struct chain_pin {
 } chain_pin;
 
 /**
- * NOTHING: no pin goes forward, as each is there already, is at a newer commit or lies beside its dependency's branch,
- * which `has_pin_beside` tells from a repo that is up to date. READY: the home's update branch holds the commit made now.
- * TAKEN_UP: it held the pins before, with whatever a person put on top. FOREIGN_BRANCH: a branch below `naula-update/`
- * holds a commit that neither the working branch nor this update holds, and it is no update naula itself left there, so
- * nothing was pushed.
+ * UNPREPARED: chain_prepare did not get to an answer. NOTHING: no pin goes forward, as each is there already, is at a
+ * newer commit or lies beside its dependency's branch, which `has_pin_beside` tells from a repo that is up to date. READY:
+ * the home's update branch holds the commit made now. TAKEN_UP: it held the pins before, with whatever a person put on
+ * top. FOREIGN_BRANCH: a branch below `naula-update/` holds a commit that neither the working branch nor this update
+ * holds, and it is no update naula itself left there, so nothing was pushed.
  */
 typedef enum chain_prepared {
-    CHAIN_NOTHING = 0,
-    CHAIN_READY = 1,
-    CHAIN_TAKEN_UP = 2,
-    CHAIN_FOREIGN_BRANCH = 3
+    CHAIN_UNPREPARED = 0,
+    CHAIN_NOTHING = 1,
+    CHAIN_READY = 2,
+    CHAIN_TAKEN_UP = 3,
+    CHAIN_FOREIGN_BRANCH = 4
 } chain_prepared;
 
 /**

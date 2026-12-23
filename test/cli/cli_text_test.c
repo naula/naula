@@ -18,6 +18,10 @@ static void as_format(FILE *file, const char *text) {
     cli_print_plain_format(file, "%s", text);
 }
 
+static void as_lines_format(FILE *file, const char *text) {
+    cli_print_plain_lines_format(file, "%s\n", text);
+}
+
 /** What `print` writes for `text`, read back from a file opened so that no line end is changed. */
 static const char *printed(printer print, const char *text) {
     static char output[OUTPUT_SIZE];
@@ -53,6 +57,7 @@ static void what_steers_a_terminal_is_replaced(void) {
 
 static void lines_are_kept_where_they_are_wanted(void) {
     check_text(printed(cli_print_plain_lines, "a\r\n\tb\rc\033\n"), "a\r\n\tb?c?\n", "lines");
+    check_text(printed(as_lines_format, "a\nb\033"), "a\nb?\n", "lines through a format");
 }
 
 static void json_is_escaped_and_still_the_same(void) {

@@ -1204,7 +1204,7 @@ static void a_repo_whose_old_home_is_archived_is_planned(void) {
 }
 
 static void a_clone_made_over_ssh_is_planned(void) {
-    static const char *const urls[] = {"git@forge.invalid:org/left.git", "ssh://git@forge.invalid:2222/org/left"};
+    static const char *const urls[] = {"git@forge.invalid:org/left.git", "ssh://git@forge.invalid:22/org/left"};
     char left[1100];
     make_diamond();
     in_root("left", left);

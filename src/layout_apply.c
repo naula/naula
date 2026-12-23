@@ -15,14 +15,6 @@ static const char *const HELD_FIX = "close every program, shell and session work
                                     "sync again to resume";
 static const char *const DISK_FIX = "check the folder's permissions and free space, then run naula sync again to "
                                     "resume";
-static const char *const REFILLS_FIX = "stop the program that keeps writing into the clone, then run naula sync "
-                                       "again to resume";
-static const char *const MOUNT_FIX = "unmount what is mounted inside the clone or above it under the root, then run "
-                                     "naula sync again to resume";
-static const char *const UNVERIFIABLE_FIX = "check that nothing is mounted inside the clone and remove it by hand, or "
-                                            "run naula on Linux 5.8 or later, then run naula sync again to resume";
-static const char *const DEEP_FIX = "remove the folder by hand, or stop the program that keeps making folders inside "
-                                    "it, then run naula sync again to resume";
 static const char *const BANK_FIX = "merge or remove one of the two memory banks by hand, then run naula sync again";
 static const char *const CHANGE_MOUNT_FIX = "unmount what is mounted at or above the path under the root, then run "
                                             "naula sync again to resume";
@@ -35,6 +27,7 @@ typedef struct applier {
     char *memory_banks;
     void (*report)(void *context, const naula_layout_step *step, naula_status status);
     void *context;
+    naula_status (*moved)(void *context, const char *from, const char *to, naula_refusal *refusal);
     journal journal;
     link_record record;
     disk_owned_file *lock;
@@ -160,12 +153,16 @@ static naula_status refuse_input(naula_refusal *refusal, const char *why, size_t
     return NAULA_REFUSED;
 }
 
+int layout_is_step_kind(uint32_t kind) {
+    return (kind >= NAULA_MAKE_FOLDER && kind <= NAULA_REMOVE_LINK) || kind == NAULA_REPORT;
+}
+
 static naula_status check_step(const char *root, const naula_layout_step *step, size_t index,
                                naula_refusal *refusal) {
     if (step->size < offsetof(naula_layout_step, code) + sizeof step->code) {
         return refuse_input(refusal, "is smaller than its first shape", index);
     }
-    if (step->kind < NAULA_MAKE_FOLDER || step->kind > NAULA_REPORT) {
+    if (!layout_is_step_kind(step->kind)) {
         return refuse_input(refusal, "is of no kind naula knows", index);
     }
     if (step->kind == NAULA_REPORT) {
@@ -581,41 +578,6 @@ static naula_status decide_remove_link(applier *applying, const naula_layout_ste
     return NAULA_OK;
 }
 
-static naula_status refuse_not_a_checkout(applier *applying, const char *path) {
-    return refuse_kind(applying, "not-a-checkout", OCCUPIED_FIX, path, "holds no .git, so it is not a clone naula "
-                                                                       "removes");
-}
-
-/** A removal cut short may already have taken `.git`, so a resumed one asks only for the real folder. */
-static naula_status decide_remove_clone(applier *applying, const naula_layout_step *step, int resuming,
-                                        decision *decided) {
-    reach where = {DISK_MISSING, 0};
-    naula_status status = reach_of(applying, step->path, &where);
-    if (status != NAULA_OK || where.last == DISK_MISSING) {
-        return status;
-    }
-    if (where.last == DISK_LINK || where.last == DISK_OTHER) {
-        return refuse_kind(applying, "clone-is-link", LINK_FIX, step->path,
-                           "is a link, and naula removes only the real folder of a clone");
-    }
-    if (where.last != DISK_FOLDER) {
-        return refuse_not_a_checkout(applying, step->path);
-    }
-    if (resuming) {
-        decided->change = 1;
-        return NAULA_OK;
-    }
-    char *dot_git = layout_join(step->path, ".git");
-    disk_kind kind = DISK_MISSING;
-    status = dot_git == NULL ? NAULA_OUT_OF_MEMORY : kind_of(applying, dot_git, &kind);
-    naula_memory_release(dot_git);
-    if (status == NAULA_OK && kind == DISK_MISSING) {
-        return refuse_not_a_checkout(applying, step->path);
-    }
-    decided->change = status == NAULA_OK;
-    return status;
-}
-
 static naula_status decide(applier *applying, const naula_layout_step *step, int resuming, decision *decided) {
     switch (step->kind) {
     case NAULA_MAKE_FOLDER:
@@ -628,8 +590,6 @@ static naula_status decide(applier *applying, const naula_layout_step *step, int
         return decide_move(applying, step, decided);
     case NAULA_REMOVE_LINK:
         return decide_remove_link(applying, step, decided);
-    case NAULA_REMOVE_CLONE:
-        return decide_remove_clone(applying, step, resuming, decided);
     default:
         return NAULA_OK;
     }
@@ -712,42 +672,6 @@ static naula_status perform_make_link(applier *applying, const naula_layout_step
     return refuse_change(applying, status, "cannot make the link", step->path, error);
 }
 
-static naula_status perform_remove_clone(applier *applying, const naula_layout_step *step) {
-    unsigned long error = 0;
-    disk_removal_refusal reason = DISK_REMOVAL_REFUSED;
-    naula_status status = disk_tree_remove(applying->root, apply_below(applying->root, step->path), &reason, &error);
-    if (status == NAULA_REFUSED && reason == DISK_REMOVAL_HELD) {
-        return apply_refuse_disk(applying->refusal, "folder-held", HELD_FIX, "cannot remove", step->path, error);
-    }
-    if (status == NAULA_REFUSED && reason == DISK_REMOVAL_REFILLED) {
-        naula_refuse(applying->refusal, "folder-refills", REFILLS_FIX,
-                     "%s kept filling with new entries while naula removed it, on up to %d listings after it was "
-                     "first emptied",
-                     step->path, DISK_REMOVAL_REFILL_PASSES);
-        return NAULA_REFUSED;
-    }
-    if (status == NAULA_REFUSED && reason == DISK_REMOVAL_MOUNT_INSIDE) {
-        naula_refuse(applying->refusal, "mount-inside", MOUNT_FIX,
-                     "%s is, holds or lies below a folder or file mounted there from elsewhere, which naula never "
-                     "enters or removes",
-                     step->path);
-        return NAULA_REFUSED;
-    }
-    if (status == NAULA_REFUSED && reason == DISK_REMOVAL_TOO_DEEP) {
-        naula_refuse(applying->refusal, "folder-too-deep", DEEP_FIX,
-                     "%s holds folders more than %zu levels deep, deeper than any checkout this system can hold",
-                     step->path, disk_removal_depth_limit());
-        return NAULA_REFUSED;
-    }
-    if (status == NAULA_REFUSED && reason == DISK_REMOVAL_MOUNT_UNVERIFIABLE) {
-        naula_refuse(applying->refusal, "mount-unverifiable", UNVERIFIABLE_FIX,
-                     "this system gives naula no mount id inside %s, so a bind mount there cannot be told apart",
-                     step->path);
-        return NAULA_REFUSED;
-    }
-    return refuse_change(applying, status, "cannot remove", step->path, error);
-}
-
 /** The error is read only after the call that sets it has returned, never in the same argument list. */
 static naula_status perform(applier *applying, const naula_layout_step *step, const decision *decided) {
     unsigned long error = 0;
@@ -770,9 +694,6 @@ static naula_status perform(applier *applying, const naula_layout_step *step, co
     case NAULA_REMOVE_LINK:
         status = disk_link_remove(applying->root, below_root(applying, step->path), DISK_FOR_PLAN_STEP, &error);
         return refuse_change(applying, status, "cannot remove the link", step->path, error);
-    case NAULA_REMOVE_CLONE:
-        applying->step_changed = 1;
-        return perform_remove_clone(applying, step);
     default:
         return NAULA_OK;
     }
@@ -852,6 +773,51 @@ static void release_decision(decision *decided) {
     naula_memory_release(decided->bank_to);
 }
 
+static naula_status ignored_moved(applier *applying, const char *from, const char *to) {
+    naula_refusal ignored;
+    memset(&ignored, 0, sizeof ignored);
+    ignored.size = sizeof ignored;
+    return applying->moved(applying->context, from, to, &ignored);
+}
+
+/**
+ * Puts a checkout whose move the caller refused back where it was, its memory bank with it, and has the caller mend what
+ * leads there. 0 where something stands in the way, or a resumed run cannot tell whether a bank is the move's: then the
+ * step stays part done, its journal unfinished.
+ */
+static int move_back(applier *applying, const naula_layout_step *step, const decision *decided, int resuming) {
+    disk_kind from = DISK_MISSING;
+    disk_kind bank = DISK_MISSING;
+    unsigned long error = 0;
+    int held = 0;
+    int bank_is_known = decided->bank_to == NULL || decided->moves_bank || !resuming ||
+                        (disk_kind_of(decided->bank_to, &bank, &error) == NAULA_OK && bank == DISK_MISSING);
+    if (!bank_is_known || disk_kind_of(step->path, &from, &error) != NAULA_OK || from != DISK_MISSING) {
+        return 0;
+    }
+    if (decided->moves_bank &&
+        disk_move(applying->memory_banks, apply_below(applying->memory_banks, decided->bank_to),
+                  apply_below(applying->memory_banks, decided->bank_from), DISK_FOR_PLAN_STEP, &held, &error) != NAULA_OK) {
+        return 0;
+    }
+    return disk_move(applying->root, below_root(applying, step->target), below_root(applying, step->path),
+                     DISK_FOR_PLAN_STEP, &held, &error) == NAULA_OK &&
+           ignored_moved(applying, step->target, step->path) == NAULA_OK;
+}
+
+/** Has the caller mend what led to the moved checkout; where it refuses, the checkout goes back and the step never was. */
+static naula_status settle_move(applier *applying, const naula_layout_step *step, const decision *decided, int resuming) {
+    applying->step_changed = 1;
+    if (stops_here(applying->refusal)) {
+        return NAULA_REFUSED;
+    }
+    naula_status status = applying->moved(applying->context, step->path, step->target, applying->refusal);
+    if (status == NAULA_REFUSED && move_back(applying, step, decided, resuming)) {
+        applying->step_changed = 0;
+    }
+    return status;
+}
+
 /** A resumed step whose `intended` line was written may already be part done, so a refusal never stops it cleanly. */
 static naula_status run_change(applier *applying, size_t index, const naula_layout_step *step, int resuming) {
     decision decided;
@@ -868,6 +834,9 @@ static naula_status run_change(applier *applying, size_t index, const naula_layo
     }
     if (status == NAULA_OK) {
         status = perform(applying, step, &decided);
+    }
+    if (status == NAULA_OK && step->kind == NAULA_MOVE_CHECKOUT && applying->moved != NULL) {
+        status = settle_move(applying, step, &decided, resuming);
     }
     release_decision(&decided);
     if (status != NAULA_OK) {
@@ -921,6 +890,7 @@ static void start_applier(applier *applying, const naula_apply_options *options,
     applying->root = options->root;
     applying->report = options->report;
     applying->context = options->context;
+    applying->moved = options->size >= offsetof(naula_apply_options, moved) + sizeof options->moved ? options->moved : NULL;
     applying->refusal = refusal;
 }
 
@@ -1148,10 +1118,11 @@ static naula_status resume_contents(const char *journal_file, const naula_apply_
                      "%s was written for the root %s, not %s", journal_file, contents->root, options->root);
         status = NAULA_REFUSED;
     }
-    if (status == NAULA_OK) {
+    int is_carried_on = !contents->finished && !contents->stopped;
+    if (status == NAULA_OK && is_carried_on) {
         status = check_input(&contents->plan, options, refusal);
     }
-    if (status == NAULA_OK) {
+    if (status == NAULA_OK && is_carried_on) {
         status = apply_check_aliases(options->root, &contents->plan, refusal);
     }
     return status;
@@ -1295,4 +1266,76 @@ naula_status naula_journal_unfinished(const char *root, char **journal_file, nau
     journal_listing_release(&listing);
     naula_memory_release(folder);
     return status;
+}
+
+static int is_folder(const char *path) {
+    disk_kind kind = DISK_MISSING;
+    unsigned long error = 0;
+    return disk_kind_of(path, &kind, &error) == NAULA_OK && kind == DISK_FOLDER;
+}
+
+void journal_bank_left_release(journal_bank_left *left) {
+    naula_memory_release(left->from);
+    naula_memory_release(left->to);
+    naula_memory_release(left->bank_from);
+    naula_memory_release(left->bank_to);
+    memset(left, 0, sizeof *left);
+}
+
+/** Whether the begun move renamed its clone and left the clone's bank, which `left` then names. */
+static naula_status find_bank_of_move(const naula_layout_step *step, const char *banks, journal_bank_left *left) {
+    if (step->path == NULL || step->target == NULL || is_folder(step->path) || !is_folder(step->target)) {
+        return NAULA_NOT_FOUND;
+    }
+    left->from = naula_memory_duplicate_text(step->path);
+    left->to = naula_memory_duplicate_text(step->target);
+    left->bank_from = memory_bank_path(banks, step->path);
+    left->bank_to = memory_bank_path(banks, step->target);
+    if (left->from == NULL || left->to == NULL || left->bank_from == NULL || left->bank_to == NULL) {
+        return NAULA_OUT_OF_MEMORY;
+    }
+    left->is_taken = is_folder(left->bank_to);
+    return is_folder(left->bank_from) ? NAULA_OK : NAULA_NOT_FOUND;
+}
+
+/** Only a move begun and not done can have left its bank, as the next step starts after it. */
+static naula_status find_bank_in(const journal_contents *contents, const char *banks, journal_bank_left *left) {
+    naula_status status = NAULA_NOT_FOUND;
+    for (size_t index = 0; status == NAULA_NOT_FOUND && index < contents->plan.step_count; index++) {
+        const naula_layout_step *step = &contents->plan.steps[index];
+        if (step->kind == NAULA_MOVE_CHECKOUT && contents->progress[index] == JOURNAL_INTENDED) {
+            status = find_bank_of_move(step, banks, left);
+            if (status != NAULA_OK) {
+                journal_bank_left_release(left);
+            }
+        }
+    }
+    return status;
+}
+
+naula_status journal_find_bank_left(const char *root, const char *banks, journal_bank_left *left) {
+    naula_refusal ignored;
+    journal_listing listing;
+    memset(left, 0, sizeof *left);
+    memset(&ignored, 0, sizeof ignored);
+    ignored.size = sizeof ignored;
+    naula_status status = list_journals(root, &listing, &ignored);
+    char *folder = layout_join(root, APPLY_JOURNAL_FOLDER);
+    int is_found = 0;
+    status = folder == NULL ? NAULA_OUT_OF_MEMORY : status;
+    for (size_t index = 0; status == NAULA_OK && !is_found && index < listing.count; index++) {
+        char *path = layout_join(folder, listing.journals[index].name);
+        journal_contents contents;
+        memset(&contents, 0, sizeof contents);
+        status = path == NULL ? NAULA_OUT_OF_MEMORY : journal_read(path, &contents, &ignored);
+        is_found = status == NAULA_OK && !contents.finished && !contents.stopped;
+        if (is_found) {
+            status = find_bank_in(&contents, banks, left);
+        }
+        journal_contents_release(&contents);
+        naula_memory_release(path);
+    }
+    naula_memory_release(folder);
+    journal_listing_release(&listing);
+    return status == NAULA_OUT_OF_MEMORY || (status == NAULA_OK && is_found) ? status : NAULA_NOT_FOUND;
 }

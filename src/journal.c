@@ -12,7 +12,15 @@
 #define JOURNAL_NAME_ATTEMPTS 100
 
 static const char *const JOURNAL_FIX = "check that the root's .naula-journal folder is a real folder naula can write to";
-static const char *const MALFORMED_FIX = "restore the journal naula wrote, or lay the root out again with naula sync";
+#define LOOK_AT_THE_CLONES                                                                                             \
+    "look at each clone the journal names, at its path and its target: git status has to work in it and in its linked "  \
+    "worktrees (git worktree repair mends those of a clone that moved), one that is only partly there has to leave the "  \
+    "root, and the memory bank of one that moved has to have its new name (the folder of Claude Code's projects named "  \
+    "for the clone's path, each character but letters and digits a -); then move the journal out of .naula-journal and "  \
+    "run the command again"
+
+static const char *const MALFORMED_FIX = "restore the journal naula wrote, or " LOOK_AT_THE_CLONES;
+static const char *const RETIRED_FIX = LOOK_AT_THE_CLONES;
 static const char *const SEQUENCE_FIX = "move the file naula did not name out of .naula-journal, then run naula sync "
                                         "again";
 static const char *const DUPLICATE_FIX = "keep the journal naula wrote and move the copy out of .naula-journal, then "
@@ -443,14 +451,18 @@ static naula_status read_header(const cJSON *line, const char *path, journal_con
     return NAULA_OK;
 }
 
+/** The number of a step that removed a clone, which no naula carries out any more. */
+#define RETIRED_REMOVAL 6
+
 static naula_status read_planned(const cJSON *line, size_t index, const char *path, journal_contents *contents,
                                  naula_refusal *refusal) {
     naula_layout_step *step = &contents->plan.steps[index];
     size_t kind = 0;
     if (step->size != 0 || !whole_number(cJSON_GetObjectItemCaseSensitive(line, "kind"), NAULA_REPORT + 1.0, &kind) ||
-        kind == 0) {
+        (kind != RETIRED_REMOVAL && !layout_is_step_kind((uint32_t)kind))) {
         return refuse_journal(refusal, path, "plans a step twice or plans a step of no kind naula knows");
     }
+    contents->holds_a_retired_step |= kind == RETIRED_REMOVAL;
     step->size = sizeof *step;
     step->kind = (uint32_t)kind;
     naula_status status = copy_member(line, "path", &step->path);
@@ -560,7 +572,19 @@ static naula_status read_lines(const uint8_t *bytes, size_t length, const char *
     return status;
 }
 
-naula_status journal_load(const char *path, journal_contents *contents, naula_refusal *refusal) {
+/** A run that ended asks nothing of the steps it planned; only one to be carried on does. */
+static naula_status refuse_retired_step(const char *path, const journal_contents *contents, naula_refusal *refusal) {
+    if (!contents->holds_a_retired_step || contents->finished || contents->stopped) {
+        return NAULA_OK;
+    }
+    naula_refuse(refusal, "journal-step-retired", RETIRED_FIX,
+                 "the journal %s records a run that stopped partway and was to remove a clone, which naula does no more, so "
+                 "it is not carried on",
+                 path);
+    return NAULA_REFUSED;
+}
+
+naula_status journal_read(const char *path, journal_contents *contents, naula_refusal *refusal) {
     memset(contents, 0, sizeof *contents);
     uint8_t *bytes = NULL;
     size_t length = 0;
@@ -575,6 +599,17 @@ naula_status journal_load(const char *path, journal_contents *contents, naula_re
     naula_memory_release(bytes);
     if (status != NAULA_OK) {
         journal_contents_release(contents);
+    }
+    return status;
+}
+
+naula_status journal_load(const char *path, journal_contents *contents, naula_refusal *refusal) {
+    naula_status status = journal_read(path, contents, refusal);
+    if (status == NAULA_OK) {
+        status = refuse_retired_step(path, contents, refusal);
+        if (status != NAULA_OK) {
+            journal_contents_release(contents);
+        }
     }
     return status;
 }

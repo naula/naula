@@ -11,6 +11,7 @@ jobs:
     with:
       toolchains: cmake
       runners: '["ubuntu-latest","windows-latest","macos-latest"]'
+      timeout_minutes: 90
       cmake_configure: '-S . -B build -DCMAKE_BUILD_TYPE=Debug'
       cmake_build: '--build build --config Debug'
       cmake_test: 'ctest --test-dir build --output-on-failure -C Debug -j $(getconf _NPROCESSORS_ONLN)'
@@ -19,6 +20,7 @@ jobs:
     with:
       toolchains: cmake
       runners: '["ubuntu-latest","windows-latest","macos-latest"]'
+      timeout_minutes: 90
       cmake_configure: '-S . -B build -DCMAKE_BUILD_TYPE=Release'
       cmake_build: '--build build --config Release'
       cmake_test: 'ctest --test-dir build --output-on-failure -C Release -j $(getconf _NPROCESSORS_ONLN)'
@@ -26,5 +28,13 @@ jobs:
   promote:
     needs: [debug, release]
     uses: intisy/workflows/.github/workflows/promote.yml@main
+    permissions:
+      contents: write
+
+  # A promotion is pushed with the job token and starts no workflow, so the README is rendered here.
+  readme:
+    needs: promote
+    if: ${{ github.event_name == 'push' && github.ref_name == vars.DEVELOPMENT_BRANCH }}
+    uses: intisy/workflows/.github/workflows/readme.yml@main
     permissions:
       contents: write

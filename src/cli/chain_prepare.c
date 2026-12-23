@@ -1074,9 +1074,12 @@ static naula_status prepare_once(preparation *run, naula_refusal *refusal) {
         return status;
     }
     status = set_pins(run, refusal);
-    if (status != NAULA_OK || run->moved_count == 0) {
-        run->update->prepared = CHAIN_NOTHING;
+    if (status != NAULA_OK) {
         return status;
+    }
+    if (run->moved_count == 0) {
+        run->update->prepared = CHAIN_NOTHING;
+        return NAULA_OK;
     }
     status = name_branch(run);
     if (status == NAULA_OK) {

@@ -10,16 +10,25 @@
 #define JOB_SEPARATOR " / "
 #define FOLDER_LIMIT 3
 
-/** The heavier of two verdicts stands, the first among equals; each table lists them in commit_verdict's order. */
+/** The heavier of two verdicts stands, the first among equals. */
 typedef struct verdict_weights {
     int of[COMMIT_WITHOUT_CI];
 } verdict_weights;
 
 /** Of one workflow's push runs a green one counts, then one that may still turn green, then one a machine never took. */
-static const verdict_weights best_of_runs = {{4, 3, 1, 2, 0}};
+static const verdict_weights best_of_runs = {{[COMMIT_PASSED] = 4, [COMMIT_RUNNING] = 3, [COMMIT_UNCLAIMED] = 2,
+                                              [COMMIT_FAILED] = 1}};
 /** Of one run's jobs the worst counts, and a skipped one is fine beside a green one. */
-static const verdict_weights worst_of_jobs = {{1, 2, 4, 3, 0}};
-static const verdict_weights worst_of_workflows = {{0, 2, 4, 3, 1}};
+static const verdict_weights worst_of_jobs = {{[COMMIT_FAILED] = 4, [COMMIT_UNCLAIMED] = 3, [COMMIT_RUNNING] = 2,
+                                               [COMMIT_PASSED] = 1}};
+static const verdict_weights worst_of_workflows = {{[COMMIT_FAILED] = 4, [COMMIT_UNCLAIMED] = 3, [COMMIT_RUNNING] = 2,
+                                                    [COMMIT_UNTESTED] = 1}};
+
+int commit_verdict_outweighs(commit_verdict said, commit_verdict standing) {
+    static const int gravity[] = {[COMMIT_UNREAD] = 6,   [COMMIT_FAILED] = 5,     [COMMIT_UNCLAIMED] = 4, [COMMIT_RUNNING] = 3,
+                                  [COMMIT_UNTESTED] = 2, [COMMIT_WITHOUT_CI] = 1, [COMMIT_PASSED] = 0};
+    return standing != COMMIT_PASSED && (said == COMMIT_PASSED || gravity[said] > gravity[standing]);
+}
 
 typedef struct judgement {
     commit_verdict verdict;
@@ -532,7 +541,6 @@ static naula_status read_answer(cli_context *context, const naula_place *home, c
     naula_check *checks = NULL;
     size_t count = 0;
     memset(answer, 0, sizeof *answer);
-    answer->verdict = COMMIT_UNTESTED;
     naula_status status = commit_workflows_read(context, home, commit, branch, &workflows, refusal);
     if (status == NAULA_OK) {
         status = read_checks(context, home, commit, &checks, &count, refusal);

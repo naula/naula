@@ -13,7 +13,7 @@ naula_status chain_ground_find(const char *cache, const chain_update *update, co
                                const char **moved, naula_refusal *refusal);
 
 /** LANDED: the home took it. CHANGED: the branches are not as they were found, so nothing was pushed. */
-typedef enum chain_push { CHAIN_PUSH_LANDED = 0, CHAIN_PUSH_CHANGED = 1, CHAIN_PUSH_REFUSED = 2 } chain_push;
+typedef enum chain_push { CHAIN_PUSH_REFUSED = 0, CHAIN_PUSH_CHANGED = 1, CHAIN_PUSH_LANDED = 2 } chain_push;
 
 /**
  * Moves the home's working branch to `commit` by a plain push, after asking the home once more, with all else done, whether

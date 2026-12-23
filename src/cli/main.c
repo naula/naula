@@ -87,6 +87,7 @@ static int run_command(int count, char **values) {
 }
 
 int main(int count, char **values) {
+    cli_forbid_dialogs();
     naula_json_use_allocator();
 #if defined(_WIN32)
     (void)values;

@@ -12,11 +12,10 @@ typedef enum layout_phase {
     LAYOUT_PHASE_LINK_REMOVALS = 1,
     LAYOUT_PHASE_TREE_FOLDERS = 2,
     LAYOUT_PHASE_MOVES = 3,
-    LAYOUT_PHASE_CLONE_REMOVALS = 4,
-    LAYOUT_PHASE_LINK_FOLDERS = 5,
-    LAYOUT_PHASE_FILES = 6,
-    LAYOUT_PHASE_LINKS = 7,
-    LAYOUT_PHASE_REPORTS = 8
+    LAYOUT_PHASE_LINK_FOLDERS = 4,
+    LAYOUT_PHASE_FILES = 5,
+    LAYOUT_PHASE_LINKS = 6,
+    LAYOUT_PHASE_REPORTS = 7
 } layout_phase;
 
 typedef struct layout_entry {
@@ -149,23 +148,23 @@ typedef enum layout_note {
     LAYOUT_NOTE_TWO_PROJECT_TOPICS = 1u << 1,
     LAYOUT_NOTE_OUTSIDE_ROOT = 1u << 2,
     LAYOUT_NOTE_ORG_UNKNOWN = 1u << 3,
-    LAYOUT_NOTE_HOMES_IN_TWO_ORGS = 1u << 4
+    LAYOUT_NOTE_HOMES_IN_TWO_ORGS = 1u << 4,
+    LAYOUT_NOTE_LEFT = 1u << 5
 } layout_note;
 
 /**
- * Where one repo goes. `stays` means it is left exactly where it is: not moved, linked or removed. `stale_links` are
- * links it may have had before it was archived, removed only while they still point at it.
+ * Where one repo goes. `stays` means it is left exactly where it is: not moved or linked. `stale_link` is the
+ * link it may have had before it was archived, removed only while it still points at it.
  */
 typedef struct layout_placement {
     const naula_layout_repo *repo;
     size_t org;
     int homeless;
     int stays;
-    int removes;
     unsigned notes;
     char *checkout;
     char *link;
-    char *stale_links[2];
+    char *stale_link;
     size_t order;
 } layout_placement;
 
@@ -175,6 +174,8 @@ typedef struct layout_placements {
 } layout_placements;
 
 int layout_repo_is_adopted(const naula_layout_repo *repo);
+/** Whether the caller leaves the repo as it is, under `left_code` for `left_why`. */
+int layout_repo_is_left(const naula_layout_repo *repo);
 const naula_reference *layout_repo_member_of(const naula_layout_repo *repo);
 int layout_placement_moves(const layout_placement *placement);
 naula_status layout_place(const naula_layout_input *input, const layout_tree *tree, layout_placements *placements,
@@ -201,5 +202,11 @@ const char *layout_placement_subject(const layout_placement *placement);
 /** layout_placement_subject, or the repo's name, or its id, so a report never names nothing. */
 const char *layout_placement_reported_at(const layout_placement *placement);
 void layout_placements_release(layout_placements *placements);
+
+/**
+ * Where a plan of `input` puts the checkout of its repo at `index`; NULL in `checkout` for a repo it lays out nowhere, as
+ * one no org holds, one that is left, and each of two that carry one id.
+ */
+naula_status layout_checkout_of(const naula_layout_input *input, size_t index, char **checkout, naula_refusal *refusal);
 
 #endif

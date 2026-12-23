@@ -39,8 +39,8 @@ typedef struct chain_rerun {
  * `is_timed`, is when the wait for it began, and `answered_since`, once `is_answered`, when its host first answered, by the
  * run's own clock. A push its home did not take is not tried again before `not_before`. A host that asked to be left alone
  * is asked nothing before `budget_until`, in seconds since 1970, and refused the caller `refused_looks` times in a row. The
- * repos that need it pin `commit`. `later` is what its runs on the working branch say, where `is_later_read`, and
- * `later_runs` what each workflow the plan names as one of that branch alone does. `moved` is the branch that moved last, a
+ * repos that need it pin `commit`. `later` is what its runs on the working branch say, and `later_runs`, NULL
+ * where nobody came to ask, what each workflow the plan names as one of that branch alone does. `moved` is the branch that moved last, a
  * literal, `refused` the last words of a host that did not do something, and `reason` with `url` why it stopped.
  */
 typedef struct chain_landing {
@@ -64,7 +64,6 @@ typedef struct chain_landing {
     size_t rerun_count;
     commit_answer answer;
     commit_answer later;
-    int is_later_read;
     workflow_answer *later_runs;
     const char *moved;
     char *refused;

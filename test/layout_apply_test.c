@@ -293,6 +293,24 @@ static int links_to(const char *path, const char *target) {
     return same;
 }
 
+static disk_removal_refusal removal_reason;
+
+/** The removal of a whole folder naula uses on folders of its own cache alone. */
+static naula_status remove_below(const char *below) {
+    unsigned long error = 0;
+    removal_reason = DISK_REMOVAL_REFUSED;
+    return disk_tree_remove(root, below, &removal_reason, &error);
+}
+
+static int removal_refused(naula_status status, disk_removal_refusal wanted) {
+    if (status == NAULA_REFUSED && removal_reason == wanted) {
+        return 1;
+    }
+    fprintf(stderr, "the removal answered %d for reason %d, expected reason %d\n", (int)status, (int)removal_reason,
+            (int)wanted);
+    return 0;
+}
+
 /** A folder holding `.git`, so the applier reads it as a checkout. */
 static void make_checkout(const char *path, const char *marker) {
     char child[PATH_SIZE];
@@ -871,18 +889,6 @@ static void remove_link_refuses_a_link_to_another_target(void) {
     finish("unlink-other");
 }
 
-static void remove_clone_refuses_a_link(void) {
-    fresh("clone-link");
-    make_checkout(at("real"), "real clone");
-    make_link(at("clone"), at("real"));
-    plan_start();
-    plan_add(NAULA_REMOVE_CLONE, at("clone"), NULL, NULL);
-    CHECK(refused_with(apply_plan(), "clone-is-link"));
-    CHECK(links_to(at("clone"), at("real")));
-    CHECK(file_holds(at("real/README.md"), "real clone"));
-    finish("clone-link");
-}
-
 static void removing_a_clone_never_follows_a_link_inside_it(void) {
     fresh("clone-inner");
     make_folder(at("sibling"));
@@ -895,9 +901,7 @@ static void removing_a_clone_never_follows_a_link_inside_it(void) {
     make_link(at("clone/inner"), at("sibling"));
     make_link(at("clone/sub/deeper"), at("sibling/deep"));
     char *sibling_before = snapshot("clone-inner/root/sibling");
-    plan_start();
-    plan_add(NAULA_REMOVE_CLONE, at("clone"), NULL, NULL);
-    CHECK(apply_plan() == NAULA_OK);
+    CHECK(remove_below("clone") == NAULA_OK);
     CHECK(kind_at(at("clone")) == 0);
     char *sibling_after = snapshot("clone-inner/root/sibling");
     CHECK(strcmp(sibling_before, sibling_after) == 0);
@@ -908,15 +912,85 @@ static void removing_a_clone_never_follows_a_link_inside_it(void) {
     finish("clone-inner");
 }
 
-static void remove_clone_refuses_a_folder_that_is_no_checkout(void) {
-    fresh("clone-plain");
-    make_folder(at("plain"));
-    write_text(at("plain/work.txt"), "work");
+typedef struct moves_told {
+    unsigned forth;
+    unsigned back;
+    int refuses;
+} moves_told;
+
+static naula_status tell_of_move(void *context, const char *from, const char *to, naula_refusal *why) {
+    moves_told *told = context;
+    if (strcmp(from, at("new")) == 0) {
+        told->back++;
+        CHECK(kind_at(at("old")) == 1 && kind_at(at("new")) == 0);
+        return NAULA_OK;
+    }
+    told->forth++;
+    CHECK(strcmp(from, at("old")) == 0 && strcmp(to, at("new")) == 0);
+    CHECK(kind_at(at("old")) == 0 && kind_at(at("new")) == 1);
+    if (told->refuses) {
+        naula_refuse(why, "not-mended", "mend it", "what led to the old place is not mended");
+        return NAULA_REFUSED;
+    }
+    return NAULA_OK;
+}
+
+static naula_apply_options start_told_move(const char *name, moves_told *told) {
+    fresh(name);
+    make_checkout(at("old"), "checkout");
+    make_folder(bank_of(at("old")));
     plan_start();
-    plan_add(NAULA_REMOVE_CLONE, at("plain"), NULL, NULL);
-    CHECK(refused_with(apply_plan(), "not-a-checkout"));
-    CHECK(file_holds(at("plain/work.txt"), "work"));
-    finish("clone-plain");
+    plan_add(NAULA_MOVE_CHECKOUT, at("old"), at("new"), NULL);
+    naula_apply_options options = options_for(banks);
+    options.moved = tell_of_move;
+    options.context = told;
+    memset(&refusal, 0, sizeof refusal);
+    refusal.size = sizeof refusal;
+    return options;
+}
+
+/** Killed before its caller mended what led to the old place, the step is not done: the next run has it mended. */
+static void a_move_is_done_once_its_caller_mended_what_led_there(void) {
+    moves_told told = {0, 0, 0};
+    naula_apply_options options = start_told_move("move-mended", &told);
+    unsigned long stop = 1;
+    naula_status status = NAULA_REFUSED;
+    char *journal_file = NULL;
+    for (; stop < 16 && !(journal_file != NULL && kind_at(at("new")) == 1); stop++) {
+        if (stop > 1) {
+            naula_memory_release(journal_file);
+            finish("move-mended");
+            options = start_told_move("move-mended", &told);
+        }
+        naula_apply_test_stop_at(stop);
+        status = naula_layout_apply(&plans.plan, &options, &refusal);
+        CHECK(refused_with(status, "test-stopped"));
+        after_a_simulated_crash();
+        journal_file = unfinished_journal();
+    }
+    CHECK(told.forth == 0);
+    CHECK(journal_file != NULL && naula_journal_resume(journal_file, &options, &refusal) == NAULA_OK);
+    CHECK(told.forth == 1 && told.back == 0);
+    naula_memory_release(journal_file);
+    finish("move-mended");
+}
+
+/** Refused, the checkout and its memory bank are where they were, and no journal is left to finish. */
+static void a_move_its_caller_refuses_is_taken_back(void) {
+    moves_told told = {0, 0, 1};
+    naula_apply_options options = start_told_move("move-refused", &told);
+    naula_apply_test_stop_at(0);
+    CHECK(refused_with(naula_layout_apply(&plans.plan, &options, &refusal), "not-mended"));
+    CHECK(told.forth == 1 && told.back == 1);
+    CHECK(kind_at(at("old")) == 1 && kind_at(at("new")) == 0);
+    CHECK(kind_at(bank_of(at("old"))) == 1 && kind_at(bank_of(at("new"))) == 0);
+    char *journal_file = unfinished_journal();
+    CHECK(journal_file == NULL);
+    naula_memory_release(journal_file);
+    told.refuses = 0;
+    CHECK(naula_layout_apply(&plans.plan, &options, &refusal) == NAULA_OK);
+    CHECK(kind_at(at("new")) == 1 && kind_at(bank_of(at("new"))) == 1);
+    finish("move-refused");
 }
 
 static void a_step_through_a_link_below_the_root_is_refused(void) {
@@ -953,11 +1027,6 @@ static void a_step_through_a_link_below_the_root_is_refused(void) {
     plan_add(NAULA_MAKE_LINK, at("via/name"), at("repos/" HEX), NULL);
     CHECK(refused_with(apply_plan(), "through-link"));
     CHECK(kind_at(at("real/name")) == 0);
-
-    plan_start();
-    plan_add(NAULA_REMOVE_CLONE, at("via/repos"), NULL, NULL);
-    CHECK(refused_with(apply_plan(), "through-link"));
-    CHECK(kind_at(at("real/repos")) == 1);
     finish("through");
 }
 
@@ -1248,7 +1317,7 @@ static void a_step_outside_the_root_or_on_naulas_files_is_refused(void) {
     plan_add(NAULA_WRITE_FILE, at(".naula-journal/links.json"), NULL, "{\"links\":[]}");
     CHECK(refused_with(apply_plan(), "apply-input-invalid"));
     plan_start();
-    plan_add(NAULA_REMOVE_CLONE, root, NULL, NULL);
+    plan_add(NAULA_MAKE_FOLDER, root, NULL, NULL);
     CHECK(refused_with(apply_plan(), "apply-input-invalid"));
     plan_start();
     plan_add(NAULA_MAKE_FOLDER, at("a/../b"), NULL, NULL);
@@ -1275,13 +1344,12 @@ static void dry_run_changes_nothing(void) {
     plan_add(NAULA_MOVE_CHECKOUT, at("old"), at("repos/" HEX), NULL);
     plan_add(NAULA_WRITE_FILE, at("CLAUDE.md"), NULL, "new");
     plan_add(NAULA_MAKE_LINK, at("docs"), at("repos/" HEX), NULL);
-    plan_add(NAULA_REMOVE_CLONE, at("old"), NULL, NULL);
     naula_apply_options options = options_for(banks);
     options.dry_run = 1;
     options.report = count_reports;
     reported_steps = 0;
     CHECK(naula_layout_apply(&plans.plan, &options, &refusal) == NAULA_OK);
-    CHECK(reported_steps == 5);
+    CHECK(reported_steps == 4);
     char *after = snapshot("dry");
     CHECK(strcmp(before, after) == 0);
     CHECK(kind_at(at(".naula-journal")) == 0);
@@ -1469,11 +1537,10 @@ static void quiet_alone_is_read_only_as_quiet(void) {
     finish("root-file-quiet-alone");
 }
 
-/** Everything a resumed run must converge on: a link removed, a clone removed, a move with its bank, a file, links. */
+/** Everything a resumed run must converge on: a link removed, a move with its bank, a file, links. */
 static void lay_out_the_crash_scene(void) {
     fresh("crash");
     make_checkout(at("old"), "moved checkout");
-    make_checkout(at("archived"), "archived clone");
     make_folder(at("target-x"));
     make_link(at("stale"), at("target-x"));
     record_link(at("stale"), at("target-x"));
@@ -1491,7 +1558,6 @@ static void lay_out_the_crash_scene(void) {
     plan_add(NAULA_MAKE_FOLDER, at("org"), NULL, NULL);
     plan_add(NAULA_MAKE_FOLDER, at("org/repos"), NULL, NULL);
     plan_add(NAULA_MOVE_CHECKOUT, at("old"), at("org/repos/" HEX), NULL);
-    plan_add(NAULA_REMOVE_CLONE, at("archived"), NULL, NULL);
     plan_add(NAULA_WRITE_FILE, at("CLAUDE.md"), NULL, "@docs/RULES.md\n");
     plan_add(NAULA_MAKE_LINK, at("org/name"), at("org/repos/" HEX), NULL);
     plan_add(NAULA_MAKE_LINK, at("other"), at("org/repos/" HEX), NULL);
@@ -1506,7 +1572,6 @@ static void a_resume_after_a_crash_at_every_boundary_converges(void) {
     char *expected = snapshot("crash");
     CHECK(strstr(expected, "link /root/org/name") != NULL);
     CHECK(strstr(expected, "/root/stale") == NULL);
-    CHECK(strstr(expected, "/root/archived") == NULL);
     CHECK(boundaries > 20);
     for (unsigned long stop = 1; stop <= boundaries; stop++) {
         lay_out_the_crash_scene();
@@ -1707,35 +1772,6 @@ static void a_run_refused_before_any_change_leaves_nothing_to_resume(void) {
     finish("stopped-clean");
 }
 
-static void a_run_refused_halfway_through_a_step_must_be_resumed(void) {
-#ifdef _WIN32
-    fresh("stopped-halfway");
-    make_checkout(at("archived"), "archived");
-    make_folder(at("archived/a"));
-    write_text(at("archived/a/first.txt"), "first");
-    make_folder(at("archived/z"));
-    write_text(at("archived/z/held.txt"), "held");
-    HANDLE held = CreateFileA(at("archived/z/held.txt"), GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING,
-                              FILE_ATTRIBUTE_NORMAL, NULL);
-    CHECK(held != INVALID_HANDLE_VALUE);
-    plan_start();
-    plan_add(NAULA_REMOVE_CLONE, at("archived"), NULL, NULL);
-    CHECK(refused_with(apply_plan(), "folder-held"));
-    CHECK(strstr(refusal.detail, "system error 32)") != NULL);
-    CHECK(kind_at(at("archived/a")) == 0);
-    char *journal_file = unfinished_journal();
-    CHECK(journal_file != NULL);
-    CHECK(refused_with(apply_plan(), "journal-unfinished"));
-    CloseHandle(held);
-    CHECK(resume(journal_file) == NAULA_OK);
-    CHECK(kind_at(at("archived")) == 0);
-    naula_memory_release(journal_file);
-    finish("stopped-halfway");
-#else
-    printf("a_run_refused_halfway_through_a_step_must_be_resumed: skipped, an open file is removed on POSIX\n");
-#endif
-}
-
 #define SWAP_ROUNDS 8
 
 /**
@@ -1802,10 +1838,8 @@ static void removing_a_clone_never_follows_a_folder_swapped_for_a_link_while_it_
     compose(moved_to, base, "/swap/z-moved", NULL);
     folder_swap swap;
     prepare_swap(&swap, at("victim/z"), moved_to, outside, DISK_TEST_BEFORE_ENTRY_OPEN, "z", 0);
-    plan_start();
-    plan_add(NAULA_REMOVE_CLONE, at("victim"), NULL, NULL);
     naula_disk_test_hook(swap_folder_for_link, &swap);
-    naula_status status = apply_plan();
+    naula_status status = remove_below("victim");
     naula_disk_test_hook(NULL, NULL);
     CHECK(swap.swapped_in);
     CHECK(status == NAULA_OK || status == NAULA_REFUSED);
@@ -1958,6 +1992,79 @@ static void removing_a_file_removes_only_a_regular_file(void) {
     finish("file-remove");
 }
 
+/** A folder that is empty when naula looks may hold a clone a moment later, so the system itself refuses the rest. */
+static void removing_a_folder_removes_only_an_empty_one(void) {
+    fresh("folder-remove");
+    make_folder(at("empty"));
+    make_checkout(at("clone"), "work");
+    make_folder(at("target"));
+    make_link(at("link"), at("target"));
+    write_text(at("file.txt"), "a file");
+    unsigned long error = 0;
+    CHECK(disk_folder_remove(root, "empty", DISK_FOR_PLAN_STEP, &error) == NAULA_OK);
+    CHECK(kind_at(at("empty")) == 0);
+    CHECK(disk_folder_remove(root, "clone", DISK_FOR_PLAN_STEP, &error) == NAULA_REFUSED);
+    CHECK(file_holds(at("clone/README.md"), "work"));
+    CHECK(disk_folder_remove(root, "link", DISK_FOR_PLAN_STEP, &error) == NAULA_REFUSED);
+    CHECK(links_to(at("link"), at("target")));
+    CHECK(disk_folder_remove(root, "file.txt", DISK_FOR_PLAN_STEP, &error) == NAULA_REFUSED);
+    CHECK(file_holds(at("file.txt"), "a file"));
+    unlink_link(at("link"));
+    finish("folder-remove");
+}
+
+#define OLD_JOURNAL ".naula-journal/0000000001-20260101T000000Z.jsonl"
+
+/** A journal of one step 6, which was the removal of a clone, ending with the lines `ending`. */
+static void write_old_removal(const char *ending) {
+    char text[PATH_SIZE * 2];
+    make_folder(at(".naula-journal"));
+    snprintf(text, sizeof text,
+             "{\"journal\":1,\"root\":\"%s\",\"steps\":1}\n{\"step\":0,\"state\":\"planned\",\"kind\":6,\"path\":\"%s\"}\n"
+             "{\"step\":0,\"state\":\"intended\"}\n%s",
+             root, at("clone"), ending);
+    write_text(at(OLD_JOURNAL), text);
+}
+
+static void a_step_that_removed_a_clone_is_refused(void) {
+    fresh("old-removal");
+    make_checkout(at("clone"), "work");
+    plan_start();
+    plan_add((naula_layout_step_kind)6, at("clone"), NULL, NULL);
+    CHECK(refused_with(apply_plan(), "apply-input-invalid"));
+    write_old_removal("");
+    plan_start();
+    plan_add(NAULA_MAKE_FOLDER, at("org"), NULL, NULL);
+    CHECK(refused_with(apply_plan(), "journal-step-retired"));
+    CHECK(strstr(refusal.detail, "0000000001-20260101T000000Z.jsonl") != NULL);
+    CHECK(strstr(refusal.fix, "move the journal out of .naula-journal") != NULL);
+    CHECK(strstr(refusal.fix, "naula sync") == NULL);
+    CHECK(refused_with(resume(at(OLD_JOURNAL)), "journal-step-retired"));
+    CHECK(file_holds(at("clone/README.md"), "work"));
+    CHECK(kind_at(at("org")) == 0);
+    finish("old-removal");
+}
+
+/** A root an earlier naula finished removing a clone in, or stopped cleanly before it, is laid out like any other. */
+static void an_ended_journal_that_removed_a_clone_stops_nothing(void) {
+    static const char *const endings[] = {"{\"step\":0,\"state\":\"done\"}\n{\"state\":\"finished\"}\n",
+                                          "{\"step\":0,\"state\":\"refused\",\"code\":\"folder-held\"}\n{\"state\":\"stopped\"}\n"};
+    for (size_t index = 0; index < 2; index++) {
+        fresh("ended-removal");
+        make_checkout(at("clone"), "work");
+        write_old_removal(endings[index]);
+        CHECK(unfinished_journal() == NULL);
+        plan_start();
+        plan_add(NAULA_MAKE_FOLDER, at("org"), NULL, NULL);
+        CHECK(apply_plan() == NAULA_OK);
+        CHECK(kind_at(at("org")) == 1);
+        naula_status resumed = resume(at(OLD_JOURNAL));
+        CHECK(index == 0 ? resumed == NAULA_OK : refused_with(resumed, "journal-stopped"));
+        CHECK(file_holds(at("clone/README.md"), "work"));
+        finish("ended-removal");
+    }
+}
+
 /**
  * Removing a file while it holds given bytes removes it only when it holds exactly them, never one that holds more,
  * less or other bytes, and refuses a link to such a file and a folder.
@@ -2061,7 +2168,7 @@ static void a_stopped_journal_is_never_resumed(void) {
     make_checkout(at("keep"), "work the newer layout keeps");
     plan_start();
     plan_add(NAULA_MAKE_LINK, at("name"), at("repos/" HEX), NULL);
-    plan_add(NAULA_REMOVE_CLONE, at("keep"), NULL, NULL);
+    plan_add(NAULA_MOVE_CHECKOUT, at("keep"), at("repos/bbbbbbbbbbbb"), NULL);
     CHECK(refused_with(apply_plan(), "target-missing"));
     CHECK(unfinished_journal() == NULL);
     char *journal_file = only_journal();
@@ -2133,11 +2240,9 @@ static void a_clone_holding_a_read_only_folder_is_removed(void) {
     make_folder(at("clone/ro"));
     write_text(at("clone/ro/inside.txt"), "inside");
     set_read_only_folder(at("clone/ro"), 1);
-    plan_start();
-    plan_add(NAULA_REMOVE_CLONE, at("clone"), NULL, NULL);
-    naula_status status = apply_plan();
+    naula_status status = remove_below("clone");
     if (status != NAULA_OK) {
-        fprintf(stderr, "removing a clone with a read-only folder: %s %s\n", refusal.code, refusal.detail);
+        fprintf(stderr, "removing a clone with a read-only folder: reason %d\n", (int)removal_reason);
     }
     CHECK(status == NAULA_OK);
     CHECK(kind_at(at("clone")) == 0);
@@ -2157,9 +2262,7 @@ static void removing_a_clone_leaves_a_hard_linked_read_only_file_read_only(void)
     make_checkout(at("clone"), "clone");
     make_folder(at("clone/.git/objects"));
     CHECK(CreateHardLinkA(at("clone/.git/objects/object"), outside, NULL));
-    plan_start();
-    plan_add(NAULA_REMOVE_CLONE, at("clone"), NULL, NULL);
-    CHECK(apply_plan() == NAULA_OK);
+    CHECK(remove_below("clone") == NAULA_OK);
     CHECK(kind_at(at("clone")) == 0);
     CHECK(GetFileAttributesA(outside) & FILE_ATTRIBUTE_READONLY);
     CHECK(file_holds(outside, "object"));
@@ -2180,22 +2283,15 @@ static void a_file_held_without_read_sharing_is_removed(void) {
     HANDLE held = CreateFileA(at("clone/held.txt"), GENERIC_READ, FILE_SHARE_DELETE, NULL, OPEN_EXISTING,
                               FILE_ATTRIBUTE_NORMAL, NULL);
     CHECK(held != INVALID_HANDLE_VALUE);
-    plan_start();
-    plan_add(NAULA_REMOVE_CLONE, at("clone"), NULL, NULL);
-    naula_status status = apply_plan();
+    naula_status status = remove_below("clone");
     if (status != NAULA_OK) {
-        fprintf(stderr, "removing a clone holding a file read without sharing: %s %s\n", refusal.code, refusal.detail);
+        fprintf(stderr, "removing a clone holding a file read without sharing: reason %d\n", (int)removal_reason);
     }
     CHECK(status == NAULA_OK);
     CHECK(kind_at(at("clone")) == 0);
     if (held != INVALID_HANDLE_VALUE) {
         CloseHandle(held);
     }
-    char *journal_file = unfinished_journal();
-    if (journal_file != NULL) {
-        resume(journal_file);
-    }
-    naula_memory_release(journal_file);
     finish("held-unshared");
 #else
     printf("a_file_held_without_read_sharing_is_removed: skipped, POSIX has no sharing modes\n");
@@ -2567,8 +2663,6 @@ static void *refill_thread(void *context) {
 
 static naula_status remove_clone_while_refilling(refill_race *race) {
     refill_writer writers[REFILL_WRITERS];
-    plan_start();
-    plan_add(NAULA_REMOVE_CLONE, at("clone"), NULL, NULL);
 #ifdef _WIN32
     HANDLE threads[REFILL_WRITERS];
     for (int index = 0; index < REFILL_WRITERS; index++) {
@@ -2576,7 +2670,7 @@ static naula_status remove_clone_while_refilling(refill_race *race) {
         writers[index].number = index;
         threads[index] = CreateThread(NULL, 0, refill_thread, &writers[index], 0, NULL);
     }
-    naula_status status = apply_plan();
+    naula_status status = remove_below("clone");
     race->removal_returned = 1;
     WaitForMultipleObjects(REFILL_WRITERS, threads, TRUE, INFINITE);
     for (int index = 0; index < REFILL_WRITERS; index++) {
@@ -2589,7 +2683,7 @@ static naula_status remove_clone_while_refilling(refill_race *race) {
         writers[index].number = index;
         pthread_create(&threads[index], NULL, refill_thread, &writers[index]);
     }
-    naula_status status = apply_plan();
+    naula_status status = remove_below("clone");
     race->removal_returned = 1;
     for (int index = 0; index < REFILL_WRITERS; index++) {
         pthread_join(threads[index], NULL);
@@ -2619,27 +2713,23 @@ static int refill_round(int round) {
     time_t started = time(NULL);
     naula_status status = remove_clone_while_refilling(&race);
     long elapsed = (long)(time(NULL) - started);
-    printf("a_folder_that_keeps_refilling_is_never_chased: round %d answered %d %s after %ld s\n", round, (int)status,
-           refusal.code, elapsed);
+    printf("a_folder_that_keeps_refilling_is_never_chased: round %d answered %d for reason %d after %ld s\n", round,
+           (int)status, (int)removal_reason, elapsed);
     CHECK(elapsed < REFILL_SECONDS / 2);
-    int stopped = status == NAULA_REFUSED && strcmp(refusal.code, "folder-refills") == 0;
+    int stopped = status == NAULA_REFUSED && removal_reason == DISK_REMOVAL_REFILLED;
     CHECK(stopped || status == NAULA_OK);
-    CHECK(kind_at(at(".naula-journal/lock")) == 0);
-    char *journal_file = unfinished_journal();
-    CHECK(stopped == (journal_file != NULL));
     if (stopped) {
         CHECK(kind_at(at("clone/refill")) == 1);
-        CHECK(journal_file != NULL && resume(journal_file) == NAULA_OK);
+        CHECK(remove_below("clone") == NAULA_OK);
     }
     CHECK(kind_at(at("clone")) == 0);
-    naula_memory_release(journal_file);
     finish("refill");
     return stopped;
 }
 
 /**
- * Other programs keep writing into a folder of the clone while it is removed. The removal stops as `folder-refills`,
- * leaving its journal to be resumed, or wins because a scheduler left the folder empty for a whole listing; it never
+ * Other programs keep writing into a folder of the clone while it is removed. The removal stops as
+ * DISK_REMOVAL_REFILLED, or wins because a scheduler left the folder empty for a whole listing; it never
  * chases the writers until their time is up. That it does stop is proved without a race by
  * a_folder_refilled_with_new_subfolders_stops_well_before_its_writers.
  */
@@ -2686,7 +2776,7 @@ static void make_one_more_subfolder(disk_test_point point, const char *name, voi
 /**
  * Another program makes a new subfolder in a folder of the clone each time the removal enters one. Each is entered
  * and removed, and the folder's listing is carried on after it rather than read again, so the folder is refilled only
- * between whole listings: the removal stops as `folder-refills` once DISK_REMOVAL_REFILL_PASSES of them found one,
+ * between whole listings: the removal stops as refilled once DISK_REMOVAL_REFILL_PASSES of them found one,
  * long before the program would stop, and its resume finishes once it has.
  */
 static void a_folder_refilled_with_new_subfolders_stops_well_before_its_writers(void) {
@@ -2702,20 +2792,17 @@ static void a_folder_refilled_with_new_subfolders_stops_well_before_its_writers(
     subfolder_refill refill;
     memset(&refill, 0, sizeof refill);
     compose(refill.folder, at("clone/refill"), NULL);
-    plan_start();
-    plan_add(NAULA_REMOVE_CLONE, at("clone"), NULL, NULL);
     naula_disk_test_hook(make_one_more_subfolder, &refill);
-    naula_status status = apply_plan();
+    naula_status status = remove_below("clone");
     naula_disk_test_hook(NULL, NULL);
-    printf("a_folder_refilled_with_new_subfolders_stops_well_before_its_writers: answered %d %s after %d subfolders\n",
-           (int)status, status == NAULA_OK ? "" : refusal.code, refill.made);
-    CHECK(refused_with(status, "folder-refills"));
+    printf("a_folder_refilled_with_new_subfolders_stops_well_before_its_writers: answered %d for reason %d after %d "
+           "subfolders\n",
+           (int)status, (int)removal_reason, refill.made);
+    CHECK(removal_refused(status, DISK_REMOVAL_REFILLED));
     CHECK(refill.made <= DISK_REMOVAL_REFILL_PASSES);
     CHECK(kind_at(at("clone/refill")) == 1);
-    char *journal_file = unfinished_journal();
-    CHECK(journal_file != NULL && resume(journal_file) == NAULA_OK);
+    CHECK(remove_below("clone") == NAULA_OK);
     CHECK(kind_at(at("clone")) == 0);
-    naula_memory_release(journal_file);
     finish("refill-folders");
 }
 
@@ -2733,15 +2820,13 @@ static void a_wide_folder_is_removed_in_linear_work(void) {
         snprintf(name, sizeof name, "clone/d%06d", index);
         make_folder(at(name));
     }
-    plan_start();
-    plan_add(NAULA_REMOVE_CLONE, at("clone"), NULL, NULL);
     size_t listed_before = naula_disk_test_names_listed();
     long long started = clock_milliseconds();
-    naula_status status = apply_plan();
+    naula_status status = remove_below("clone");
     long long took = clock_milliseconds() - started;
     size_t listed = naula_disk_test_names_listed() - listed_before;
-    printf("a_wide_folder_is_removed_in_linear_work: %d subfolders removed in %lld ms, %zu names listed: %d %s\n",
-           WIDE_SUBFOLDERS, took, listed, (int)status, status == NAULA_OK ? "" : refusal.code);
+    printf("a_wide_folder_is_removed_in_linear_work: %d subfolders removed in %lld ms, %zu names listed: %d, reason %d\n",
+           WIDE_SUBFOLDERS, took, listed, (int)status, (int)removal_reason);
     CHECK(status == NAULA_OK);
     CHECK(kind_at(at("clone")) == 0);
     CHECK(listed <= 2 * WIDE_SUBFOLDERS + 64);
@@ -2785,25 +2870,20 @@ static void a_file_system_mounted_inside_a_clone_is_never_entered(void) {
         finish("mount");
         return;
     }
-    plan_start();
-    plan_add(NAULA_REMOVE_CLONE, at("clone"), NULL, NULL);
-    CHECK(refused_with(apply_plan(), "mount-inside"));
+    CHECK(removal_refused(remove_below("clone"), DISK_REMOVAL_MOUNT_INSIDE));
     unmount(at("clone/mnt"));
     char *after = snapshot("mount/outside");
     CHECK(strcmp(before, after) == 0);
     CHECK(file_holds(keep, "must survive"));
-    char *journal_file = unfinished_journal();
-    CHECK(journal_file != NULL);
     if (mount_on("-t tmpfs tmpfs", at("clone/mnt"))) {
         write_text(at("clone/mnt/on-tmpfs.txt"), "tmpfs");
-        CHECK(journal_file != NULL && refused_with(resume(journal_file), "mount-inside"));
+        CHECK(removal_refused(remove_below("clone"), DISK_REMOVAL_MOUNT_INSIDE));
         CHECK(file_holds(at("clone/mnt/on-tmpfs.txt"), "tmpfs"));
         unmount(at("clone/mnt"));
     }
-    CHECK(journal_file != NULL && resume(journal_file) == NAULA_OK);
+    CHECK(remove_below("clone") == NAULA_OK);
     CHECK(kind_at(at("clone")) == 0);
     CHECK(file_holds(keep, "must survive"));
-    naula_memory_release(journal_file);
     free(before);
     free(after);
     finish("mount");
@@ -2829,29 +2909,24 @@ static void a_clone_that_is_itself_a_mount_point_is_never_emptied(void) {
         finish("mount-at");
         return;
     }
-    plan_start();
-    plan_add(NAULA_REMOVE_CLONE, at("clone"), NULL, NULL);
-    CHECK(refused_with(apply_plan(), "mount-inside"));
+    CHECK(removal_refused(remove_below("clone"), DISK_REMOVAL_MOUNT_INSIDE));
     unmount(at("clone"));
     char *after = snapshot("mount-at/outside");
     CHECK(strcmp(before, after) == 0);
-    char *journal_file = unfinished_journal();
-    CHECK(journal_file != NULL);
     if (mount_on("-t tmpfs tmpfs", at("clone"))) {
         make_folder(at("clone/.git"));
         write_text(at("clone/on-tmpfs.txt"), "tmpfs");
-        CHECK(journal_file != NULL && refused_with(resume(journal_file), "mount-inside"));
+        CHECK(removal_refused(remove_below("clone"), DISK_REMOVAL_MOUNT_INSIDE));
         CHECK(kind_at(at("clone/.git")) == 1);
         CHECK(file_holds(at("clone/on-tmpfs.txt"), "tmpfs"));
         unmount(at("clone"));
     }
     CHECK(file_holds(at("clone/README.md"), "beneath"));
-    CHECK(journal_file != NULL && resume(journal_file) == NAULA_OK);
+    CHECK(remove_below("clone") == NAULA_OK);
     CHECK(kind_at(at("clone")) == 0);
     free(after);
     after = snapshot("mount-at/outside");
     CHECK(strcmp(before, after) == 0);
-    naula_memory_release(journal_file);
     free(before);
     free(after);
     finish("mount-at");
@@ -2872,17 +2947,13 @@ static void a_file_bind_mounted_inside_a_clone_is_never_removed(void) {
         finish("mount-file");
         return;
     }
-    plan_start();
-    plan_add(NAULA_REMOVE_CLONE, at("clone"), NULL, NULL);
-    CHECK(refused_with(apply_plan(), "mount-inside"));
+    CHECK(removal_refused(remove_below("clone"), DISK_REMOVAL_MOUNT_INSIDE));
     CHECK(file_holds(at("clone/target.txt"), "must survive"));
     unmount(at("clone/target.txt"));
     CHECK(file_holds(outside, "must survive"));
-    char *journal_file = unfinished_journal();
-    CHECK(journal_file != NULL && resume(journal_file) == NAULA_OK);
+    CHECK(remove_below("clone") == NAULA_OK);
     CHECK(kind_at(at("clone")) == 0);
     CHECK(file_holds(outside, "must survive"));
-    naula_memory_release(journal_file);
     finish("mount-file");
 }
 
@@ -2906,12 +2977,10 @@ static void mounts_inside_a_clone_are_told_apart_without_statx(void) {
     }
     fresh("by-handle");
     make_checkout(at("clone"), "clone");
-    plan_start();
-    plan_add(NAULA_REMOVE_CLONE, at("clone"), NULL, NULL);
     naula_disk_test_mount_ids(0, 1);
-    naula_status status = apply_plan();
+    naula_status status = remove_below("clone");
     if (status != NAULA_OK) {
-        fprintf(stderr, "removing a clone by file handle mount ids: %s %s\n", refusal.code, refusal.detail);
+        fprintf(stderr, "removing a clone by file handle mount ids: reason %d\n", (int)removal_reason);
     }
     CHECK(status == NAULA_OK);
     CHECK(kind_at(at("clone")) == 0);
@@ -2926,18 +2995,14 @@ static void mounts_inside_a_clone_are_told_apart_without_statx(void) {
 static void a_clone_whose_mounts_cannot_be_told_apart_is_refused(void) {
     fresh("unverifiable");
     make_checkout(at("clone"), "clone");
-    plan_start();
-    plan_add(NAULA_REMOVE_CLONE, at("clone"), NULL, NULL);
     naula_disk_test_mount_ids(0, 0);
-    naula_status status = apply_plan();
+    naula_status status = remove_below("clone");
     naula_disk_test_mount_ids(1, 1);
-    CHECK(refused_with(status, "mount-unverifiable"));
+    CHECK(removal_refused(status, DISK_REMOVAL_MOUNT_UNVERIFIABLE));
     CHECK(file_holds(at("clone/README.md"), "clone"));
     CHECK(kind_at(at("clone/.git/HEAD")) == 2);
-    char *journal_file = unfinished_journal();
-    CHECK(journal_file != NULL && resume(journal_file) == NAULA_OK);
+    CHECK(remove_below("clone") == NAULA_OK);
     CHECK(kind_at(at("clone")) == 0);
-    naula_memory_release(journal_file);
     finish("unverifiable");
 }
 #elif defined(_WIN32)
@@ -2964,9 +3029,7 @@ static void a_file_system_mounted_inside_a_clone_is_never_entered(void) {
         CHECK(entry.dwReserved0 == IO_REPARSE_TAG_MOUNT_POINT);
         FindClose(search);
     }
-    plan_start();
-    plan_add(NAULA_REMOVE_CLONE, at("clone"), NULL, NULL);
-    CHECK(apply_plan() == NAULA_OK);
+    CHECK(remove_below("clone") == NAULA_OK);
     CHECK(kind_at(at("clone")) == 0);
     char *after = snapshot("mount/outside");
     CHECK(strcmp(before, after) == 0);
@@ -3038,9 +3101,7 @@ static void a_mount_above_the_clone_stops_the_removal(void) {
             write_text(at("org/clone/keep.txt"), "must survive");
         }
         compose(keep, at("org/clone/keep.txt"), NULL);
-        plan_start();
-        plan_add(NAULA_REMOVE_CLONE, at("org/clone"), NULL, NULL);
-        CHECK(refused_with(apply_plan(), "mount-inside"));
+        CHECK(removal_refused(remove_below("org/clone"), DISK_REMOVAL_MOUNT_INSIDE));
         CHECK(file_holds(keep, "must survive"));
         CHECK(kind_at(at("org/clone/.git/HEAD")) == 2);
         unmount(at("org"));
@@ -3219,7 +3280,7 @@ static void a_fifo_swapped_in_for_a_file_is_refused_without_waiting(void) {
 #endif
 
 typedef struct above_race {
-    char lock[PATH_SIZE];
+    volatile int has_started;
     char org[PATH_SIZE];
     char moved[PATH_SIZE];
     char outside[PATH_SIZE];
@@ -3228,8 +3289,14 @@ typedef struct above_race {
     int swapped_in;
 } above_race;
 
+static void tell_of_the_start(disk_test_point point, const char *name, void *context) {
+    (void)point;
+    (void)name;
+    ((above_race *)context)->has_started = 1;
+}
+
 static void swap_above_once_the_run_starts(above_race *race) {
-    while (kind_at(race->lock) == 0 && !race->removal_returned) {
+    while (!race->has_started && !race->removal_returned) {
     }
     for (volatile unsigned long spin = 0; spin < race->delay; spin++) {
     }
@@ -3273,26 +3340,25 @@ static void removing_a_clone_never_follows_a_folder_above_it_swapped_for_a_link(
         }
         above_race race;
         memset(&race, 0, sizeof race);
-        compose(race.lock, at(".naula-journal/lock"), NULL);
         compose(race.org, at("org"), NULL);
         compose(race.moved, base, "/above-race/org-moved", NULL);
         compose(race.outside, outside, NULL);
         race.delay = round * 20000ul;
-        plan_start();
-        plan_add(NAULA_REMOVE_CLONE, at("org/clone"), NULL, NULL);
+        naula_disk_test_hook(tell_of_the_start, &race);
 #ifdef _WIN32
         HANDLE thread = CreateThread(NULL, 0, above_thread, &race, 0, NULL);
-        naula_status status = apply_plan();
+        naula_status status = remove_below("org/clone");
         race.removal_returned = 1;
         WaitForSingleObject(thread, INFINITE);
         CloseHandle(thread);
 #else
         pthread_t thread;
         pthread_create(&thread, NULL, above_thread, &race);
-        naula_status status = apply_plan();
+        naula_status status = remove_below("org/clone");
         race.removal_returned = 1;
         pthread_join(thread, NULL);
 #endif
+        naula_disk_test_hook(NULL, NULL);
         CHECK(status == NAULA_OK || status == NAULA_REFUSED);
         char *after = snapshot("above-race-outside");
         if (strcmp(before, after) != 0) {
@@ -3418,12 +3484,10 @@ static void a_clone_as_deep_as_any_checkout_is_removed(void) {
     fresh("deep");
     make_checkout(at("clone"), "deep");
     make_deep(at("clone"), levels);
-    plan_start();
-    plan_add(NAULA_REMOVE_CLONE, at("clone"), NULL, NULL);
-    naula_status status = apply_plan();
+    naula_status status = remove_below("clone");
     if (status != NAULA_OK) {
-        fprintf(stderr, "removing a clone %zu folders deep: %d %s %s\n", levels, (int)status, refusal.code,
-                refusal.detail);
+        fprintf(stderr, "removing a clone %zu folders deep: %d for reason %d\n", levels, (int)status,
+                (int)removal_reason);
     }
     CHECK(status == NAULA_OK);
     CHECK(kind_at(at("clone")) == 0);
@@ -3439,13 +3503,8 @@ static void a_clone_deeper_than_any_checkout_is_refused(void) {
     fresh("too-deep");
     make_checkout(at("clone"), "deep");
     make_deep(at("clone"), levels);
-    plan_start();
-    plan_add(NAULA_REMOVE_CLONE, at("clone"), NULL, NULL);
-    CHECK(refused_with(apply_plan(), "folder-too-deep"));
+    CHECK(removal_refused(remove_below("clone"), DISK_REMOVAL_TOO_DEEP));
     CHECK(kind_at(at("clone")) == 1);
-    char *journal_file = unfinished_journal();
-    CHECK(journal_file != NULL);
-    naula_memory_release(journal_file);
     remove_deep_clone(levels);
     finish("too-deep");
     naula_disk_test_depth_limit(0);
@@ -3483,15 +3542,13 @@ static void a_writer_making_ever_deeper_folders_is_stopped(void) {
     make_checkout(at("clone"), "deep");
     make_folder(at("clone/d"));
     deep_writer writer = {open_folder_handle(at("clone/d")), 1, limit + 64};
-    plan_start();
-    plan_add(NAULA_REMOVE_CLONE, at("clone"), NULL, NULL);
     naula_disk_test_hook(write_one_level_deeper, &writer);
-    naula_status status = apply_plan();
+    naula_status status = remove_below("clone");
     naula_disk_test_hook(NULL, NULL);
     if (writer.deepest != NO_FOLDER) {
         close_folder_handle(writer.deepest);
     }
-    CHECK(refused_with(status, "folder-too-deep"));
+    CHECK(removal_refused(status, DISK_REMOVAL_TOO_DEEP));
     CHECK(writer.levels <= limit + 2);
     if (kind_at(at("clone")) == 1) {
         remove_deep_clone(writer.levels);
@@ -3576,9 +3633,9 @@ static const named_test TESTS[] = {
     {"removing_a_link_leaves_its_target_intact", removing_a_link_leaves_its_target_intact},
     {"remove_link_refuses_a_folder", remove_link_refuses_a_folder},
     {"remove_link_refuses_a_link_to_another_target", remove_link_refuses_a_link_to_another_target},
-    {"remove_clone_refuses_a_link", remove_clone_refuses_a_link},
     {"removing_a_clone_never_follows_a_link_inside_it", removing_a_clone_never_follows_a_link_inside_it},
-    {"remove_clone_refuses_a_folder_that_is_no_checkout", remove_clone_refuses_a_folder_that_is_no_checkout},
+    {"a_move_is_done_once_its_caller_mended_what_led_there", a_move_is_done_once_its_caller_mended_what_led_there},
+    {"a_move_its_caller_refuses_is_taken_back", a_move_its_caller_refuses_is_taken_back},
     {"a_step_through_a_link_below_the_root_is_refused", a_step_through_a_link_below_the_root_is_refused},
     {"make_link_replaces_only_a_link", make_link_replaces_only_a_link},
     {"the_record_holds_a_link_only_once_it_is_made_and_until_it_is_removed", the_record_holds_a_link_only_once_it_is_made_and_until_it_is_removed},
@@ -3600,7 +3657,6 @@ static const named_test TESTS[] = {
     {"a_stale_lock_is_reported_and_never_taken", a_stale_lock_is_reported_and_never_taken},
     {"a_second_apply_waits_for_an_unfinished_journal", a_second_apply_waits_for_an_unfinished_journal},
     {"a_run_refused_before_any_change_leaves_nothing_to_resume", a_run_refused_before_any_change_leaves_nothing_to_resume},
-    {"a_run_refused_halfway_through_a_step_must_be_resumed", a_run_refused_halfway_through_a_step_must_be_resumed},
     {"a_long_memory_bank_key_ends_in_claude_codes_hash", a_long_memory_bank_key_ends_in_claude_codes_hash},
     {"removing_a_clone_never_follows_a_folder_swapped_for_a_link_while_it_runs", removing_a_clone_never_follows_a_folder_swapped_for_a_link_while_it_runs},
     {"a_resumed_move_refused_after_its_checkout_moved_stays_unfinished", a_resumed_move_refused_after_its_checkout_moved_stays_unfinished},
@@ -3622,6 +3678,9 @@ static const named_test TESTS[] = {
     {"a_writer_making_ever_deeper_folders_is_stopped", a_writer_making_ever_deeper_folders_is_stopped},
     {"every_change_refuses_a_folder_above_it_swapped_for_a_link", every_change_refuses_a_folder_above_it_swapped_for_a_link},
     {"removing_a_file_removes_only_a_regular_file", removing_a_file_removes_only_a_regular_file},
+    {"removing_a_folder_removes_only_an_empty_one", removing_a_folder_removes_only_an_empty_one},
+    {"a_step_that_removed_a_clone_is_refused", a_step_that_removed_a_clone_is_refused},
+    {"an_ended_journal_that_removed_a_clone_stops_nothing", an_ended_journal_that_removed_a_clone_stops_nothing},
     {"removing_a_file_holding_bytes_removes_only_an_exact_match",
      removing_a_file_holding_bytes_removes_only_an_exact_match},
     {"a_fifo_swapped_in_for_a_file_is_refused_without_waiting", a_fifo_swapped_in_for_a_file_is_refused_without_waiting},
