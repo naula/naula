@@ -30,3 +30,11 @@ jobs:
     uses: intisy/workflows/.github/workflows/promote.yml@main
     permissions:
       contents: write
+
+  # A promotion is pushed with the job token and starts no workflow, so the README is rendered here.
+  readme:
+    needs: promote
+    if: ${{ github.event_name == 'push' && github.ref_name == vars.DEVELOPMENT_BRANCH }}
+    uses: intisy/workflows/.github/workflows/readme.yml@main
+    permissions:
+      contents: write
