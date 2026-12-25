@@ -110,6 +110,14 @@ target_compile_definitions(repo_file_schema_parity_test PRIVATE NAULA_REPO_SCHEM
 naula_test(json_test)
 target_link_libraries(json_test PRIVATE naula naula_allocator_counting)
 
+# Without the thread sanitizer json_threads_test cannot see the race, so a cJSON that lost the change is refused here.
+file(STRINGS "${CMAKE_SOURCE_DIR}/vendor/cjson/cJSON.c" naula_cjson_global_error REGEX "global_error")
+if(naula_cjson_global_error)
+    message(FATAL_ERROR "vendor/cjson/cJSON.c keeps the place of the last failure in a global, which races between threads: apply vendor/cjson/naula.patch, as vendor/cjson/CHANGES.md says")
+endif()
+naula_test(json_threads_test)
+target_link_libraries(json_threads_test PRIVATE naula naula_allocator Threads::Threads)
+
 naula_test(resolve_test http_fixture.c fake_forge.c fake_cache.c)
 target_link_libraries(resolve_test PRIVATE naula_test_hooks naula_allocator_counting)
 target_compile_definitions(resolve_test PRIVATE NAULA_TEST_SCRATCH="${CMAKE_CURRENT_BINARY_DIR}")

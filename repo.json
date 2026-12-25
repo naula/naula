@@ -1,5 +1,5 @@
 {
-  "format": 2,
+  "format": 3,
   "name": "naula",
   "description": "Checks out what a git repo depends on, at fixed commits, and still finds those repos after a rename or a move.",
   "topics": [
@@ -11,7 +11,7 @@
       "at": [
         "github:1426141679"
       ],
-      "commit": "60c22ba0a630f5d132a0a3f1b396e166c1e2d0de",
+      "commit": "3e4d6c345bcc3ad74aa592aca23c7e74b512e212",
       "path": "siblings/conformance"
     },
     {
