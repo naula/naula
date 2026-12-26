@@ -82,6 +82,12 @@ static int rewrite_escapes(char *text, size_t length) {
     return !carries_nul;
 }
 
+/** Frees the copy, which may be an answer with a secret in it. */
+static void release_copy(char *text, size_t length) {
+    naula_overwrite(text, length);
+    naula_memory_release(text);
+}
+
 static const char *refusal_of(const uint8_t *bytes, size_t length) {
     if (!naula_json_is_valid_utf8(bytes, length)) {
         return "is not UTF-8";
@@ -105,13 +111,35 @@ naula_status naula_json_parse(const uint8_t *bytes, size_t length, cJSON **root,
     memcpy(text, bytes, length);
     text[length] = '\0';
     if (!rewrite_escapes(text, length)) {
-        naula_memory_release(text);
+        release_copy(text, length);
         *reason = "carries an escaped NUL";
         return NAULA_MALFORMED;
     }
     *root = cJSON_ParseWithLength(text, length);
-    naula_memory_release(text);
+    release_copy(text, length);
     return *root == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+}
+
+static void overwrite_text(char *text) {
+    if (text != NULL) {
+        naula_overwrite(text, strlen(text));
+    }
+}
+
+/** Overwrites every text and name of an item about to be dropped, which the reader of the tree never sees. */
+static void overwrite_item(cJSON *item) {
+    overwrite_text(item->valuestring);
+    overwrite_text(item->string);
+    for (cJSON *child = item->child; child != NULL; child = child->next) {
+        overwrite_item(child);
+    }
+}
+
+static void drop_item(cJSON *item) {
+    if (item != NULL) {
+        overwrite_item(item);
+        cJSON_Delete(item);
+    }
 }
 
 static cJSON *detach_later_duplicates(cJSON *object, const cJSON *member) {
@@ -120,7 +148,7 @@ static cJSON *detach_later_duplicates(cJSON *object, const cJSON *member) {
     while (later != NULL) {
         cJSON *next = later->next;
         if (later->string != NULL && strcmp(later->string, member->string) == 0) {
-            cJSON_Delete(last);
+            drop_item(last);
             last = cJSON_DetachItemViaPointer(object, later);
         }
         later = next;
@@ -134,6 +162,7 @@ static void keep_last_of_each_key(cJSON *item) {
         if (cJSON_IsObject(item) && child->string != NULL) {
             cJSON *last = detach_later_duplicates(item, child);
             if (last != NULL) {
+                overwrite_item(child);
                 cJSON_ReplaceItemViaPointer(item, child, last);
                 child = last;
             }
