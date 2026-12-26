@@ -71,11 +71,13 @@ A C library and command line that lays out, identifies and renames git repos fro
 - **One allocator** (`naula/memory.h`): every allocation in shipped code goes through `naula_memory_allocate` and its
   family. `naula` carries no allocator itself: each final binary links exactly one of `naula_allocator` and the
   test-only `naula_allocator_counting`, and the configure refuses a plain `malloc` anywhere else in `src/`.
-- **Strict JSON** (`naula/json.h`): `naula_json_parse` reads bytes only as JSON itself does (well-formed UTF-8,
-  JSON's grammar, no NUL, no deeper nesting than cJSON reads) and tells `NAULA_MALFORMED` from
-  `NAULA_OUT_OF_MEMORY`, never one for the other. It keeps a duplicated key as often as it is written, so the repo
-  file reader refuses one; `naula_json_parse_keeping_last_value` keeps its first position and last value, as
-  JavaScript's `JSON.parse` does. `naula_json_is_valid_utf8` and `naula_json_is_grammar` are the two checks alone.
+- **Strict JSON** (`naula/json.h`): `naula_json_parse` reads bytes only as JSON itself does (well-formed UTF-8, JSON's
+  grammar, no NUL, no deeper nesting than cJSON reads) and tells `NAULA_MALFORMED` from `NAULA_OUT_OF_MEMORY`, never
+  one for the other. It keeps a duplicated key as often as it is written, so the repo file reader refuses one;
+  `naula_json_parse_keeping_last_value` keeps its first position and last value, as JavaScript's `JSON.parse` does.
+  The copy of the bytes it reads and a value it drops are overwritten before they are freed, since the bytes may hold
+  a secret; the tree it answers is the caller's to overwrite. `naula_json_is_valid_utf8` and `naula_json_is_grammar`
+  are the two checks alone.
 - **Ids and places** (`naula/id.h`, `naula/home.h`): `naula_id_parse` reads `git:<hex>` or `local:<name>` with
   path segments, and `naula_id_is_valid` answers the same question without allocating. `naula_place_parse` reads a
   place, and `naula_place_text` writes it in the normal form an `at` is kept in, hosts and domains lowercased and
