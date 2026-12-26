@@ -107,6 +107,10 @@ target_compile_definitions(repo_file_schema_parity_test PRIVATE NAULA_REPO_SCHEM
     NAULA_REPO_FILE_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/repo-file"
     NAULA_REPO_SCHEMA_CASES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/repo-file-schema")
 
+# Holds an allocator of its own, so none of the two is linked.
+naula_test(json_overwrite_test)
+target_link_libraries(json_overwrite_test PRIVATE naula)
+
 naula_test(json_test)
 target_link_libraries(json_test PRIVATE naula naula_allocator_counting)
 

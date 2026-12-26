@@ -29,9 +29,11 @@ void naula_refuse(naula_refusal *refusal, const char *code, const char *fix, con
     refusal->detail[sizeof refusal->detail - 1] = '\0';
 }
 
+/** Volatile, so no compiler can know that it is memset and leave out what fills a block about to be released. */
+static void *(*const volatile fill)(void *, int, size_t) = memset;
+
 void naula_overwrite(void *bytes, size_t length) {
-    volatile unsigned char *cursor = bytes;
-    while (length-- > 0) {
-        *cursor++ = 0;
+    if (length > 0) {
+        fill(bytes, 0, length);
     }
 }
