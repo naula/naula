@@ -453,6 +453,16 @@ static naula_status keep_reply(const download_answer *answer, forge_body *body, 
     return NAULA_OK;
 }
 
+static download_stream stream_into(forge_body *body) {
+    download_stream stream;
+    memset(&stream, 0, sizeof stream);
+    stream.size = sizeof stream;
+    stream.context = body;
+    stream.head = take_head;
+    stream.bytes = take_bytes;
+    return stream;
+}
+
 static naula_status fetch_with_authorization(const forge_flavor *flavor, const forge_request *sent, const char *token,
                                              size_t capacity, forge_reply *reply, naula_refusal *refusal) {
     char authorization[AUTHORIZATION_SIZE];
@@ -465,7 +475,7 @@ static naula_status fetch_with_authorization(const forge_flavor *flavor, const f
     download_request request = download_request_of(flavor, sent, token == NULL ? NULL : authorization, capacity);
     forge_body body;
     memset(&body, 0, sizeof body);
-    const download_stream stream = {sizeof stream, &body, take_head, take_bytes, NULL};
+    const download_stream stream = stream_into(&body);
     download_fetch_streamed(&request, &stream, &answer);
     naula_overwrite(authorization, sizeof authorization);
     naula_status status = settle_answer(flavor, &answer, &body, sent->url, refusal);

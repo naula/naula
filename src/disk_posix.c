@@ -1129,6 +1129,16 @@ struct disk_lock {
     int descriptor;
 };
 
+/**
+ * @implNote Made exclusively, else opened as it is: on macOS an open that may do either fails with ENOENT for one of
+ * two that make the same file at once.
+ */
+static int open_or_make_at(int folder, const char *name) {
+    int flags = O_RDWR | O_NOFOLLOW | O_CLOEXEC;
+    int made = openat(folder, name, flags | O_CREAT | O_EXCL, 0666);
+    return made >= 0 || errno != EEXIST ? made : openat(folder, name, flags);
+}
+
 /** @implNote flock, not fcntl: an fcntl lock is the process's, so a second open of the file in it would not wait. */
 naula_status disk_lock_try(const char *root, const char *below, int *busy, disk_lock **lock, unsigned long *error) {
     *lock = NULL;
@@ -1136,8 +1146,7 @@ naula_status disk_lock_try(const char *root, const char *below, int *busy, disk_
     *error = 0;
     disk_walk walk;
     naula_status status = disk_walk_to_parent(root, below, DISK_FOR_NAULA_FILE, &walk, error);
-    int flags = O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC;
-    int descriptor = status == NAULA_OK ? openat(walk.parent, walk.name, flags, 0666) : -1;
+    int descriptor = status == NAULA_OK ? open_or_make_at(walk.parent, walk.name) : -1;
     if (status == NAULA_OK && descriptor < 0) {
         status = refused(error);
     }
