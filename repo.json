@@ -15,12 +15,54 @@
       "path": "siblings/conformance"
     },
     {
+      "id": "git:48f4f179323bba14d0bbde60183da7c9d50acdbb",
+      "at": [
+        "github:1455223370"
+      ],
+      "commit": "2d3e5fcec08f7573f445bebafe6bad6c16122386",
+      "path": "siblings/core",
+      "pinned": "W-79"
+    },
+    {
+      "id": "git:d343862b1b1c21340122e4cc3c30793431ffad22",
+      "at": [
+        "github:1456093642"
+      ],
+      "commit": "f10d05d1f3d23a64e7ffd4bdac29e472488054cb",
+      "path": "siblings/standard",
+      "pinned": "W-79"
+    },
+    {
+      "id": "git:7a5a7e6514447b1319909a2f20ad10c43ffc3237",
+      "at": [
+        "github:1457141747"
+      ],
+      "commit": "7da040cf8f866d7783382e928a808dbf0d53c1e8",
+      "path": "siblings/c"
+    },
+    {
+      "id": "git:c6dddbd02bad9654ed58cdb0feb360934d105dec",
+      "at": [
+        "github:321154"
+      ],
+      "commit": "0051b11c99779f8aa9ea912919c8421dea3e7a24",
+      "path": "siblings/libffi"
+    },
+    {
       "id": "git:afb130120c6e180eb1c4ab4d014ee5b52d711aca",
       "at": [
         "github:1485076390"
       ],
-      "commit": "f5b82b3e0c1cd7dce7c370deabeb567b54872651",
+      "commit": "03e6728ab876c569d2f7cfc50c268d11a0747229",
       "path": "siblings/download"
+    },
+    {
+      "id": "git:47990e995ce01f1ae67bc22efb0559e9542ee1f0",
+      "at": [
+        "github:1434914426"
+      ],
+      "commit": "9055fdd24d3073767713e3d400b90233f979bf66",
+      "path": "siblings/library"
     }
   ]
 }
