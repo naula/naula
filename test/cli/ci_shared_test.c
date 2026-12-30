@@ -126,6 +126,26 @@ static const char *const PAGE_RESOLVED =
     "{\"run\":[{\"source\":\"build/page\"},\"--wide\",\"a b\",\"--content\",\"CONTENT.md\",\"--out\",\"PAGE.md\"],"
     "\"env\":{\"TITLE\":\"x=y\"},\"systems\":[\"linux-x64\"]}],\"writes\":[\"PAGE.md\",\"facts/*.json\"],\"minutes\":10}}";
 
+static const char *const PAGE_WRITTEN =
+    "  \"jobs\": {\n"
+    "    \"page\": {\n"
+    "      \"run\": [\n"
+    "        [\"tool\",\"make\"],\n"
+    "        {\"run\":[\"tool\"],\"env\":{\"A\":\"b\"}},\n"
+    "        [\"cmake\",\"-S\",{\"source\":\".\"},\"-B\",{\"source\":\"build\"},\"-DCMAKE_BUILD_TYPE=Release\",\"-DPAGE_TESTS=OFF\"],\n"
+    "        [\"cmake\",\"--build\",{\"source\":\"build\"},\"-j\",{\"given\":\"processors\"}],\n"
+    "        {\"run\":[{\"source\":\"build/page\"},\"--wide\",\"a b\",\"--content\",\"CONTENT.md\",\"--out\",\"PAGE.md\"],"
+    "\"env\":{\"TITLE\":\"x=y\"},\"systems\":[\"linux-x64\"]}\n"
+    "      ],\n"
+    "      \"writes\": [\n"
+    "        \"PAGE.md\",\n"
+    "        \"facts/*.json\"\n"
+    "      ],\n"
+    "      \"minutes\": 10\n"
+    "    }\n"
+    "  }\n"
+    "}\n";
+
 static void check_jobs(const char *text, const char *expected) {
     cJSON *json = cJSON_Parse(text);
     char *jobs = cJSON_PrintUnformatted(cJSON_GetObjectItemCaseSensitive(json, "jobs"));
@@ -151,6 +171,10 @@ static void a_workflow_resolves_to_plain_commands(void) {
     char *text = ci_resolved_text(&file);
     CHECK(text != NULL && strstr(text, file.digest) != NULL);
     check_jobs(text == NULL ? "" : text, PAGE_RESOLVED);
+    char start[128];
+    snprintf(start, sizeof start, "{\n  \"format\": 1,\n  \"from\": \"%s\",\n", file.digest);
+    CHECK(text != NULL && strncmp(text, start, strlen(start)) == 0);
+    check_text(text == NULL ? "" : text + strlen(start), PAGE_WRITTEN, "a line for each command");
     CHECK(ci_file_parse((const uint8_t *)PAGE_CALLER, strlen(PAGE_CALLER), NULL, &again, &refusal) == NAULA_OK);
     CHECK(text != NULL && ci_resolved_read((const uint8_t *)text, strlen(text), &again, &refusal) == NAULA_OK);
     char *second = ci_resolved_text(&again);

@@ -6,6 +6,9 @@
 #include "naula/json.h"
 #include "naula/memory.h"
 
+/** The root, `jobs`, a job and its `run` stand around a command. */
+#define COMMAND_DEPTH 4
+
 static const char *const WRITE_FIX = "run naula ci write and commit the file";
 static const member_file RESOLVED_FILE = {CI_RESOLVED_NAME, "ci-resolved-invalid",
                                           "run naula ci write, which leaves only run, writes and minutes of jobs with use"};
@@ -104,11 +107,47 @@ static int add_file(cJSON *root, const ci_file *file) {
     return made;
 }
 
+static char *print_on_one_line(const cJSON *json) {
+    char *printed = cJSON_PrintUnformatted(json);
+    char *line = printed == NULL ? NULL : naula_memory_duplicate_text(printed);
+    cJSON_free(printed);
+    return line;
+}
+
+/** `text` with the member or item `json` on lines of its own; `text` is released. */
+static char *append_child(char *text, const cJSON *json, size_t depth);
+
+/** Each member or item on a line of its own down to a command, which is one line, so a review shows which one changed. */
+static char *print_lines(const cJSON *json, size_t depth) {
+    if (depth == COMMAND_DEPTH || json->child == NULL) {
+        return print_on_one_line(json);
+    }
+    char *text = naula_memory_duplicate_text(cJSON_IsArray(json) ? "[" : "{");
+    for (const cJSON *child = json->child; text != NULL && child != NULL; child = child->next) {
+        text = append_child(text, child, depth + 1);
+    }
+    char *whole = text == NULL ? NULL : cli_format("%s\n%*s%s", text, (int)(2 * depth), "", cJSON_IsArray(json) ? "]" : "}");
+    naula_memory_release(text);
+    return whole;
+}
+
+static char *append_child(char *text, const cJSON *json, size_t depth) {
+    char *name = json->string == NULL ? naula_memory_duplicate_text("") : cli_format("\"%s\": ", json->string);
+    char *value = print_lines(json, depth);
+    char *grown = name == NULL || value == NULL ? NULL
+                                                : cli_format("%s\n%*s%s%s%s", text, (int)(2 * depth), "", name, value,
+                                                             json->next == NULL ? "" : ",");
+    naula_memory_release(value);
+    naula_memory_release(name);
+    naula_memory_release(text);
+    return grown;
+}
+
 char *ci_resolved_text(const ci_file *file) {
     cJSON *root = cJSON_CreateObject();
-    char *printed = add_file(root, file) ? cJSON_Print(root) : NULL;
+    char *printed = add_file(root, file) ? print_lines(root, 0) : NULL;
     char *text = printed == NULL ? NULL : cli_format("%s\n", printed);
-    cJSON_free(printed);
+    naula_memory_release(printed);
     cJSON_Delete(root);
     return text;
 }
