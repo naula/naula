@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "disk.h"
 #include "naula/memory.h"
 
 #define ANSWER_SIZE 16
@@ -29,12 +30,11 @@ static void change_something_for_test(void) {
     uint8_t *bytes = NULL;
     size_t length = 0;
     naula_refusal ignored = cli_fresh_refusal();
-    if (from != NULL && to != NULL && cli_read_file(from, &bytes, &length, &ignored) == NAULA_OK) {
-        FILE *file = fopen(to, "wb");
-        if (file != NULL) {
-            fwrite(bytes, 1, length, file);
-            fclose(file);
-        }
+    char *name = to == NULL ? NULL : strrchr(to, '/');
+    if (from != NULL && name != NULL && cli_read_file(from, &bytes, &length, &ignored) == NAULA_OK) {
+        unsigned long error = 0;
+        *name = '\0';
+        disk_file_replace(to, name + 1, bytes, length, DISK_FOR_NAULA_FILE, &error);
         cli_test_forge_read_again();
     }
     naula_memory_release(bytes);
