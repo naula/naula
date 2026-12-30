@@ -40,7 +40,8 @@ static naula_status refuse_left_out(size_t left_out, naula_refusal *refusal) {
         return NAULA_OK;
     }
     naula_refuse(refusal, "category-invalid", "give each repo named so above another folder in .naula.json, then run naula sync",
-                 "everything else is done; the category of %zu repo%s cannot be a folder, so each keeps the link it had",
+                 "everything else is done; %zu repo%s cannot be linked where the folders say, so each keeps the link it "
+                 "had",
                  left_out, left_out == 1 ? "" : "s");
     return NAULA_REFUSED;
 }

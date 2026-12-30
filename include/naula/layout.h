@@ -48,11 +48,12 @@ extern "C" {
  * folder its link goes in, one name or several joined by `/`, NULL for the org's folder itself. One that cannot be a
  * folder there, that makes the link a longer path than every system takes, or that leads through the link of another repo
  * leaves its repo alone out, reported `category-invalid`: a checkout stays where it is, the repo gets no link, and keeps
- * one it has that nothing else needs the place of. So a repo named like a folder many others are given leaves all of
- * those out. A repo whose link finds its place taken keeps the one it has the same way. `not_downloaded` says
- * the repo is not to be cloned: without a checkout it gets nothing, and one that is there is laid out as any other. First
- * shape ends at `current_path`; a struct without `adopted` is read as adopted, one without `member_of` confirms nothing,
- * one without `left_why` is laid out, and one without `category` or `not_downloaded` has none and is downloaded.
+ * one it has that nothing else needs the place of. Where that folder holds the link of a repo already and the repo named
+ * like it has none there, that one is left out instead, alone, reported the same way with the folder. A repo whose link
+ * finds its place taken keeps the one it has the same way. `not_downloaded` says the repo is not to be cloned: without
+ * a checkout it gets nothing, and one that is there is laid out as any other. First shape ends at `current_path`; a
+ * struct without `adopted` is read as adopted, one without `member_of` confirms nothing, one without `left_why` is laid
+ * out, and one without `category` or `not_downloaded` has none and is downloaded.
  */
 typedef struct naula_layout_repo {
     uint32_t size;

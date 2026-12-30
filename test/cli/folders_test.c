@@ -144,6 +144,19 @@ static void a_folder_named_like_a_repo_leaves_that_repo_its_link(void) {
     expect_path(root, "tool", 1, "and so does the repo left out");
 }
 
+static void a_new_repo_named_like_a_folder_of_links_is_left_out_alone(void) {
+    make_root();
+    set_folder_rules(root, "{\"name\":\"docs\",\"folder\":\"tool\"},{\"name\":\"tool\",\"download\":false}");
+    expect_exit(sync_root(), 0, "a sync before tool is downloaded");
+    expect_path(root, "tool/docs", 1, "the folder holds a link");
+    set_folder_rules(root, "{\"name\":\"docs\",\"folder\":\"tool\"}");
+    expect_exit(sync_root(), 1, "a sync with a new repo named like the folder");
+    expect_output("tool gets no link", 1, "it names the new repo");
+    expect_output("a rule", 1, "and the way out");
+    expect_output("docs cannot be linked", 0, "and not the repo that was there");
+    expect_path(root, "tool/docs", 1, "that one keeps its link");
+}
+
 static void a_checkout_whose_folder_cannot_be_stays_where_it_is(void) {
     make_root();
     clone_to(102, "mine/tool");
@@ -404,6 +417,8 @@ static const named_test tests[] = {
     {"organize_adds_what_is_new", organize_adds_what_is_new},
     {"a_folder_too_long_for_a_disk_leaves_its_repo_alone_out", a_folder_too_long_for_a_disk_leaves_its_repo_alone_out},
     {"a_folder_named_like_a_repo_leaves_that_repo_its_link", a_folder_named_like_a_repo_leaves_that_repo_its_link},
+    {"a_new_repo_named_like_a_folder_of_links_is_left_out_alone",
+     a_new_repo_named_like_a_folder_of_links_is_left_out_alone},
     {"a_checkout_whose_folder_cannot_be_stays_where_it_is", a_checkout_whose_folder_cannot_be_stays_where_it_is},
     {"a_repo_whose_place_is_taken_keeps_its_link", a_repo_whose_place_is_taken_keeps_its_link},
     {"an_unread_fact_of_a_download_leaves_its_repo_alone", an_unread_fact_of_a_download_leaves_its_repo_alone},

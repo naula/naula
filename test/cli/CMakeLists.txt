@@ -915,6 +915,7 @@ set(folders_cases the_first_rule_that_answers_counts a_new_rule_moves_the_link_a
     organize_says_nothing_of_an_archived_repo
     a_folder_too_long_for_a_disk_leaves_its_repo_alone_out
     a_folder_named_like_a_repo_leaves_that_repo_its_link
+    a_new_repo_named_like_a_folder_of_links_is_left_out_alone
     a_checkout_whose_folder_cannot_be_stays_where_it_is
     a_repo_whose_place_is_taken_keeps_its_link
     an_unread_fact_of_a_download_leaves_its_repo_alone

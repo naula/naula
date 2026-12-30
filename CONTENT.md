@@ -372,8 +372,8 @@ A C library and command line that lays out, identifies and renames git repos fro
   leaves the showing and the question out, and a run without a terminal needs it (`yes-needed`). The root's lock is held
   from the showing to the end. The run after it plans anew and is held to what was shown: it refuses
   `changed-since-shown`, naming each difference, before it sends a write to a host or changes the root in a way that was
-  not said, also where nothing was to change. A write that was shown may have been sent before a later difference is
-  found.
+  not said, also where nothing was to change. A write that was shown and confirmed may already have been sent when a
+  later difference stops the run. `--yes` shows nothing, so nothing is compared.
 - **What a refused layout command leaves:** `init`, `hold`, `release`, `sync` and `clone` read every home first, and
   a repo of a held account that gets no definite answer (unreachable, refused, without its branch,
   with an invalid `repo.json`, unconfirmed) refuses the whole run as `repos-unread`, naming each, before any link,
@@ -620,8 +620,9 @@ A C library and command line that lays out, identifies and renames git repos fro
   on disk stays. A fact that could not be read stops the search at the first rule that needs it: the repo stays as it is
   (`left-alone facts-unread`) and the rest goes on. A folder that cannot be one, is too long for a disk or lies where
   the link of another repo is leaves out that repo alone, its checkout and its link where they are, and ends the run red
-  (`category-invalid`). A repo whose new place is taken keeps the link it has. `naula where <repo>` names the rule for
-  each question and the facts it saw.
+  (`category-invalid`). A new repo named like a folder that holds links already is left out itself, alone and under the
+  same code, until a rule gives it or those another folder. A repo whose new place is taken keeps the link it
+  has. `naula where <repo>` names the rule for each question and the facts it saw.
 - **`naula organize`** (`src/cli/command_organize.c`, `folder_lists.h`) writes those rules from where the live repos lie
   now: for each folder one rule holding a `repo` list and nothing else, before the first rule that says something else
   of a repo in it. A repo the rules put where it lies already gets no entry, one that moved changes its list, and no

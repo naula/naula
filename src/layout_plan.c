@@ -911,7 +911,7 @@ static naula_status plan_layout(const naula_layout_input *input, layout_tree *tr
         status = layout_guard_naula_paths(input, tree, placements, builder);
     }
     if (status == NAULA_OK) {
-        status = layout_settle_categories(tree, placements);
+        status = layout_settle_categories(input, tree, placements);
     }
     if (status == NAULA_OK) {
         status = layout_order_moves(placements, builder);

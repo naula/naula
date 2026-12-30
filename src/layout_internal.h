@@ -165,6 +165,7 @@ typedef enum layout_note {
 /**
  * Where one repo goes. `stays` means it is left exactly where it is: not moved or linked. `category_problem`, NULL for
  * none, is why its category gives it no link, with `category_other` the path of what is in its way, NULL for none.
+ * `is_newcomer` says that `category_other` is instead the folder of links its own link would take the place of.
  * `is_link_refused` says that something else is where its link goes.
  */
 typedef struct layout_placement {
@@ -177,6 +178,7 @@ typedef struct layout_placement {
     char *link;
     const char *category_problem;
     char *category_other;
+    int is_newcomer;
     int is_link_refused;
     size_t order;
 } layout_placement;
@@ -201,8 +203,12 @@ naula_status layout_enter_category(const layout_tree *tree, layout_placement *pl
                                    char **folder);
 /** Leaves the placement out where its link, which it has, is too long a path. */
 naula_status layout_check_link_length(layout_placement *placement);
-/** Leaves out every repo whose category leads through the link of another. */
-naula_status layout_settle_categories(const layout_tree *tree, layout_placements *placements);
+/**
+ * Of a repo and those whose category leads through its link, leaves out the repo where one of theirs is on the disk and
+ * its own is not, and else those.
+ */
+naula_status layout_settle_categories(const naula_layout_input *input, const layout_tree *tree,
+                                      layout_placements *placements);
 naula_status layout_report_category(const layout_placement *placement, layout_builder *builder);
 /** Keeps the link of a repo that gets no other, unless something the plan makes goes there, above or below. */
 void layout_keep_links_left_out(const naula_layout_input *input, layout_tree *tree, const layout_placements *placements);

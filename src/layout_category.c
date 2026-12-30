@@ -16,11 +16,11 @@ int layout_is_folder_of_links(const char *name) {
 
 /** Takes the link from the placement, and leaves its clone where it is unless that is its place already. */
 static naula_status leave_out(layout_placement *placement, const char *why, const char *other) {
+    placement->category_problem = why;
+    placement->category_other = other == NULL ? NULL : naula_memory_duplicate_text(other);
     naula_memory_release(placement->link);
     placement->link = NULL;
     placement->stays = layout_placement_moves(placement);
-    placement->category_problem = why;
-    placement->category_other = other == NULL ? NULL : naula_memory_duplicate_text(other);
     return other != NULL && placement->category_other == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
 }
 
@@ -66,15 +66,19 @@ int layout_placement_has_link(const layout_placement *placement) {
     return placement->link != NULL && !placement->stays;
 }
 
+/** Whether the link of `placement` keeps what lies below it out, which one that is refused for its own place does not. */
+static int may_hold_a_place(const layout_tree *tree, const layout_placement *placement) {
+    return layout_placement_has_link(placement) && !layout_is_reserved(layout_basename(placement->link)) &&
+           layout_tree_org_folder_at(tree, placement->link) == NULL;
+}
+
 /** The repo whose link stands where a folder on the way to `link` goes, the outermost of several, NULL for none. */
 static const layout_placement *holder_over(const layout_tree *tree, const layout_placements *placements,
                                            const char *link) {
     const layout_placement *outermost = NULL;
     for (size_t index = 0; index < placements->count; index++) {
         const layout_placement *placement = &placements->items[index];
-        if (layout_placement_has_link(placement) && layout_path_strictly_encloses(placement->link, link) &&
-            !layout_is_reserved(layout_basename(placement->link)) &&
-            layout_tree_org_folder_at(tree, placement->link) == NULL &&
+        if (may_hold_a_place(tree, placement) && layout_path_strictly_encloses(placement->link, link) &&
             (outermost == NULL || layout_path_strictly_encloses(placement->link, outermost->link))) {
             outermost = placement;
         }
@@ -82,8 +86,44 @@ static const layout_placement *holder_over(const layout_tree *tree, const layout
     return outermost;
 }
 
+static int is_on_disk(const naula_layout_input *input, const char *link) {
+    for (size_t index = 0; index < input->existing_link_count; index++) {
+        if (layout_path_equal(input->existing_links[index].path, link)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/** Whether a link that is on the disk and stays there lies below `link`. */
+static int holds_links_already(const naula_layout_input *input, const layout_placements *placements, const char *link) {
+    for (size_t index = 0; index < placements->count; index++) {
+        const layout_placement *placement = &placements->items[index];
+        if (layout_placement_has_link(placement) && layout_path_strictly_encloses(link, placement->link) &&
+            is_on_disk(input, placement->link)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/** @implNote A link on the disk has only folders above it, so none that is there already is left out here. */
+static naula_status leave_out_newcomers(const naula_layout_input *input, const layout_tree *tree,
+                                        layout_placements *placements) {
+    naula_status status = NAULA_OK;
+    for (size_t index = 0; status == NAULA_OK && index < placements->count; index++) {
+        layout_placement *placement = &placements->items[index];
+        if (may_hold_a_place(tree, placement) && !is_on_disk(input, placement->link) &&
+            holds_links_already(input, placements, placement->link)) {
+            placement->is_newcomer = 1;
+            status = leave_out(placement, "is a folder that holds the links of other repos", placement->link);
+        }
+    }
+    return status;
+}
+
 /** @implNote The outermost of several links in one line never gives way, so the order of the repos decides nothing. */
-naula_status layout_settle_categories(const layout_tree *tree, layout_placements *placements) {
+static naula_status leave_out_below_links(const layout_tree *tree, layout_placements *placements) {
     naula_status status = NAULA_OK;
     for (size_t index = 0; status == NAULA_OK && index < placements->count; index++) {
         layout_placement *placement = &placements->items[index];
@@ -97,12 +137,28 @@ naula_status layout_settle_categories(const layout_tree *tree, layout_placements
     return status;
 }
 
+naula_status layout_settle_categories(const naula_layout_input *input, const layout_tree *tree,
+                                      layout_placements *placements) {
+    naula_status status = leave_out_newcomers(input, tree, placements);
+    return status == NAULA_OK ? leave_out_below_links(tree, placements) : status;
+}
+
 static const char *category_of(const layout_placement *placement) {
     const char *category = layout_repo_category(placement->repo);
     return category == NULL ? "" : category;
 }
 
+static naula_status report_newcomer(const layout_placement *placement, layout_builder *builder) {
+    return layout_report(builder, "category-invalid", layout_placement_subject(placement), placement->category_other,
+                         "%s gets no link: %s %s; give it a folder with a rule for it, or those another folder; its "
+                         "clone stays where it is, and so does the link it has, where nothing else goes there",
+                         layout_placement_name(placement), placement->category_other, placement->category_problem);
+}
+
 naula_status layout_report_category(const layout_placement *placement, layout_builder *builder) {
+    if (placement->is_newcomer) {
+        return report_newcomer(placement, builder);
+    }
     return placement->category_problem == NULL
                ? NAULA_OK
                : layout_report(builder, "category-invalid", layout_placement_subject(placement), placement->category_other,
