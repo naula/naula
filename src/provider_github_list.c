@@ -96,7 +96,8 @@ static naula_status check_unchanged(const github_list *list, unsigned last, cons
             return status;
         }
         if (!same) {
-            naula_refuse(refusal, "listing_changed", "run again", "%s changed while they were listed", list->subject);
+            naula_refuse(refusal, "listing_changed", "run again", "the %s of %s changed while they were listed",
+                         list->what, list->owner);
             return NAULA_REFUSED;
         }
     }
@@ -105,6 +106,7 @@ static naula_status check_unchanged(const github_list *list, unsigned last, cons
 
 static naula_status read_pages(const github_list *list, read_items *read, github_take_item take, void *into,
                                naula_refusal *refusal) {
+    char code[64];
     for (unsigned page = 1; page <= PAGE_LIMIT; page++) {
         cJSON *items = NULL;
         size_t before = read->count;
@@ -120,7 +122,8 @@ static naula_status read_pages(const github_list *list, read_items *read, github
             return check_unchanged(list, page, read, refusal);
         }
     }
-    naula_refuse(refusal, list->too_many_code, "list a smaller account", "%s are more than are listed", list->subject);
+    snprintf(code, sizeof code, "too_many_%s", list->what);
+    naula_refuse(refusal, code, "list a smaller account", "the %s of %s are more than are listed", list->what, list->owner);
     return NAULA_REFUSED;
 }
 

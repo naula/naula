@@ -374,9 +374,7 @@ static naula_status take_repository(const cJSON *item, void *into, naula_refusal
 /** Reads `listing`, a route that ends where its next query member goes. */
 static naula_status read_pages(const char *host, const char *listing, const char *account, const char *token,
                                forge_repository_list *list, naula_refusal *refusal) {
-    char subject[ROUTE_SIZE / 2];
-    snprintf(subject, sizeof subject, "the repositories of %s", account);
-    github_list asked = {host, listing, token, subject, "too_many_repositories", HISTORY_BODY_CAPACITY};
+    github_list asked = {host, listing, token, "repositories", account, HISTORY_BODY_CAPACITY};
     return naula_github_read_list(&asked, take_repository, list, refusal);
 }
 

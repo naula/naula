@@ -129,7 +129,8 @@ may read, whatever the token sees; [facts.md](facts.md) says what is made of the
   moved is `listing_changed`, as a listing of an account's repositories is. More than 10,000 items are refused
   `too_many_repositories`, `too_many_organizations` or `too_many_releases`.
 - A page of releases is read up to 32 MiB, since each carries its notes and every file.
-- They are never remembered; a spent host still answers `rate_limited` from the memo. A dry run reads them from the host.
+- They are never remembered; a spent host still answers `rate_limited` from the memo. A dry run offers none, since none gathers
+  facts.
 
 Read on docs.github.com, API version 2022-11-28, on 2026-12-30: the pages for organizations, repositories and releases.
 

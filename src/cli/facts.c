@@ -12,14 +12,20 @@
 #define TEXT_LIMIT (16u * 1024u * 1024u)
 #define SUBJECT_SIZE 256
 
-/** One gathering. `out_of_memory` is set by whatever ran out and judged once, before the text is made. */
+/** One gathering. `out_of_memory` and `is_spent` end it, and are judged before anything is written. */
 typedef struct facts_draft {
     const facts_host *host;
     const facts_request *request;
     FILE *notices;
+    naula_refusal *refusal;
     cJSON *accounts;
     int out_of_memory;
+    int is_spent;
 } facts_draft;
+
+static naula_status ending_of(const facts_draft *draft) {
+    return draft->is_spent ? NAULA_REFUSED : draft->out_of_memory ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+}
 
 static naula_refusal fresh_refusal(void) {
     naula_refusal refusal;
@@ -28,46 +34,45 @@ static naula_refusal fresh_refusal(void) {
     return refusal;
 }
 
-static void say_unread(facts_draft *draft, const char *subject, const naula_refusal *why) {
-    cli_print_plain_format(draft->notices, "naula: facts: %s could not be read: %s: %s", subject, why->code,
-                           why->detail);
-    fputs("\n", draft->notices);
-}
-
-/** The reason a call left, or that memory ran out, which is no fact of the host's and ends the gathering. */
-static cJSON *unread(facts_draft *draft, naula_status status, const char *subject, const naula_refusal *why) {
+/** Whether a call's failure ends the whole gathering, rather than leaving one fact unread. */
+static int ends_gathering(facts_draft *draft, naula_status status, const naula_refusal *why) {
     if (status == NAULA_OUT_OF_MEMORY) {
         draft->out_of_memory = 1;
-        return NULL;
+    } else if (strcmp(why->code, "rate_limited") == 0) {
+        *draft->refusal = *why;
+        draft->is_spent = 1;
     }
-    say_unread(draft, subject, why);
+    return ending_of(draft) != NAULA_OK;
+}
+
+static cJSON *unread(facts_draft *draft, naula_status status, const char *subject, const naula_refusal *why) {
+    if (!ends_gathering(draft, status, why)) {
+        cli_print_plain_format(draft->notices, "naula: facts: %s could not be read: %s: %s", subject, why->code,
+                               why->detail);
+        fputs("\n", draft->notices);
+    }
     return facts_form_unread(why->code);
 }
 
-static void say_not_stated(facts_draft *draft, const char *fact, const char *account, const char *repository) {
-    cli_print_plain_format(draft->notices, "naula: facts: the %s of %s%s%s is not known: %s", fact, account,
-                           repository == NULL ? "" : "/", repository == NULL ? "" : repository, FACTS_NOT_STATED);
-    fputs("\n", draft->notices);
-}
-
-static int is_same_name(const char *left, const char *right) {
-    return naula_resolver_equals_ignoring_case(left, right);
+/** Says each of `facts` that `stated` lacks. */
+static void say_not_stated(facts_draft *draft, uint32_t facts, uint32_t stated, const char *account,
+                           const char *repository) {
+    static const char *const names[] = {"title", "description", "topics", "stars"};
+    for (size_t index = 0; index < sizeof names / sizeof names[0]; index++) {
+        if ((facts & ~stated & (1u << index)) != 0) {
+            cli_print_plain_format(draft->notices, "naula: facts: the %s of %s%s%s could not be read: %s", names[index],
+                                   account, repository == NULL ? "" : "/", repository == NULL ? "" : repository,
+                                   FACTS_NOT_STATED);
+            fputs("\n", draft->notices);
+        }
+    }
 }
 
 static int holds_account(const facts_draft *draft, const char *name) {
     const cJSON *account = NULL;
     cJSON_ArrayForEach(account, draft->accounts) {
         const char *held = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(account, "name"));
-        if (held != NULL && is_same_name(held, name)) {
-            return 1;
-        }
-    }
-    return 0;
-}
-
-static int is_left_out(const facts_request *request, const char *name) {
-    for (size_t index = 0; index < request->left_out_count; index++) {
-        if (is_same_name(request->left_out[index], name)) {
+        if (held != NULL && naula_resolver_equals_ignoring_case(held, name)) {
             return 1;
         }
     }
@@ -103,42 +108,25 @@ static void add_releases(facts_draft *draft, const naula_public_repository *repo
     naula_public_releases_release(&releases);
 }
 
-/** Without its topics nobody can say whether the releases of a repo were asked for, so they are unread too. */
-static void add_unknown_releases(facts_draft *draft, cJSON *form) {
-    facts_form_add(form, "downloads", facts_form_unread(FACTS_NOT_STATED), &draft->out_of_memory);
-    facts_form_add(form, "releases", facts_form_unread(FACTS_NOT_STATED), &draft->out_of_memory);
-}
-
-static void say_what_is_not_stated(facts_draft *draft, const naula_public_repository *repository) {
-    static const struct {
-        uint32_t fact;
-        const char *name;
-    } facts[] = {{NAULA_FACT_TOPICS, "topics"}, {NAULA_FACT_DESCRIPTION, "description"}, {NAULA_FACT_STARS, "stars"}};
-    for (size_t index = 0; index < sizeof facts / sizeof facts[0]; index++) {
-        if ((repository->stated & facts[index].fact) == 0) {
-            say_not_stated(draft, facts[index].name, repository->repository.account, repository->repository.name);
-        }
-    }
-}
-
+/** @implNote Without its topics nobody can say whether the releases of a repo were asked for, so they are unread too. */
 static cJSON *repository_form(facts_draft *draft, const naula_public_repository *repository) {
     const char *topic = draft->request->release_topic;
     cJSON *form = facts_form_repository(repository, &draft->out_of_memory);
-    say_what_is_not_stated(draft, repository);
+    say_not_stated(draft, NAULA_FACT_TOPICS | NAULA_FACT_DESCRIPTION | NAULA_FACT_STARS, repository->stated,
+                   repository->repository.account, repository->repository.name);
     if (topic != NULL && (repository->stated & NAULA_FACT_TOPICS) == 0) {
-        add_unknown_releases(draft, form);
+        facts_form_add(form, "downloads", facts_form_unread(FACTS_NOT_STATED), &draft->out_of_memory);
+        facts_form_add(form, "releases", facts_form_unread(FACTS_NOT_STATED), &draft->out_of_memory);
     } else if (topic != NULL && has_topic(repository, topic)) {
         add_releases(draft, repository, form);
     }
     return form;
 }
 
-/** Names no repo that is not public, since what is printed here may stand in a public log. */
-static void say_unstated(facts_draft *draft, const char *account, size_t count) {
+/** Counts what is left out and never names it, since what is printed here may stand in a public log. */
+static void say_left_out(facts_draft *draft, size_t count, const char *what, const char *account, const char *why) {
     if (count > 0) {
-        cli_print_plain_format(draft->notices, "naula: facts: %zu repo%s of %s %s not say whether %s public, so %s left out",
-                               count, count == 1 ? "" : "s", account, count == 1 ? "does" : "do",
-                               count == 1 ? "it is" : "they are", count == 1 ? "it is" : "they are");
+        cli_print_plain_format(draft->notices, "naula: facts: left out of %s: %zu %s, %s", account, count, what, why);
         fputs("\n", draft->notices);
     }
 }
@@ -148,18 +136,14 @@ static cJSON *public_repositories_form(facts_draft *draft, const char *account, 
     size_t unstated = 0;
     cJSON *list = cJSON_CreateArray();
     facts_form_order_repositories(repositories, count);
-    for (size_t index = 0; index < count && !draft->out_of_memory; index++) {
+    for (size_t index = 0; index < count && ending_of(draft) == NAULA_OK; index++) {
         uint32_t visibility = repositories[index].repository.visibility;
         unstated += visibility == NAULA_VISIBILITY_UNKNOWN;
         if (visibility == NAULA_VISIBILITY_PUBLIC) {
-            cJSON *form = repository_form(draft, &repositories[index]);
-            if (form == NULL || !cJSON_AddItemToArray(list, form)) {
-                cJSON_Delete(form);
-                draft->out_of_memory = 1;
-            }
+            facts_form_append(list, repository_form(draft, &repositories[index]), &draft->out_of_memory);
         }
     }
-    say_unstated(draft, account, unstated);
+    say_left_out(draft, unstated, "repo(s)", account, "which the host does not state to be public or not");
     return list;
 }
 
@@ -181,7 +165,6 @@ static cJSON *repositories_form(facts_draft *draft, const naula_public_account *
     return form;
 }
 
-/** The names a person is shown under, without those the asker leaves out. */
 static cJSON *memberships_form(facts_draft *draft, const char *person) {
     const facts_host *host = draft->host;
     char subject[SUBJECT_SIZE];
@@ -194,16 +177,8 @@ static cJSON *memberships_form(facts_draft *draft, const char *person) {
         snprintf(subject, sizeof subject, "the memberships of %s", person);
         return unread(draft, status, subject, &why);
     }
-    facts_form_order_names(names, count);
-    cJSON *form = facts_form_names(names, count, &draft->out_of_memory);
+    cJSON *form = facts_form_names(names, count);
     naula_name_list_release(names, count);
-    for (cJSON *name = form == NULL ? NULL : form->child; name != NULL;) {
-        cJSON *next = name->next;
-        if (is_left_out(draft->request, name->valuestring)) {
-            cJSON_Delete(cJSON_DetachItemViaPointer(form, name));
-        }
-        name = next;
-    }
     return form;
 }
 
@@ -218,22 +193,29 @@ static naula_status add_account(facts_draft *draft, const char *name, naula_acco
         return status;
     }
     cJSON *form = facts_form_account(&account, &draft->out_of_memory);
-    if ((account.stated & NAULA_FACT_TITLE) == 0) {
-        say_not_stated(draft, "title", account.name, NULL);
-    }
-    if ((account.stated & NAULA_FACT_DESCRIPTION) == 0) {
-        say_not_stated(draft, "description", account.name, NULL);
-    }
+    say_not_stated(draft, NAULA_FACT_TITLE | NAULA_FACT_DESCRIPTION, account.stated, account.name, NULL);
     if (draft->request->memberships && account.kind == NAULA_ACCOUNT_PERSON) {
         facts_form_add(form, "memberships", memberships_form(draft, account.name), &draft->out_of_memory);
     }
-    facts_form_add(form, "repos", repositories_form(draft, &account), &draft->out_of_memory);
-    naula_public_account_release(&account);
-    if (form == NULL || !cJSON_AddItemToArray(draft->accounts, form)) {
-        cJSON_Delete(form);
-        return NAULA_OUT_OF_MEMORY;
+    if (ending_of(draft) == NAULA_OK) {
+        facts_form_add(form, "repos", repositories_form(draft, &account), &draft->out_of_memory);
     }
-    return draft->out_of_memory ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+    naula_public_account_release(&account);
+    facts_form_append(draft->accounts, form, &draft->out_of_memory);
+    return ending_of(draft);
+}
+
+/** An organisation is named nowhere when it fails, since the file then lacks it: its reason is the code without the address. */
+static naula_status make_memberships_unread(facts_draft *draft, cJSON *person, naula_status status,
+                                            const naula_refusal *why) {
+    if (!ends_gathering(draft, status, why)) {
+        cli_print_plain_format(draft->notices, "naula: facts: an organization of %s could not be read: %s",
+                               cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(person, "name")), why->code);
+        fputs("\n", draft->notices);
+        cJSON_DeleteItemFromObjectCaseSensitive(person, "memberships");
+        facts_form_add(person, "memberships", facts_form_unread(why->code), &draft->out_of_memory);
+    }
+    return ending_of(draft);
 }
 
 /**
@@ -242,65 +224,59 @@ static naula_status add_account(facts_draft *draft, const char *name, naula_acco
  */
 static naula_status follow_memberships(facts_draft *draft, cJSON *person) {
     cJSON *memberships = cJSON_GetObjectItemCaseSensitive(person, "memberships");
-    cJSON *name = cJSON_IsArray(memberships) ? memberships->child : NULL;
-    while (name != NULL) {
-        char subject[SUBJECT_SIZE];
-        cJSON *next = name->next;
+    size_t missing = 0;
+    for (cJSON *next = NULL, *name = cJSON_IsArray(memberships) ? memberships->child : NULL; name != NULL; name = next) {
+        next = name->next;
         naula_refusal why = fresh_refusal();
         naula_status status = holds_account(draft, name->valuestring)
                                   ? NAULA_OK
                                   : add_account(draft, name->valuestring, NAULA_ACCOUNT_ORGANIZATION, &why);
-        snprintf(subject, sizeof subject, "the organization %s", name->valuestring);
         if (status == NAULA_NOT_FOUND) {
-            say_unread(draft, subject, &why);
+            missing++;
             cJSON_Delete(cJSON_DetachItemViaPointer(memberships, name));
         } else if (status != NAULA_OK) {
-            cJSON *form = unread(draft, status, subject, &why);
-            if (form == NULL || !cJSON_ReplaceItemInObjectCaseSensitive(person, "memberships", form)) {
-                cJSON_Delete(form);
-                return NAULA_OUT_OF_MEMORY;
-            }
-            return NAULA_OK;
+            return ending_of(draft) != NAULA_OK ? ending_of(draft)
+                                                : make_memberships_unread(draft, person, status, &why);
         }
-        name = next;
     }
+    say_left_out(draft, missing, "organization(s)", cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(person, "name")),
+                 "which the host answers with not_found");
     return NAULA_OK;
 }
 
-static naula_status gather(facts_draft *draft, naula_refusal *refusal) {
+static naula_status gather(facts_draft *draft) {
     const facts_request *request = draft->request;
     naula_status status = NAULA_OK;
     for (size_t index = 0; status == NAULA_OK && index < request->account_count; index++) {
         if (!holds_account(draft, request->accounts[index])) {
-            status = add_account(draft, request->accounts[index], NAULA_ACCOUNT_KIND_UNKNOWN, refusal);
+            status = add_account(draft, request->accounts[index], NAULA_ACCOUNT_KIND_UNKNOWN, draft->refusal);
         }
     }
     int asked = cJSON_GetArraySize(draft->accounts);
     for (int index = 0; status == NAULA_OK && index < asked; index++) {
         status = follow_memberships(draft, cJSON_GetArrayItem(draft->accounts, index));
     }
-    return status == NAULA_OK && draft->out_of_memory ? NAULA_OUT_OF_MEMORY : status;
+    return status;
 }
 
-/** The text with a line end behind it, in a block of naula's own. */
-static naula_status print_text(const cJSON *document, char **text, naula_refusal *refusal) {
-    char *printed = cJSON_Print(document);
-    size_t length = printed == NULL ? 0 : strlen(printed);
-    naula_status status = printed == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
-    if (length > TEXT_LIMIT) {
+static naula_status write_file(const char *folder, char *text, naula_refusal *refusal) {
+    size_t length = strlen(text);
+    unsigned long error = 0;
+    char reason[256];
+    if (length >= TEXT_LIMIT) {
         naula_refuse(refusal, "facts-too-large", "ask for fewer accounts or for releases of fewer repos",
                      "the facts take %zu bytes, more than the %u a job may be given", length, TEXT_LIMIT);
-        status = NAULA_REFUSED;
+        return NAULA_REFUSED;
     }
-    if (status == NAULA_OK) {
-        *text = naula_memory_allocate(length + 2);
-        status = *text == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+    text[length] = '\n';
+    naula_status status =
+        disk_file_replace(folder, FACTS_FILE_NAME, (const uint8_t *)text, length + 1, DISK_FOR_NAULA_FILE, &error);
+    if (status != NAULA_OK && status != NAULA_OUT_OF_MEMORY) {
+        disk_error_text(error, reason, sizeof reason);
+        naula_refuse(refusal, "facts-not-written", "check that the folder is there and may be written",
+                     "%s/%s could not be written: %s", folder, FACTS_FILE_NAME, reason);
+        return NAULA_REFUSED;
     }
-    if (status == NAULA_OK) {
-        memcpy(*text, printed, length);
-        memcpy(*text + length, "\n", 2);
-    }
-    cJSON_free(printed);
     return status;
 }
 
@@ -317,51 +293,34 @@ static naula_status check_request(const facts_host *host, const facts_request *r
     return NAULA_OK;
 }
 
-naula_status facts_text(const facts_host *host, const facts_request *request, const char *day, FILE *notices,
-                        char **text, naula_refusal *refusal) {
-    facts_draft draft = {host, request, notices, NULL, 0};
-    *text = NULL;
+static cJSON *today(void) {
+    char stamp[17];
+    char day[11];
+    disk_utc_stamp(stamp);
+    snprintf(day, sizeof day, "%.4s-%.2s-%.2s", stamp, stamp + 4, stamp + 6);
+    return cJSON_CreateString(day);
+}
+
+naula_status facts_write(const facts_host *host, const facts_request *request, const char *folder, FILE *notices,
+                         naula_refusal *refusal) {
+    facts_draft draft = {.host = host, .request = request, .notices = notices, .refusal = refusal};
     naula_status status = check_request(host, request, refusal);
     if (status != NAULA_OK) {
         return status;
     }
     cJSON *document = cJSON_CreateObject();
     facts_form_add(document, "format", cJSON_CreateNumber(FORMAT), &draft.out_of_memory);
-    facts_form_add(document, "measured", cJSON_CreateString(day), &draft.out_of_memory);
+    facts_form_add(document, "measured", today(), &draft.out_of_memory);
     facts_form_add(document, "accounts", cJSON_CreateArray(), &draft.out_of_memory);
     draft.accounts = cJSON_GetObjectItemCaseSensitive(document, "accounts");
-    status = draft.out_of_memory ? NAULA_OUT_OF_MEMORY : gather(&draft, refusal);
-    if (status == NAULA_OK) {
-        status = print_text(document, text, refusal);
-    }
+    status = draft.out_of_memory ? NAULA_OUT_OF_MEMORY : gather(&draft);
+    char *text = status == NAULA_OK ? cJSON_Print(document) : NULL;
     cJSON_Delete(document);
-    return status;
-}
-
-static void write_today(char day[11]) {
-    char stamp[17];
-    disk_utc_stamp(stamp);
-    snprintf(day, 11, "%.4s-%.2s-%.2s", stamp, stamp + 4, stamp + 6);
-}
-
-naula_status facts_write(const facts_host *host, const facts_request *request, const char *folder,
-                         naula_refusal *refusal) {
-    char day[11];
-    char *text = NULL;
-    write_today(day);
-    naula_status status = facts_text(host, request, day, stderr, &text, refusal);
-    if (status == NAULA_OK) {
-        unsigned long error = 0;
-        status = disk_file_replace(folder, FACTS_FILE_NAME, (const uint8_t *)text, strlen(text), DISK_FOR_NAULA_FILE,
-                                   &error);
-        if (status == NAULA_REFUSED || status == NAULA_NOT_FOUND) {
-            char reason[256];
-            disk_error_text(error, reason, sizeof reason);
-            naula_refuse(refusal, "facts-not-written", "check that the folder is there and may be written",
-                         "%s/%s could not be written: %s", folder, FACTS_FILE_NAME, reason);
-            status = NAULA_REFUSED;
-        }
+    if (text != NULL) {
+        status = write_file(folder, text, refusal);
+    } else if (status == NAULA_OK) {
+        status = NAULA_OUT_OF_MEMORY;
     }
-    naula_memory_release(text);
+    cJSON_free(text);
     return status;
 }

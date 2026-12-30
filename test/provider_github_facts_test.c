@@ -11,6 +11,7 @@
 
 #define NUMBER 12u
 #define PUBLISHED "\"draft\":false,\"prerelease\":false"
+#define ADDRESS "\"html_url\":\"https://git.example/r\","
 #define DAY "\"2026-10-01T08:00:00Z\""
 
 static naula_refusal fresh_refusal(void) {
@@ -151,14 +152,15 @@ static void a_list_that_moved_while_it_was_read_is_refused(void) {
 
 static void a_release_that_does_not_say_enough_is_never_guessed(void) {
     static const char *const items[] = {
-        "{\"id\":1,\"tag_name\":\"a\",\"published_at\":" DAY ",\"prerelease\":false,\"assets\":[]}",
-        "{\"id\":1,\"tag_name\":\"a\",\"published_at\":" DAY ",\"draft\":false,\"assets\":[]}",
-        "{\"id\":1,\"tag_name\":\"a\",\"published_at\":null," PUBLISHED ",\"assets\":[]}",
-        "{\"id\":1,\"tag_name\":\"a\",\"published_at\":\"yesterday\"," PUBLISHED ",\"assets\":[]}",
-        "{\"id\":1,\"tag_name\":\" \",\"published_at\":" DAY "," PUBLISHED ",\"assets\":[]}",
-        "{\"id\":1,\"tag_name\":\"a\",\"published_at\":" DAY "," PUBLISHED "}",
-        "{\"id\":1,\"tag_name\":\"a\",\"published_at\":" DAY "," PUBLISHED ",\"assets\":[{}]}",
-        "{\"tag_name\":\"a\",\"published_at\":" DAY "," PUBLISHED ",\"assets\":[]}"};
+        "{" ADDRESS "\"id\":1,\"tag_name\":\"a\",\"published_at\":" DAY ",\"prerelease\":false,\"assets\":[]}",
+        "{" ADDRESS "\"id\":1,\"tag_name\":\"a\",\"published_at\":" DAY ",\"draft\":false,\"assets\":[]}",
+        "{" ADDRESS "\"id\":1,\"tag_name\":\"a\",\"published_at\":null," PUBLISHED ",\"assets\":[]}",
+        "{" ADDRESS "\"id\":1,\"tag_name\":\"a\",\"published_at\":\"yesterday\"," PUBLISHED ",\"assets\":[]}",
+        "{\"id\":1,\"tag_name\":\"a\",\"published_at\":" DAY "," PUBLISHED ",\"assets\":[]}",
+        "{" ADDRESS "\"id\":1,\"tag_name\":\" \",\"published_at\":" DAY "," PUBLISHED ",\"assets\":[]}",
+        "{" ADDRESS "\"id\":1,\"tag_name\":\"a\",\"published_at\":" DAY "," PUBLISHED "}",
+        "{" ADDRESS "\"id\":1,\"tag_name\":\"a\",\"published_at\":" DAY "," PUBLISHED ",\"assets\":[{}]}",
+        "{" ADDRESS "\"tag_name\":\"a\",\"published_at\":" DAY "," PUBLISHED ",\"assets\":[]}"};
     for (size_t index = 0; index < sizeof items / sizeof items[0]; index++) {
         fact_routes world = {0};
         naula_refusal refusal = fresh_refusal();
@@ -193,16 +195,7 @@ static void check_every_call(const naula_provider *provider) {
     naula_public_releases_release(&releases);
 }
 
-/** A wrapped provider has a context of its own, which a function of the provider within must never be given. */
-static void check_wrapped(const naula_provider *provider, const naula_provider *within) {
-    CHECK(provider->context != within->context);
-    CHECK(provider->public_account != within->public_account);
-    CHECK(provider->public_memberships != within->public_memberships);
-    CHECK(provider->public_repositories != within->public_repositories);
-    CHECK(provider->public_releases != within->public_releases);
-}
-
-static void a_dry_run_and_a_run_that_remembers_read_them_too(void) {
+static void a_run_that_remembers_reads_them_and_a_dry_run_offers_none(void) {
     fact_routes world = {0};
     naula_providers *providers = NULL;
     fact_person(&world, "mira");
@@ -212,15 +205,17 @@ static void a_dry_run_and_a_run_that_remembers_read_them_too(void) {
     fact_start(&world);
     CHECK(naula_providers_open(&providers) == NAULA_OK);
     check_every_call(naula_providers_find(providers, "github", NULL));
-    CHECK(naula_providers_rehearse(providers) == NAULA_OK);
-    check_wrapped(naula_providers_find(providers, "github", NULL), github());
-    check_every_call(naula_providers_find(providers, "github", NULL));
     CHECK(naula_providers_remember(providers) == NAULA_OK);
     check_every_call(naula_providers_find(providers, "github", NULL));
     naula_memory_release(fact_stop(&world));
     uint32_t supported = 0;
     int anonymous = 0;
     CHECK(github()->describe(NULL, &supported, &anonymous) == NAULA_OK && (supported & NAULA_OP_PUBLIC_FACTS) != 0);
+    CHECK(naula_providers_rehearse(providers) == NAULA_OK);
+    const naula_provider *rehearsed = naula_providers_find(providers, "github", NULL);
+    CHECK(!naula_provider_offers_facts(rehearsed));
+    CHECK(rehearsed->describe(rehearsed->context, &supported, &anonymous) == NAULA_OK);
+    CHECK(supported != 0 && (supported & NAULA_OP_PUBLIC_FACTS) == 0);
     CHECK(!naula_provider_offers_facts(naula_providers_find(providers, "gitea", NULL)));
     CHECK(!naula_provider_offers_facts(naula_providers_find(providers, "web", NULL)));
     naula_providers_close(providers);
@@ -266,7 +261,7 @@ int main(void) {
     releases_are_read_to_the_last_page();
     a_list_that_moved_while_it_was_read_is_refused();
     a_release_that_does_not_say_enough_is_never_guessed();
-    a_dry_run_and_a_run_that_remembers_read_them_too();
+    a_run_that_remembers_reads_them_and_a_dry_run_offers_none();
     a_host_whose_budget_is_spent_is_asked_no_fact_more();
     return check_summary("provider_github_facts_test");
 }

@@ -143,7 +143,7 @@ include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/allocation_check.cmake)
 naula_refuse_plain_allocation(${CMAKE_CURRENT_SOURCE_DIR}/src)
 
 include(GNUInstallDirs)
-install(FILES schema/repo.schema.json DESTINATION ${CMAKE_INSTALL_DATADIR}/naula)
+install(FILES schema/repo.schema.json schema/facts.schema.json DESTINATION ${CMAKE_INSTALL_DATADIR}/naula)
 if(NAULA_COMMAND_LINE)
     install(TARGETS naula_command git_remote_naula RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 endif()

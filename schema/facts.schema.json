@@ -1,0 +1,95 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "facts.json, format 1",
+  "description": "What a git host says to anyone of some accounts and their repos, as naula writes it for the program a job starts. A member that is not required is left out when it was not asked for, null says that the host was asked and there is none, and { \"unread\": \"<reason>\" } says that it could not be read.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "measured", "accounts"],
+  "properties": {
+    "format": { "const": 1 },
+    "measured": { "$ref": "#/definitions/day", "description": "The day in UTC on which the host was asked." },
+    "accounts": {
+      "description": "Those asked for, in that order, then the organizations of their public memberships.",
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/definitions/account" }
+    }
+  },
+  "definitions": {
+    "account": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "kind", "address", "repos"],
+      "properties": {
+        "name": { "$ref": "#/definitions/name" },
+        "kind": { "enum": ["person", "organization"] },
+        "address": { "$ref": "#/definitions/address" },
+        "title": {
+          "description": "The name for people to read.",
+          "anyOf": [{ "$ref": "#/definitions/name" }, { "$ref": "#/definitions/none" }]
+        },
+        "description": { "$ref": "#/definitions/text" },
+        "memberships": {
+          "description": "The names of the organizations a person shows to anyone. Each is an account of this file.",
+          "anyOf": [{ "type": "array", "items": { "$ref": "#/definitions/name" } }, { "$ref": "#/definitions/none" }]
+        },
+        "repos": {
+          "anyOf": [{ "type": "array", "items": { "$ref": "#/definitions/repo" } }, { "$ref": "#/definitions/unread" }]
+        }
+      }
+    },
+    "repo": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "address", "visibility", "archived", "fork", "topics"],
+      "properties": {
+        "name": { "$ref": "#/definitions/name" },
+        "address": { "$ref": "#/definitions/address" },
+        "visibility": {
+          "description": "Said for each repo, so that a program can refuse a file that holds another one.",
+          "const": "public"
+        },
+        "archived": { "type": "boolean" },
+        "fork": { "type": "boolean" },
+        "topics": {
+          "anyOf": [{ "type": "array", "items": { "type": "string" } }, { "$ref": "#/definitions/unread" }]
+        },
+        "description": { "$ref": "#/definitions/text" },
+        "stars": { "$ref": "#/definitions/count" },
+        "downloads": {
+          "$ref": "#/definitions/count",
+          "description": "Over all files of all releases on this host."
+        },
+        "releases": {
+          "description": "All that are published, the newest first. An empty list says that there is none.",
+          "anyOf": [{ "type": "array", "items": { "$ref": "#/definitions/release" } }, { "$ref": "#/definitions/none" }]
+        }
+      }
+    },
+    "release": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "day", "early"],
+      "properties": {
+        "version": { "type": "string", "pattern": "[^ \\t\\n\\r\\v\\f]+", "description": "The tag as it is." },
+        "day": { "$ref": "#/definitions/day" },
+        "early": { "type": "boolean", "description": "Whether the host marks it as a pre-release." },
+        "address": { "anyOf": [{ "$ref": "#/definitions/address" }, { "$ref": "#/definitions/none" }] }
+      }
+    },
+    "name": { "type": "string", "pattern": "[^ \\t\\n\\r\\v\\f]+" },
+    "address": { "type": "string", "pattern": "^https?://", "description": "Where a person opens it." },
+    "day": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+    "text": { "anyOf": [{ "type": "string" }, { "$ref": "#/definitions/none" }] },
+    "count": {
+      "anyOf": [{ "type": "integer", "minimum": 0, "maximum": 9007199254740991 }, { "$ref": "#/definitions/none" }]
+    },
+    "none": { "anyOf": [{ "type": "null" }, { "$ref": "#/definitions/unread" }] },
+    "unread": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["unread"],
+      "properties": { "unread": { "type": "string", "minLength": 1 } }
+    }
+  }
+}

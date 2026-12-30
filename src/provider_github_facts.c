@@ -8,7 +8,6 @@
 #include "provider_github_internal.h"
 
 #define RELEASE_PAGE_CAPACITY (32u * 1024u * 1024u)
-#define SUBJECT_SIZE 160
 #define LARGEST_COUNT 9007199254740991.0
 
 static naula_status refuse_malformed(naula_refusal *refusal, const char *what) {
@@ -55,7 +54,7 @@ static naula_status take_address(const cJSON *json, char **address, naula_refusa
     if (found != NULL && strncmp(found, "https://", 8) != 0 && strncmp(found, "http://", 7) != 0) {
         return refuse_malformed(refusal, "a web address of another kind");
     }
-    return take_needed(json, "html_url", "an account or a repository with no web address", address, refusal);
+    return take_needed(json, "html_url", "an account, a repository or a release with no web address", address, refusal);
 }
 
 static int take_flag(const cJSON *json, const char *member, int *flag) {
@@ -167,6 +166,20 @@ static void *next_item(growing_list *list) {
     return item;
 }
 
+/** Reads the list `users/{account}/{rest}` or `orgs/{account}/{rest}`; `what` names its items in a refusal. */
+static naula_status read_account_list(const char *host, const char *kind, const char *account, const char *rest,
+                                      const char *what, const char *token, github_take_item take, growing_list *list,
+                                      naula_refusal *refusal) {
+    char route[FORGE_ROUTE_SIZE];
+    naula_status status = check_name(account, refusal);
+    if (status != NAULA_OK) {
+        return status;
+    }
+    snprintf(route, sizeof route, "%s/%s/%s", kind, account, rest);
+    github_list asked = {host, route, token, what, account, FORGE_HISTORY_BODY_CAPACITY};
+    return naula_github_read_list(&asked, take, list, refusal);
+}
+
 static naula_status take_organization(const cJSON *item, void *into, naula_refusal *refusal) {
     char **name = next_item(into);
     return name == NULL ? NAULA_OUT_OF_MEMORY
@@ -176,26 +189,17 @@ static naula_status take_organization(const cJSON *item, void *into, naula_refus
 /** @implNote `users/{name}/orgs` lists the public memberships alone, whoever asks; `user/orgs` lists the hidden ones too. */
 naula_status naula_github_public_memberships(void *context, const char *host, const char *person, const char *token,
                                              char ***names, size_t *count, naula_refusal *refusal) {
-    char route[FORGE_ROUTE_SIZE];
-    char subject[SUBJECT_SIZE];
     growing_list list = {.size = sizeof(char *)};
     (void)context;
-    *names = NULL;
-    *count = 0;
-    naula_status status = check_name(person, refusal);
-    if (status == NAULA_OK) {
-        snprintf(route, sizeof route, "users/%s/orgs?", person);
-        snprintf(subject, sizeof subject, "the organizations of %s", person);
-        github_list asked = {host, route, token, subject, "too_many_organizations", FORGE_HISTORY_BODY_CAPACITY};
-        status = naula_github_read_list(&asked, take_organization, &list, refusal);
-    }
+    naula_status status = read_account_list(host, "users", person, "orgs?", "organizations", token, take_organization,
+                                            &list, refusal);
     if (status != NAULA_OK) {
         naula_name_list_release(list.items, list.count);
-        return status;
+        list = (growing_list){0};
     }
     *names = list.items;
     *count = list.count;
-    return NAULA_OK;
+    return status;
 }
 
 static int are_texts(const cJSON *list) {
@@ -256,27 +260,19 @@ static naula_status take_repository(const cJSON *item, void *into, naula_refusal
 naula_status naula_github_public_repositories(void *context, const char *host, const char *account,
                                               naula_account_kind kind, const char *token,
                                               naula_public_repository **out, size_t *count, naula_refusal *refusal) {
-    char route[FORGE_ROUTE_SIZE];
-    char subject[SUBJECT_SIZE];
+    int is_person = kind != NAULA_ACCOUNT_ORGANIZATION;
     growing_list list = {.size = sizeof(naula_public_repository)};
     (void)context;
-    *out = NULL;
-    *count = 0;
-    naula_status status = check_name(account, refusal);
-    if (status == NAULA_OK) {
-        snprintf(route, sizeof route, kind == NAULA_ACCOUNT_ORGANIZATION ? "orgs/%s/repos?type=public&" : "users/%s/repos?",
-                 account);
-        snprintf(subject, sizeof subject, "the repositories of %s", account);
-        github_list asked = {host, route, token, subject, "too_many_repositories", FORGE_HISTORY_BODY_CAPACITY};
-        status = naula_github_read_list(&asked, take_repository, &list, refusal);
-    }
+    naula_status status = read_account_list(host, is_person ? "users" : "orgs", account,
+                                            is_person ? "repos?" : "repos?type=public&", "repositories", token,
+                                            take_repository, &list, refusal);
     if (status != NAULA_OK) {
         naula_public_repository_list_release(list.items, list.count);
-        return status;
+        list = (growing_list){0};
     }
     *out = list.items;
     *count = list.count;
-    return NAULA_OK;
+    return status;
 }
 
 typedef struct release_reading {
@@ -335,7 +331,7 @@ static naula_status take_release(const cJSON *item, void *into, naula_refusal *r
     snprintf(out->published, sizeof out->published, "%s", published);
     naula_status status = take_needed(item, "tag_name", "a release with no tag", &out->version, refusal);
     if (status == NAULA_OK) {
-        status = take_text(item, "html_url", NAULA_FACT_ADDRESS, &out->stated, &out->address);
+        status = take_address(item, &out->address, refusal);
     }
     return status == NAULA_OK ? add_downloads(item, &reading->downloads, refusal) : status;
 }
@@ -350,7 +346,7 @@ naula_status naula_github_public_releases(void *context, const char *host, uint6
         return naula_forge_refuse_input(naula_github_flavor(), refusal, "the repository number");
     }
     snprintf(route, sizeof route, "repositories/%llu/releases?", (unsigned long long)number);
-    github_list asked = {host, route, token, "the releases of a repository", "too_many_releases", RELEASE_PAGE_CAPACITY};
+    github_list asked = {host, route, token, "releases", "a repository", RELEASE_PAGE_CAPACITY};
     naula_status status = naula_github_read_list(&asked, take_release, &reading, refusal);
     out->items = reading.list.items;
     out->count = reading.list.count;

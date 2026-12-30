@@ -783,11 +783,14 @@ set_tests_properties(repo_file_edit_test PROPERTIES TIMEOUT 60)
 
 # Against the library with its test hooks, which send the provider for GitHub to the fixture.
 add_executable(facts_test facts_test.c ${PROJECT_SOURCE_DIR}/test/fact_routes.c ${PROJECT_SOURCE_DIR}/test/http_fixture.c
+    ${PROJECT_SOURCE_DIR}/test/schema_json.c ${PROJECT_SOURCE_DIR}/test/schema_pattern.c
+    ${PROJECT_SOURCE_DIR}/test/schema_validate.c
     ${PROJECT_SOURCE_DIR}/src/cli/facts.c ${PROJECT_SOURCE_DIR}/src/cli/facts_form.c ${PROJECT_SOURCE_DIR}/src/cli/cli_text.c)
 target_include_directories(facts_test PRIVATE ${PROJECT_SOURCE_DIR}/src/cli ${PROJECT_SOURCE_DIR}/test
     ${download_SOURCE_DIR}/src)
 target_link_libraries(facts_test PRIVATE naula_test_hooks naula_allocator_counting $<$<PLATFORM_ID:Windows>:ws2_32>)
-target_compile_definitions(facts_test PRIVATE NAULA_TEST_SCRATCH="${CMAKE_CURRENT_BINARY_DIR}")
+target_compile_definitions(facts_test PRIVATE NAULA_TEST_SCRATCH="${CMAKE_CURRENT_BINARY_DIR}"
+    NAULA_FACTS_SCHEMA="${PROJECT_SOURCE_DIR}/schema/facts.schema.json")
 naula_strict_warnings(facts_test)
 add_test(NAME facts_test COMMAND facts_test)
 set_tests_properties(facts_test PROPERTIES TIMEOUT 300)

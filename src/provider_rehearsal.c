@@ -139,9 +139,12 @@ static naula_status refuse_made(naula_refusal *refusal) {
     return NAULA_NOT_FOUND;
 }
 
+/** @implNote No dry run gathers public facts, so a rehearsed provider offers none. */
 static naula_status rehearse_describe(void *context, uint32_t *supported, int *anonymous_lookup) {
     rehearsal *subject = context;
-    return subject->real.describe(subject->real.context, supported, anonymous_lookup);
+    naula_status status = subject->real.describe(subject->real.context, supported, anonymous_lookup);
+    *supported &= ~NAULA_OP_PUBLIC_FACTS;
+    return status;
 }
 
 static naula_status rehearse_lookup(void *context, const char *host, uint64_t number, const char *token,
@@ -406,33 +409,6 @@ static naula_status rehearse_listing_may_hide(void *context, const char *host, c
     return subject->real.listing_may_hide(subject->real.context, host, token, may_hide, refusal);
 }
 
-/** @implNote The public facts are the host's own answer, also after a rehearsed write: no dry run writes them anywhere. */
-static naula_status rehearse_public_account(void *context, const char *host, const char *account,
-                                            naula_account_kind kind, const char *token, naula_public_account *out,
-                                            naula_refusal *refusal) {
-    rehearsal *subject = context;
-    return subject->real.public_account(subject->real.context, host, account, kind, token, out, refusal);
-}
-
-static naula_status rehearse_public_memberships(void *context, const char *host, const char *person, const char *token,
-                                                char ***names, size_t *count, naula_refusal *refusal) {
-    rehearsal *subject = context;
-    return subject->real.public_memberships(subject->real.context, host, person, token, names, count, refusal);
-}
-
-static naula_status rehearse_public_repositories(void *context, const char *host, const char *account,
-                                                 naula_account_kind kind, const char *token,
-                                                 naula_public_repository **out, size_t *count, naula_refusal *refusal) {
-    rehearsal *subject = context;
-    return subject->real.public_repositories(subject->real.context, host, account, kind, token, out, count, refusal);
-}
-
-static naula_status rehearse_public_releases(void *context, const char *host, uint64_t number, const char *token,
-                                             naula_public_releases *out, naula_refusal *refusal) {
-    rehearsal *subject = context;
-    return subject->real.public_releases(subject->real.context, host, number, token, out, refusal);
-}
-
 static naula_status keep_account(rehearsal *subject, const char *host, const char *from, const char *account) {
     rehearsed_account *grown =
         naula_memory_reallocate(subject->accounts, (subject->account_count + 1) * sizeof *subject->accounts);
@@ -568,10 +544,10 @@ naula_status naula_rehearsal_wrap(naula_provider *entry, void **owned) {
         entry->listing_may_hide = rehearse_listing_may_hide;
     }
     if (naula_provider_offers_facts(entry)) {
-        entry->public_account = rehearse_public_account;
-        entry->public_memberships = rehearse_public_memberships;
-        entry->public_repositories = rehearse_public_repositories;
-        entry->public_releases = rehearse_public_releases;
+        entry->public_account = NULL;
+        entry->public_memberships = NULL;
+        entry->public_repositories = NULL;
+        entry->public_releases = NULL;
     }
     *owned = subject;
     return NAULA_OK;

@@ -62,13 +62,13 @@ naula_status naula_github_rename_account(void *context, const char *host, const 
 
 naula_status naula_github_read_checks(void *context, const char *host, uint64_t number, const char *commit,
                                       const char *token, naula_check **out, size_t *count, naula_refusal *refusal);
-/** A list the host answers page by page: `route` ends where its page goes, `subject` names it in a refusal, `too_many_code` one that is longer than is read. */
+/** A list the host answers page by page: `route` ends where its page goes, a refusal calls it "the `what` of `owner`". */
 typedef struct github_list {
     const char *host;
     const char *route;
     const char *token;
-    const char *subject;
-    const char *too_many_code;
+    const char *what;
+    const char *owner;
     size_t page_capacity;
 } github_list;
 

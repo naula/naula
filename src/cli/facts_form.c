@@ -14,7 +14,7 @@ void facts_form_add(cJSON *holder, const char *name, cJSON *value, int *out_of_m
     }
 }
 
-static void append(cJSON *list, cJSON *value, int *out_of_memory) {
+void facts_form_append(cJSON *list, cJSON *value, int *out_of_memory) {
     if (value == NULL || !cJSON_AddItemToArray(list, value)) {
         cJSON_Delete(value);
         *out_of_memory = 1;
@@ -51,31 +51,42 @@ cJSON *facts_form_account(const naula_public_account *account, int *out_of_memor
     return form;
 }
 
-cJSON *facts_form_names(char **names, size_t count, int *out_of_memory) {
-    cJSON *list = cJSON_CreateArray();
-    for (size_t index = 0; index < count; index++) {
-        append(list, cJSON_CreateString(names[index]), out_of_memory);
-    }
-    return list;
+static int compare_names(const void *left, const void *right) {
+    return strcmp(*(char *const *)left, *(char *const *)right);
 }
 
-static cJSON *topics_form(const naula_public_repository *repository, int *out_of_memory) {
-    if ((repository->stated & NAULA_FACT_TOPICS) == 0) {
-        return facts_form_unread(FACTS_NOT_STATED);
+static int compare_repositories(const void *left, const void *right) {
+    const naula_public_repository *first = left;
+    const naula_public_repository *second = right;
+    return strcmp(first->repository.name, second->repository.name);
+}
+
+void facts_form_order_repositories(naula_public_repository *repositories, size_t count) {
+    if (count > 1) {
+        qsort(repositories, count, sizeof *repositories, compare_repositories);
     }
-    facts_form_order_names(repository->topics, repository->topic_count);
-    return facts_form_names(repository->topics, repository->topic_count, out_of_memory);
+}
+
+cJSON *facts_form_names(char **names, size_t count) {
+    if (count > 1) {
+        qsort(names, count, sizeof *names, compare_names);
+    }
+    return count == 0 ? cJSON_CreateArray() : cJSON_CreateStringArray((const char *const *)names, (int)count);
 }
 
 cJSON *facts_form_repository(const naula_public_repository *repository, int *out_of_memory) {
     cJSON *form = cJSON_CreateObject();
+    int has_topics = (repository->stated & NAULA_FACT_TOPICS) != 0;
     int has_stars = (repository->stated & NAULA_FACT_STARS) != 0;
     facts_form_add(form, "name", cJSON_CreateString(repository->repository.name), out_of_memory);
     facts_form_add(form, "address", cJSON_CreateString(repository->address), out_of_memory);
     facts_form_add(form, "visibility", cJSON_CreateString("public"), out_of_memory);
     facts_form_add(form, "archived", cJSON_CreateBool(repository->repository.archived), out_of_memory);
     facts_form_add(form, "fork", cJSON_CreateBool(repository->is_fork), out_of_memory);
-    facts_form_add(form, "topics", topics_form(repository, out_of_memory), out_of_memory);
+    facts_form_add(form, "topics",
+                   has_topics ? facts_form_names(repository->topics, repository->topic_count)
+                              : facts_form_unread(FACTS_NOT_STATED),
+                   out_of_memory);
     facts_form_add(form, "description",
                    text_or_unread(repository->stated & NAULA_FACT_DESCRIPTION, repository->description), out_of_memory);
     facts_form_add(form, "stars",
@@ -98,8 +109,7 @@ static cJSON *release_form(const naula_public_release *release, int *out_of_memo
     facts_form_add(form, "version", cJSON_CreateString(release->version), out_of_memory);
     facts_form_add(form, "day", cJSON_CreateString(day), out_of_memory);
     facts_form_add(form, "early", cJSON_CreateBool(release->early), out_of_memory);
-    facts_form_add(form, "address", text_or_unread(release->stated & NAULA_FACT_ADDRESS, release->address),
-                   out_of_memory);
+    facts_form_add(form, "address", cJSON_CreateString(release->address), out_of_memory);
     return form;
 }
 
@@ -109,42 +119,7 @@ cJSON *facts_form_releases(naula_public_releases *releases, int *out_of_memory) 
         qsort(releases->items, releases->count, sizeof *releases->items, compare_releases);
     }
     for (size_t index = 0; index < releases->count; index++) {
-        append(list, release_form(&releases->items[index], out_of_memory), out_of_memory);
+        facts_form_append(list, release_form(&releases->items[index], out_of_memory), out_of_memory);
     }
     return list;
-}
-
-static int lower_case(char letter) {
-    return letter >= 'A' && letter <= 'Z' ? letter - 'A' + 'a' : (unsigned char)letter;
-}
-
-int facts_form_compare_names(const char *left, const char *right) {
-    size_t at = 0;
-    while (left[at] != '\0' && lower_case(left[at]) == lower_case(right[at])) {
-        at++;
-    }
-    int order = lower_case(left[at]) - lower_case(right[at]);
-    return order != 0 ? order : strcmp(left, right);
-}
-
-static int compare_name_items(const void *left, const void *right) {
-    return facts_form_compare_names(*(char *const *)left, *(char *const *)right);
-}
-
-void facts_form_order_names(char **names, size_t count) {
-    if (count > 1) {
-        qsort(names, count, sizeof *names, compare_name_items);
-    }
-}
-
-static int compare_repositories(const void *left, const void *right) {
-    const naula_public_repository *first = left;
-    const naula_public_repository *second = right;
-    return facts_form_compare_names(first->repository.name, second->repository.name);
-}
-
-void facts_form_order_repositories(naula_public_repository *repositories, size_t count) {
-    if (count > 1) {
-        qsort(repositories, count, sizeof *repositories, compare_repositories);
-    }
 }

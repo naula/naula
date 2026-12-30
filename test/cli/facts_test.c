@@ -10,19 +10,26 @@
 #include "hooks.h"
 #include "memory_testing.h"
 #include "naula/json.h"
+#include "schema_json.h"
+#include "schema_validate.h"
+
+#ifndef NAULA_FACTS_SCHEMA
+#error "NAULA_FACTS_SCHEMA names schema/facts.schema.json"
+#endif
 
 #ifndef NAULA_TEST_SCRATCH
 #error "NAULA_TEST_SCRATCH names a folder to write in"
 #endif
 
 #define DAY "2026-12-30"
+#define FACTS_PATH NAULA_TEST_SCRATCH "/" FACTS_FILE_NAME
 #define FEATURED "\"featured\""
 #define PUBLISHED "\"draft\":false,\"prerelease\":false"
 
 static const char *const mira[] = {"mira"};
-static const facts_request profile = {mira, 1, NULL, 0, 1, "featured"};
+static const facts_request profile = {mira, 1, 1, "featured"};
 
-/** What one gathering gave. `log` is every request the host got. */
+/** What one gathering gave: `text` is the file, NULL for none. `log` is every request the host got. */
 typedef struct gathered {
     naula_status status;
     naula_refusal refusal;
@@ -38,19 +45,52 @@ static naula_refusal fresh_refusal(void) {
     return refusal;
 }
 
+/** The file's text, released with naula_memory_release, or NULL where there is none. */
+static char *read_file(const char *path) {
+    static char bytes[1u << 17];
+    FILE *file = fopen(path, "rb");
+    if (file == NULL) {
+        return NULL;
+    }
+    bytes[fread(bytes, 1, sizeof bytes - 1, file)] = '\0';
+    fclose(file);
+    return naula_memory_duplicate_text(bytes);
+}
+
+static schema_verdict verdict_of(const char *text) {
+    char problem[256];
+    char *schema_text = read_file(NAULA_FACTS_SCHEMA);
+    cJSON *schema = cJSON_Parse(schema_text == NULL ? "" : schema_text);
+    cJSON *document = schema_json_read(text, strlen(text));
+    schema_verdict verdict = SCHEMA_UNSUPPORTED;
+    if (schema != NULL && document != NULL) {
+        verdict = schema_validate(schema, schema, document, problem, sizeof problem);
+    }
+    if (verdict == SCHEMA_UNSUPPORTED) {
+        fprintf(stderr, "the schema cannot be read: %s\n", problem);
+    }
+    cJSON_Delete(document);
+    cJSON_Delete(schema);
+    naula_memory_release(schema_text);
+    return verdict;
+}
+
 static gathered gather_with(const facts_host *host, fact_routes *world, const facts_request *request) {
     gathered answer;
     memset(&answer, 0, sizeof answer);
     answer.refusal = fresh_refusal();
     FILE *notices = tmpfile();
     CHECK(notices != NULL);
+    remove(FACTS_PATH);
     fact_start(world);
-    answer.status = facts_text(host, request, DAY, notices, &answer.text, &answer.refusal);
+    answer.status = facts_write(host, request, NAULA_TEST_SCRATCH, notices, &answer.refusal);
     answer.log = fact_stop(world);
+    answer.text = read_file(FACTS_PATH);
     rewind(notices);
     answer.notices[fread(answer.notices, 1, sizeof answer.notices - 1, notices)] = '\0';
     fclose(notices);
     CHECK((answer.status == NAULA_OK) == (answer.text != NULL));
+    CHECK(answer.text == NULL || verdict_of(answer.text) == SCHEMA_ACCEPTED);
     return answer;
 }
 
@@ -124,6 +164,7 @@ static const char small_world_text[] =
 
 static void check_small_world(const gathered *answer) {
     cJSON *document = cJSON_Parse(answer->text == NULL ? "" : answer->text);
+    cJSON_ReplaceItemInObjectCaseSensitive(document, "measured", cJSON_CreateString(DAY));
     char *flat = document == NULL ? NULL : cJSON_PrintUnformatted(document);
     check_text(flat, small_world_text, "the small world");
     cJSON_free(flat);
@@ -167,26 +208,15 @@ static void says_nothing_that_is_not_public_whatever_the_login_sees(void) {
     CHECK(answer.status == NAULA_OK);
     CHECK(says(answer.text, "tape-reader") && says(answer.text, "\"2.0.0\"") && says(answer.text, "\"downloads\":\t5"));
     CHECK(!says(answer.text, "secret") && !says(answer.notices, "secret"));
-    CHECK(says(answer.notices, "1 repo of mira does not say whether it is public"));
+    CHECK(says(answer.notices, "left out of mira: 1 repo(s)"));
     CHECK(!says(answer.log, "GET /user/") && !says(answer.log, "/repositories/5"));
     CHECK(says(answer.log, FACT_TOKEN));
     release(&answer);
 }
 
-static void leaves_out_the_accounts_the_asker_leaves_out(void) {
-    static const char *const left_out[] = {"LoomWork"};
-    const facts_request request = {mira, 1, left_out, 1, 1, "featured"};
-    fact_routes world = {0};
-    add_small_world(&world);
-    gathered answer = gather(&world, &request);
-    CHECK(answer.status == NAULA_OK);
-    CHECK(says(answer.text, "\"memberships\":\t[]") && !says(answer.text, "loomwork") && !says(answer.log, "loomwork"));
-    release(&answer);
-}
-
 static void asks_for_no_more_than_was_asked(void) {
     static const char *const both[] = {"loomwork", "mira", "Mira"};
-    const facts_request request = {both, 3, NULL, 0, 0, NULL};
+    const facts_request request = {both, 3, 0, NULL};
     fact_routes world = {0};
     add_small_world(&world);
     gathered answer = gather(&world, &request);
@@ -199,7 +229,7 @@ static void asks_for_no_more_than_was_asked(void) {
 
 static void holds_an_account_once_however_it_is_reached(void) {
     static const char *const both[] = {"mira", "LOOMWORK"};
-    const facts_request request = {both, 2, NULL, 0, 1, "featured"};
+    const facts_request request = {both, 2, 1, "featured"};
     fact_routes world = {0};
     fact_answer(&world, "/users/LOOMWORK", 200,
                 "{\"login\":\"loomwork\",\"type\":\"Organization\",\"html_url\":\"https://git.example/loomwork\"}");
@@ -220,7 +250,7 @@ static void leaves_out_an_organization_nobody_can_open(void) {
     gathered answer = gather(&world, &profile);
     CHECK(answer.status == NAULA_OK);
     CHECK(says(answer.text, "\"memberships\":\t[]") && !says(answer.text, "loomwork"));
-    CHECK(says(answer.notices, "loomwork") && says(answer.notices, "not_found"));
+    CHECK(says(answer.notices, "left out of mira: 1 organization(s)") && !says(answer.notices, "loomwork"));
     release(&answer);
 }
 
@@ -234,7 +264,6 @@ static void writes_what_could_not_be_read_as_unread(void) {
         {"/users/mira/orgs?per_page=100&page=1", 500, "accounts/0/memberships", "unexpected_status"},
         {"/users/mira/orgs?per_page=100&page=1", 404, "accounts/0/memberships", "not_found"},
         {"/orgs/loomwork", 502, "accounts/0/memberships", "unexpected_status"},
-        {"/orgs/loomwork", 429, "accounts/0/memberships", "rate_limited"},
         {"/users/mira/repos?per_page=100&page=1", 503, "accounts/0/repos", "unexpected_status"},
         {"/orgs/loomwork/repos?type=public&per_page=100&page=1", 401, "accounts/1/repos", "token_needed"},
         {"/orgs/loomwork/repos?type=public&per_page=100&page=1", 200, "accounts/1/repos", "malformed_answer"},
@@ -248,6 +277,7 @@ static void writes_what_could_not_be_read_as_unread(void) {
         gathered answer = gather(&world, &profile);
         CHECK(answer.status == NAULA_OK);
         check_unread(&answer, cases[index].unread, cases[index].reason);
+        CHECK(says(answer.text, "\"loomwork\"") || !says(answer.notices, "loomwork"));
         release(&answer);
     }
 }
@@ -305,7 +335,7 @@ static void writes_the_same_bytes_in_whatever_order_the_host_answers(void) {
     check_text(answers[1].text, answers[0].text, "the same facts in another order");
     const char *text = answers[0].text;
     CHECK(text != NULL && strstr(text, "\"1.1\"") < strstr(text, "\"1.0\"") &&
-          strstr(text, "\"alpha\"") < strstr(text, "\"Beta\"") && text[strlen(text) - 1] == '\n');
+          strstr(text, "\"Beta\"") < strstr(text, "\"alpha\"") && text[strlen(text) - 1] == '\n');
     release(&answers[0]);
     release(&answers[1]);
 }
@@ -347,20 +377,25 @@ static void asks_a_person_with_five_organizations_in_thirty_one_requests(void) {
     release(&answer);
 }
 
-static void asks_a_host_nothing_more_once_its_budget_is_spent(void) {
-    fact_routes world = {0};
-    fact_answer(&world, "/users/mira/repos?per_page=100&page=1", 429, "{}");
-    add_small_world(&world);
-    naula_providers *providers = NULL;
-    CHECK(naula_providers_open(&providers) == NAULA_OK && naula_providers_remember(providers) == NAULA_OK);
-    const facts_host host = {naula_providers_find(providers, "github", NULL), NULL, FACT_TOKEN};
-    gathered answer = gather_with(&host, &world, &profile);
-    CHECK(answer.status == NAULA_OK);
-    check_unread(&answer, "accounts/0/repos", "rate_limited");
-    check_unread(&answer, "accounts/0/memberships", "rate_limited");
-    CHECK(strstr(answer.log, "/users/mira/repos") != NULL && !says(answer.log, "loomwork"));
-    release(&answer);
-    naula_providers_close(providers);
+static void refuses_with_the_reason_once_the_budget_is_spent(void) {
+    static const char *const spent_at[] = {"/users/mira",
+                                           "/users/mira/orgs?per_page=100&page=1",
+                                           "/users/mira/repos?per_page=100&page=1",
+                                           "/repositories/12/releases?per_page=100&page=1",
+                                           "/orgs/loomwork",
+                                           "/orgs/loomwork/repos?type=public&per_page=100&page=1",
+                                           "/repositories/21/releases?per_page=100&page=1"};
+    for (int index = 0; index < (int)(sizeof spent_at / sizeof spent_at[0]); index++) {
+        fact_routes world = {0};
+        fact_answer(&world, spent_at[index], 429, "{}");
+        add_small_world(&world);
+        gathered answer = gather(&world, &profile);
+        CHECK(answer.status == NAULA_REFUSED && answer.text == NULL);
+        check_text(answer.refusal.code, "rate_limited", spent_at[index]);
+        CHECK(answer.refusal.detail[0] != '\0');
+        CHECK(fact_requests(answer.log) == index + 1);
+        release(&answer);
+    }
 }
 
 static void refuses_an_asked_account_it_cannot_read(void) {
@@ -377,50 +412,57 @@ static void refuses_an_asked_account_it_cannot_read(void) {
 
 static void refuses_a_provider_that_answers_no_facts(void) {
     const facts_host host = {naula_provider_gitea(), "git.example", NULL};
-    char *text = NULL;
     naula_refusal refusal = fresh_refusal();
-    CHECK(facts_text(&host, &profile, DAY, stderr, &text, &refusal) == NAULA_REFUSED && text == NULL);
+    CHECK(facts_write(&host, &profile, NAULA_TEST_SCRATCH, stderr, &refusal) == NAULA_REFUSED);
     check_text(refusal.code, "unsupported_operation", "a provider without facts");
 }
 
 static void refuses_to_be_asked_for_nobody(void) {
     const facts_host host = {naula_provider_github(), NULL, NULL};
-    const facts_request nobody = {NULL, 0, NULL, 0, 1, NULL};
-    char *text = NULL;
+    const facts_request nobody = {NULL, 0, 1, NULL};
     naula_refusal refusal = fresh_refusal();
-    CHECK(facts_text(&host, &nobody, DAY, stderr, &text, &refusal) == NAULA_REFUSED && text == NULL);
+    CHECK(facts_write(&host, &nobody, NAULA_TEST_SCRATCH, stderr, &refusal) == NAULA_REFUSED);
     check_text(refusal.code, "facts-no-account", "no account");
 }
 
-static size_t read_file(const char *path, char *text, size_t capacity) {
-    FILE *file = fopen(path, "rb");
-    size_t length = file == NULL ? 0 : fread(text, 1, capacity - 1, file);
-    text[length] = '\0';
-    if (file != NULL) {
-        fclose(file);
-    }
-    return length;
+static void asks_without_a_login(void) {
+    const facts_host host = {naula_provider_github(), NULL, NULL};
+    fact_routes world = {0};
+    add_large_world(&world);
+    gathered answer = gather_with(&host, &world, &profile);
+    CHECK(answer.status == NAULA_OK && says(answer.text, "tidepool-19") && !says(answer.log, "Authorization"));
+    release(&answer);
 }
 
-static void writes_the_file_whole_or_not_at_all(void) {
-    static const char path[] = NAULA_TEST_SCRATCH "/" FACTS_FILE_NAME;
-    static char text[65536];
+static void refuses_a_folder_that_is_not_there(void) {
     const facts_host host = {naula_provider_github(), NULL, NULL};
-    naula_refusal refusal = fresh_refusal();
     fact_routes world = {0};
-    remove(path);
-    fact_answer(&world, "/users/mira", 500, "{}");
+    naula_refusal refusal = fresh_refusal();
+    add_small_world(&world);
     fact_start(&world);
-    CHECK(facts_write(&host, &profile, NAULA_TEST_SCRATCH, &refusal) == NAULA_REFUSED);
+    CHECK(facts_write(&host, &profile, NAULA_TEST_SCRATCH "/no-such-folder", stderr, &refusal) == NAULA_REFUSED);
     naula_memory_release(fact_stop(&world));
-    CHECK(read_file(path, text, sizeof text) == 0);
-    add_large_world(&world);
-    fact_start(&world);
-    CHECK(facts_write(&host, &profile, NAULA_TEST_SCRATCH, &refusal) == NAULA_OK);
-    char *log = fact_stop(&world);
-    CHECK(!says(log, "Authorization"));
-    naula_memory_release(log);
-    CHECK(read_file(path, text, sizeof text) > 0 && says(text, "\"measured\":\t\"20") && says(text, "tidepool-19"));
+    check_text(refusal.code, "facts-not-written", "a folder that is not there");
+}
+
+static void has_a_schema_that_refuses_another_form(void) {
+    static const struct {
+        const char *from;
+        const char *to;
+    } changes[] = {{"\"visibility\":\"public\"", "\"visibility\":\"secret\""},
+                   {"\"stars\":0", "\"stars\":{}"},
+                   {"\"early\":true", "\"early\":null"},
+                   {"\"format\":1", "\"format\":2"},
+                   {"\"fork\"", "\"fake\""}};
+    CHECK(verdict_of(small_world_text) == SCHEMA_ACCEPTED);
+    for (size_t index = 0; index < sizeof changes / sizeof changes[0]; index++) {
+        char text[sizeof small_world_text + 16];
+        const char *at = strstr(small_world_text, changes[index].from);
+        CHECK(at != NULL);
+        snprintf(text, sizeof text, "%.*s%s%s", (int)(at - small_world_text), small_world_text, changes[index].to,
+                 at + strlen(changes[index].from));
+        CHECK(verdict_of(text) == SCHEMA_REFUSED);
+    }
 }
 
 static void holds_out_where_memory_runs_out(void) {
@@ -432,14 +474,12 @@ static void holds_out_where_memory_runs_out(void) {
         fact_start(&world);
         FILE *notices = tmpfile();
         uint64_t before = naula_memory_live_blocks();
-        char *text = NULL;
         naula_refusal refusal = fresh_refusal();
         naula_memory_fail_at(attempt);
-        naula_status status = facts_text(&host, &profile, DAY, notices, &text, &refusal);
+        naula_status status = facts_write(&host, &profile, NAULA_TEST_SCRATCH, notices, &refusal);
         finished = naula_memory_attempts() < attempt;
         naula_memory_fail_at(0);
         CHECK(status == (finished ? NAULA_OK : NAULA_OUT_OF_MEMORY));
-        naula_memory_release(text);
         CHECK(naula_memory_live_blocks() == before);
         fclose(notices);
         naula_memory_release(fact_stop(&world));
@@ -455,7 +495,6 @@ int main(void) {
     download_allow_plain_http(1);
     writes_what_the_host_says();
     says_nothing_that_is_not_public_whatever_the_login_sees();
-    leaves_out_the_accounts_the_asker_leaves_out();
     asks_for_no_more_than_was_asked();
     holds_an_account_once_however_it_is_reached();
     leaves_out_an_organization_nobody_can_open();
@@ -463,11 +502,13 @@ int main(void) {
     writes_what_the_host_left_out_as_unread();
     writes_the_same_bytes_in_whatever_order_the_host_answers();
     asks_a_person_with_five_organizations_in_thirty_one_requests();
-    asks_a_host_nothing_more_once_its_budget_is_spent();
+    refuses_with_the_reason_once_the_budget_is_spent();
     refuses_an_asked_account_it_cannot_read();
     refuses_a_provider_that_answers_no_facts();
     refuses_to_be_asked_for_nobody();
-    writes_the_file_whole_or_not_at_all();
+    refuses_a_folder_that_is_not_there();
+    has_a_schema_that_refuses_another_form();
     holds_out_where_memory_runs_out();
+    asks_without_a_login();
     return check_summary("facts_test");
 }

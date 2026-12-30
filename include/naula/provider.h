@@ -147,7 +147,6 @@ typedef enum naula_account_kind {
 #define NAULA_FACT_DESCRIPTION (1u << 1)
 #define NAULA_FACT_TOPICS (1u << 2)
 #define NAULA_FACT_STARS (1u << 3)
-#define NAULA_FACT_ADDRESS (1u << 4)
 
 /** What a host says in public of an account: `name` as the host writes it, `title` the name for people to read. */
 typedef struct naula_public_account {
@@ -173,7 +172,6 @@ typedef struct naula_public_repository {
 
 /** One published release: `version` its tag, `published` in UTC as `2026-01-31T12:00:00Z`, `early` a pre-release. */
 typedef struct naula_public_release {
-    uint32_t stated;
     char *version;
     char published[21];
     int early;
