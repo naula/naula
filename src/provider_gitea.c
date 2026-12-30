@@ -57,10 +57,31 @@ static const missing_answer missing_index = {"missing_index", "index asset", "pu
 
 static const char *const request_headers[] = {ACCEPT_HEADER, NULL};
 
+static forge_sight sight_of_owner(const cJSON *owner) {
+    const char *visibility = cJSON_IsObject(owner) ? naula_forge_text_member(owner, "visibility") : NULL;
+    return visibility == NULL || visibility[0] == '\0' ? FORGE_SIGHT_UNTOLD
+           : strcmp(visibility, "public") == 0         ? FORGE_SIGHT_EVERYONE
+                                                       : FORGE_SIGHT_NARROWED;
+}
+
+/**
+ * @implNote Gitea and Forgejo spread it over three members: `private`, `internal` (a repo that is not private, of an org
+ * its members alone see) and the owner's `visibility`, which alone tells an org shown to whoever is signed in (`limited`).
+ */
+static forge_sight sight_of_repository(const cJSON *repository) {
+    const cJSON *is_internal = cJSON_GetObjectItemCaseSensitive(repository, "internal");
+    forge_sight owner = sight_of_owner(cJSON_GetObjectItemCaseSensitive(repository, "owner"));
+    forge_sight own = naula_forge_sight_of_private(repository);
+    if (own == FORGE_SIGHT_NARROWED || owner == FORGE_SIGHT_NARROWED || cJSON_IsTrue(is_internal)) {
+        return FORGE_SIGHT_NARROWED;
+    }
+    return cJSON_IsBool(is_internal) && own == owner ? own : FORGE_SIGHT_UNTOLD;
+}
+
 static const gitea_edition gitea_edition_gitea = {
-    "gitea", {"Gitea", "check that the host runs Gitea and the home names it", request_headers}};
+    "gitea", {"Gitea", "check that the host runs Gitea and the home names it", request_headers, sight_of_repository}};
 static const gitea_edition gitea_edition_forgejo = {
-    "forgejo", {"Forgejo", "check that the host runs Forgejo and the home names it", request_headers}};
+    "forgejo", {"Forgejo", "check that the host runs Forgejo and the home names it", request_headers, sight_of_repository}};
 
 static char api_root_override[FORGE_ROOT_SIZE];
 
@@ -656,7 +677,7 @@ static naula_status read_facts_by_name(const gitea_target *at, const char *prefi
         status = naula_forge_refuse_malformed(&at->edition->flavor, refusal,
                                               "a repository with no number that can be read exactly");
     } else if (json != NULL) {
-        status = answered == at->number ? naula_forge_fill_facts(json, &silence_of_a_name, out)
+        status = answered == at->number ? naula_forge_fill_facts(&at->edition->flavor, json, &silence_of_a_name, out)
                                         : refuse_moved_name(at, refusal);
     }
     cJSON_Delete(json);

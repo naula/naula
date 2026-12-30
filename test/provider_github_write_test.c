@@ -413,7 +413,7 @@ static void write_metadata_writes_every_present_member(void) {
 
 static void write_metadata_reports_topics_unsupported_on_a_provider_without_them(void) {
     static const forge_metadata_names without_topics = {"website", NULL};
-    static const forge_flavor flavor = {"Topicless", "check the host", NULL};
+    static const forge_flavor flavor = {"Topicless", "check the host", NULL, NULL};
     naula_refusal refusal = fresh_refusal();
     naula_metadata wanted = fresh_metadata();
     char description[] = "Words.";

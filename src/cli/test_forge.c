@@ -133,6 +133,7 @@ static char *clone_url_of(const cJSON *repo) {
 }
 
 static const forge_silence told_whole = {0, 0};
+static const forge_flavor flavor_of_facts = {"The test forge", "", NULL, naula_forge_sight_of_private};
 
 /** Leaves the language to the listing and the completion. */
 static naula_status hide_language(naula_repository *out) {
@@ -151,7 +152,7 @@ static naula_status fill(const cJSON *repo, naula_repository *out) {
     out->default_branch = copy(branch == NULL ? "main" : branch);
     out->clone_url = clone_url_of(repo);
     if (out->account == NULL || out->name == NULL || out->default_branch == NULL || out->clone_url == NULL ||
-        naula_forge_fill_facts(repo, &told_whole, out) != NAULA_OK) {
+        naula_forge_fill_facts(&flavor_of_facts, repo, &told_whole, out) != NAULA_OK) {
         naula_repository_release(out);
         return NAULA_OUT_OF_MEMORY;
     }
@@ -962,7 +963,7 @@ static naula_status forge_complete_facts(void *context, const char *host, const 
         return refuse(refusal, NAULA_REFUSED, "forbidden", "that the token may not read it by name");
     }
     naula_repository told = naula_repository_fresh();
-    status = naula_forge_fill_facts(repo, &told_whole, &told);
+    status = naula_forge_fill_facts(&flavor_of_facts, repo, &told_whole, &told);
     if (status == NAULA_OK) {
         status = naula_repository_take_facts(repository, &told, naula_repository_unread(repository));
     }
