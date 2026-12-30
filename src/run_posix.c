@@ -254,7 +254,7 @@ static naula_status prepare_program(const char *name, const char *const *additio
     }
     if (program->path == NULL) {
         release_program(program);
-        naula_refuse(refusal, "program-not-found", "install it and put it on PATH", "%s was not found", name);
+        naula_refuse_on_one_line(refusal, "program-not-found", "install it and put it on PATH", "%s was not found", name);
         return NAULA_NOT_FOUND;
     }
     return NAULA_OK;
@@ -396,16 +396,16 @@ static naula_status refuse_child_failure(const child_failure *failure, const cha
         return NAULA_OUT_OF_MEMORY;
     }
     if (failure->stage == STAGE_DIRECTORY) {
-        naula_refuse(refusal, "run-directory-missing", "run it from a folder that exists", "cannot enter %s: %s",
-                     directory, strerror(failure->error));
+        naula_refuse_on_one_line(refusal, "run-directory-missing", "run it from a folder that exists", "cannot enter %s: %s",
+                                 directory, strerror(failure->error));
         return NAULA_REFUSED;
     }
     if (failure->error == ENOENT) {
-        naula_refuse(refusal, "program-not-found", "install it and put it on PATH", "%s was not found", program);
+        naula_refuse_on_one_line(refusal, "program-not-found", "install it and put it on PATH", "%s was not found", program);
         return NAULA_NOT_FOUND;
     }
-    naula_refuse(refusal, "run-failed", "check the program is executable", "cannot run %s: %s", program,
-                 strerror(failure->error));
+    naula_refuse_on_one_line(refusal, "run-failed", "check the program is executable", "cannot run %s: %s", program,
+                             strerror(failure->error));
     return NAULA_REFUSED;
 }
 
@@ -413,8 +413,8 @@ static naula_status refuse_collecting(const collect_state *state, const char *pr
     if (state->out_of_memory) {
         return NAULA_OUT_OF_MEMORY;
     }
-    naula_refuse(refusal, "run-failed", "do not ignore SIGCHLD around naula_run",
-                 state->poll_failed ? "cannot read the output of %s" : "cannot wait for %s", program);
+    naula_refuse_on_one_line(refusal, "run-failed", "do not ignore SIGCHLD around naula_run",
+                             state->poll_failed ? "cannot read the output of %s" : "cannot wait for %s", program);
     return NAULA_REFUSED;
 }
 
@@ -476,8 +476,8 @@ static naula_status run_started(pid_t child, run_pipe *output, run_pipe *error, 
 
 static naula_status refuse_system_failure(const char *what, const char *program, naula_refusal *refusal) {
     int saved = errno;
-    naula_refuse(refusal, "run-failed", "close some programs and try again", "cannot %s %s: %s", what, program,
-                 strerror(saved));
+    naula_refuse_on_one_line(refusal, "run-failed", "close some programs and try again", "cannot %s %s: %s", what, program,
+                             strerror(saved));
     return saved == ENOMEM ? NAULA_OUT_OF_MEMORY : NAULA_REFUSED;
 }
 
@@ -542,6 +542,130 @@ naula_status naula_run_limited(const char *const *arguments, const char *directo
     close_pipe(&input_pipe);
     close_pipe(&output);
     close_pipe(&error);
+    close_pipe(&report);
+    release_program(&program);
+    return status;
+}
+
+/** Waits for a child that shows its own output, once it says on `report` whether it started. */
+static const int PASSED_ON[] = {SIGINT, SIGTERM, SIGHUP};
+#define PASSED_ON_COUNT (sizeof PASSED_ON / sizeof PASSED_ON[0])
+
+/** The program naula_run_shown waits for, and the last signal that asked this process to end while it waited. */
+static volatile pid_t shown_child;
+static volatile sig_atomic_t told_signal;
+
+/** What this process did on each of the signals before, and the signals it held back then and holds back while it changes that. */
+typedef struct signal_watch {
+    struct sigaction before[PASSED_ON_COUNT];
+    sigset_t mask;
+    sigset_t held;
+} signal_watch;
+
+/** @implNote A signal from the terminal, which has no sender, reaches the whole process group by itself. */
+static void pass_on(int number, siginfo_t *information, void *context) {
+    int saved = errno;
+    (void)context;
+    told_signal = number;
+    if (information->si_pid != 0) {
+        kill(shown_child, number);
+    }
+    errno = saved;
+}
+
+/** Holds the signals back, so none ends this process between the start of a program and passing them on to it. */
+static void hold_signals(signal_watch *watch) {
+    sigemptyset(&watch->held);
+    for (size_t index = 0; index < PASSED_ON_COUNT; index++) {
+        sigaddset(&watch->held, PASSED_ON[index]);
+    }
+    sigprocmask(SIG_BLOCK, &watch->held, &watch->mask);
+}
+
+/** Passes the signals on to `child`, but one this process ignores, as under nohup. */
+static void pass_signals_on(pid_t child, signal_watch *watch) {
+    struct sigaction action;
+    memset(&action, 0, sizeof action);
+    action.sa_sigaction = pass_on;
+    action.sa_flags = SA_SIGINFO | SA_RESTART;
+    sigemptyset(&action.sa_mask);
+    shown_child = child;
+    told_signal = 0;
+    for (size_t index = 0; index < PASSED_ON_COUNT; index++) {
+        sigaction(PASSED_ON[index], NULL, &watch->before[index]);
+        if (watch->before[index].sa_handler != SIG_IGN) {
+            sigaction(PASSED_ON[index], &action, NULL);
+        }
+    }
+    sigprocmask(SIG_SETMASK, &watch->mask, NULL);
+}
+
+/**
+ * wait_for a child the signals are passed on to, which ends that.
+ *
+ * @implNote It is reaped only once the signals are held back again: until then its id names no other process.
+ */
+static int wait_for_watched(pid_t child, const signal_watch *watch, int *status) {
+    siginfo_t ended;
+    while (waitid(P_PID, (id_t)child, &ended, WEXITED | WNOWAIT) != 0 && errno == EINTR) {
+    }
+    sigprocmask(SIG_BLOCK, &watch->held, NULL);
+    int is_reaped = wait_for(child, status);
+    for (size_t index = 0; index < PASSED_ON_COUNT; index++) {
+        sigaction(PASSED_ON[index], &watch->before[index], NULL);
+    }
+    sigprocmask(SIG_SETMASK, &watch->mask, NULL);
+    return is_reaped;
+}
+
+static naula_status wait_for_shown(pid_t child, const signal_watch *watch, run_pipe *report, const char *program,
+                                   const char *directory, int *exit_code, naula_refusal *refusal) {
+    child_failure failure;
+    int status = 0;
+    close_descriptor(&report->ends[1]);
+    int failed = read_failure(report->ends[0], &failure);
+    if (!wait_for_watched(child, watch, &status) && !failed) {
+        const collect_state lost = {0, 1, 0, RUN_NOT_STOPPED};
+        return refuse_collecting(&lost, program, refusal);
+    }
+    if (failed) {
+        return refuse_child_failure(&failure, program, directory, refusal);
+    }
+    *exit_code = exit_code_of(status);
+    if (*exit_code == 0 && told_signal != 0) {
+        *exit_code = 128 + (int)told_signal;
+    }
+    return NAULA_OK;
+}
+
+naula_status naula_run_shown(const char *const *arguments, const char *directory, const char *const *environment,
+                             int *exit_code, naula_refusal *refusal) {
+    const run_pipe no_input = {{-1, -1}};
+    const run_pipe output = {{-1, STDOUT_FILENO}};
+    const run_pipe error = {{-1, STDERR_FILENO}};
+    run_pipe report = {{-1, -1}};
+    naula_run_result unused;
+    child_program program;
+    naula_status status = run_begin(arguments, &unused, refusal);
+    if (status == NAULA_OK) {
+        status = prepare_program(arguments[0], environment, &program, refusal);
+    }
+    if (status != NAULA_OK) {
+        return status;
+    }
+    signal_watch watch;
+    int is_open = open_pipe(&report);
+    hold_signals(&watch);
+    pid_t child = is_open ? fork() : -1;
+    if (child < 0) {
+        sigprocmask(SIG_SETMASK, &watch.mask, NULL);
+        status = refuse_system_failure("start", arguments[0], refusal);
+    } else if (child == 0) {
+        run_child(arguments, directory, &program, &no_input, &output, &error, &report, 0);
+    } else {
+        pass_signals_on(child, &watch);
+        status = wait_for_shown(child, &watch, &report, arguments[0], directory, exit_code, refusal);
+    }
     close_pipe(&report);
     release_program(&program);
     return status;

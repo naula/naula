@@ -254,6 +254,30 @@ A C library and command line that lays out, identifies and renames git repos fro
   fail or left out, and of each landed commit what its run on the working branch said by then. Exit 0 and `whole` only
   when everything was read and everything planned landed; `unread` says what was not. A reader of the output that goes
   away stops nothing and is answered `output-closed`.
+- **Running a project's jobs** (`ci`, `src/cli/ci_file.h`): `ci.json` beside repo.json names each job, what starts it,
+  its commands as lists of words no shell reads and, in `writes`, the files it may leave behind;
+  `schema/ci.schema.json` describes it, and a member it does not know is refused. A `*` in `writes` stands for characters
+  of one name, never a `/`. No job may write what says what runs (ci.json, ci.resolved.json, repo.json,
+  `.gitlab-ci.yml`, and anything below `.github`, `.forgejo`, `.gitea` or `.git`), and one with `writes` never runs on a
+  pull request. A file holds at most 200 jobs.
+  `ci run <job>` runs it here, its output shown as it comes, and ends with the exit code of the first command that
+  fails, which it names (in hex for a crash on Windows). On POSIX SIGINT, SIGTERM and SIGHUP are passed on to the command,
+  and naula ends once it has. For a job with `writes` naula reads every file git tracks or does not ignore before and
+  after the job, its bytes, its kind and whether its owner may run it (`src/cli/ci_changes.h`), and refuses a changed file
+  `writes` does not name, a named one that is missing, ignored by git, a link or a folder. What git tracks and ignores is
+  asked before the job; after it no git runs, so no setting, index, filter, hook or ignore file the job left plays a part,
+  and before it git is kept from starting what an earlier job named in the repo's config (`src/cli/ci_git.h`). Where git's
+  versions read an ignore rule differently, a file counts as ignored only if both would ignore it.
+  It commits nothing and writes nothing into the git folder. One run at a time in a checkout, else `ci-busy`; the lock lies
+  in naula's cache, so two users of one checkout do not see each other's.
+  Not seen: a file git ignored before the job, what lies outside the repo or inside `.git` (a job that commits moves HEAD),
+  what a program the job left running writes later, an empty folder, an alternate stream of a file on Windows, and of a repo
+  or submodule inside this one anything but its files. A file nobody can read or that is gone once listed is refused as
+  `ci-file-unreadable`, a name Windows takes for another (`x.`, `nul`) as `ci-name-unsafe` unless git ignores it, and a
+  folder more than 1,000 levels down as `ci-folder-too-deep`. The two readings took about 2 seconds for 3,200 files of
+  6 MB and 9 for 30,000 files of 590 MB, on Windows.
+  `ci write` and `ci check` judge the file, find the kinds of host the repo has a home on, at most 16, and end with
+  `ci-no-writer`, since no host has a writer yet.
 - **What a person reads** (`cli_print_plain`): in text, `status`, `update --chain`, every refusal and what the layout
   commands say of a repo, a folder or a step print what came from a host, a repo, git or a path with `?` for each
   control character and change of direction. Other commands still hold lines that print a text as it is:

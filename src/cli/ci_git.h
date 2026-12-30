@@ -1,0 +1,15 @@
+#ifndef NAULA_CI_GIT_H
+#define NAULA_CI_GIT_H
+
+#include "naula/run.h"
+#include "naula/status.h"
+
+/**
+ * Runs git in the checkout of a job. Every git call of `naula ci run` there is made by this one: an earlier job may have
+ * named programs in the repo's own config, and git would start them with naula's environment. It refuses a git that says it
+ * could not read something, whatever it exits with; any other exit code is the caller's to judge.
+ */
+naula_status ci_git_run(const char *repository, const char *const *arguments, naula_run_result *result,
+                        naula_refusal *refusal);
+
+#endif

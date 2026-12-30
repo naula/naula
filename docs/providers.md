@@ -156,6 +156,13 @@ no attributes, `Get` does), `routers/api/v1/user/repo.go` and `models/repo/repo.
 v1.23.0 and main, and of forgejo/forgejo at v7.0, v11.0 and its newest, which loads the language by number too. No live
 repository was asked.
 
+## The file that runs jobs, on every provider
+
+No host has a writer of it yet. Whoever adds one sees to it that the machine has a folder for naula's cache: a job with
+`writes` takes its lock there, and `naula ci run` refuses it as `no-cache-folder` where neither `NAULA_CACHE` nor the user's
+folder is set (`HOME` or `XDG_CACHE_HOME`, on Windows `LOCALAPPDATA`). GitHub's own machines set `HOME`; a runner started as a service or in a bare container may not, and there the
+file sets `NAULA_CACHE` to a folder of the runner that is not in the checkout.
+
 ## A commit's checks, on every provider
 
 `read_checks` and `rerun` are appended after the account calls and offered only when the provider's `size` covers `rerun`

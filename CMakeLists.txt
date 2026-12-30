@@ -89,7 +89,10 @@ set(NAULA_CLI_SOURCES src/cli/cli_common.c src/cli/cli_text.c src/cli/cli_platfo
     src/cli/chain_ground.c src/cli/chain_land.c src/cli/chain_report.c
     src/cli/repo_facts.c src/cli/sync_facts.c src/cli/sync_clones.c src/cli/sync_ask.c src/cli/sync_shown.c
     src/cli/folder_rules.c src/cli/sync_folders.c src/cli/command_where.c src/cli/folder_lists.c
-    src/cli/command_organize.c)
+    src/cli/command_organize.c
+    src/cli/ci_file.c src/cli/ci_schedule.c src/cli/ci_output.c src/cli/ci_changes.c src/cli/ci_git.c src/cli/folder_scan.c
+    src/cli/ignore_pattern.c src/cli/ignore_rules.c src/cli/ci_run.c
+    src/cli/ci_hosts.c src/cli/command_ci.c)
 list(TRANSFORM NAULA_CLI_SOURCES PREPEND ${CMAKE_CURRENT_SOURCE_DIR}/)
 set(NAULA_HELPER_SOURCES src/helper/git_remote_naula.c src/helper/helper_protocol.c src/helper/helper_resolve.c
     src/helper/helper_transfer.c src/helper/helper_push.c src/helper/helper_after.c src/helper/helper_refs.c
@@ -145,7 +148,7 @@ include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/allocation_check.cmake)
 naula_refuse_plain_allocation(${CMAKE_CURRENT_SOURCE_DIR}/src)
 
 include(GNUInstallDirs)
-install(FILES schema/repo.schema.json DESTINATION ${CMAKE_INSTALL_DATADIR}/naula)
+install(FILES schema/repo.schema.json schema/ci.schema.json DESTINATION ${CMAKE_INSTALL_DATADIR}/naula)
 if(NAULA_COMMAND_LINE)
     install(TARGETS naula_command git_remote_naula RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 endif()
