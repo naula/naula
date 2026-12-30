@@ -34,6 +34,9 @@ typedef struct naula_run_result {
  * entry is passed over. No shell is involved, so an argument reaches the program as written, and no
  * console window opens, nor a dialog of Windows about a file that is no program. NAULA_NOT_FOUND with code `program-not-found` says the program does not exist; a program
  * that ran and failed is NAULA_OK with its `exit_code`. Release the result with naula_run_result_release.
+ *
+ * A batch file is the one exception, since Windows runs it by its shell alone: a word that holds a character the shell
+ * could take for more than itself, one of " % ! ^ & | < > and the control characters, is refused with `run-batch-word`.
  */
 naula_status naula_run(const char *const *arguments, const char *directory, const char *const *environment,
                        naula_run_result *result, naula_refusal *refusal);
@@ -75,6 +78,9 @@ naula_status naula_run_limited(const char *const *arguments, const char *directo
  * empty, and it ends with this process on an interrupt from the terminal. On POSIX a signal that would end this process is
  * passed on and the program waited for, and `exit_code` is then never 0; one call at a time. NAULA_OK is any program that ran, with how it
  * ended in `exit_code`: on POSIX 128 and the signal for one a signal ended. Flush this process's own output first.
+ *
+ * On Windows the program is found as the shell a person types it in finds it, by its name alone: `npm` as npm.cmd and
+ * `./gradlew` as gradlew.bat, where naula_run finds only a program.
  */
 naula_status naula_run_shown(const char *const *arguments, const char *directory, const char *const *environment,
                              int *exit_code, naula_refusal *refusal);

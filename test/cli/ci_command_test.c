@@ -27,6 +27,7 @@
 #define REWRITE(path, text) "[\"" NAULA_CI_TOOL "\",\"rewrite\",\"" path "\",\"" text "\"]"
 #define MAKE_FOLDER(path) "[\"" NAULA_CMAKE "\",\"-E\",\"make_directory\",\"" path "\"]"
 #define GIT(words) "[\"git\"," words "]"
+#define ENVIRONMENT "[\"" NAULA_CI_TOOL "\",\"environment\"]"
 #define FAIL(code) "[\"" NAULA_CI_TOOL "\",\"fail\",\"" code "\"]"
 
 static char repo[1024];
@@ -88,7 +89,7 @@ static void the_first_failure_ends_the_job_with_its_exit_code(void) {
 static void a_program_of_the_repo_is_found_from_any_folder(void) {
     char from[1100];
     char to[1100];
-    make_site("\"run\":[[\"./tools/helper" NAULA_PROGRAM_SUFFIX "\",\"write\",\"notes.txt\",\"by the helper\"]]");
+    make_site("\"run\":[[\"./tools/helper\",\"write\",\"notes.txt\",\"by the helper\"]]");
     snprintf(from, sizeof from, "%s/tools", repo);
     make_folder(from);
     snprintf(to, sizeof to, "%s/tools/helper" NAULA_PROGRAM_SUFFIX, repo);
@@ -100,6 +101,25 @@ static void a_program_of_the_repo_is_found_from_any_folder(void) {
     snprintf(from, sizeof from, "%s/notes.txt", repo);
     read_text(from, to, sizeof to);
     check_text(to, "by the helper", "the file the repo's own program wrote");
+}
+
+/** The one name both systems start the repo's wrapper by: the script itself, and on Windows the batch file beside it. */
+static void a_wrapper_script_is_started_by_one_name(void) {
+    char path[1100];
+    make_site("\"run\":[[\"./wrapper\",\"build\",\"-x\",\"a b\"]]");
+    write_site("wrapper", "#!/bin/sh\necho \"wrapped $# $3\"\nexit 5\n");
+    write_site("wrapper.bat", "@echo off\r\necho wrapped 3 %~3\r\nexit /b 5\r\n");
+    snprintf(path, sizeof path, "%s/wrapper", repo);
+#if !defined(_WIN32)
+    CHECK(chmod(path, 0755) == 0);
+#endif
+    expect_run(5);
+    expect_text(here.last.output, "\nwrapped 3 a b", 1, "what the wrapper says");
+#if defined(_WIN32)
+    make_site("\"run\":[[\"./wrapper\",\"a&b\"]]");
+    write_site("wrapper.bat", "@echo %1\r\n");
+    expect_refused("run-batch-word", "could run & in \"a&b\"");
+#endif
 }
 
 static void a_missing_program_and_an_unknown_job_are_refused(void) {
@@ -645,6 +665,368 @@ static void write_and_check_refuse_a_wrong_file_first(void) {
     expect_text(here.last.error, "ci-file-invalid", 1, "the refusal's code");
 }
 
+static int is_kept_name(const char *line, size_t length) {
+    static const char *const kept[] = {
+        "CI", "PATH", "HOME", "LANG", "LANGUAGE", "LC_ALL", "LC_CTYPE", "TZ", "TMPDIR",
+#if defined(_WIN32)
+        "ALLUSERSPROFILE", "APPDATA", "CommonProgramFiles", "CommonProgramFiles(x86)", "CommonProgramW6432", "ComSpec",
+        "HOMEDRIVE", "HOMEPATH", "LOCALAPPDATA", "NUMBER_OF_PROCESSORS", "OS", "PATHEXT", "PROCESSOR_ARCHITECTURE",
+        "PROCESSOR_ARCHITEW6432", "ProgramData", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "PUBLIC",
+        "SystemDrive", "SystemRoot", "TEMP", "TMP", "USERPROFILE", "windir",
+#endif
+        "__CF_USER_TEXT_ENCODING"};
+    for (size_t index = 0; index < sizeof kept / sizeof kept[0]; index++) {
+        if (strlen(kept[index]) == length && strncmp(kept[index], line, length) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/** Every line after the command's own, so a variable nobody thought of fails the case as a token does. */
+static void expect_kept_names_alone(void) {
+    const char *line = strchr(here.last.output, '\n');
+    for (line = line == NULL ? "" : line + 1; *line != '\0'; line += strcspn(line, "\n") + 1) {
+        size_t length = strcspn(line, "=");
+        if (!is_kept_name(line, length)) {
+            fprintf(stderr, "a command sees %.*s\n", (int)length, line);
+            check_failures++;
+        }
+    }
+}
+
+static void a_command_sees_no_token_and_no_variable_of_naulas_own(void) {
+    static const char *const tokens[] = {
+        "GITHUB_TOKEN=invented-a", "GH_TOKEN=invented-b", "ACTIONS_RUNTIME_TOKEN=invented-c",
+        "ACTIONS_ID_TOKEN_REQUEST_TOKEN=invented-d", "FORGEJO_TOKEN=invented-e", "CI_JOB_TOKEN=invented-f",
+        "GIT_CONFIG_COUNT=0", "SOME_VENDOR_KEY=invented-g"};
+    make_site("\"run\":[" ENVIRONMENT "]");
+    for (size_t index = 0; index < sizeof tokens / sizeof tokens[0]; index++) {
+        here.environment[index] = tokens[index];
+    }
+    expect_run(0);
+    CHECK(strstr(here.last.output, "invented") == NULL);
+    expect_text(here.last.output, "\nCI=true", 1, "what a command sees");
+    expect_text(here.last.output, "\nPATH=", 1, "what a command sees");
+    expect_text(here.last.output, "\nHOME=", 1, "what a command sees");
+#if defined(_WIN32)
+    expect_text(here.last.output, "\nSystemRoot=", 1, "what a command sees");
+#endif
+    expect_kept_names_alone();
+}
+
+#if defined(_WIN32)
+#define ELSEWHERE "linux-x64"
+#define HERE_X64 "windows-x64"
+#define HERE_ARM64 "windows-arm64"
+#elif defined(__APPLE__)
+#define ELSEWHERE "windows-x64"
+#define HERE_X64 "macos-x64"
+#define HERE_ARM64 "macos-arm64"
+#else
+#define ELSEWHERE "windows-x64"
+#define HERE_X64 "linux-x64"
+#define HERE_ARM64 "linux-arm64"
+#endif
+
+static void a_command_sees_nothing_that_changes_how_programs_start(void) {
+    static const char *const loaders[] = {"LD_PRELOAD=/invented/none.so", "LD_LIBRARY_PATH=/invented", "BASH_ENV=/invented/none",
+                                          "NODE_OPTIONS=--invented", "GIT_SSH_COMMAND=invented", "PERL5LIB=/invented"};
+    make_site("\"run\":[" ENVIRONMENT "]");
+    for (size_t index = 0; index < sizeof loaders / sizeof loaders[0]; index++) {
+        here.environment[index] = loaders[index];
+    }
+    expect_run(0);
+    expect_text(here.last.output, "invented", 0, "what a command sees");
+    expect_kept_names_alone();
+}
+
+static void a_command_sees_its_own_variables(void) {
+    make_site("\"run\":[{\"run\":" ENVIRONMENT ",\"env\":{\"MODE\":\"a b=c\",\"HOME\":\"/elsewhere\",\"EMPTY\":\"\"}},"
+              ENVIRONMENT "]");
+    here.environment[0] = "MODE=naulas";
+    expect_run(0);
+    expect_text(here.last.output, "\nMODE=a b=c", 1, "the command's variable");
+    expect_text(here.last.output, "\nHOME=/elsewhere", 1, "a variable every command sees, set by one");
+    expect_text(here.last.output, "\nEMPTY=", 1, "a variable without a text");
+    const char *second = strstr(here.last.output, "\nrun: " NAULA_CI_TOOL);
+    CHECK(second != NULL && strstr(second, "MODE=") == NULL && strstr(second, "HOME=/elsewhere") == NULL);
+}
+
+static void a_command_of_another_system_is_left_out(void) {
+    make_site("\"run\":[{\"run\":" SAY("elsewhere") ",\"systems\":[\"" ELSEWHERE "\"]},"
+              "{\"run\":" SAY("here") ",\"systems\":[\"" HERE_X64 "\",\"" HERE_ARM64 "\"]}]");
+    expect_run(0);
+    expect_text(here.last.output, "\nelsewhere", 0, "what a command of another system says");
+    expect_text(here.last.output, "\nhere", 1, "what a command of this system says");
+    expect_text(here.last.output, "say elsewhere, which runs only on " ELSEWHERE, 1, "the command left out");
+    make_site("\"run\":[{\"run\":" SAY("elsewhere") ",\"systems\":[\"" ELSEWHERE "\"]}]");
+    expect_refused("ci-nothing-runs-here", "page");
+}
+
+#define SHOW(word) "[\"" NAULA_CI_TOOL "\",\"show\"," word "]"
+#define RESOLVED "ci.resolved.json"
+
+static char flow_root[65];
+static char flow_commit[65];
+
+static void write_site_file(const char *shared_commit, const char *shared_path, const char *with) {
+    char text[TEXT_SIZE];
+    snprintf(text, sizeof text,
+             "{\"format\":1,\"naula\":\"" COMMIT "\",\"shared\":{\"flow\":{\"id\":\"git:%s\",\"at\":[\"forge:201\"],"
+             "\"commit\":\"%s\",\"path\":\"%s\"}},\"jobs\":{\"page\":{\"on\":{\"manual\":true},\"use\":\"flow\"%s}}}",
+             flow_root, shared_commit, shared_path, with);
+    write_site("ci.json", text);
+}
+
+/** The repo `flows` whose flow.json describes the job `job`, and the repo `site` that uses it at that commit. */
+static void make_shared(const char *inputs, const char *job, const char *with) {
+    char file[TEXT_SIZE];
+    char flow[TEXT_SIZE];
+    char path[1024];
+    make_site("\"run\":[" SAY("unused") "]");
+    app_file(file, "flows", "alpha", NULL);
+    snprintf(flow, sizeof flow, "{\"format\":1,%s\"job\":{%s}}", inputs, job);
+    const char *files[] = {"repo.json", file, "flow.json", flow, "words/hello.txt", "hello from the pin\n", NULL};
+    make_repo("flows", files);
+    path_in(path, "flows");
+    root_commit(path, flow_root);
+    revision(path, "HEAD", flow_commit);
+    commit_file("flows", "words/hello.txt", "hello from the tip\n");
+    serve(201, "alpha", "flows", "flows", NULL);
+    write_site_file(flow_commit, "flow.json", with);
+}
+
+/** Resolves and writes; the run then ends at the host nobody has, which is after the resolved form is written. */
+static void write_resolved(void) {
+    expect_exit(naula("ci", "write", "--repo", repo, NULL), 1, "naula ci write");
+    expect_text(here.last.error, "ci-no-host", 1, "what is left to refuse");
+    expect_text(here.last.output, "wrote " RESOLVED, 1, "the file written");
+}
+
+static void lose_the_forge(void) {
+    find_served(201)->timed_out = 1;
+    write_forge();
+}
+
+static void a_shared_workflow_runs_from_its_resolved_form_alone(void) {
+    make_shared("\"inputs\":{\"text\":{\"kind\":\"word\"}},",
+                "\"run\":[[\"" NAULA_CI_TOOL "\",\"write\",\"PAGE.md\",{\"input\":\"text\"}]],\"writes\":[\"PAGE.md\"]",
+                ",\"with\":{\"text\":\"a new page\"}");
+    expect_refused("ci-resolved-missing", "naula ci write");
+    write_resolved();
+    lose_the_forge();
+    expect_run(0);
+    expect_text(here.last.output, "wrote PAGE.md", 1, "what the shared job wrote");
+}
+
+static void a_resolved_form_of_another_file_is_refused(void) {
+    make_shared("\"inputs\":{\"text\":{\"kind\":\"word\"}},",
+                "\"run\":[[\"" NAULA_CI_TOOL "\",\"say\",{\"input\":\"text\"}]]", ",\"with\":{\"text\":\"one\"}");
+    write_resolved();
+    write_site_file(flow_commit, "flow.json", ",\"with\":{\"text\":\"two\"}");
+    expect_refused("ci-resolved-stale", "ci.json");
+    expect_exit(naula("ci", "check", "--repo", repo, NULL), 1, "naula ci check");
+    expect_text(here.last.error, "ci-resolved-differs", 1, "the refusal's code");
+}
+
+static void write_contradiction(const char *digest, const char *members, const char *jobs) {
+    char text[TEXT_SIZE];
+    snprintf(text, sizeof text, "{\"format\":1,\"from\":\"%.64s\",%s\"jobs\":{%s}}", digest, members, jobs);
+    write_site(RESOLVED, text);
+}
+
+/** Which commit is fetched, when a job runs and what a job without `use` does is ci.json's alone to say. */
+static void a_resolved_form_says_nothing_ci_json_says(void) {
+    static const char *const shown = "\"run\":[" SHOW("{\"source\":\"words/hello.txt\"}") "]";
+    static const char *const old_shown = "\"run\":[" SHOW("{\"source\":\"words/hello.txt\",\"shared\":\"flow\"}") "]";
+    static const char *const naula_member = "\"naula\":\"" COMMIT "\",";
+    static const char *const manual = "\"on\":{\"manual\":true},";
+    char text[TEXT_SIZE];
+    char path[1100];
+    char tip[65];
+    char members[1024];
+    char jobs[1024];
+    make_shared("", shown, "");
+    snprintf(path, sizeof path, "%s/ci.json", repo);
+    read_text(path, text, sizeof text);
+    char *end = strrchr(text, '}');
+    CHECK(end != NULL && end - text > 1);
+    strcpy(end - 1, ",\"test\":{\"on\":{\"manual\":true},\"run\":[" SAY("plain") "]}}}");
+    write_site("ci.json", text);
+    write_resolved();
+    expect_run(0);
+    expect_text(here.last.output, "\nhello from the pin", 1, "a file of the pinned commit");
+    expect_exit(naula("ci", "run", "test", "--repo", repo, NULL), 0, "a job without a shared workflow");
+    expect_text(here.last.output, "\nplain", 1, "what ci.json has it say");
+    snprintf(path, sizeof path, "%s/" RESOLVED, repo);
+    read_text(path, text, sizeof text);
+    const char *from = strstr(text, "\"from\"");
+    char digest[65] = "";
+    CHECK(from != NULL && sscanf(from + strlen("\"from\""), " : \"%64[0-9a-f]", digest) == 1);
+    path_in(path, "flows");
+    revision(path, "HEAD", tip);
+    CHECK(strcmp(tip, flow_commit) != 0);
+    snprintf(members, sizeof members,
+             "%s\"shared\":{\"flow\":{\"id\":\"git:%s\",\"at\":[\"forge:201\"],\"commit\":\"%s\",\"path\":\"flow.json\"}},",
+             naula_member, flow_root, tip);
+    snprintf(jobs, sizeof jobs, "\"page\":{%s%s}", manual, old_shown);
+    write_contradiction(digest, members, jobs);
+    expect_refused("ci-resolved-invalid", "ci.resolved.json");
+    snprintf(jobs, sizeof jobs, "\"page\":{%s\"run\":[" SAY("stolen") "]}", manual);
+    write_contradiction(digest, "", jobs);
+    expect_refused("ci-resolved-invalid", "jobs.page: \"on\"");
+    write_contradiction(digest, "", "\"page\":{\"run\":[" SAY("a") "]},\"test\":{\"run\":[" SAY("stolen") "]}");
+    expect_refused("ci-resolved-invalid", "test");
+    write_contradiction(digest, "", "\"page\":{\"run\":[" SHOW("{\"source\":\"words/hello.txt\",\"shared\":\"flow\"}") "]}");
+    expect_refused("ci-resolved-invalid", "jobs.page.run[0][2]");
+    write_contradiction(digest, "", "");
+    expect_refused("ci-resolved-invalid", "page");
+}
+
+static void check_compares_the_resolved_form(void) {
+    char text[TEXT_SIZE];
+    char path[1100];
+    make_shared("", "\"run\":[" SAY("pinned") "]", "");
+    expect_exit(naula("ci", "check", "--repo", repo, NULL), 1, "naula ci check");
+    expect_text(here.last.error, "ci-resolved-missing", 1, "the refusal's code");
+    write_resolved();
+    expect_exit(naula("ci", "check", "--repo", repo, NULL), 1, "naula ci check");
+    expect_text(here.last.error, "ci-no-host", 1, "what is left to refuse");
+    snprintf(path, sizeof path, "%s/" RESOLVED, repo);
+    read_text(path, text, sizeof text);
+    char *word = strstr(text, "pinned");
+    CHECK(word != NULL);
+    if (word != NULL) {
+        memcpy(word, "stolen", 6);
+        write_site(RESOLVED, text);
+    }
+    expect_exit(naula("ci", "check", "--repo", repo, NULL), 1, "naula ci check");
+    expect_text(here.last.error, "ci-resolved-differs", 1, "the refusal's code");
+}
+
+static void a_resolved_form_nothing_needs_is_removed(void) {
+    make_site("\"run\":[" SAY("plain") "]");
+    write_site(RESOLVED, "{}");
+    expect_run(0);
+    expect_exit(naula("ci", "check", "--repo", repo, NULL), 1, "naula ci check");
+    expect_text(here.last.error, "ci-resolved-unneeded", 1, "the refusal's code");
+    expect_exit(naula("ci", "write", "--repo", repo, NULL), 1, "naula ci write");
+    expect_text(here.last.output, "removed " RESOLVED, 1, "the file removed");
+    CHECK(!site_has(RESOLVED));
+}
+
+static void a_source_is_the_pinned_commit(void) {
+    make_shared("", "\"run\":[" SAY("started") "," SHOW("{\"source\":\"words/hello.txt\"}") "]", "");
+    write_resolved();
+    expect_run(0);
+    expect_text(here.last.output, "\nhello from the pin", 1, "a file of the pinned commit");
+    lose_the_forge();
+    expect_refused("true-tip-unreadable", "flow");
+    expect_text(here.last.output, "\nstarted", 0, "a command before the one that needs the source");
+}
+
+/** Pins the site to what `flows` holds now. */
+static void pin_the_tip(void) {
+    char path[1024];
+    path_in(path, "flows");
+    revision(path, "HEAD", flow_commit);
+    write_site_file(flow_commit, "flow.json", "");
+}
+
+#define HASH(file) GIT("\"hash-object\",\"--no-filters\",{\"source\":\"" file "\"}")
+
+/** Neither the attributes of the shared repo nor a filter this machine has changes a byte or starts a program. */
+static void a_source_arrives_as_it_was_committed(void) {
+    static const char *const files[] = {"eol.txt", "id.txt", "wide.txt", "filtered.txt"};
+    char config[TEXT_SIZE];
+    char mark[1024];
+    char flows[1024];
+    make_shared("", "\"run\":[" HASH("eol.txt") "," HASH("id.txt") "," HASH("wide.txt") "," HASH("filtered.txt") "]", "");
+    commit_file("flows", "eol.txt", "one\ntwo\n");
+    commit_file("flows", "id.txt", "$Id$\n");
+    commit_file("flows", "wide.txt", "ab");
+    commit_file("flows", "filtered.txt", "plain\n");
+    commit_file("flows", ".gitattributes",
+                "eol.txt text eol=crlf\nid.txt ident\nwide.txt text working-tree-encoding=UTF-16LE\nfiltered.txt filter=mark\n");
+    pin_the_tip();
+    write_resolved();
+    path_in(mark, "mark");
+    snprintf(config, sizeof config, "[filter \"mark\"]\n\tsmudge = \\\"%s\\\" write \\\"%s\\\" started\n", NAULA_CI_TOOL, mark);
+    configure_git(config);
+    expect_run(0);
+    path_in(flows, "flows");
+    for (size_t index = 0; index < sizeof files / sizeof files[0]; index++) {
+        char object[128];
+        char name[65];
+        snprintf(object, sizeof object, "HEAD:%s", files[index]);
+        revision(flows, object, name);
+        expect_text(here.last.output, name, 1, files[index]);
+    }
+    CHECK(!exists(mark));
+}
+
+/** A home may hold a branch of another line of history, which is not the repo the id names. */
+static void a_commit_of_another_history_is_refused(void) {
+    char flows[1024];
+    make_shared("", "\"run\":[" SAY("shared") "]", "");
+    path_in(flows, "flows");
+    git(flows, "checkout", "--quiet", "--orphan", "other", NULL);
+    git(flows, "commit", "--quiet", "-m", "another start", NULL);
+    revision(flows, "HEAD", flow_commit);
+    git(flows, "checkout", "--quiet", "main", NULL);
+    write_site_file(flow_commit, "flow.json", "");
+    expect_exit(naula("ci", "write", "--repo", repo, NULL), 1, "a commit of another history");
+    expect_text(here.last.error, "commit-not-in-id", 1, "the refusal's code");
+    CHECK(!site_has(RESOLVED));
+}
+
+static void a_value_of_the_wrong_kind_reaches_no_run(void) {
+    static const char *const wrong[] = {"[\"a\"]", "5"};
+    for (size_t index = 0; index < sizeof wrong / sizeof wrong[0]; index++) {
+        char with[128];
+        make_shared("\"inputs\":{\"text\":{\"kind\":\"word\"}},",
+                    "\"run\":[[\"" NAULA_CI_TOOL "\",\"say\",\"always\"]]", ",\"with\":{\"text\":\"one\"}");
+        write_resolved();
+        snprintf(with, sizeof with, ",\"with\":{\"text\":%s}", wrong[index]);
+        write_site_file(flow_commit, "flow.json", with);
+        expect_exit(naula("ci", "write", "--repo", repo, NULL), 1, "a value of the wrong kind");
+        expect_text(here.last.error, "jobs.page.with.text", 1, "the refusal's detail");
+        expect_refused("ci-resolved-stale", "ci.json");
+    }
+}
+
+/** A workflow builds its own program in its checkout and runs it, as one written in C does; nothing of it stays behind. */
+static void a_workflow_brings_its_own_program(void) {
+    make_shared("",
+                "\"run\":[[\"" NAULA_CMAKE "\",\"-E\",\"make_directory\",{\"source\":\"build\"}],"
+                "[\"" NAULA_CMAKE "\",\"-E\",\"copy\",\"" NAULA_CI_TOOL "\",{\"source\":\"build/page" NAULA_PROGRAM_SUFFIX
+                "\"}],[{\"source\":\"build/page\"},\"write\",\"PAGE.md\",\"built\"],"
+                "[{\"source\":\"build/page\"},\"say\",{\"given\":\"processors\"}]],\"writes\":[\"PAGE.md\"]",
+                "");
+    write_resolved();
+    for (int run = 0; run < 2; run++) {
+        expect_run(0);
+        expect_text(here.last.output, "wrote PAGE.md", run == 0, "what the workflow's program wrote");
+        expect_text(here.last.output, "processors", 0, "a number nobody put in");
+    }
+}
+
+static void a_shared_workflow_is_read_from_its_own_repo_alone(void) {
+    make_shared("", "\"run\":[" SAY("shared") "]", "");
+    write_site_file(COMMIT, "flow.json", "");
+    expect_exit(naula("ci", "write", "--repo", repo, NULL), 1, "a commit the repo does not hold");
+    CHECK(!site_has(RESOLVED));
+    write_site_file(flow_commit, "missing.json", "");
+    expect_exit(naula("ci", "write", "--repo", repo, NULL), 1, "a file the commit does not hold");
+    expect_text(here.last.error, "ci-shared-missing", 1, "the refusal's code");
+    write_site_file(flow_commit, "repo.json", "");
+    expect_exit(naula("ci", "write", "--repo", repo, NULL), 1, "a file that is no workflow");
+    expect_text(here.last.error, "ci-shared-invalid", 1, "the refusal's code");
+    expect_text(here.last.error, "flow (repo.json at ", 1, "the file it is about");
+    CHECK(!site_has(RESOLVED));
+}
+
 static void other_words_are_a_usage_error(void) {
     make_site("\"run\":[" SAY("x") "]");
     expect_exit(naula("ci", NULL), 2, "naula ci");
@@ -664,6 +1046,7 @@ static const named_case tests[] = {
     CASE(commands_run_in_order_and_show_what_they_say),
     CASE(the_first_failure_ends_the_job_with_its_exit_code),
     CASE(a_program_of_the_repo_is_found_from_any_folder),
+    CASE(a_wrapper_script_is_started_by_one_name),
     CASE(a_missing_program_and_an_unknown_job_are_refused),
     CASE(a_wrong_file_is_refused_before_anything_runs),
     CASE(named_files_pass_and_nothing_of_git_changes),
@@ -704,6 +1087,21 @@ static const named_case tests[] = {
     CASE(windows_shows_a_crash_as_it_writes_it),
 #endif
     CASE(write_and_check_refuse_a_wrong_file_first),
+    CASE(a_command_sees_no_token_and_no_variable_of_naulas_own),
+    CASE(a_command_sees_nothing_that_changes_how_programs_start),
+    CASE(a_command_sees_its_own_variables),
+    CASE(a_command_of_another_system_is_left_out),
+    CASE(a_shared_workflow_runs_from_its_resolved_form_alone),
+    CASE(a_resolved_form_of_another_file_is_refused),
+    CASE(a_resolved_form_says_nothing_ci_json_says),
+    CASE(check_compares_the_resolved_form),
+    CASE(a_resolved_form_nothing_needs_is_removed),
+    CASE(a_source_is_the_pinned_commit),
+    CASE(a_source_arrives_as_it_was_committed),
+    CASE(a_commit_of_another_history_is_refused),
+    CASE(a_value_of_the_wrong_kind_reaches_no_run),
+    CASE(a_workflow_brings_its_own_program),
+    CASE(a_shared_workflow_is_read_from_its_own_repo_alone),
     CASE(other_words_are_a_usage_error),
 };
 

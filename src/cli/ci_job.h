@@ -1,0 +1,39 @@
+#ifndef NAULA_CI_JOB_H
+#define NAULA_CI_JOB_H
+
+#include "ci_command.h"
+
+/** A branch is named by its role alone; which branch that is on a host is not the file's to say. */
+typedef struct ci_triggers {
+    int push_default;
+    int push_development;
+    int pull;
+    int tag;
+    int manual;
+    char *schedule;
+} ci_triggers;
+
+typedef struct ci_job {
+    char *name;
+    ci_triggers on;
+    ci_command *commands;
+    size_t command_count;
+    ci_texts writes;
+    /** How long a host lets the job run, 0 where the file leaves that to the host. */
+    int minutes;
+    /** The shared workflow the job is, NULL for one ci.json describes itself. */
+    char *uses;
+} ci_job;
+
+/** Reads the member `on`. The caller has judged which members `json` may have, here and below. */
+naula_status ci_job_read_triggers(const cJSON *json, const member_path *path, ci_job *job, naula_refusal *refusal);
+
+/** Reads `run`, `writes` and `minutes`, and judges the files against what no job may write and the triggers read before. */
+naula_status ci_job_read_work(const cJSON *json, const member_path *path, const ci_scope *scope, ci_job *job,
+                              naula_refusal *refusal);
+
+int ci_is_whole_number(const cJSON *json, double lowest, double highest);
+
+void ci_job_release(ci_job *job);
+
+#endif

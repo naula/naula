@@ -3,55 +3,61 @@
 
 /**
  * ci.json, format 1: which commands of a repo run and when. schema/ci.schema.json states the same file, and
- * test/cli/ci_file_test.c holds the two to each other.
+ * test/cli/ci_file_test.c holds the two to each other. What a job with `use` does stands in ci.resolved.json;
+ * jobs run from what ci_graph_read answers, never from ci.json alone.
  */
 
 #include <stddef.h>
 #include <stdint.h>
 
-#include "naula/status.h"
+#include "ci_shared.h"
 
 #define CI_FILE_NAME "ci.json"
-#define CI_JOB_NAME_LIMIT 64
+#define CI_RESOLVED_NAME "ci.resolved.json"
 
-/** `items` ends with a NULL past `count`, so a command's words are naula_run's arguments as they stand. */
-typedef struct ci_texts {
-    char **items;
-    size_t count;
-} ci_texts;
+/** What a host adds to the name of a job with `writes` for the job that commits them. */
+#define CI_COMMIT_SUFFIX "-commit"
 
-/** A branch is named by its role alone; which branch that is on a host is not the file's to say. */
-typedef struct ci_triggers {
-    int push_default;
-    int push_development;
-    int pull;
-    int tag;
-    int manual;
-    char *schedule;
-} ci_triggers;
-
-typedef struct ci_job {
-    char *name;
-    ci_triggers on;
-    ci_texts *commands;
-    size_t command_count;
-    ci_texts writes;
-} ci_job;
+#define CI_DIGEST_SIZE 65
 
 typedef struct ci_file {
     char *naula;
+    ci_shared *shared;
+    size_t shared_count;
     ci_job *jobs;
     size_t job_count;
+    /** sha256 of what ci.json says, however it is laid out. */
+    char digest[CI_DIGEST_SIZE];
 } ci_file;
 
-/** Refuses with `ci-file-invalid`, naming the member as `jobs.page.writes[1]`, or with `ci-file-not-json`. */
-naula_status ci_file_parse(const uint8_t *bytes, size_t length, ci_file *file, naula_refusal *refusal);
+/**
+ * Refuses with `ci-file-invalid`, naming the member as `jobs.page.writes[1]`, or with `ci-file-not-json`. What a job of a
+ * shared workflow does is read with `reader`, and left out where that is NULL.
+ */
+naula_status ci_file_parse(const uint8_t *bytes, size_t length, const ci_shared_reader *reader, ci_file *file,
+                           naula_refusal *refusal);
 
 /** The ci.json at the top of `repository`, refused with `ci-file-missing` where there is none. */
-naula_status ci_file_read(const char *repository, ci_file *file, naula_refusal *refusal);
+naula_status ci_file_read(const char *repository, const ci_shared_reader *reader, ci_file *file,
+                          naula_refusal *refusal);
+
+/** Whether a job is a shared workflow, so ci.resolved.json says what it does. */
+int ci_file_uses_shared(const ci_file *file);
 
 /** The job `name`, NULL when the file has none. */
 const ci_job *ci_file_job(const ci_file *file, const char *name);
+
+/** The shared workflow `name`, NULL when the file has none. */
+const ci_shared *ci_file_shared(const ci_file *file, const char *name);
+
+/** Refuses a format this naula does not read, which is judged before the members, since a later one may have others. */
+naula_status ci_file_judge_format(const cJSON *json, const member_path *root, naula_refusal *refusal);
+
+/**
+ * A host runs what a job writes in a second job named after it, so no other may have that name. Judged once it is known what
+ * every job writes; `path` is that of the member `jobs`.
+ */
+naula_status ci_file_judge_names(const ci_file *file, const member_path *path, naula_refusal *refusal);
 
 void ci_file_release(ci_file *file);
 
