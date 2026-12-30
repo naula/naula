@@ -58,7 +58,7 @@ static char *read_file(const char *path) {
 }
 
 static schema_verdict verdict_of(const char *text) {
-    char problem[256];
+    char problem[256] = "no JSON";
     char *schema_text = read_file(NAULA_FACTS_SCHEMA);
     cJSON *schema = cJSON_Parse(schema_text == NULL ? "" : schema_text);
     cJSON *document = schema_json_read(text, strlen(text));
@@ -385,7 +385,7 @@ static void refuses_with_the_reason_once_the_budget_is_spent(void) {
                                            "/orgs/loomwork",
                                            "/orgs/loomwork/repos?type=public&per_page=100&page=1",
                                            "/repositories/21/releases?per_page=100&page=1"};
-    for (int index = 0; index < (int)(sizeof spent_at / sizeof spent_at[0]); index++) {
+    for (size_t index = 0; index < sizeof spent_at / sizeof spent_at[0]; index++) {
         fact_routes world = {0};
         fact_answer(&world, spent_at[index], 429, "{}");
         add_small_world(&world);
