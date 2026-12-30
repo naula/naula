@@ -5,27 +5,29 @@
 #include "cli.h"
 #include "naula/memory.h"
 
-static naula_status add_provider(ci_hosts *hosts, const char *provider) {
+static naula_status add_provider(ci_hosts *hosts, const char *provider, naula_refusal *refusal) {
     for (size_t index = 0; index < hosts->count; index++) {
         if (strcmp(hosts->providers[index], provider) == 0) {
             return NAULA_OK;
         }
     }
     if (hosts->count == CI_HOST_LIMIT) {
-        return NAULA_OK;
+        naula_refuse_on_one_line(refusal, "ci-hosts-too-many", "state fewer kinds of host in repo.json",
+                                 "the homes are on more than %d kinds of git host", CI_HOST_LIMIT);
+        return NAULA_REFUSED;
     }
     hosts->providers[hosts->count] = naula_memory_duplicate_text(provider);
     return hosts->providers[hosts->count++] == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
 }
 
-static naula_status add_url(ci_hosts *hosts, const char *url) {
+static naula_status add_url(ci_hosts *hosts, const char *url, naula_refusal *refusal) {
     naula_home home;
     char *name = NULL;
     memset(&home, 0, sizeof home);
     home.size = sizeof home;
     naula_status status = NAULA_OK;
     if (cli_home_for_url(url, &home, &name)) {
-        status = add_provider(hosts, home.provider);
+        status = add_provider(hosts, home.provider, refusal);
         naula_memory_release(name);
         naula_home_release(&home);
     }
@@ -43,9 +45,9 @@ static naula_status add_stated(const char *repository, ci_hosts *hosts, size_t *
     for (size_t index = 0; status == NAULA_OK && index < file.home_count; index++) {
         const naula_home *home = &file.homes[index];
         if (home->kind == NAULA_HOME_PROVIDER) {
-            status = add_provider(hosts, home->provider);
+            status = add_provider(hosts, home->provider, refusal);
         } else if (home->kind == NAULA_HOME_URL) {
-            status = add_url(hosts, home->url);
+            status = add_url(hosts, home->url, refusal);
         }
     }
     naula_repo_file_release(&file);
@@ -58,7 +60,7 @@ static naula_status add_remotes(const char *repository, ci_hosts *hosts, naula_r
     naula_status status = cli_remote_urls(repository, urls, &count, refusal);
     for (size_t index = 0; index < count; index++) {
         if (status == NAULA_OK) {
-            status = add_url(hosts, urls[index]);
+            status = add_url(hosts, urls[index], refusal);
         }
         naula_memory_release(urls[index]);
     }
@@ -73,7 +75,7 @@ naula_status ci_hosts_find(const char *repository, ci_hosts *hosts, naula_refusa
         status = add_remotes(repository, hosts, refusal);
     }
     if (status == NAULA_OK && hosts->count == 0) {
-        naula_refuse(refusal, "ci-no-host", "state a home in repo.json, or add the repo's address as a remote",
+        naula_refuse_on_one_line(refusal, "ci-no-host", "state a home in repo.json, or add the repo's address as a remote",
                      "%s has no home on a git host naula knows", repository);
         status = NAULA_REFUSED;
     }

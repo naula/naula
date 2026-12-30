@@ -10,6 +10,7 @@
 #include "repo_file_internal.h"
 
 #define FORMAT 1
+#define JOB_LIMIT 200
 #define DEFAULT_ROLE "default"
 #define DEVELOPMENT_ROLE "development"
 
@@ -223,6 +224,9 @@ static naula_status read_jobs(const cJSON *jobs, const member_path *path, ci_fil
     if (status == NAULA_OK && jobs->child == NULL) {
         return repo_file_refuse(refusal, path, JOBS_FIX, "names no job");
     }
+    if (status == NAULA_OK && cJSON_GetArraySize(jobs) > JOB_LIMIT) {
+        return repo_file_refuse(refusal, path, JOBS_FIX, "names more than %d jobs", JOB_LIMIT);
+    }
     if (status == NAULA_OK) {
         file->jobs = repo_file_allocate_array((size_t)cJSON_GetArraySize(jobs), sizeof *file->jobs);
         status = file->jobs == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
@@ -281,7 +285,7 @@ naula_status ci_file_parse(const uint8_t *bytes, size_t length, ci_file *file, n
     const char *reason = NULL;
     naula_status status = naula_json_parse(bytes, length, &json, &reason);
     if (status == NAULA_MALFORMED) {
-        naula_refuse(refusal, "ci-file-not-json", "write ci.json as one JSON object in UTF-8", "ci.json %s", reason);
+        naula_refuse_on_one_line(refusal, "ci-file-not-json", "write ci.json as one JSON object in UTF-8", "ci.json %s", reason);
     }
     if (status == NAULA_OK) {
         status = read_root(json, file, refusal);
@@ -300,7 +304,7 @@ naula_status ci_file_read(const char *repository, ci_file *file, naula_refusal *
     size_t length = 0;
     naula_status status = path == NULL ? NAULA_OUT_OF_MEMORY : cli_read_file(path, &bytes, &length, refusal);
     if (status == NAULA_NOT_FOUND) {
-        naula_refuse(refusal, "ci-file-missing", "write one there, or name another folder with --repo",
+        naula_refuse_on_one_line(refusal, "ci-file-missing", "write one there, or name another folder with --repo",
                      "%s holds no ci.json", repository);
         status = NAULA_REFUSED;
     } else if (status == NAULA_OK) {

@@ -15,7 +15,7 @@ static naula_status refuse_unknown_job(const ci_file *file, const char *name, na
         size_t used = strlen(known);
         snprintf(known + used, sizeof known - used, "%s%s", index == 0 ? "" : ", ", file->jobs[index].name);
     }
-    naula_refuse(refusal, "ci-job-unknown", "name one of the jobs ci.json holds", "ci.json has no job %.200s, only %s",
+    naula_refuse_on_one_line(refusal, "ci-job-unknown", "name one of the jobs ci.json holds", "ci.json has no job %.200s, only %s",
                  name, known);
     return NAULA_REFUSED;
 }
@@ -33,7 +33,7 @@ static naula_status run_named_job(const char *repository, const char *name, int 
 }
 
 static naula_status refuse_without_writer(const char *provider, naula_refusal *refusal) {
-    naula_refuse(refusal, "ci-no-writer", "write that host's file by hand and let it call naula ci run <job>",
+    naula_refuse_on_one_line(refusal, "ci-no-writer", "write that host's file by hand and let it call naula ci run <job>",
                  "this naula has no writer for %s", provider);
     return NAULA_REFUSED;
 }

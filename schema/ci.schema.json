@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "ci.json, format 1",
   "description": "Which commands of a repo run and when, the same on every git host and on a laptop. naula's parser reads exactly this; its suite holds the two to each other.",
-  "$comment": "A validator sees only the parsed value and no number inside a text, so some of the parser's rules are left unstated here: a member written twice is refused, each number of a schedule lies in its field's range and a range does not run backwards, the program of a command is not empty, and no entry of writes, a star in it included, can name ci.json, repo.json, .gitlab-ci.yml or anything below .github, .forgejo, .gitea or .git, in any case of letters.",
+  "$comment": "A validator sees only the parsed value and no number inside a text, so some of the parser's rules are left unstated here: a member written twice is refused, each number of a schedule lies in its field's range and a range does not run backwards, the program of a command is not empty, and no entry of writes, a star in it included, can name ci.json, ci.resolved.json, repo.json, .gitlab-ci.yml or anything below .github, .forgejo, .gitea or .git, in any case of letters.",
   "type": "object",
   "additionalProperties": false,
   "required": ["format", "naula", "jobs"],
@@ -17,6 +17,7 @@
       "description": "Each job by its name: lowercase words joined by single hyphens.",
       "type": "object",
       "minProperties": 1,
+      "maxProperties": 200,
       "propertyNames": { "maxLength": 64, "pattern": "^(?!(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$)(?=[a-z])[a-z0-9]+(?:-[a-z0-9]+)*$" },
       "additionalProperties": { "$ref": "#/definitions/job" }
     }
