@@ -7,15 +7,19 @@
 
 #define LAYOUT_NONE ((size_t)-1)
 
-/** Link removals come first, so a link naula made is gone before a folder is made where it was or below it. */
+/**
+ * Link removals come first, so a link naula made is gone before a folder is made where it was or below it, and the folders
+ * they empty follow, so a link may go where one was.
+ */
 typedef enum layout_phase {
     LAYOUT_PHASE_LINK_REMOVALS = 1,
-    LAYOUT_PHASE_TREE_FOLDERS = 2,
-    LAYOUT_PHASE_MOVES = 3,
-    LAYOUT_PHASE_LINK_FOLDERS = 4,
-    LAYOUT_PHASE_FILES = 5,
-    LAYOUT_PHASE_LINKS = 6,
-    LAYOUT_PHASE_REPORTS = 7
+    LAYOUT_PHASE_FOLDER_REMOVALS = 2,
+    LAYOUT_PHASE_TREE_FOLDERS = 3,
+    LAYOUT_PHASE_MOVES = 4,
+    LAYOUT_PHASE_LINK_FOLDERS = 5,
+    LAYOUT_PHASE_FILES = 6,
+    LAYOUT_PHASE_LINKS = 7,
+    LAYOUT_PHASE_REPORTS = 8
 } layout_phase;
 
 typedef struct layout_entry {
@@ -38,7 +42,7 @@ void layout_builder_release(layout_builder *builder);
 
 /** ASCII case folded, since the folder names a layout accepts are ASCII and Windows and macOS fold their case. */
 int layout_same_name(const char *left, const char *right);
-/** Names an org folder keeps for naula and Claude Code, so no repo, project or org may take them. */
+/** Names an org folder keeps for naula and Claude Code, so no repo, category or org may take them. */
 int layout_is_reserved(const char *name);
 char *layout_join(const char *parent, const char *name);
 char *layout_concatenate(const char *first, const char *second);
@@ -105,6 +109,9 @@ typedef struct layout_left_out {
     const char *owner;
 } layout_left_out;
 
+/** What the plan does with a link of the input it does not make again. KEPT is one of a repo its category left out. */
+typedef enum layout_link_fate { LAYOUT_LINK_LASTING = 0, LAYOUT_LINK_REMOVABLE = 1, LAYOUT_LINK_KEPT = 2 } layout_link_fate;
+
 typedef struct layout_tree {
     const naula_layout_repo *repos;
     size_t repo_count;
@@ -124,8 +131,8 @@ typedef struct layout_tree {
 } layout_tree;
 
 /**
- * `removable_links[i]`, set by the plan once the tree is built, says the plan removes `existing_links[i]` before it
- * makes any folder.
+ * `removable_links[i]`, set by the plan once the tree is built, is the layout_link_fate of `existing_links[i]`: a removable
+ * one goes before the plan makes any folder.
  */
 naula_status layout_tree_build(const naula_layout_input *input, layout_tree *tree, layout_builder *builder,
                                naula_refusal *refusal);
@@ -135,26 +142,27 @@ size_t layout_tree_account_owner(const layout_tree *tree, const naula_home *home
 size_t layout_tree_named(const layout_tree *tree, const char *name, int *ambiguous);
 /** The deepest org whose folder holds `path`, the top org when none does. */
 size_t layout_tree_enclosing(const layout_tree *tree, const char *path);
-int layout_tree_is_folder(const layout_tree *tree, const char *path);
+/** The folder of the org that is laid out at `path`, NULL when none is. */
+const char *layout_tree_org_folder_at(const layout_tree *tree, const char *path);
+/** The org or `repos` folder at or below `path`, NULL when there is none. */
+const char *layout_tree_folder_within(const layout_tree *tree, const char *path);
 /**
  * `member-of-unknown`, `member-of-unlisted`, or `org-name-taken` for an org left out, when `repo`'s `memberOf` confirms
  * nothing; NULL otherwise.
  */
 const char *layout_tree_confirmation_problem(const layout_tree *tree, const naula_layout_repo *repo);
-int layout_org_has_project(const layout_org *org, const char *name);
 
 typedef enum layout_note {
     LAYOUT_NOTE_NAME_INVALID = 1u << 0,
-    LAYOUT_NOTE_TWO_PROJECT_TOPICS = 1u << 1,
-    LAYOUT_NOTE_OUTSIDE_ROOT = 1u << 2,
-    LAYOUT_NOTE_ORG_UNKNOWN = 1u << 3,
-    LAYOUT_NOTE_HOMES_IN_TWO_ORGS = 1u << 4,
-    LAYOUT_NOTE_LEFT = 1u << 5
+    LAYOUT_NOTE_OUTSIDE_ROOT = 1u << 1,
+    LAYOUT_NOTE_ORG_UNKNOWN = 1u << 2,
+    LAYOUT_NOTE_HOMES_IN_TWO_ORGS = 1u << 3,
+    LAYOUT_NOTE_LEFT = 1u << 4
 } layout_note;
 
 /**
- * Where one repo goes. `stays` means it is left exactly where it is: not moved or linked. `stale_link` is the
- * link it may have had before it was archived, removed only while it still points at it.
+ * Where one repo goes. `stays` means it is left exactly where it is: not moved or linked. `category_problem`, NULL for
+ * none, is why its category gives it no link, with `category_other` the path of what is in its way, NULL for none.
  */
 typedef struct layout_placement {
     const naula_layout_repo *repo;
@@ -164,7 +172,8 @@ typedef struct layout_placement {
     unsigned notes;
     char *checkout;
     char *link;
-    char *stale_link;
+    const char *category_problem;
+    char *category_other;
     size_t order;
 } layout_placement;
 
@@ -177,7 +186,24 @@ int layout_repo_is_adopted(const naula_layout_repo *repo);
 /** Whether the caller leaves the repo as it is, under `left_code` for `left_why`. */
 int layout_repo_is_left(const naula_layout_repo *repo);
 const naula_reference *layout_repo_member_of(const naula_layout_repo *repo);
+const char *layout_repo_category(const naula_layout_repo *repo);
 int layout_placement_moves(const layout_placement *placement);
+int layout_placement_has_link(const layout_placement *placement);
+/**
+ * Joins the folders of `category` to `folder`, the org's own, which it releases and replaces. Where one of them cannot be,
+ * `placement` holds the problem and `folder` no answer; it is NULL only where memory ran out.
+ */
+naula_status layout_enter_category(const layout_tree *tree, layout_placement *placement, const char *category,
+                                   char **folder);
+/** Takes the link of every repo that wants it where the category of another is a folder. */
+naula_status layout_settle_categories(const layout_tree *tree, layout_placements *placements);
+naula_status layout_report_category(const layout_placement *placement, layout_builder *builder);
+/** Keeps the link a repo its category left out has, unless something the plan makes goes there, above or below. */
+void layout_keep_links_left_out(const naula_layout_input *input, layout_tree *tree, const layout_placements *placements);
+/** Removes each folder between `link`, which the plan removes, and the org folder `top` that nothing needs any more. */
+naula_status layout_empty_folders(const naula_layout_input *input, const layout_tree *tree,
+                                  const layout_placements *placements, const char *link, const char *top,
+                                  layout_builder *builder);
 naula_status layout_place(const naula_layout_input *input, const layout_tree *tree, layout_placements *placements,
                           naula_refusal *refusal);
 naula_status layout_refuse_collisions(layout_placements *placements, layout_builder *builder);
@@ -208,5 +234,17 @@ void layout_placements_release(layout_placements *placements);
  * one no org holds, one that is left, and each of two that carry one id.
  */
 naula_status layout_checkout_of(const naula_layout_input *input, size_t index, char **checkout, naula_refusal *refusal);
+
+/**
+ * The org a repo is laid out in, NULL for one no org holds, one without a home and one that is left or lies outside the
+ * root. `serves_the_org` marks the repo that declares an org or holds its rules, which no layout can do without.
+ */
+typedef struct layout_holding {
+    const naula_org_declaration *org;
+    int serves_the_org;
+} layout_holding;
+
+/** Answers in `holdings` one for each repo of `input`. */
+naula_status layout_holdings_of(const naula_layout_input *input, layout_holding *holdings, naula_refusal *refusal);
 
 #endif

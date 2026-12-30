@@ -154,7 +154,7 @@ static naula_status refuse_input(naula_refusal *refusal, const char *why, size_t
 }
 
 int layout_is_step_kind(uint32_t kind) {
-    return (kind >= NAULA_MAKE_FOLDER && kind <= NAULA_REMOVE_LINK) || kind == NAULA_REPORT;
+    return (kind >= NAULA_MAKE_FOLDER && kind <= NAULA_REMOVE_LINK) || kind == NAULA_REPORT || kind == NAULA_REMOVE_FOLDER;
 }
 
 static naula_status check_step(const char *root, const naula_layout_step *step, size_t index,
@@ -578,6 +578,29 @@ static naula_status decide_remove_link(applier *applying, const naula_layout_ste
     return NAULA_OK;
 }
 
+/** Reads what the folder holds; a folder with anything in it is no fault, since a person may keep a file there. */
+static naula_status names_in(applier *applying, const char *path, char ***names, size_t *count) {
+    unsigned long error = 0;
+    naula_status status = disk_names(path, names, count, &error);
+    return status == NAULA_REFUSED ? apply_refuse_disk(applying->refusal, "path-unreadable", DISK_FIX, "cannot read", path,
+                                                       error)
+                                   : status;
+}
+
+static naula_status decide_remove_folder(applier *applying, const naula_layout_step *step, decision *decided) {
+    reach where = {DISK_MISSING, 0};
+    naula_status status = reach_of(applying, step->path, &where);
+    if (status != NAULA_OK || where.last != DISK_FOLDER) {
+        return status;
+    }
+    char **names = NULL;
+    size_t count = 0;
+    status = names_in(applying, step->path, &names, &count);
+    decided->change = status == NAULA_OK && count == 0;
+    disk_names_release(names, count);
+    return status;
+}
+
 static naula_status decide(applier *applying, const naula_layout_step *step, int resuming, decision *decided) {
     switch (step->kind) {
     case NAULA_MAKE_FOLDER:
@@ -590,6 +613,8 @@ static naula_status decide(applier *applying, const naula_layout_step *step, int
         return decide_move(applying, step, decided);
     case NAULA_REMOVE_LINK:
         return decide_remove_link(applying, step, decided);
+    case NAULA_REMOVE_FOLDER:
+        return decide_remove_folder(applying, step, decided);
     default:
         return NAULA_OK;
     }
@@ -694,6 +719,9 @@ static naula_status perform(applier *applying, const naula_layout_step *step, co
     case NAULA_REMOVE_LINK:
         status = disk_link_remove(applying->root, below_root(applying, step->path), DISK_FOR_PLAN_STEP, &error);
         return refuse_change(applying, status, "cannot remove the link", step->path, error);
+    case NAULA_REMOVE_FOLDER:
+        status = disk_folder_remove(applying->root, below_root(applying, step->path), DISK_FOR_PLAN_STEP, &error);
+        return refuse_change(applying, status, "cannot remove the empty folder", step->path, error);
     default:
         return NAULA_OK;
     }
@@ -945,9 +973,52 @@ static naula_status file_holds(applier *applying, const naula_layout_step *step,
     return status;
 }
 
+static const naula_layout_step *removal_of(const naula_layout_plan *plan, const char *path) {
+    for (size_t index = 0; index < plan->step_count; index++) {
+        const naula_layout_step *step = &plan->steps[index];
+        if ((step->kind == NAULA_REMOVE_LINK || step->kind == NAULA_REMOVE_FOLDER) && apply_same_path(step->path, path)) {
+            return step;
+        }
+    }
+    return NULL;
+}
+
+/**
+ * Whether the plan's own removals take away what is at `path`: a link it removes, or a folder it removes that holds
+ * nothing but such. It goes no deeper than the plan removes folders.
+ */
+static naula_status will_be_gone(applier *applying, const naula_layout_plan *plan, const char *path, int *goes) {
+    disk_kind kind = DISK_MISSING;
+    const naula_layout_step *removal = removal_of(plan, path);
+    naula_status status = kind_of(applying, path, &kind);
+    *goes = status == NAULA_OK && removal != NULL &&
+            (kind == DISK_LINK ? removal->kind == NAULA_REMOVE_LINK
+                               : kind == DISK_FOLDER && removal->kind == NAULA_REMOVE_FOLDER);
+    if (!*goes || kind == DISK_LINK) {
+        return status;
+    }
+    char **names = NULL;
+    size_t count = 0;
+    status = names_in(applying, path, &names, &count);
+    for (size_t index = 0; status == NAULA_OK && *goes && index < count; index++) {
+        char *inner = layout_join(path, names[index]);
+        status = inner == NULL ? NAULA_OUT_OF_MEMORY : will_be_gone(applying, plan, inner, goes);
+        naula_memory_release(inner);
+    }
+    disk_names_release(names, count);
+    return status;
+}
+
 /** Whether the disk already holds what the step makes, so applying it changes nothing; read only. */
-static naula_status step_is_held(applier *applying, const naula_layout_step *step, int *held) {
+static naula_status step_is_held(applier *applying, const naula_layout_plan *plan, const naula_layout_step *step,
+                                 int *held) {
     *held = 0;
+    if (step->kind == NAULA_REMOVE_FOLDER) {
+        int goes = 0;
+        naula_status judged = will_be_gone(applying, plan, step->path, &goes);
+        *held = !goes;
+        return judged;
+    }
     disk_kind kind = DISK_MISSING;
     naula_status status = kind_of(applying, step->path, &kind);
     if (status != NAULA_OK) {
@@ -981,7 +1052,7 @@ static naula_status report_dry_run(const naula_layout_plan *plan, const naula_ap
     naula_status status = NAULA_OK;
     for (size_t index = 0; status == NAULA_OK && index < plan->step_count; index++) {
         int held = 0;
-        status = step_is_held(&applying, &plan->steps[index], &held);
+        status = step_is_held(&applying, plan, &plan->steps[index], &held);
         if (status == NAULA_OK && !held) {
             tell(&applying, &plan->steps[index], NAULA_OK);
         }

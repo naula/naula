@@ -458,7 +458,7 @@ static naula_status read_planned(const cJSON *line, size_t index, const char *pa
                                  naula_refusal *refusal) {
     naula_layout_step *step = &contents->plan.steps[index];
     size_t kind = 0;
-    if (step->size != 0 || !whole_number(cJSON_GetObjectItemCaseSensitive(line, "kind"), NAULA_REPORT + 1.0, &kind) ||
+    if (step->size != 0 || !whole_number(cJSON_GetObjectItemCaseSensitive(line, "kind"), NAULA_REMOVE_FOLDER + 1.0, &kind) ||
         (kind != RETIRED_REMOVAL && !layout_is_step_kind((uint32_t)kind))) {
         return refuse_journal(refusal, path, "plans a step twice or plans a step of no kind naula knows");
     }
