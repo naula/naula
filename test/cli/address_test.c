@@ -840,6 +840,55 @@ static void the_place_pushed_to_tells_whether_the_repo_is_public(void) {
     expect_output("error private-address: dependencies[0]", 1, "a push to the public one");
 }
 
+static void a_checkout_at_another_commit_is_not_taken_for_the_pin(void) {
+    start_case();
+    pinned_app app;
+    char path[1100];
+    make_app(&app, ALONE(MIRROR));
+    serve_at(MIRROR, "lib");
+    expect_exit(naula("siblings", "--repo", app.folder, NULL), 0, "a first checkout");
+    expect_exit(naula("siblings", "--repo", app.folder, NULL), 0, "one that stands at the pin");
+    snprintf(path, sizeof path, "%s/siblings/lib", app.folder);
+    git(path, "commit", "--quiet", "--allow-empty", "-m", "beside the pin", NULL);
+    expect_exit(naula("siblings", "--repo", app.folder, NULL), 1, "one that moved off it");
+    expect_output("sibling-occupied", 1, "why");
+}
+
+static void files_a_dependency_brought_along_are_left_alone(void) {
+    start_case();
+    pinned_app app;
+    char lib[1024];
+    char inside[1024];
+    char root[65];
+    char tip[65];
+    char file[1100];
+    char text[TEXT_SIZE];
+    make_app(&app, ALONE(MIRROR));
+    serve_at(MIRROR, "lib");
+    path_in(lib, "lib");
+    path_in(inside, "lib/held");
+    make_folder(inside);
+    commit_file("lib", "held/own.txt", "lib's own\n");
+    revision(lib, "HEAD", app.pin);
+    const char *files[] = {"readme.txt", "inside\n", NULL};
+    make_repo("inside", files);
+    serve_at(OTHER_MIRROR, "inside");
+    path_in(inside, "inside");
+    root_commit(inside, root);
+    revision(inside, "HEAD", tip);
+    snprintf(file, sizeof file, "%s/repo.json", app.folder);
+    snprintf(text, sizeof text,
+             "{\"format\":4,\"name\":\"app\",\"homes\":[{\"provider\":\"forge\",\"account\":\"gamma\"}],\"dependencies\":["
+             "{\"id\":\"git:%s\",\"at\":[" ALONE(MIRROR) "],\"commit\":\"%s\",\"path\":\"siblings/lib\"},"
+             "{\"id\":\"git:%s\",\"at\":[" ALONE(OTHER_MIRROR) "],\"commit\":\"%s\",\"path\":\"siblings/lib/held\"}]}\n",
+             app.root, app.pin, root, tip);
+    write_text(file, text);
+    expect_exit(naula("siblings", "--repo", app.folder, NULL), 1, "a place that holds the dependency's own files");
+    expect_output("sibling-occupied", 1, "why");
+    snprintf(file, sizeof file, "%s/siblings/lib/held/own.txt", app.folder);
+    CHECK(exists(file));
+}
+
 static void an_ssh_url_dependency_never_reaches_git(void) {
     start_case();
     pinned_app app;
@@ -907,6 +956,8 @@ static const struct {
      the_newest_commit_is_that_of_the_development_branch},
     {"the_place_pushed_to_tells_whether_the_repo_is_public",
      the_place_pushed_to_tells_whether_the_repo_is_public},
+    {"a_checkout_at_another_commit_is_not_taken_for_the_pin", a_checkout_at_another_commit_is_not_taken_for_the_pin},
+    {"files_a_dependency_brought_along_are_left_alone", files_a_dependency_brought_along_are_left_alone},
     {"an_ssh_url_dependency_never_reaches_git", an_ssh_url_dependency_never_reaches_git},
 };
 

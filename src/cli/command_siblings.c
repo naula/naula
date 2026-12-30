@@ -354,7 +354,7 @@ static naula_status fill_checkout(const sibling *item, const char *held, const c
     const char *commit = item->dependency->commit;
     char refspec[CLI_HELD_BRANCHES_SIZE * 2];
     snprintf(refspec, sizeof refspec, "+%s*:refs/remotes/origin/*", branches);
-    const char *format = strlen(commit) == 64 ? "--object-format=sha256" : "--object-format=sha1";
+    const char *format = strlen(commit) == 64 ? "--object-format=sha256" : "--";
     const char *const steps[][12] = {
         {"init", "--quiet", format, item->path, NULL},
         {"remote", "add", "origin", item->url, NULL},
@@ -384,11 +384,26 @@ static void take_away(const char *repository, const sibling *item) {
     }
 }
 
+/** Refuses a folder that holds anything, as one a dependency's own files brought along; an empty one is a submodule's. */
+static naula_status clear_place(const char *repository, const sibling *item, naula_refusal *refusal) {
+    unsigned long error = 0;
+    if (!cli_exists(item->path) ||
+        disk_folder_remove(repository, item->relative, DISK_FOR_PLAN_STEP, &error) == NAULA_OK) {
+        return NAULA_OK;
+    }
+    naula_refuse(refusal, "sibling-occupied", "move what is there away, or give the dependency another path",
+                 "%s holds files of its own, so nothing was checked out there", item->relative);
+    return NAULA_REFUSED;
+}
+
 /** @implNote From what the run fetched and checked, never from the address again, which may answer another repo by now. */
 static naula_status check_out(cli_context *context, const char *repository, const sibling *item, naula_refusal *refusal) {
     const char *held = NULL;
     char branches[CLI_HELD_BRANCHES_SIZE];
     naula_status status = cli_refuse_links_below(repository, item->relative, refusal);
+    if (status == NAULA_OK) {
+        status = clear_place(repository, item, refusal);
+    }
     if (status == NAULA_OK) {
         status = cli_history_held(context->history, item->url, item->dependency->commit, &held, branches, refusal);
     }
