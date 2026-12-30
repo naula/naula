@@ -3,6 +3,8 @@
 #include <ctype.h>
 #include <string.h>
 
+#include "layout_internal.h"
+
 typedef enum verdict { VERDICT_NO = 0, VERDICT_YES = 1, VERDICT_UNREAD = 2 } verdict;
 
 /** One condition, `word` as a rule writes it, and the fact it is held against by `text` or, where that is NULL, `flag`. */
@@ -15,18 +17,6 @@ typedef struct condition {
     int (*holds)(const char *wanted, const char *told);
 } condition;
 
-static int same_letter(char left, char right) {
-    return tolower((unsigned char)left) == tolower((unsigned char)right);
-}
-
-static int same_text(const char *wanted, const char *told) {
-    while (*wanted != '\0' && same_letter(*wanted, *told)) {
-        wanted++;
-        told++;
-    }
-    return *wanted == '\0' && *told == '\0';
-}
-
 /** Goes back to the last star, which then takes one character more, wherever the rest does not fit. */
 static int fits_pattern(const char *pattern, const char *text) {
     const char *after_star = NULL;
@@ -35,7 +25,7 @@ static int fits_pattern(const char *pattern, const char *text) {
         if (*pattern == '*') {
             after_star = ++pattern;
             retry = text;
-        } else if (*pattern != '\0' && same_letter(*pattern, *text)) {
+        } else if (*pattern != '\0' && tolower((unsigned char)*pattern) == tolower((unsigned char)*text)) {
             pattern++;
             text++;
         } else if (after_star != NULL) {
@@ -104,10 +94,10 @@ static verdict judge_repos(const naula_folder_rule *rule, const cli_fact *facts,
 /** One condition that fails settles the rule, whatever else could not be read. */
 static verdict judge_rule(const naula_folder_rule *rule, const cli_fact *facts, size_t count, const char **unread) {
     const condition conditions[] = {
-        {"org", "org", rule->org != NULL, rule->org, NAULA_RULE_SILENT, same_text},
+        {"org", "org", rule->org != NULL, rule->org, NAULA_RULE_SILENT, layout_same_name},
         {"name", "name", rule->name != NULL, rule->name, NAULA_RULE_SILENT, fits_pattern},
-        {"language", "language", rule->language != NULL, rule->language, NAULA_RULE_SILENT, same_text},
-        {"topic", "topics", rule->topic != NULL, rule->topic, NAULA_RULE_SILENT, same_text},
+        {"language", "language", rule->language != NULL, rule->language, NAULA_RULE_SILENT, layout_same_name},
+        {"topic", "topics", rule->topic != NULL, rule->topic, NAULA_RULE_SILENT, layout_same_name},
         {"fork", "is_fork", rule->fork != NAULA_RULE_SILENT, NULL, rule->fork, NULL},
         {"archived", "is_archived", rule->archived != NAULA_RULE_SILENT, NULL, rule->archived, NULL},
     };

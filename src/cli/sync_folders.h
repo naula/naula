@@ -25,6 +25,9 @@ naula_status sync_subjects_gather(const sync_request *request, sync_model *model
                                   naula_refusal *refusal);
 void sync_subjects_release(sync_subject *subjects, size_t count);
 
+/** The name of the org the repo is laid out in, empty for one laid out in none. */
+const char *sync_subject_org(const sync_subject *subject);
+
 /** What the root's rules say to the question, asking the repo's home for a fact they need and the run does not have. */
 naula_status sync_ask_rules(cli_context *context, const sync_request *request, folder_question question,
                             sync_subject *subject, folder_answer *answer);

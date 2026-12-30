@@ -6,10 +6,6 @@
 
 #define CONDITIONS_SIZE 512
 
-static const char *org_name(const sync_subject *subject) {
-    return subject->org == NULL || subject->org->name == NULL ? "" : subject->org->name;
-}
-
 static int is_called(const sync_repo *repo, const sync_subject *subject, const char *wanted) {
     const char *slash = strrchr(wanted, '/');
     if (strcmp(subject->id, wanted) == 0) {
@@ -18,7 +14,7 @@ static int is_called(const sync_repo *repo, const sync_subject *subject, const c
     if (slash == NULL) {
         return strcmp(repo->layout.name, wanted) == 0;
     }
-    const char *org = org_name(subject);
+    const char *org = sync_subject_org(subject);
     return strcmp(repo->layout.name, slash + 1) == 0 && strlen(org) == (size_t)(slash - wanted) &&
            strncmp(org, wanted, strlen(org)) == 0;
 }
@@ -123,7 +119,7 @@ static naula_status say_download(cli_context *context, const sync_request *reque
 
 static void say_place(const sync_model *model, const sync_repo *repo, const sync_subject *subject) {
     const char *checkout = repo->layout.current_path;
-    cli_print_plain_lines_format(stdout, "%s/%s %s\n", org_name(subject), repo->layout.name, subject->id);
+    cli_print_plain_lines_format(stdout, "%s/%s %s\n", sync_subject_org(subject), repo->layout.name, subject->id);
     cli_print_plain_lines_format(stdout, "checkout %s\n", checkout == NULL ? "none" : checkout);
     for (size_t index = 0; checkout != NULL && index < model->links.count; index++) {
         if (strcmp(model->links.links[index].target, checkout) == 0) {

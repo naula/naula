@@ -83,6 +83,10 @@ naula_status sync_subjects_gather(const sync_request *request, sync_model *model
     return status;
 }
 
+const char *sync_subject_org(const sync_subject *subject) {
+    return subject->org == NULL || subject->org->name == NULL ? "" : subject->org->name;
+}
+
 static folder_answer ask(const sync_request *request, folder_question question, const sync_subject *subject) {
     const naula_root_file *file = &request->root_file;
     return folder_rules_ask(file->folders, file->folder_count, question, subject->facts, subject->fact_count);

@@ -5,7 +5,6 @@
 #include "folder_lists.h"
 #include "layout_internal.h"
 #include "naula/memory.h"
-#include "repo_file_internal.h"
 #include "sync_ask.h"
 #include "sync_folders.h"
 
@@ -71,17 +70,13 @@ static int is_org_folder(const found_places *places, const char *path) {
     return 0;
 }
 
-static int is_plain_name(const char *name) {
-    return name[0] != '.' && repo_file_is_folder_name(name) && !layout_is_reserved(name);
-}
-
 /** Whether every folder from that of the org down to `path` is one the layout would make for a link. */
 static int is_folder_of_links(const found_places *places, const char *org_folder, char *path) {
     int fits = 1;
     size_t start = strlen(org_folder) + 1;
     while (fits && strlen(path) >= start) {
         char *slash = strrchr(path, '/');
-        fits = slash != NULL && is_plain_name(slash + 1) && !is_org_folder(places, path);
+        fits = slash != NULL && layout_is_folder_of_links(slash + 1) && !is_org_folder(places, path);
         if (slash != NULL) {
             *slash = '\0';
         }
@@ -179,14 +174,10 @@ static naula_status find_places(const sync_model *model, sync_subject *subjects,
     return status;
 }
 
-static const char *org_name(const found_place *found) {
-    const naula_org_declaration *org = found->subject->org;
-    return org == NULL || org->name == NULL ? "" : org->name;
-}
-
 static void say_not_listed(const found_place *found, const char *why) {
-    cli_print_plain_lines_format(stdout, "not listed %s%s%s: %s\n", org_name(found), org_name(found)[0] == '\0' ? "" : "/",
-                                 found->subject->name, why);
+    const char *org = sync_subject_org(found->subject);
+    cli_print_plain_lines_format(stdout, "not listed %s%s%s: %s\n", org, org[0] == '\0' ? "" : "/", found->subject->name,
+                                 why);
 }
 
 static naula_status list_place(cli_context *context, sync_request *request, const found_place *found) {
@@ -199,7 +190,7 @@ static naula_status list_place(cli_context *context, sync_request *request, cons
         status = folder_lists_put(&request->root_file, &entry, &outcome);
     }
     if (status == NAULA_OK && outcome == FOLDER_LISTED) {
-        cli_print_plain_lines_format(stdout, "list %s/%s in %s\n", org_name(found), found->subject->name,
+        cli_print_plain_lines_format(stdout, "list %s/%s in %s\n", sync_subject_org(found->subject), found->subject->name,
                                      strcmp(found->folder, ".") == 0 ? "the folder of its org" : found->folder);
         request->changes++;
     }
