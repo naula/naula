@@ -19,13 +19,18 @@
 #define GETCWD _getcwd
 #define CHDIR _chdir
 #define NAULA_PROGRAM_SUFFIX ".exe"
+#define OPEN_PROCESS _popen
+#define CLOSE_PROCESS _pclose
 #else
 #include <fcntl.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 #define GETCWD getcwd
 #define CHDIR chdir
 #define NAULA_PROGRAM_SUFFIX ""
+#define OPEN_PROCESS popen
+#define CLOSE_PROCESS pclose
 #endif
 
 #ifndef NAULA_FIXTURE_ROOT
@@ -453,6 +458,101 @@ static void run_refuses_input_past_its_limit(void) {
     naula_run_result_release(&result);
 }
 
+#define WAIT_TENTHS 100
+
+static void pause_tenth(void) {
+#if defined(_WIN32)
+    Sleep(100);
+#else
+    struct timespec tenth = {0, 100 * 1000 * 1000};
+    nanosleep(&tenth, NULL);
+#endif
+}
+
+/** Says `started`, then `seen` once `path` is there, or `too late` when nobody made it in time. */
+static int start_and_wait_for(const char *path) {
+    puts("started");
+    fflush(stdout);
+    for (int tenth = 0; tenth < WAIT_TENTHS; tenth++) {
+        FILE *made = fopen(path, "rb");
+        if (made != NULL) {
+            fclose(made);
+            puts("seen");
+            return 0;
+        }
+        pause_tenth();
+    }
+    puts("too late");
+    return 1;
+}
+
+/** Runs the arguments after `--show` shown, and ends as that program does; 99 and the code of a refusal. */
+static int show(char **arguments) {
+#if defined(_WIN32)
+    _setmode(_fileno(stdout), _O_BINARY);
+#endif
+    int exit_code = 0;
+    naula_refusal refusal = {sizeof refusal, "", "", NULL};
+    if (naula_run_shown((const char *const *)arguments, NULL, NULL, &exit_code, &refusal) != NAULA_OK) {
+        puts(refusal.code);
+        return 99;
+    }
+    return exit_code;
+}
+
+static void run_shown_keeps_the_streams_and_the_exit_code(void) {
+    const char *arguments[] = {own_program, "--show", own_program, "--flood", NULL};
+    naula_run_result result;
+    naula_refusal refusal;
+    CHECK(naula_run(arguments, NULL, NULL, &result, &refusal) == NAULA_OK);
+    CHECK(result.exit_code == 3);
+    CHECK(result.output_length == FLOOD_BYTES && strlen(result.error) == FLOOD_BYTES);
+    naula_run_result_release(&result);
+}
+
+static void run_shown_passes_words_as_written_and_no_input(void) {
+    const char *words[] = {own_program, "--show", own_program, "--print-arguments", "a b", "", "he said \"hi\"", NULL};
+    const char *copy[] = {own_program, "--show", own_program, "--copy-input", NULL};
+    naula_run_result result;
+    naula_refusal refusal;
+    CHECK(naula_run(words, NULL, NULL, &result, &refusal) == NAULA_OK);
+    check_text(result.output, "[a b]\n[]\n[he said \"hi\"]\n", "shown arguments");
+    naula_run_result_release(&result);
+    CHECK(naula_run_with_input(copy, NULL, NULL, "typed", 5, &result, &refusal) == NAULA_OK);
+    check_text(result.output, "", "the input of a shown program");
+    naula_run_result_release(&result);
+}
+
+static void run_shown_says_a_missing_program_is_not_found(void) {
+    const char *arguments[] = {own_program, "--show", "naula-no-such-program", NULL};
+    naula_run_result result;
+    naula_refusal refusal;
+    CHECK(naula_run(arguments, NULL, NULL, &result, &refusal) == NAULA_OK);
+    CHECK(result.exit_code == 99);
+    check_text(result.output, "program-not-found\n", "the refusal");
+    naula_run_result_release(&result);
+}
+
+static void run_shown_shows_output_before_the_program_ends(void) {
+    static const char *const seen = NAULA_FIXTURE_ROOT "/seen";
+    char command[4096];
+    char line[64] = "";
+    remove(seen);
+    snprintf(command, sizeof command, "%s --show %s --start-and-wait-for %s", own_program, own_program, seen);
+    FILE *output = OPEN_PROCESS(command, "r");
+    CHECK(output != NULL);
+    if (output == NULL) {
+        return;
+    }
+    CHECK(fgets(line, sizeof line, output) != NULL && strcmp(line, "started\n") == 0);
+    FILE *made = fopen(seen, "wb");
+    CHECK(made != NULL && fclose(made) == 0);
+    CHECK(fgets(line, sizeof line, output) != NULL);
+    check_text(line, "seen\n", "what the program says once its first line was read");
+    CHECK(CLOSE_PROCESS(output) == 0);
+    remove(seen);
+}
+
 static int flood(void) {
     char block[1024];
     memset(block, 'x', sizeof block);
@@ -615,6 +715,12 @@ int main(int count, char **values) {
     if (count > 1 && strcmp(values[1], "--flood") == 0) {
         return flood();
     }
+    if (count > 2 && strcmp(values[1], "--show") == 0) {
+        return show(values + 2);
+    }
+    if (count > 2 && strcmp(values[1], "--start-and-wait-for") == 0) {
+        return start_and_wait_for(values[2]);
+    }
     own_program = values[0];
     root_of_a_linear_history();
     root_follows_first_parents_past_a_merged_second_root();
@@ -643,6 +749,10 @@ int main(int count, char **values) {
     run_passes_input_and_then_end_of_file();
     run_refuses_input_past_its_limit();
     run_stops_a_program_that_closed_its_output();
+    run_shown_keeps_the_streams_and_the_exit_code();
+    run_shown_passes_words_as_written_and_no_input();
+    run_shown_says_a_missing_program_is_not_found();
+    run_shown_shows_output_before_the_program_ends();
 #if defined(_WIN32)
     run_starts_a_program_at_a_long_path();
     run_says_a_directory_is_too_long_to_run_in();

@@ -68,6 +68,15 @@ naula_status naula_run_limited(const char *const *arguments, const char *directo
                                const char *input, size_t input_length, const naula_run_limits *limits,
                                naula_run_result *result, naula_refusal *refusal);
 
+/**
+ * naula_run for a program whose output a person follows: what it writes goes to this process's own standard output and
+ * error as it writes it, so nothing is collected and a terminal is still one to the program. Its standard input is
+ * empty, and it ends with this process on an interrupt from the terminal. NAULA_OK is any program that ran, with how it
+ * ended in `exit_code`: on POSIX 128 and the signal for one a signal ended. Flush this process's own output first.
+ */
+naula_status naula_run_shown(const char *const *arguments, const char *directory, const char *const *environment,
+                             int *exit_code, naula_refusal *refusal);
+
 void naula_run_result_release(naula_run_result *result);
 
 #ifdef __cplusplus

@@ -197,7 +197,7 @@ static BOOL create_without_dialog(const run_inputs *inputs, DWORD flags, STARTUP
     return created;
 }
 
-static int create(const run_inputs *inputs, run_handles *handles, int suspended, PROCESS_INFORMATION *information) {
+static int create(const run_inputs *inputs, run_handles *handles, DWORD own_flags, PROCESS_INFORMATION *information) {
     STARTUPINFOEXW startup;
     memset(&startup, 0, sizeof startup);
     startup.StartupInfo.cb = sizeof startup;
@@ -206,8 +206,7 @@ static int create(const run_inputs *inputs, run_handles *handles, int suspended,
     startup.StartupInfo.hStdOutput = handles->output_write;
     startup.StartupInfo.hStdError = handles->error_write;
     startup.lpAttributeList = handles->attributes;
-    DWORD flags = CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT |
-                  (suspended ? CREATE_SUSPENDED : 0);
+    DWORD flags = EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT | own_flags;
     return create_without_dialog(inputs, flags, &startup, information) != 0;
 }
 
@@ -418,7 +417,7 @@ static naula_status run_prepared(const run_inputs *inputs, const char *const *ar
             return NAULA_REFUSED;
         }
     }
-    if (!create(inputs, handles, limits != NULL, &information)) {
+    if (!create(inputs, handles, CREATE_NO_WINDOW | (limits != NULL ? CREATE_SUSPENDED : 0), &information)) {
         DWORD failure = GetLastError();
         close_handle(&watch.job);
         return refuse_create_failure(failure, arguments[0], directory, refusal);
@@ -709,6 +708,16 @@ static naula_status build_inputs(const char *const *arguments, const char *direc
     return out_of_memory ? NAULA_OUT_OF_MEMORY : NAULA_MALFORMED;
 }
 
+/** build_inputs, refusing a folder no program can be started in. */
+static naula_status prepare_inputs(const char *const *arguments, const char *directory, const char *const *environment,
+                                   run_inputs *inputs, naula_refusal *refusal) {
+    naula_status status = build_inputs(arguments, directory, environment, inputs, refusal);
+    if (status == NAULA_OK && inputs->wide_directory != NULL && wcslen(inputs->wide_directory) > LONGEST_DIRECTORY) {
+        return refuse_long_directory(directory, refusal);
+    }
+    return status;
+}
+
 naula_status naula_run_limited(const char *const *arguments, const char *directory, const char *const *environment,
                                const char *input, size_t input_length, const naula_run_limits *limits,
                                naula_run_result *result, naula_refusal *refusal) {
@@ -720,14 +729,82 @@ naula_status naula_run_limited(const char *const *arguments, const char *directo
         return status;
     }
     run_inputs inputs;
-    status = build_inputs(arguments, directory, environment, &inputs, refusal);
-    if (status == NAULA_OK && inputs.wide_directory != NULL && wcslen(inputs.wide_directory) > LONGEST_DIRECTORY) {
-        status = refuse_long_directory(directory, refusal);
-    }
+    status = prepare_inputs(arguments, directory, environment, &inputs, refusal);
     if (status == NAULA_OK) {
         run_handles handles;
         if (prepare(&handles, input, input_length)) {
             status = run_prepared(&inputs, arguments, directory, &handles, limits, result, refusal);
+        } else {
+            naula_refuse(refusal, "run-failed", "close some programs and try again", "cannot prepare to run %s",
+                         arguments[0]);
+            status = NAULA_REFUSED;
+        }
+        release_handles(&handles);
+    }
+    release_inputs(&inputs);
+    return status;
+}
+
+/** This process's own standard handle, inheritable, or the null device where it has none. */
+static HANDLE shown_handle(DWORD which) {
+    SECURITY_ATTRIBUTES inheritable = {sizeof inheritable, NULL, TRUE};
+    HANDLE own = GetStdHandle(which);
+    HANDLE copy = NULL;
+    if (own != NULL && own != INVALID_HANDLE_VALUE &&
+        DuplicateHandle(GetCurrentProcess(), own, GetCurrentProcess(), &copy, 0, TRUE, DUPLICATE_SAME_ACCESS)) {
+        return copy;
+    }
+    copy = CreateFileW(L"NUL", GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &inheritable, OPEN_EXISTING,
+                       FILE_ATTRIBUTE_NORMAL, NULL);
+    return copy == INVALID_HANDLE_VALUE ? NULL : copy;
+}
+
+static int prepare_shown(run_handles *handles) {
+    memset(handles, 0, sizeof *handles);
+    handles->null_device = open_null_device();
+    if (handles->null_device == INVALID_HANDLE_VALUE) {
+        handles->null_device = NULL;
+        return 0;
+    }
+    handles->output_write = shown_handle(STD_OUTPUT_HANDLE);
+    handles->error_write = shown_handle(STD_ERROR_HANDLE);
+    return handles->output_write != NULL && handles->error_write != NULL && prepare_attributes(handles);
+}
+
+/**
+ * Starts the program in this process's console and waits for it.
+ *
+ * @implNote In a console of its own an interrupt from the terminal would end naula and leave the program running, so only
+ * a process without a console asks for none.
+ */
+static naula_status run_in_own_console(const run_inputs *inputs, run_handles *handles, const char *program,
+                                       const char *directory, int *exit_code, naula_refusal *refusal) {
+    PROCESS_INFORMATION information = {NULL, NULL, 0, 0};
+    DWORD code = 1;
+    if (!create(inputs, handles, GetConsoleCP() == 0 ? CREATE_NO_WINDOW : 0, &information)) {
+        return refuse_create_failure(GetLastError(), program, directory, refusal);
+    }
+    WaitForSingleObject(information.hProcess, INFINITE);
+    GetExitCodeProcess(information.hProcess, &code);
+    CloseHandle(information.hThread);
+    CloseHandle(information.hProcess);
+    *exit_code = (int)code;
+    return NAULA_OK;
+}
+
+naula_status naula_run_shown(const char *const *arguments, const char *directory, const char *const *environment,
+                             int *exit_code, naula_refusal *refusal) {
+    naula_run_result unused;
+    naula_status status = run_begin(arguments, &unused, refusal);
+    if (status != NAULA_OK) {
+        return status;
+    }
+    run_inputs inputs;
+    status = prepare_inputs(arguments, directory, environment, &inputs, refusal);
+    if (status == NAULA_OK) {
+        run_handles handles;
+        if (prepare_shown(&handles)) {
+            status = run_in_own_console(&inputs, &handles, arguments[0], directory, exit_code, refusal);
         } else {
             naula_refuse(refusal, "run-failed", "close some programs and try again", "cannot prepare to run %s",
                          arguments[0]);

@@ -547,4 +547,50 @@ naula_status naula_run_limited(const char *const *arguments, const char *directo
     return status;
 }
 
+/** Waits for a child that shows its own output, once it says on `report` whether it started. */
+static naula_status wait_for_shown(pid_t child, run_pipe *report, const char *program, const char *directory,
+                                   int *exit_code, naula_refusal *refusal) {
+    child_failure failure;
+    int status = 0;
+    close_descriptor(&report->ends[1]);
+    int failed = read_failure(report->ends[0], &failure);
+    if (!wait_for(child, &status) && !failed) {
+        const collect_state lost = {0, 1, 0, RUN_NOT_STOPPED};
+        return refuse_collecting(&lost, program, refusal);
+    }
+    if (failed) {
+        return refuse_child_failure(&failure, program, directory, refusal);
+    }
+    *exit_code = exit_code_of(status);
+    return NAULA_OK;
+}
+
+naula_status naula_run_shown(const char *const *arguments, const char *directory, const char *const *environment,
+                             int *exit_code, naula_refusal *refusal) {
+    const run_pipe no_input = {{-1, -1}};
+    const run_pipe output = {{-1, STDOUT_FILENO}};
+    const run_pipe error = {{-1, STDERR_FILENO}};
+    run_pipe report = {{-1, -1}};
+    naula_run_result unused;
+    child_program program;
+    naula_status status = run_begin(arguments, &unused, refusal);
+    if (status == NAULA_OK) {
+        status = prepare_program(arguments[0], environment, &program, refusal);
+    }
+    if (status != NAULA_OK) {
+        return status;
+    }
+    pid_t child = open_pipe(&report) ? fork() : -1;
+    if (child < 0) {
+        status = refuse_system_failure("start", arguments[0], refusal);
+    } else if (child == 0) {
+        run_child(arguments, directory, &program, &no_input, &output, &error, &report, 0);
+    } else {
+        status = wait_for_shown(child, &report, arguments[0], directory, exit_code, refusal);
+    }
+    close_pipe(&report);
+    release_program(&program);
+    return status;
+}
+
 #endif
