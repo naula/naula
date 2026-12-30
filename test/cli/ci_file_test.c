@@ -43,7 +43,7 @@ static cJSON *read_json(const char *path) {
 static naula_status parse(const char *text, ci_file *file, naula_refusal *refusal) {
     memset(refusal, 0, sizeof *refusal);
     refusal->size = sizeof *refusal;
-    return ci_file_parse((const uint8_t *)text, strlen(text), file, refusal);
+    return ci_file_parse((const uint8_t *)text, strlen(text), NULL, file, refusal);
 }
 
 static void check_document(const cJSON *schema, const char *name, const char *text, int accepted, int beyond_schema) {
@@ -97,9 +97,9 @@ static void a_file_is_read_as_written(void) {
     CHECK(!test->on.push_default && test->on.push_development && test->on.pull && test->on.tag && !test->on.manual);
     check_text(page->on.schedule, "17 5 * * *", "schedule");
     CHECK(test->on.schedule == NULL && test->writes.count == 0);
-    CHECK(page->command_count == 2 && page->commands[0].words.count == 3 && page->commands[0].words.items[3] == NULL);
-    check_text(page->commands[0].words.items[2], "a page", "a word");
-    check_text(page->commands[1].words.items[0], "other", "the second command");
+    CHECK(page->command_count == 2 && page->commands[0].word_count == 3);
+    check_text(page->commands[0].words[2].text, "a page", "a word");
+    check_text(page->commands[1].words[0].text, "other", "the second command");
     CHECK(page->commands[0].variables.count == 0 && page->commands[0].systems.count == 0);
     CHECK(page->commands[1].variables.count == 2 && page->commands[1].systems.count == 1);
     check_text(page->commands[1].variables.items[0], "MODE=fast=1", "a variable");

@@ -42,8 +42,8 @@ static naula_status refuse_word(const char *program, const char *word, char char
         snprintf(name, sizeof name, "%c", character);
     }
     naula_refuse_on_one_line(refusal, "run-batch-word", WORD_FIX,
-                 "%s is a batch file, and the Windows shell that reads it could run %s in \"%.200s\" as a command", program,
-                 name, word);
+                             "%s is a batch file, and the Windows shell that reads it could run %s in \"%.200s\" as a command", program,
+                             name, word);
     return NAULA_REFUSED;
 }
 
@@ -116,9 +116,9 @@ static naula_status find_whole_path(const wchar_t *program, const char *named, w
     DWORD length = GetFullPathNameW(program, MAX_PATH, path, NULL);
     if (length == 0 || length >= MAX_PATH || wcschr(path, L'%') != NULL || wcsncmp(path, L"\\\\", 2) == 0) {
         naula_refuse_on_one_line(refusal, "run-batch-path", "move the repo or the program to another folder",
-                     "%s is a batch file at a path the Windows shell cannot be given: a long one, one on another machine or "
-                     "one with a percent sign",
-                     named);
+                                 "%s is a batch file at a path the Windows shell cannot be given: a long one, one on another machine or "
+                                 "one with a percent sign",
+                                 named);
         return NAULA_REFUSED;
     }
     return NAULA_OK;
@@ -127,7 +127,7 @@ static naula_status find_whole_path(const wchar_t *program, const char *named, w
 static naula_status check_directory(const char *directory, const char *named, naula_refusal *refusal) {
     if (directory != NULL && (strncmp(directory, "\\\\", 2) == 0 || strncmp(directory, "//", 2) == 0)) {
         naula_refuse_on_one_line(refusal, "run-batch-directory", "give the folder a drive letter, or run it from one that has one",
-                     "%s is a batch file, which the Windows shell does not run in %s", named, directory);
+                                 "%s is a batch file, which the Windows shell does not run in %s", named, directory);
         return NAULA_REFUSED;
     }
     return NAULA_OK;
@@ -163,8 +163,8 @@ naula_status run_batch_command(const wchar_t *program, const char *const *argume
     }
     if (status == NAULA_OK && wcslen(*line) >= LONGEST_LINE) {
         naula_refuse_on_one_line(refusal, "run-batch-too-long", "give it fewer or shorter words",
-                     "%s is a batch file, and the Windows shell reads no line of more than %d characters", arguments[0],
-                     LONGEST_LINE);
+                                 "%s is a batch file, and the Windows shell reads no line of more than %d characters", arguments[0],
+                                 LONGEST_LINE);
         status = NAULA_REFUSED;
     }
     run_buffer_discard(&text);

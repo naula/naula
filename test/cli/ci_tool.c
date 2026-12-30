@@ -49,6 +49,15 @@ static int print_environment(void) {
     return 0;
 }
 
+static int show_file(const char *path) {
+    FILE *file = fopen(path, "rb");
+    int character = EOF;
+    while (file != NULL && (character = fgetc(file)) != EOF) {
+        putchar(character);
+    }
+    return file == NULL || fclose(file) != 0;
+}
+
 #if !defined(_WIN32)
 static volatile sig_atomic_t was_told;
 
@@ -87,8 +96,8 @@ static int end_parent(const char *path) {
 #endif
 
 /**
- * What a job of a test runs: `say <text>`, `write <path> <text>`, `rewrite <path> <text>`, `remove <path>`,
- * `environment` or `fail <exit code>`, and elsewhere than on Windows `executable <path>`, `interrupt-group`,
+ * What a job of a test runs: `say <text>`, `write <path> <text>`, `rewrite <path> <text>`, `show <path>`,
+ * `remove <path>`, `environment` or `fail <exit code>`, and elsewhere than on Windows `executable <path>`, `interrupt-group`,
  * `end-parent <path>` or `own-group <program> <word>...`.
  */
 int main(int count, char **values) {
@@ -101,6 +110,9 @@ int main(int count, char **values) {
     }
     if (count == 4 && strcmp(word, "rewrite") == 0) {
         return rewrite_file(values[2], values[3]);
+    }
+    if (count == 3 && strcmp(word, "show") == 0) {
+        return show_file(values[2]);
     }
     if (count == 3 && strcmp(word, "remove") == 0) {
         return remove(values[2]) != 0;

@@ -833,7 +833,8 @@ static naula_status build_inputs(const char *const *arguments, const char *direc
         return NAULA_OK;
     }
     if (!out_of_memory) {
-        naula_refuse_on_one_line(refusal, "run-failed", "pass UTF-8 text", "an argument, the directory or an environment entry is not UTF-8");
+        naula_refuse_on_one_line(refusal, "run-failed", "pass UTF-8 text",
+                                 "an argument, the directory or an environment entry is not UTF-8");
     }
     return out_of_memory ? NAULA_OUT_OF_MEMORY : NAULA_MALFORMED;
 }

@@ -611,6 +611,145 @@ static void a_command_of_another_system_is_left_out(void) {
     expect_refused("ci-nothing-runs-here", "page");
 }
 
+#define SHOW(word) "[\"" NAULA_CI_TOOL "\",\"show\"," word "]"
+#define RESOLVED "ci.resolved.json"
+
+static char flow_root[65];
+static char flow_commit[65];
+
+static void write_site_file(const char *shared_commit, const char *shared_path, const char *with) {
+    char text[TEXT_SIZE];
+    snprintf(text, sizeof text,
+             "{\"format\":1,\"naula\":\"" COMMIT "\",\"shared\":{\"flow\":{\"id\":\"git:%s\",\"at\":[\"forge:201\"],"
+             "\"commit\":\"%s\",\"path\":\"%s\"}},\"jobs\":{\"page\":{\"on\":{\"manual\":true},\"use\":\"flow\"%s}}}",
+             flow_root, shared_commit, shared_path, with);
+    write_site("ci.json", text);
+}
+
+/** The repo `flows` whose flow.json describes the job `job`, and the repo `site` that uses it at that commit. */
+static void make_shared(const char *inputs, const char *job, const char *with) {
+    char file[TEXT_SIZE];
+    char flow[TEXT_SIZE];
+    char path[1024];
+    make_site("\"run\":[" SAY("unused") "]");
+    app_file(file, "flows", "alpha", NULL);
+    snprintf(flow, sizeof flow, "{\"format\":1,%s\"job\":{%s}}", inputs, job);
+    const char *files[] = {"repo.json", file, "flow.json", flow, "words/hello.txt", "hello from the pin\n", NULL};
+    make_repo("flows", files);
+    path_in(path, "flows");
+    root_commit(path, flow_root);
+    revision(path, "HEAD", flow_commit);
+    commit_file("flows", "words/hello.txt", "hello from the tip\n");
+    serve(201, "alpha", "flows", "flows", NULL);
+    write_site_file(flow_commit, "flow.json", with);
+}
+
+/** Resolves and writes; the run then ends at the host nobody has, which is after the resolved form is written. */
+static void write_resolved(void) {
+    expect_exit(naula("ci", "write", "--repo", repo, NULL), 1, "naula ci write");
+    expect_text(here.last.error, "ci-no-host", 1, "what is left to refuse");
+    expect_text(here.last.output, "wrote " RESOLVED, 1, "the file written");
+}
+
+static void lose_the_forge(void) {
+    find_served(201)->timed_out = 1;
+    write_forge();
+}
+
+static void a_shared_workflow_runs_from_its_resolved_form_alone(void) {
+    make_shared("\"inputs\":{\"text\":{\"kind\":\"word\"}},",
+                "\"run\":[[\"" NAULA_CI_TOOL "\",\"write\",\"PAGE.md\",{\"input\":\"text\"}]],\"writes\":[\"PAGE.md\"]",
+                ",\"with\":{\"text\":\"a new page\"}");
+    expect_refused("ci-resolved-missing", "naula ci write");
+    write_resolved();
+    lose_the_forge();
+    expect_run(0);
+    expect_text(here.last.output, "wrote PAGE.md", 1, "what the shared job wrote");
+}
+
+static void a_resolved_form_of_another_file_is_refused(void) {
+    make_shared("\"inputs\":{\"text\":{\"kind\":\"word\"}},",
+                "\"run\":[[\"" NAULA_CI_TOOL "\",\"say\",{\"input\":\"text\"}]]", ",\"with\":{\"text\":\"one\"}");
+    write_resolved();
+    write_site_file(flow_commit, "flow.json", ",\"with\":{\"text\":\"two\"}");
+    expect_refused("ci-resolved-stale", "ci.json");
+    expect_exit(naula("ci", "check", "--repo", repo, NULL), 1, "naula ci check");
+    expect_text(here.last.error, "ci-resolved-differs", 1, "the refusal's code");
+}
+
+static void check_compares_the_resolved_form(void) {
+    char text[TEXT_SIZE];
+    char path[1100];
+    make_shared("", "\"run\":[" SAY("pinned") "]", "");
+    expect_exit(naula("ci", "check", "--repo", repo, NULL), 1, "naula ci check");
+    expect_text(here.last.error, "ci-resolved-missing", 1, "the refusal's code");
+    write_resolved();
+    expect_exit(naula("ci", "check", "--repo", repo, NULL), 1, "naula ci check");
+    expect_text(here.last.error, "ci-no-host", 1, "what is left to refuse");
+    snprintf(path, sizeof path, "%s/" RESOLVED, repo);
+    read_text(path, text, sizeof text);
+    char *word = strstr(text, "pinned");
+    CHECK(word != NULL);
+    if (word != NULL) {
+        memcpy(word, "stolen", 6);
+        write_site(RESOLVED, text);
+    }
+    expect_exit(naula("ci", "check", "--repo", repo, NULL), 1, "naula ci check");
+    expect_text(here.last.error, "ci-resolved-differs", 1, "the refusal's code");
+}
+
+static void a_resolved_form_nothing_needs_is_removed(void) {
+    make_site("\"run\":[" SAY("plain") "]");
+    write_site(RESOLVED, "{}");
+    expect_run(0);
+    expect_exit(naula("ci", "check", "--repo", repo, NULL), 1, "naula ci check");
+    expect_text(here.last.error, "ci-resolved-unneeded", 1, "the refusal's code");
+    expect_exit(naula("ci", "write", "--repo", repo, NULL), 1, "naula ci write");
+    expect_text(here.last.output, "removed " RESOLVED, 1, "the file removed");
+    CHECK(!site_has(RESOLVED));
+}
+
+static void a_source_is_the_pinned_commit(void) {
+    make_shared("", "\"run\":[" SAY("started") "," SHOW("{\"source\":\"words/hello.txt\"}") "]", "");
+    write_resolved();
+    expect_run(0);
+    expect_text(here.last.output, "\nhello from the pin", 1, "a file of the pinned commit");
+    lose_the_forge();
+    expect_run(1);
+    expect_text(here.last.output, "\nstarted", 0, "a command before the one that needs the source");
+}
+
+/** A workflow builds its own program in its checkout and runs it, as one written in C does; nothing of it stays behind. */
+static void a_workflow_brings_its_own_program(void) {
+    make_shared("",
+                "\"run\":[[\"" NAULA_CMAKE "\",\"-E\",\"make_directory\",{\"source\":\"build\"}],"
+                "[\"" NAULA_CMAKE "\",\"-E\",\"copy\",\"" NAULA_CI_TOOL "\",{\"source\":\"build/page" NAULA_PROGRAM_SUFFIX
+                "\"}],[{\"source\":\"build/page\"},\"write\",\"PAGE.md\",\"built\"],"
+                "[{\"source\":\"build/page\"},\"say\",{\"given\":\"processors\"}]],\"writes\":[\"PAGE.md\"]",
+                "");
+    write_resolved();
+    for (int run = 0; run < 2; run++) {
+        expect_run(0);
+        expect_text(here.last.output, "wrote PAGE.md", run == 0, "what the workflow's program wrote");
+        expect_text(here.last.output, "processors", 0, "a number nobody put in");
+    }
+}
+
+static void a_shared_workflow_is_read_from_its_own_repo_alone(void) {
+    make_shared("", "\"run\":[" SAY("shared") "]", "");
+    write_site_file(COMMIT, "flow.json", "");
+    expect_exit(naula("ci", "write", "--repo", repo, NULL), 1, "a commit the repo does not hold");
+    CHECK(!site_has(RESOLVED));
+    write_site_file(flow_commit, "missing.json", "");
+    expect_exit(naula("ci", "write", "--repo", repo, NULL), 1, "a file the commit does not hold");
+    expect_text(here.last.error, "ci-shared-missing", 1, "the refusal's code");
+    write_site_file(flow_commit, "repo.json", "");
+    expect_exit(naula("ci", "write", "--repo", repo, NULL), 1, "a file that is no workflow");
+    expect_text(here.last.error, "ci-shared-invalid", 1, "the refusal's code");
+    expect_text(here.last.error, "flow (repo.json at ", 1, "the file it is about");
+    CHECK(!site_has(RESOLVED));
+}
+
 static void other_words_are_a_usage_error(void) {
     make_site("\"run\":[" SAY("x") "]");
     expect_exit(naula("ci", NULL), 2, "naula ci");
@@ -666,6 +805,13 @@ static const named_case tests[] = {
     CASE(a_command_sees_no_token_and_no_variable_of_naulas_own),
     CASE(a_command_sees_its_own_variables),
     CASE(a_command_of_another_system_is_left_out),
+    CASE(a_shared_workflow_runs_from_its_resolved_form_alone),
+    CASE(a_resolved_form_of_another_file_is_refused),
+    CASE(check_compares_the_resolved_form),
+    CASE(a_resolved_form_nothing_needs_is_removed),
+    CASE(a_source_is_the_pinned_commit),
+    CASE(a_workflow_brings_its_own_program),
+    CASE(a_shared_workflow_is_read_from_its_own_repo_alone),
     CASE(other_words_are_a_usage_error),
 };
 

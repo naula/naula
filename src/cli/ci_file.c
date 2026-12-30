@@ -2,8 +2,7 @@
 
 #include <string.h>
 
-#include "ci_output.h"
-#include "ci_schedule.h"
+#include "chain_clone.h"
 #include "cli.h"
 #include "naula/json.h"
 #include "naula/memory.h"
@@ -11,148 +10,121 @@
 
 #define FORMAT 1
 #define JOB_LIMIT 200
-#define DEFAULT_ROLE "default"
-#define DEVELOPMENT_ROLE "development"
 
 static const member_file CI_FILE = {
     CI_FILE_NAME, "ci-file-invalid",
-    "remove the member: ci.json holds format, naula and jobs, and a job on, run and writes"};
+    "remove the member: ci.json holds format, naula, shared and jobs, and a job on with run, writes and minutes or with use "
+    "and with"};
+static const member_file RESOLVED_FILE = {CI_RESOLVED_NAME, "ci-resolved-invalid", "run naula ci write, which makes the file"};
 
 static const char *const FORMAT_FIX = "write \"format\": 1, or run it with a newer naula";
 static const char *const NAULA_FIX = "write the full commit of naula that runs the jobs, 40 or 64 lowercase hex";
 static const char *const JOBS_FIX = "list each job by its name, for example \"jobs\": { \"test\": { ... } }";
+static const char *const SHARED_FIX =
+    "name each shared workflow with lowercase words joined by single hyphens, for example \"shared\": { \"test\": { ... } }";
+static const char *const USE_FIX = "write the name of an entry of shared";
+static const char *const FROM_FIX = "run naula ci write, which makes the file";
 static const char *const JOB_NAME_FIX =
     "name it with lowercase words joined by single hyphens, a letter first, at most 64 characters";
-static const char *const ON_FIX = "say what starts the job with at least one of push, pull, tag, schedule and manual";
-static const char *const SWITCH_FIX = "write true, or leave it out";
-static const char *const PUSH_FIX = "list \"default\", \"development\" or both, never a branch's own name";
-static const char *const SCHEDULE_FIX =
-    "write minute, hour, day of the month, month and day of the week (0 is Sunday) in numbers and UTC, for example "
-    "\"17 5 * * *\"";
-static const char *const WRITES_FIX =
-    "list each file once by its path in the repo, for example \"page/*.svg\", where * stands for any characters of one "
-    "name";
-static const char *const PROTECTED_FIX =
-    "name the files one by one, none of them ci.json, repo.json, .gitlab-ci.yml or below .github, .forgejo, "
-    ".gitea or .git, which say what runs";
-static const char *const PULL_FIX = "take pull out, or give the pull request a job of its own without writes";
 
-static int is_push_role(const char *text) {
-    return strcmp(text, DEFAULT_ROLE) == 0 || strcmp(text, DEVELOPMENT_ROLE) == 0;
-}
+/** What a file is read as; `is_resolved` for the one naula makes. */
+typedef struct file_reading {
+    const ci_shared_reader *reader;
+    int is_resolved;
+} file_reading;
 
-static int is_letter(char character) {
-    return character >= 'a' && character <= 'z';
-}
-
-static int is_job_name(const char *text) {
-    return strlen(text) <= CI_JOB_NAME_LIMIT && is_letter(text[0]) && strchr(text, '.') == NULL &&
-           repo_file_is_import_name(text);
-}
-
-static naula_status read_switch(const cJSON *on, const member_path *path, const char *name, int *is_on,
-                                naula_refusal *refusal) {
-    const cJSON *member = cJSON_GetObjectItemCaseSensitive(on, name);
-    if (member != NULL && !cJSON_IsTrue(member)) {
-        member_path switch_path = member_path_child(path, name);
-        return repo_file_refuse(refusal, &switch_path, SWITCH_FIX, "is not true");
-    }
-    *is_on = member != NULL;
-    return NAULA_OK;
-}
-
-static naula_status read_push(const cJSON *on, const member_path *path, ci_triggers *triggers, naula_refusal *refusal) {
-    const ci_text_rule rule = {is_push_role, PUSH_FIX, 1};
-    ci_texts named = {NULL, 0};
-    naula_status status = ci_texts_read_member(on, path, "push", &rule, &named, refusal);
-    triggers->push_default = ci_texts_hold(&named, DEFAULT_ROLE);
-    triggers->push_development = ci_texts_hold(&named, DEVELOPMENT_ROLE);
-    ci_texts_release(&named);
-    return status;
-}
-
-static naula_status read_triggers(const cJSON *on, const member_path *path, ci_triggers *triggers,
-                                  naula_refusal *refusal) {
-    static const char *const members[] = {"push", "pull", "tag", "schedule", "manual", NULL};
-    naula_status status = repo_file_check_members(on, path, members, refusal);
-    if (status == NAULA_OK && on->child == NULL) {
-        return repo_file_refuse(refusal, path, ON_FIX, "names nothing that starts the job");
-    }
-    if (status == NAULA_OK) {
-        status = read_push(on, path, triggers, refusal);
-    }
-    if (status == NAULA_OK) {
-        status = read_switch(on, path, "pull", &triggers->pull, refusal);
-    }
-    if (status == NAULA_OK) {
-        status = read_switch(on, path, "tag", &triggers->tag, refusal);
-    }
-    if (status == NAULA_OK) {
-        status = read_switch(on, path, "manual", &triggers->manual, refusal);
-    }
-    if (status == NAULA_OK) {
-        status = repo_file_read_text(on, path, "schedule", ci_schedule_is_valid, SCHEDULE_FIX, &triggers->schedule,
-                                     refusal);
-    }
-    return status;
-}
-
-static naula_status read_commands(const cJSON *run, const member_path *path, ci_job *job, naula_refusal *refusal) {
-    if (!cJSON_IsArray(run) || run->child == NULL) {
-        return repo_file_refuse(refusal, path, CI_RUN_FIX, "is not a list of commands");
-    }
-    job->commands = repo_file_allocate_array((size_t)cJSON_GetArraySize(run), sizeof *job->commands);
-    if (job->commands == NULL) {
-        return NAULA_OUT_OF_MEMORY;
-    }
-    naula_status status = NAULA_OK;
-    for (const cJSON *command = run->child; status == NAULA_OK && command != NULL; command = command->next) {
-        member_path command_path = member_path_index(path, job->command_count);
-        status = ci_command_read(command, &command_path, &job->commands[job->command_count++], refusal);
-    }
-    return status;
-}
-
-static naula_status judge_outputs(const ci_job *job, const member_path *path, naula_refusal *refusal) {
-    member_path writes = member_path_child(path, "writes");
-    for (size_t index = 0; index < job->writes.count; index++) {
-        if (ci_output_reaches_protected(job->writes.items[index])) {
-            member_path entry = member_path_index(&writes, index);
-            return repo_file_refuse(refusal, &entry, PROTECTED_FIX, "\"%.200s\" could name a file no job may write",
-                                    job->writes.items[index]);
+const ci_shared *ci_file_shared(const ci_file *file, const char *name) {
+    for (size_t index = 0; index < file->shared_count; index++) {
+        if (strcmp(file->shared[index].name, name) == 0) {
+            return &file->shared[index];
         }
     }
-    if (job->writes.count > 0 && job->on.pull) {
-        return repo_file_refuse(refusal, path, PULL_FIX, "writes files and runs on a pull request, whose code is a stranger's");
+    return NULL;
+}
+
+static naula_status read_shared(const cJSON *shared, const member_path *path, ci_file *file, naula_refusal *refusal) {
+    naula_status status = repo_file_check_members(shared, path, NULL, refusal);
+    if (status == NAULA_OK && shared->child == NULL) {
+        return repo_file_refuse(refusal, path, SHARED_FIX, "names no shared workflow");
+    }
+    if (status == NAULA_OK) {
+        file->shared = repo_file_allocate_array((size_t)cJSON_GetArraySize(shared), sizeof *file->shared);
+        status = file->shared == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+    }
+    for (const cJSON *member = shared->child; status == NAULA_OK && member != NULL; member = member->next) {
+        if (!ci_is_name(member->string)) {
+            return repo_file_refuse(refusal, path, SHARED_FIX, "\"%.200s\" is no name of a shared workflow",
+                                    member->string);
+        }
+        member_path entry_path = member_path_child(path, member->string);
+        ci_shared *entry = &file->shared[file->shared_count++];
+        entry->name = naula_memory_duplicate_text(member->string);
+        status = entry->name == NULL ? NAULA_OUT_OF_MEMORY : ci_shared_read_entry(member, &entry_path, entry, refusal);
+    }
+    return status;
+}
+
+static naula_status read_used_job(const cJSON *json, const member_path *path, const file_reading *reading,
+                                  const ci_file *file, ci_job *job, naula_refusal *refusal) {
+    static const char *const members[] = {"on", "use", "with", NULL};
+    const cJSON *use = cJSON_GetObjectItemCaseSensitive(json, "use");
+    const cJSON *with = cJSON_GetObjectItemCaseSensitive(json, "with");
+    member_path use_path = member_path_child(path, "use");
+    member_path with_path = member_path_child(path, "with");
+    naula_status status = repo_file_check_members(json, path, members, refusal);
+    const ci_shared *shared = cJSON_IsString(use) ? ci_file_shared(file, use->valuestring) : NULL;
+    if (status == NAULA_OK && shared == NULL) {
+        return repo_file_refuse(refusal, &use_path, USE_FIX, "names no shared workflow of the file");
+    }
+    if (status == NAULA_OK) {
+        status = ci_job_read_triggers(json, path, job, refusal);
+    }
+    if (status == NAULA_OK && with != NULL) {
+        status = ci_shared_check_values(with, &with_path, refusal);
+    }
+    if (status == NAULA_OK) {
+        job->uses = naula_memory_duplicate_text(shared->name);
+        status = job->uses == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+    }
+    return status == NAULA_OK && reading->reader != NULL
+               ? ci_shared_read_work(shared, reading->reader, with, &with_path, job, refusal)
+               : status;
+}
+
+/** The shared workflow a source names must be in the file, since the source is fetched by its entry. */
+static naula_status judge_sources(const ci_file *file, const ci_job *job, const member_path *path,
+                                  naula_refusal *refusal) {
+    for (size_t index = 0; index < job->command_count; index++) {
+        const ci_command *command = &job->commands[index];
+        for (size_t word = 0; word < command->word_count; word++) {
+            if (command->words[word].kind == CI_WORD_SOURCE &&
+                ci_file_shared(file, command->words[word].shared) == NULL) {
+                return repo_file_refuse(refusal, path, FROM_FIX, "takes a source of %.200s, which shared does not name",
+                                        command->words[word].shared);
+            }
+        }
     }
     return NAULA_OK;
 }
 
-static naula_status read_job(const cJSON *json, const member_path *path, ci_job *job, naula_refusal *refusal) {
-    static const char *const members[] = {"on", "run", "writes", NULL};
-    const ci_text_rule writes = {ci_output_is_valid, WRITES_FIX, 1};
+static naula_status read_job(const cJSON *json, const member_path *path, const file_reading *reading,
+                             const ci_file *file, ci_job *job, naula_refusal *refusal) {
+    static const char *const members[] = {"on", "run", "writes", "minutes", NULL};
+    if (!reading->is_resolved && cJSON_IsObject(json) && cJSON_GetObjectItemCaseSensitive(json, "use") != NULL) {
+        return read_used_job(json, path, reading, file, job, refusal);
+    }
     naula_status status = repo_file_check_members(json, path, members, refusal);
     if (status == NAULA_OK) {
-        status = repo_file_require(json, path, "on", ON_FIX, refusal);
+        status = ci_job_read_triggers(json, path, job, refusal);
     }
     if (status == NAULA_OK) {
-        status = repo_file_require(json, path, "run", CI_RUN_FIX, refusal);
+        status = ci_job_read_work(json, path, reading->is_resolved ? &CI_SCOPE_RESOLVED : NULL, job, refusal);
     }
-    if (status == NAULA_OK) {
-        member_path on = member_path_child(path, "on");
-        status = read_triggers(cJSON_GetObjectItemCaseSensitive(json, "on"), &on, &job->on, refusal);
-    }
-    if (status == NAULA_OK) {
-        member_path run = member_path_child(path, "run");
-        status = read_commands(cJSON_GetObjectItemCaseSensitive(json, "run"), &run, job, refusal);
-    }
-    if (status == NAULA_OK) {
-        status = ci_texts_read_member(json, path, "writes", &writes, &job->writes, refusal);
-    }
-    return status == NAULA_OK ? judge_outputs(job, path, refusal) : status;
+    return status == NAULA_OK ? judge_sources(file, job, path, refusal) : status;
 }
 
-static naula_status read_jobs(const cJSON *jobs, const member_path *path, ci_file *file, naula_refusal *refusal) {
+static naula_status read_jobs(const cJSON *jobs, const member_path *path, const file_reading *reading, ci_file *file,
+                              naula_refusal *refusal) {
     naula_status status = repo_file_check_members(jobs, path, NULL, refusal);
     if (status == NAULA_OK && jobs->child == NULL) {
         return repo_file_refuse(refusal, path, JOBS_FIX, "names no job");
@@ -165,13 +137,13 @@ static naula_status read_jobs(const cJSON *jobs, const member_path *path, ci_fil
         status = file->jobs == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
     }
     for (const cJSON *member = jobs->child; status == NAULA_OK && member != NULL; member = member->next) {
-        if (!is_job_name(member->string)) {
+        if (!ci_is_name(member->string)) {
             return repo_file_refuse(refusal, path, JOB_NAME_FIX, "\"%.200s\" is no name of a job", member->string);
         }
         member_path job_path = member_path_child(path, member->string);
         ci_job *job = &file->jobs[file->job_count++];
         job->name = naula_memory_duplicate_text(member->string);
-        status = job->name == NULL ? NAULA_OUT_OF_MEMORY : read_job(member, &job_path, job, refusal);
+        status = job->name == NULL ? NAULA_OUT_OF_MEMORY : read_job(member, &job_path, reading, file, job, refusal);
     }
     return status;
 }
@@ -194,25 +166,59 @@ static naula_status judge_names(const ci_file *file, const member_path *path, na
     return NAULA_OK;
 }
 
-/** The format is judged before the members, since a later one may have others. */
-static naula_status read_format(const cJSON *json, const member_path *root, naula_refusal *refusal) {
+naula_status ci_file_judge_format(const cJSON *json, const member_path *root, naula_refusal *refusal) {
     const cJSON *format = cJSON_IsObject(json) ? cJSON_GetObjectItemCaseSensitive(json, "format") : NULL;
+    member_path path = member_path_child(root, "format");
+    if (cJSON_IsObject(json) && format == NULL) {
+        return repo_file_refuse(refusal, &path, FORMAT_FIX, "is missing");
+    }
     if (format != NULL && !(cJSON_IsNumber(format) && format->valuedouble == FORMAT)) {
-        member_path path = member_path_child(root, "format");
         return repo_file_refuse(refusal, &path, FORMAT_FIX, "is not %d", FORMAT);
     }
     return NAULA_OK;
 }
 
-static naula_status read_root(const cJSON *json, ci_file *file, naula_refusal *refusal) {
-    static const char *const members[] = {"format", "naula", "jobs", NULL};
-    member_path root = member_path_root_of(&CI_FILE);
-    naula_status status = read_format(json, &root, refusal);
+static int is_digest(const char *text) {
+    return strlen(text) == CI_DIGEST_SIZE - 1 && repo_file_is_commit(text);
+}
+
+/** A resolved form says which ci.json it was made from; ci.json itself is hashed as cJSON prints it. */
+static naula_status read_digest(const cJSON *json, const member_path *root, const file_reading *reading, ci_file *file,
+                                naula_refusal *refusal) {
+    if (reading->is_resolved) {
+        char *from = NULL;
+        naula_status status = repo_file_require(json, root, "from", FROM_FIX, refusal);
+        if (status == NAULA_OK) {
+            status = repo_file_read_text(json, root, "from", is_digest, FROM_FIX, &from, refusal);
+        }
+        if (status == NAULA_OK) {
+            memcpy(file->digest, from, CI_DIGEST_SIZE);
+        }
+        naula_memory_release(from);
+        return status;
+    }
+    char *printed = cJSON_PrintUnformatted(json);
+    if (printed == NULL) {
+        return NAULA_OUT_OF_MEMORY;
+    }
+    chain_clone_hash(printed, CI_DIGEST_SIZE - 1, file->digest);
+    cJSON_free(printed);
+    return NAULA_OK;
+}
+
+static naula_status read_root(const cJSON *json, const file_reading *reading, ci_file *file, naula_refusal *refusal) {
+    static const char *const members[] = {"format", "naula", "shared", "jobs", NULL};
+    static const char *const resolved_members[] = {"format", "from", "naula", "shared", "jobs", NULL};
+    const cJSON *shared = cJSON_GetObjectItemCaseSensitive(json, "shared");
+    member_path root = member_path_root_of(reading->is_resolved ? &RESOLVED_FILE : &CI_FILE);
+    member_path shared_path = member_path_child(&root, "shared");
+    member_path jobs = member_path_child(&root, "jobs");
+    naula_status status = ci_file_judge_format(json, &root, refusal);
     if (status == NAULA_OK) {
-        status = repo_file_check_members(json, &root, members, refusal);
+        status = repo_file_check_members(json, &root, reading->is_resolved ? resolved_members : members, refusal);
     }
     if (status == NAULA_OK) {
-        status = repo_file_require(json, &root, "format", FORMAT_FIX, refusal);
+        status = read_digest(json, &root, reading, file, refusal);
     }
     if (status == NAULA_OK) {
         status = repo_file_require(json, &root, "naula", NAULA_FIX, refusal);
@@ -223,26 +229,28 @@ static naula_status read_root(const cJSON *json, ci_file *file, naula_refusal *r
     if (status == NAULA_OK) {
         status = repo_file_read_text(json, &root, "naula", repo_file_is_commit, NAULA_FIX, &file->naula, refusal);
     }
-    if (status == NAULA_OK) {
-        member_path jobs = member_path_child(&root, "jobs");
-        status = read_jobs(cJSON_GetObjectItemCaseSensitive(json, "jobs"), &jobs, file, refusal);
-        if (status == NAULA_OK) {
-            status = judge_names(file, &jobs, refusal);
-        }
+    if (status == NAULA_OK && shared != NULL) {
+        status = read_shared(shared, &shared_path, file, refusal);
     }
-    return status;
+    if (status == NAULA_OK) {
+        status = read_jobs(cJSON_GetObjectItemCaseSensitive(json, "jobs"), &jobs, reading, file, refusal);
+    }
+    return status == NAULA_OK ? judge_names(file, &jobs, refusal) : status;
 }
 
-naula_status ci_file_parse(const uint8_t *bytes, size_t length, ci_file *file, naula_refusal *refusal) {
+static naula_status parse(const uint8_t *bytes, size_t length, const file_reading *reading, ci_file *file,
+                          naula_refusal *refusal) {
     memset(file, 0, sizeof *file);
     cJSON *json = NULL;
     const char *reason = NULL;
     naula_status status = naula_json_parse(bytes, length, &json, &reason);
-    if (status == NAULA_MALFORMED) {
+    if (status == NAULA_MALFORMED && reading->is_resolved) {
+        naula_refuse_on_one_line(refusal, RESOLVED_FILE.refusal_code, FROM_FIX, "ci.resolved.json %s", reason);
+    } else if (status == NAULA_MALFORMED) {
         naula_refuse_on_one_line(refusal, "ci-file-not-json", "write ci.json as one JSON object in UTF-8", "ci.json %s", reason);
     }
     if (status == NAULA_OK) {
-        status = read_root(json, file, refusal);
+        status = read_root(json, reading, file, refusal);
     }
     cJSON_Delete(json);
     if (status != NAULA_OK) {
@@ -251,7 +259,19 @@ naula_status ci_file_parse(const uint8_t *bytes, size_t length, ci_file *file, n
     return status;
 }
 
-naula_status ci_file_read(const char *repository, ci_file *file, naula_refusal *refusal) {
+naula_status ci_file_parse(const uint8_t *bytes, size_t length, const ci_shared_reader *reader, ci_file *file,
+                           naula_refusal *refusal) {
+    const file_reading reading = {reader, 0};
+    return parse(bytes, length, &reading, file, refusal);
+}
+
+naula_status ci_file_parse_resolved(const uint8_t *bytes, size_t length, ci_file *file, naula_refusal *refusal) {
+    const file_reading reading = {NULL, 1};
+    return parse(bytes, length, &reading, file, refusal);
+}
+
+naula_status ci_file_read(const char *repository, const ci_shared_reader *reader, ci_file *file,
+                          naula_refusal *refusal) {
     memset(file, 0, sizeof *file);
     char *path = cli_join(repository, CI_FILE_NAME);
     uint8_t *bytes = NULL;
@@ -262,11 +282,20 @@ naula_status ci_file_read(const char *repository, ci_file *file, naula_refusal *
                                  "%s holds no ci.json", repository);
         status = NAULA_REFUSED;
     } else if (status == NAULA_OK) {
-        status = ci_file_parse(bytes, length, file, refusal);
+        status = ci_file_parse(bytes, length, reader, file, refusal);
     }
     naula_memory_release(bytes);
     naula_memory_release(path);
     return status;
+}
+
+int ci_file_uses_shared(const ci_file *file) {
+    for (size_t index = 0; index < file->job_count; index++) {
+        if (file->jobs[index].uses != NULL) {
+            return 1;
+        }
+    }
+    return 0;
 }
 
 const ci_job *ci_file_job(const ci_file *file, const char *name) {
@@ -278,21 +307,15 @@ const ci_job *ci_file_job(const ci_file *file, const char *name) {
     return NULL;
 }
 
-static void release_job(ci_job *job) {
-    naula_memory_release(job->name);
-    naula_memory_release(job->on.schedule);
-    for (size_t index = 0; index < job->command_count; index++) {
-        ci_command_release(&job->commands[index]);
-    }
-    naula_memory_release(job->commands);
-    ci_texts_release(&job->writes);
-}
-
 void ci_file_release(ci_file *file) {
     for (size_t index = 0; index < file->job_count; index++) {
-        release_job(&file->jobs[index]);
+        ci_job_release(&file->jobs[index]);
     }
     naula_memory_release(file->jobs);
+    for (size_t index = 0; index < file->shared_count; index++) {
+        ci_shared_release(&file->shared[index]);
+    }
+    naula_memory_release(file->shared);
     naula_memory_release(file->naula);
     memset(file, 0, sizeof *file);
 }

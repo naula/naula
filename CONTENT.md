@@ -269,16 +269,26 @@ A C library and command line that lays out, identifies and renames git repos fro
   what a program the job left running does later, an empty folder, and of a repo or submodule inside this one anything but
   its files. A file nobody can read is refused as `ci-file-unreadable` before the job. The two readings took about 3
   seconds for 3,200 files of 6 MB and 20 for 30,000 files of 590 MB, on Windows.
-  On Windows a program is found as a person's shell finds it, so `npm` is
-  npm.cmd and `./gradlew` the gradlew.bat beside it. Windows runs a batch file by its shell alone
-  (`src/run_batch_windows.h`), so a word for one that holds any of `" % ! ^ & | < >` or a control character is refused with
-  `run-batch-word`: no quoting holds for every batch file (CVE-2024-24576).
-  A command sees no variable of the process that runs naula but PATH, the home, the temporary folder, the language, the time zone and, on Windows, those the
-  system starts programs by, with `CI=true` beside them (`src/cli/ci_environment.h`), so a host's token reaches none. What
-  a person's login lets a program do on a laptop it can do there. A command that ends with 1 or 2 gives the same exit code
-  as a refusal or a wrong call of naula; the line `<job> ended with <code>` tells it apart.
+  On Windows a program is found as a person's shell finds it, so `npm` is npm.cmd and `./gradlew` the gradlew.bat
+  beside it. Windows runs a batch file by its shell alone (`src/run_batch_windows.h`), so a word for one that holds any
+  of `" % ! ^ & | < >` or a control character is refused with `run-batch-word`: no quoting holds for every batch file
+  (CVE-2024-24576). A command sees no variable of the process that runs naula but PATH, the home, the temporary folder,
+  the language, the time zone and, on Windows, those the system starts programs by, with `CI=true` beside them
+  (`src/cli/ci_environment.h`), so a host's token reaches none. What a person's login lets a program do on a laptop it
+  can do there. A command that ends with 1 or 2 gives the same exit code as a refusal or a wrong call of naula; the
+  line `<job> ended with <code>` tells it apart.
   `ci write` and `ci check` judge the file, find the kinds of host the repo has a home on, at most 16, and end with
   `ci-no-writer`, since no host has a writer yet.
+- **A shared workflow** (`src/cli/ci_shared.h`, `schema/ci-shared.schema.json`): `shared` in ci.json names a file of
+  another repo by id, place, commit and path, and a job says `use` with its name instead of `run`, `writes` and
+  `minutes`. The file describes one job and its `inputs`, each a whole value of a kind (`word`, `words`, `commands`,
+  `systems`, `number`) that `with` gives; it cannot say when it runs, take a right, or use another one. Besides texts
+  its words may be `{ "source": "build/page" }`, a path in a checkout of its own repo at that commit, and `{ "given":
+  "processors" }`. `ci write` puts what comes out into `ci.resolved.json`, to be committed, so a review of a new pin
+  shows the commands it changes; `ci check` makes it again and compares. `ci run` reads that file alone and refuses one
+  made from another ci.json, so it needs no other repo unless a command names a `source`: that is checked out fresh in
+  naula's cache before the first command, since git may do afterwards what a command set up, and removed at the end.
+  Everything that runs jobs reads them by `ci_graph_read` (`src/cli/ci_graph.h`).
 - **What a person reads** (`cli_print_plain`): in text, `status`, `update --chain`, every refusal and what the layout
   commands say of a repo, a folder or a step print what came from a host, a repo, git or a path with `?` for each
   control character and change of direction. Other commands still hold lines that print a text as it is:
