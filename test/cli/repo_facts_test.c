@@ -156,7 +156,7 @@ static void make_root(char *root) {
     serve(103, "alpha", "plain", "plain", NULL);
     set_role("alpha", "owner");
     set_role("mirror", "owner");
-    snprintf(served(101)->facts, sizeof served(101)->facts, "\"language\":\"C\",\"language_apart\":true,");
+    snprintf(served(101)->facts, sizeof served(101)->facts, "\"language\":\"C\",\"language_apart\":true,\"fork\":false,\"size\":2,");
     snprintf(served(102)->facts, sizeof served(102)->facts,
              "\"description\":\"the one behind\",\"language\":\"Cobol\",\"fork\":true,\"size\":1,");
     snprintf(served(112)->facts, sizeof served(112)->facts,

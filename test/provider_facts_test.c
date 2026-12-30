@@ -72,9 +72,12 @@ static const fact_case cases[] = {
     {"\"fork\":false", NAULA_FACT_IS_FORK, STATED, STATED, STATED, NULL, 0},
     {"\"fork\":null", NAULA_FACT_IS_FORK, UNREAD, UNREAD, UNREAD, NULL, 0},
     {"\"fork\":\"true\"", NAULA_FACT_IS_FORK, UNREAD, UNREAD, UNREAD, NULL, 0},
-    {"\"other\":1", NAULA_FACT_IS_FORK, ABSENT, ABSENT, UNREAD, NULL, 0},
+    {"\"other\":1", NAULA_FACT_IS_FORK, UNREAD, UNREAD, UNREAD, NULL, 0},
     {"\"private\":true", NAULA_FACT_IS_PRIVATE, STATED, STATED, STATED, NULL, 1},
-    {"\"private\":false", NAULA_FACT_IS_PRIVATE, STATED, STATED, STATED, NULL, 0},
+    {"\"private\":false,\"internal\":false", NAULA_FACT_IS_PRIVATE, STATED, STATED, STATED, NULL, 0},
+    {"\"private\":false,\"internal\":false,\"visibility\":\"public\"", NAULA_FACT_IS_PRIVATE, STATED, STATED, STATED, NULL,
+     0},
+    {"\"other\":1", NAULA_FACT_IS_PRIVATE, UNREAD, UNREAD, UNREAD, NULL, 0},
     {"\"private\":0", NAULA_FACT_IS_PRIVATE, UNREAD, UNREAD, UNREAD, NULL, 0},
     {"\"private\":null", NAULA_FACT_IS_PRIVATE, UNREAD, UNREAD, UNREAD, NULL, 0},
     {"\"size\":0", NAULA_FACT_SIZE_BYTES, STATED, STATED, STATED, NULL, 0},
@@ -87,7 +90,7 @@ static const fact_case cases[] = {
     {"\"size\":1.5", NAULA_FACT_SIZE_BYTES, UNREAD, UNREAD, UNREAD, NULL, 0},
     {"\"size\":\"108\"", NAULA_FACT_SIZE_BYTES, UNREAD, UNREAD, UNREAD, NULL, 0},
     {"\"size\":null", NAULA_FACT_SIZE_BYTES, UNREAD, UNREAD, UNREAD, NULL, 0},
-    {"\"other\":1", NAULA_FACT_SIZE_BYTES, ABSENT, ABSENT, UNREAD, NULL, 0},
+    {"\"other\":1", NAULA_FACT_SIZE_BYTES, UNREAD, UNREAD, UNREAD, NULL, 0},
     {"\"topics\":[\"apps\",\"c\"]", NAULA_FACT_TOPICS, STATED, STATED, STATED, "apps,c", 0},
     {"\"topics\":[]", NAULA_FACT_TOPICS, STATED, STATED, STATED, "", 0},
     {"\"topics\":null", NAULA_FACT_TOPICS, STATED, STATED, STATED, "", 0},
@@ -150,8 +153,9 @@ static naula_repository fresh_repository(void) {
 }
 
 static void describe(char body[BODY_SIZE], unsigned number, const char *name, const char *members) {
-    snprintf(body, BODY_SIZE, "{\"id\":%u,\"name\":\"%s\",\"owner\":{\"login\":\"" ACCOUNT "\"},%s}", number, name,
-             members);
+    snprintf(body, BODY_SIZE,
+             "{\"id\":%u,\"name\":\"%s\",\"owner\":{\"login\":\"" ACCOUNT "\",\"visibility\":\"public\"},%s}", number,
+             name, members);
 }
 
 static int is_text_fact(naula_repository_fact fact) {
@@ -242,6 +246,79 @@ static void a_listing_tells_stated_absent_and_unread_apart(const host_kind *kind
     }
     naula_repository_list_release(listed, count);
     CHECK(finish(server) == (kind->is_gitea ? 2u : 1u));
+}
+
+/** Who may see a repo, by every member an answer spreads that over; `owner` and `members` stand in it as they are. */
+typedef struct sight_case {
+    const char *owner;
+    const char *members;
+    naula_fact_state state;
+    int is_private;
+} sight_case;
+
+#define PUBLIC_OWNER "\"visibility\":\"public\""
+
+static const sight_case sights_on_gitea[] = {
+    {PUBLIC_OWNER, "\"private\":false,\"internal\":false", STATED, 0},
+    {PUBLIC_OWNER, "\"private\":true,\"internal\":false", STATED, 1},
+    {PUBLIC_OWNER, "\"private\":false,\"internal\":true", STATED, 1},
+    {"\"visibility\":\"private\"", "\"private\":false,\"internal\":true", STATED, 1},
+    {"\"visibility\":\"private\"", "\"private\":false,\"internal\":false", STATED, 1},
+    {"\"visibility\":\"limited\"", "\"private\":false,\"internal\":false", STATED, 1},
+    {"\"visibility\":\"limited\"", "\"private\":false", STATED, 1},
+    {"\"other\":1", "\"private\":true", STATED, 1},
+    {"\"other\":1", "\"private\":false,\"internal\":false", UNREAD, 0},
+    {"\"visibility\":\"\"", "\"private\":false,\"internal\":false", UNREAD, 0},
+    {"\"visibility\":0", "\"private\":false,\"internal\":false", UNREAD, 0},
+    {PUBLIC_OWNER, "\"private\":false", UNREAD, 0},
+    {PUBLIC_OWNER, "\"private\":false,\"internal\":null", UNREAD, 0},
+    {PUBLIC_OWNER, "\"internal\":false", UNREAD, 0},
+};
+
+static const sight_case sights_on_github[] = {
+    {"\"other\":1", "\"private\":false", STATED, 0},
+    {"\"other\":1", "\"private\":false,\"visibility\":\"public\"", STATED, 0},
+    {"\"other\":1", "\"private\":true,\"visibility\":\"internal\"", STATED, 1},
+    {"\"other\":1", "\"private\":false,\"visibility\":\"internal\"", STATED, 1},
+    {"\"other\":1", "\"private\":false,\"visibility\":\"private\"", STATED, 1},
+    {"\"other\":1", "\"visibility\":\"internal\"", STATED, 1},
+    {"\"other\":1", "\"private\":false,\"visibility\":\"\"", UNREAD, 0},
+    {"\"other\":1", "\"private\":false,\"visibility\":null", UNREAD, 0},
+    {"\"other\":1", "\"visibility\":\"public\"", UNREAD, 0},
+};
+
+static void only_what_everyone_sees_is_not_private(const host_kind *kind) {
+    const sight_case *sights = kind->is_gitea ? sights_on_gitea : sights_on_github;
+    size_t count = kind->is_gitea ? sizeof sights_on_gitea / sizeof sights_on_gitea[0]
+                                  : sizeof sights_on_github / sizeof sights_on_github[0];
+    const naula_provider *provider = kind->provider();
+    for (size_t index = 0; index < count; index++) {
+        const sight_case *each = &sights[index];
+        char body[BODY_SIZE];
+        char page[BODY_SIZE + 8];
+        char label[256];
+        snprintf(label, sizeof label, "%s, owner %s, %s", provider->word, each->owner, each->members);
+        snprintf(body, sizeof body, "{\"id\":%u,\"name\":\"app\",\"owner\":{\"login\":\"" ACCOUNT "\",%s},%s}",
+                 FIRST_NUMBER, each->owner, each->members);
+        snprintf(page, sizeof page, "[%s]", body);
+        http_route routes[3] = {route("/repositories/100", 200, body), route(kind->list_route, 200, page),
+                                route(kind->last_page_route == NULL ? "/none" : kind->last_page_route, 200, "[]")};
+        http_fixture *server = serve(routes, 3);
+        naula_repository found = fresh_repository();
+        naula_repository *listed = NULL;
+        size_t listed_count = 0;
+        naula_refusal refusal = fresh_refusal();
+        CHECK(provider->lookup(provider->context, HOST, FIRST_NUMBER, NULL, &found, &refusal) == NAULA_OK);
+        expect_fact(&found, NAULA_FACT_IS_PRIVATE, each->state, NULL, each->is_private, label);
+        CHECK(provider->list_repos(provider->context, HOST, ACCOUNT, NULL, &listed, &listed_count, &refusal) == NAULA_OK);
+        CHECK(listed_count == 1);
+        if (listed_count == 1) {
+            expect_fact(&listed[0], NAULA_FACT_IS_PRIVATE, each->state, NULL, each->is_private, label);
+        }
+        naula_repository_release(&found);
+        naula_repository_list_release(listed, listed_count);
+        finish(server);
+    }
 }
 
 /** A NUL or bytes that are no UTF-8 anywhere in an answer refuse it whole, so no fact is ever made of one. */
@@ -671,6 +748,7 @@ int main(void) {
     for (size_t index = 0; index < HOST_COUNT; index++) {
         a_lookup_tells_stated_absent_and_unread_apart(&hosts[index]);
         a_listing_tells_stated_absent_and_unread_apart(&hosts[index]);
+        only_what_everyone_sees_is_not_private(&hosts[index]);
         a_text_no_json_may_hold_refuses_the_answer(&hosts[index]);
         an_older_caller_is_never_written_past(&hosts[index]);
         running_out_of_memory_leaves_nothing(&hosts[index]);

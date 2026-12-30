@@ -123,18 +123,23 @@ host says there is none) or unread (the answer that would tell was not had or no
 | `description` | `description`, null for none | `description`, the empty text for none |
 | `language` | `language`, null for none | `language`, the empty text for none, **and for every repo in `GET repositories/{id}`**: unread there |
 | `topics` | `topics`, `[]` for none | `topics`, null or `[]` for none, from Gitea 1.23 and Forgejo 8; before, only `GET repos/{owner}/{repo}/topics` tells them: unread |
-| `is_fork`, `is_private` | `fork`, `private`, never null | the same |
+| `is_fork` | `fork`, never null | the same |
+| `is_private` | `private`, never null, and `visibility` where it is there | `private`, `internal` and the owner's `visibility` |
 | `size_bytes` | `size`, "in kilobytes", calculated hourly and 0 for a repo just created | `size`, the bytes divided by 1024 and cut, LFS included |
 
 - **An empty description or language is absent on every host**, as null is, so a repo without one reads alike everywhere.
 - **A member of another type than documented is unread**, and refuses nothing: a null or a number for `private`, a size
   that is negative, broken or above 2^53 - 1 steps, a topic that is no text. A NUL or bytes that are no UTF-8 anywhere in an
   answer refuse the answer whole, as for every answer.
-- **A member that is missing** is absent in a lookup and unread in a listing, since GitHub's definition of a listed
-  repository (`minimal-repository`) lets it lack `language`, `size` and `topics`, which a lookup tells.
+- **A missing `description`, `language` or `topics`** is absent in a lookup and unread in a listing, since GitHub's
+  definition of a listed repository (`minimal-repository`) lets it lack them, where a lookup tells them.
+- **A missing `fork`, `private` or `size` is unread everywhere.** Every repo is a fork or not, private or not and of some
+  size, so there is no repo without one, and a gap taken for "none" would make a private repo look like a public one.
 - GitHub does not say whether its kilobyte is 1000 or 1024 bytes; naula counts 1024, as Gitea does.
-- `is_private` is `private` alone. A repo Gitea calls `internal`, seen by whoever is signed in, is not private there, and
-  one of GitHub Enterprise is.
+- **`is_private` is false only for a repo anybody sees without signing in.** On Gitea and Forgejo a repo states
+  `"private": false` too where only the members of its org see it (`internal` is true) or only whoever is signed in (its
+  owner's `visibility` is `limited`); on GitHub Enterprise `visibility` says `internal`. Each of these counts as private,
+  and where one of the members that would tell cannot be read, the fact is unread.
 - **`complete_facts`** asks for what those answers leave unread: on Gitea and Forgejo `GET repos/{owner}/{repo}`, which must
   answer the repo's own number (`repository_changed` otherwise), and before it the topics route where they are unread too,
   so one request for a repo or two. GitHub has none, as a lookup tells all. No other call sends these.

@@ -17,10 +17,15 @@
 #define FORGE_NAME_LENGTH_LIMIT 100u
 #define FORGE_LARGEST_EXACT_INTEGER 9007199254740991.0
 
+/** Whom a repository answer shows the repo to. UNTOLD where a member that would tell is missing or not understood. */
+typedef enum forge_sight { FORGE_SIGHT_UNTOLD = 0, FORGE_SIGHT_EVERYONE = 1, FORGE_SIGHT_NARROWED = 2 } forge_sight;
+
+/** `sight` reads a repository answer of the host; NULL for a host that answers none. */
 typedef struct forge_flavor {
     const char *label;
     const char *host_fix;
     const char *const *request_headers;
+    forge_sight (*sight)(const cJSON *repository);
 } forge_flavor;
 
 /**
@@ -201,8 +206,10 @@ const char *naula_forge_text_member(const cJSON *object, const char *member);
 
 
 /**
- * The facts an answer leaves open that its host may tell in another: those whose member it may lack (`missing`), and those
- * it may write empty although the repo has one (`empty`). They stay unread; of any other, a gap says there is none.
+ * Which of the description, the language and the topics an answer leaves open that its host may tell in another: those
+ * whose member it may lack (`missing`), and those it may write empty although the repo has one (`empty`). They stay unread;
+ * of the others, a gap says there is none. Every repo is a fork or not, private or not and of some size, so a gap there is
+ * always unread.
  */
 typedef struct forge_silence {
     uint32_t missing;
@@ -214,7 +221,11 @@ naula_status naula_forge_fill_repository(const forge_flavor *flavor, const cJSON
                                          naula_repository *out, naula_refusal *refusal);
 
 /** The facts of naula_forge_fill_repository alone, into an `out` without any. */
-naula_status naula_forge_fill_facts(const cJSON *json, const forge_silence *silence, naula_repository *out);
+naula_status naula_forge_fill_facts(const forge_flavor *flavor, const cJSON *json, const forge_silence *silence,
+                                    naula_repository *out);
+
+/** What `private` alone says. */
+forge_sight naula_forge_sight_of_private(const cJSON *repository);
 
 /**
  * States the topics a host lists, and leaves them unread where `list` is none of text. Null is a list without entries, as

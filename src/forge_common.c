@@ -671,7 +671,7 @@ naula_status naula_forge_fill_repository(const forge_flavor *flavor, const cJSON
     out->default_branch = copy_text(default_branch);
     out->clone_url = copy_text(clone_url);
     if (out->account == NULL || out->name == NULL || (default_branch != NULL && out->default_branch == NULL) ||
-        (clone_url != NULL && out->clone_url == NULL) || naula_forge_fill_facts(json, silence, out) != NAULA_OK) {
+        (clone_url != NULL && out->clone_url == NULL) || naula_forge_fill_facts(flavor, json, silence, out) != NAULA_OK) {
         naula_repository_release(out);
         return NAULA_OUT_OF_MEMORY;
     }

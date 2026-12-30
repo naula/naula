@@ -29,13 +29,25 @@
  */
 static const char *const request_headers[] = {API_VERSION_HEADER, ACCEPT_HEADER, NULL};
 
-static const forge_flavor flavor = {"GitHub", "check that the host is the GitHub host the home names", request_headers};
+/** @implNote An Enterprise host states its internal repos in `visibility`, which a listed repository may lack. */
+static forge_sight sight_of_repository(const cJSON *repository) {
+    const cJSON *visibility = cJSON_GetObjectItemCaseSensitive(repository, "visibility");
+    const char *word = cJSON_IsString(visibility) ? visibility->valuestring : "";
+    if (strcmp(word, "private") == 0 || strcmp(word, "internal") == 0) {
+        return FORGE_SIGHT_NARROWED;
+    }
+    forge_sight own = naula_forge_sight_of_private(repository);
+    return own == FORGE_SIGHT_NARROWED || visibility == NULL || strcmp(word, "public") == 0 ? own : FORGE_SIGHT_UNTOLD;
+}
+
+static const forge_flavor flavor = {"GitHub", "check that the host is the GitHub host the home names", request_headers,
+                                    sight_of_repository};
 
 /** An asset route answers the asset's bytes, by a redirect to its storage, only when asked for octet-stream. */
 static const char *const asset_request_headers[] = {API_VERSION_HEADER, ASSET_ACCEPT_HEADER, NULL};
 
 static const forge_flavor asset_flavor = {"GitHub", "check that the host is the GitHub host the home names",
-                                          asset_request_headers};
+                                          asset_request_headers, NULL};
 
 static char api_root_override[ROOT_SIZE];
 
