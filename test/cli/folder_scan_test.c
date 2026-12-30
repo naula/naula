@@ -330,6 +330,31 @@ static void a_name_windows_takes_for_another_is_refused(void) {
         change_strange_file(names[index], 0);
     }
 }
+
+/** `> nul` in a shell that is not Windows' own leaves a file by that name. */
+static void an_ignored_name_windows_takes_for_another_is_passed_over(void) {
+    static const wchar_t *const names[] = {L"nul", L"log.", L"a\\b\\aux.txt"};
+    static const char *const shown[] = {"nul", "log.", "a/b/aux.txt"};
+    static const char *const rules[] = {"nul\nlog.\na/\n", "*\n"};
+    static const char *const others[] = {"nul/\nlog.x\n", "nul\n!nul\nlog.\n!log.\n", "nul\n!nul/\nlog.\n!log./\n"};
+    forget_ignore_files();
+    for (size_t index = 0; index < sizeof names / sizeof names[0]; index++) {
+        change_strange_file(names[index], 1);
+        for (size_t rule = 0; rule < sizeof rules / sizeof rules[0]; rule++) {
+            folder_tracked tracked = {NULL, 0, 0};
+            folder_scan scan;
+            write_file(".gitignore", rules[rule]);
+            CHECK(scan_repo(&tracked, &scan) == NAULA_OK && folder_scan_file(&scan, shown[index]) == NULL);
+            folder_scan_release(&scan);
+        }
+        for (size_t rule = 0; rule < sizeof others / sizeof others[0]; rule++) {
+            write_file(".gitignore", others[rule]);
+            expect_refused_scan("ci-name-unsafe", shown[index]);
+        }
+        change_strange_file(names[index], 0);
+    }
+    forget_ignore_files();
+}
 #endif
 
 #if !defined(__APPLE__)
@@ -405,6 +430,7 @@ int main(void) {
     a_listed_file_that_is_gone_is_refused();
 #if defined(_WIN32)
     a_name_windows_takes_for_another_is_refused();
+    an_ignored_name_windows_takes_for_another_is_passed_over();
 #endif
 #if !defined(__APPLE__)
     a_folder_too_deep_is_refused();

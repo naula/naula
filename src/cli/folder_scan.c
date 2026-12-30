@@ -107,20 +107,14 @@ static naula_status refuse_missing(const char *path, naula_refusal *refusal) {
     return NAULA_REFUSED;
 }
 
-/** Refuses a name Windows would open another file by, or none; elsewhere every name stands for itself. */
-static naula_status refuse_strange_name(const char *name, const char *path, naula_refusal *refusal) {
+/** Windows opens another file by some names, or none; elsewhere every name stands for itself. */
+static int opens_by_its_name(const char *name) {
 #if defined(_WIN32)
-    if (!windows_name_is_safe(name, strlen(name))) {
-        naula_refuse_on_one_line(refusal, "ci-name-unsafe", "rename or remove it by a path that starts with \\\\?\\",
-                                 "Windows opens no file by the name of %.600s, so no change in it could be seen", path);
-        return NAULA_REFUSED;
-    }
+    return windows_name_is_safe(name, strlen(name));
 #else
     (void)name;
-    (void)path;
-    (void)refusal;
+    return 1;
 #endif
-    return NAULA_OK;
 }
 
 static naula_status refuse_deep(const char *path, naula_refusal *refusal) {
@@ -183,6 +177,19 @@ static naula_status walk_below(const folder_walk *walk, const walked_folder *out
     return status;
 }
 
+/** An ignored one is passed over; since it cannot be asked for its kind, the rules must ignore a file and a folder there. */
+static naula_status judge_strange_name(const folder_walk *walk, const walked_folder *folder, const char *path) {
+    int is_ignored = folder->is_ignored || (ignore_rules_ignore(walk->rules, folder->list, path, 0) &&
+                                            ignore_rules_ignore(walk->rules, folder->list, path, 1));
+    if (is_ignored && !is_tracked(walk->tracked, path, strlen(path) + 1)) {
+        return NAULA_OK;
+    }
+    naula_refuse_on_one_line(walk->refusal, "ci-name-unsafe",
+                             "let git ignore it, or rename or remove it by a path that starts with \\\\?\\",
+                             "Windows opens no file by the name of %.600s, so no change in it could be seen", path);
+    return NAULA_REFUSED;
+}
+
 static naula_status walk_entry(const folder_walk *walk, const walked_folder *folder, const char *name, const char *path,
                                const char *whole) {
     disk_kind kind = DISK_MISSING;
@@ -191,11 +198,10 @@ static naula_status walk_entry(const folder_walk *walk, const walked_folder *fol
     if (is_git && folder->path[0] == '\0') {
         return NAULA_OK;
     }
-    naula_status status = refuse_strange_name(name, path, walk->refusal);
-    if (status != NAULA_OK) {
-        return status;
+    if (!opens_by_its_name(name)) {
+        return judge_strange_name(walk, folder, path);
     }
-    status = disk_kind_of(whole, &kind, &error);
+    naula_status status = disk_kind_of(whole, &kind, &error);
     if (status != NAULA_OK) {
         return status == NAULA_REFUSED ? refuse_unreadable(path, error, walk->refusal) : status;
     }

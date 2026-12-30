@@ -271,9 +271,9 @@ A C library and command line that lays out, identifies and renames git repos fro
   Not seen: a file git ignored before the job, what lies outside the repo or inside `.git` (a job that commits moves HEAD),
   what a program the job left running writes later, an empty folder, an alternate stream of a file on Windows, and of a repo
   or submodule inside this one anything but its files. A file nobody can read or that is gone once listed is refused as
-  `ci-file-unreadable`, a name Windows takes for another (`x.`, `aux.txt`) as `ci-name-unsafe`, and a folder more than
-  1,000 levels down as `ci-folder-too-deep`. The two readings took about 2 seconds for 3,200 files of 6 MB and 9 for
-  30,000 files of 590 MB, on Windows.
+  `ci-file-unreadable`, a name Windows takes for another (`x.`, `nul`) as `ci-name-unsafe` unless git ignores it, and a
+  folder more than 1,000 levels down as `ci-folder-too-deep`. The two readings took about 2 seconds for 3,200 files of
+  6 MB and 9 for 30,000 files of 590 MB, on Windows.
   On Windows a program is found as a person's shell finds it, so `npm` is npm.cmd and `./gradlew` the gradlew.bat
   beside it. Windows runs a batch file by its shell alone (`src/run_batch_windows.h`), so a word for one that holds any
   of `" % ! ^ & | < >` or a control character is refused with `run-batch-word`: no quoting holds for every batch file
