@@ -833,21 +833,38 @@ if(WIN32)
     endif()
 endif()
 
-# What a command asks a person before it changes anything.
-add_executable(asking_test asking_test.c cli_fixture.c)
-add_dependencies(asking_test naula_cli_test)
-target_include_directories(asking_test PRIVATE ${PROJECT_SOURCE_DIR}/src ${PROJECT_SOURCE_DIR}/test)
-target_link_libraries(asking_test PRIVATE naula_git naula naula_allocator)
-target_compile_definitions(asking_test PRIVATE NAULA_PROGRAM="$<TARGET_FILE:naula_cli_test>"
-    NAULA_TEST_SCRATCH="${CMAKE_CURRENT_BINARY_DIR}/asking" NAULA_CMAKE="${CMAKE_COMMAND}")
-file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/asking")
-naula_strict_warnings(asking_test)
-if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
-    target_compile_options(asking_test PRIVATE -Wno-format-truncation -Wno-restrict)
-endif()
-foreach(name IN ITEMS init_lays_nothing_out sync_without_a_terminal_needs_yes a_no_changes_nothing
-        a_yes_carries_out_what_was_shown nothing_to_change_asks_nothing hold_release_and_clone_ask_too
-        the_size_of_the_clones_is_said_first)
-    add_test(NAME asking/${name} COMMAND asking_test ${name})
-    set_tests_properties(asking/${name} PROPERTIES TIMEOUT 300 ENVIRONMENT "${NAULA_CLI_ENVIRONMENT}")
+# What a command asks a person before it changes anything, and where the folder rules of a root put a repo.
+foreach(suite IN ITEMS asking folders)
+    add_executable(${suite}_test ${suite}_test.c cli_fixture.c)
+    add_dependencies(${suite}_test naula_cli_test)
+    target_include_directories(${suite}_test PRIVATE ${PROJECT_SOURCE_DIR}/src ${PROJECT_SOURCE_DIR}/test)
+    target_link_libraries(${suite}_test PRIVATE naula_git naula naula_allocator)
+    target_compile_definitions(${suite}_test PRIVATE NAULA_PROGRAM="$<TARGET_FILE:naula_cli_test>"
+        NAULA_TEST_SCRATCH="${CMAKE_CURRENT_BINARY_DIR}/${suite}" NAULA_CMAKE="${CMAKE_COMMAND}")
+    file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/${suite}")
+    naula_strict_warnings(${suite}_test)
+    if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
+        target_compile_options(${suite}_test PRIVATE -Wno-format-truncation -Wno-restrict)
+    endif()
 endforeach()
+set(asking_cases init_lays_nothing_out sync_without_a_terminal_needs_yes a_no_changes_nothing
+    a_yes_carries_out_what_was_shown nothing_to_change_asks_nothing hold_release_and_clone_ask_too
+    the_size_of_the_clones_is_said_first)
+set(folders_cases the_first_rule_that_answers_counts a_new_rule_moves_the_link_and_takes_the_empty_folder
+    an_unread_fact_leaves_its_repo_alone a_repo_not_downloaded_is_left_out_and_never_removed
+    a_folder_that_cannot_be_leaves_its_repo_alone_out a_repo_named_to_clone_is_cloned_where_its_rule_says
+    a_new_repo_lies_where_its_rule_says what_was_shown_is_what_is_done where_names_the_rule_and_the_facts
+    where_without_rules_names_the_orgs_folder)
+foreach(suite IN ITEMS asking folders)
+    foreach(name IN LISTS ${suite}_cases)
+        add_test(NAME ${suite}/${name} COMMAND ${suite}_test ${name})
+        set_tests_properties(${suite}/${name} PROPERTIES TIMEOUT 300 ENVIRONMENT "${NAULA_CLI_ENVIRONMENT}")
+    endforeach()
+endforeach()
+
+add_executable(folder_rules_test folder_rules_test.c)
+target_include_directories(folder_rules_test PRIVATE ${PROJECT_SOURCE_DIR}/test)
+target_link_libraries(folder_rules_test PRIVATE naula_cli_testing naula_allocator_counting)
+naula_strict_warnings(folder_rules_test)
+add_test(NAME folder_rules_test COMMAND folder_rules_test)
+set_tests_properties(folder_rules_test PROPERTIES TIMEOUT 60)

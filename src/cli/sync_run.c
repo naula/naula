@@ -9,6 +9,7 @@
 #include "naula/memory.h"
 #include "repo_file_internal.h"
 #include "naula/org.h"
+#include "sync_folders.h"
 #include "sync_internal.h"
 #include "worktrees.h"
 
@@ -999,10 +1000,8 @@ static naula_status say_what_stays(const sync_request *request, const sync_model
     return request->is_previewed ? NAULA_OK : propose_members(model);
 }
 
-/** Gathers the repos and plans; `plan` is empty where that was refused. */
-static naula_status plan_the_layout(cli_context *context, sync_request *request, sync_model *model,
-                                    naula_layout_plan *plan, naula_refusal *refusal) {
-    memset(plan, 0, sizeof *plan);
+static naula_status gather_repos(cli_context *context, sync_request *request, sync_model *model,
+                                 naula_refusal *refusal) {
     naula_status status = sync_gather(context, request, model, refusal);
     if (status == NAULA_OK && request->org_filter != NULL && !holds_org_named(model, request->org_filter)) {
         naula_refuse(refusal, "org-not-held", "name an org this root holds, or hold it first",
@@ -1011,6 +1010,17 @@ static naula_status plan_the_layout(cli_context *context, sync_request *request,
     }
     if (status == NAULA_OK && request->clone != NULL) {
         status = keep_cloned(context, request, model, refusal);
+    }
+    return status;
+}
+
+/** Gathers the repos and plans; `plan` is empty where that was refused. */
+static naula_status plan_the_layout(cli_context *context, sync_request *request, sync_model *model,
+                                    naula_layout_plan *plan, naula_refusal *refusal) {
+    memset(plan, 0, sizeof *plan);
+    naula_status status = gather_repos(context, request, model, refusal);
+    if (status == NAULA_OK) {
+        status = sync_place_by_rules(context, request, model, refusal);
     }
     return status == NAULA_OK ? make_plan(context, request, model, plan, refusal) : status;
 }
@@ -1044,6 +1054,10 @@ static naula_status carry_out(cli_context *context, sync_request *request, sync_
 
 static naula_status lay_out(cli_context *context, sync_request *request, sync_model *model, int *held,
                             naula_refusal *refusal) {
+    if (request->look != NULL) {
+        naula_status status = gather_repos(context, request, model, refusal);
+        return status == NAULA_OK ? request->look(context, request, model, refusal) : status;
+    }
     naula_layout_plan plan;
     naula_status status = plan_the_layout(context, request, model, &plan, refusal);
     if (status == NAULA_OK && request->plan_only) {
@@ -1101,7 +1115,8 @@ naula_status sync_run(cli_context *context, sync_request *request, naula_refusal
     sync_gate *gate = NULL;
     request->carries_org_changes = request->reconcile && !request->relink_only;
     if (status == NAULA_OK) {
-        status = sync_gate_open(context, request, request->relink_only ? stderr : stdout, &gate, refusal);
+        FILE *say = request->relink_only || request->look != NULL ? stderr : stdout;
+        status = sync_gate_open(context, request, say, &gate, refusal);
         request->gate = gate;
     }
 #if defined(NAULA_TEST_HOOKS)

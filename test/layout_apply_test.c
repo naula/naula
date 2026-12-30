@@ -1603,6 +1603,102 @@ static void quiet_alone_is_read_only_as_quiet(void) {
     finish("root-file-quiet-alone");
 }
 
+#define TOP "\"top\":{\"id\":\"git:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"at\":[\"github:1\"]}"
+#define FIRST_ID "git:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+
+static void write_rules(const char *rules) {
+    char text[2048];
+    snprintf(text, sizeof text, "{" TOP ",\"folders\":%s}", rules);
+    write_text(at(".naula.json"), text);
+}
+
+static naula_root_file unread_root_file(void) {
+    naula_root_file file;
+    memset(&file, 0, sizeof file);
+    file.size = sizeof file;
+    return file;
+}
+
+static void root_file_keeps_the_folder_rules(void) {
+    fresh("root-file-folders");
+    write_rules("[{\"repo\":{\"" FIRST_ID "\":\"rootflow\"},\"folder\":\"apps\"},"
+                "{\"org\":\"acme\",\"name\":\"*-plugin\",\"language\":\"C\",\"topic\":\"library\",\"fork\":true,"
+                "\"archived\":false,\"folder\":\"libs/c\",\"download\":false}]");
+    naula_root_file file = unread_root_file();
+    CHECK(naula_root_file_read(root, &file, &refusal) == NAULA_OK);
+    CHECK(naula_root_file_write(root, &file, &refusal) == NAULA_OK);
+    naula_root_file_release(&file);
+    CHECK(naula_root_file_read(root, &file, &refusal) == NAULA_OK);
+    CHECK(file.folder_count == 2);
+    if (file.folder_count == 2) {
+        const naula_folder_rule *list = &file.folders[0];
+        const naula_folder_rule *rule = &file.folders[1];
+        CHECK(list->repo_count == 1 && strcmp(list->repo_ids[0], FIRST_ID) == 0);
+        CHECK(list->repo_count == 1 && strcmp(list->repo_names[0], "rootflow") == 0);
+        check_text(list->folder, "apps", "the folder of the list");
+        CHECK(list->download == NAULA_RULE_SILENT && list->org == NULL && list->fork == NAULA_RULE_SILENT);
+        check_text(rule->org, "acme", "the org");
+        check_text(rule->name, "*-plugin", "the name");
+        check_text(rule->language, "C", "the language");
+        check_text(rule->topic, "library", "the topic");
+        check_text(rule->folder, "libs/c", "the folder");
+        CHECK(rule->fork == NAULA_RULE_YES && rule->archived == NAULA_RULE_NO && rule->download == NAULA_RULE_NO);
+    }
+    naula_root_file_release(&file);
+    file.size = (uint32_t)(offsetof(naula_root_file, quiet_count) + sizeof file.quiet_count);
+    CHECK(naula_root_file_read(root, &file, &refusal) == NAULA_OK);
+    CHECK(file.folders == NULL && file.folder_count == 0);
+    naula_root_file_release(&file);
+    finish("root-file-folders");
+}
+
+static void root_file_refuses_a_rule_it_cannot_follow(void) {
+    static const char *const refused[] = {"{}",
+                                          "[1]",
+                                          "[{}]",
+                                          "[{\"topic\":\"library\"}]",
+                                          "[{\"folder\":\"\"}]",
+                                          "[{\"folder\":true}]",
+                                          "[{\"folder\":\"a\",\"topics\":\"library\"}]",
+                                          "[{\"folder\":\"a\",\"topic\":[\"library\"]}]",
+                                          "[{\"folder\":\"a\",\"fork\":\"yes\"}]",
+                                          "[{\"download\":0}]",
+                                          "[{\"folder\":\"a\",\"repo\":{}}]",
+                                          "[{\"folder\":\"a\",\"repo\":[\"" FIRST_ID "\"]}]",
+                                          "[{\"folder\":\"a\",\"repo\":{\"rootflow\":\"" FIRST_ID "\"}}]",
+                                          "[{\"folder\":\"a\",\"repo\":{\"" FIRST_ID "\":1}}]"};
+    fresh("root-file-folders-refused");
+    for (size_t index = 0; index < sizeof refused / sizeof refused[0]; index++) {
+        naula_root_file file = unread_root_file();
+        write_rules(refused[index]);
+        if (!refused_with(naula_root_file_read(root, &file, &refusal), "repo-file-invalid")) {
+            fprintf(stderr, "folders %s was not refused as repo-file-invalid\n", refused[index]);
+            check_failures++;
+        }
+    }
+    finish("root-file-folders-refused");
+}
+
+static void root_file_with_rules_survives_every_failed_allocation(void) {
+    fresh("root-file-folders-memory");
+    write_rules("[{\"repo\":{\"" FIRST_ID "\":\"rootflow\"},\"topic\":\"library\",\"folder\":\"apps\"}]");
+    naula_status status = NAULA_OUT_OF_MEMORY;
+    uint64_t before = naula_memory_live_blocks();
+    for (uint64_t attempt = 1; status == NAULA_OUT_OF_MEMORY; attempt++) {
+        naula_root_file file = unread_root_file();
+        naula_memory_fail_at(attempt);
+        status = naula_root_file_read(root, &file, &refusal);
+        if (status == NAULA_OK) {
+            status = naula_root_file_write(root, &file, &refusal);
+        }
+        naula_memory_fail_at(0);
+        naula_root_file_release(&file);
+        CHECK(naula_memory_live_blocks() == before);
+    }
+    CHECK(status == NAULA_OK);
+    finish("root-file-folders-memory");
+}
+
 /** Everything a resumed run must converge on: a link and its folder removed, a move with its bank, a file, links. */
 static void lay_out_the_crash_scene(void) {
     fresh("crash");
@@ -3721,6 +3817,9 @@ static const named_test TESTS[] = {
     {"root_file_keeps_quiet", root_file_keeps_quiet},
     {"root_file_refuses_a_quiet_outside_the_root", root_file_refuses_a_quiet_outside_the_root},
     {"quiet_alone_is_read_only_as_quiet", quiet_alone_is_read_only_as_quiet},
+    {"root_file_keeps_the_folder_rules", root_file_keeps_the_folder_rules},
+    {"root_file_refuses_a_rule_it_cannot_follow", root_file_refuses_a_rule_it_cannot_follow},
+    {"root_file_with_rules_survives_every_failed_allocation", root_file_with_rules_survives_every_failed_allocation},
     {"a_resume_after_a_crash_at_every_boundary_converges", a_resume_after_a_crash_at_every_boundary_converges},
     {"a_journal_elsewhere_or_for_another_root_is_refused", a_journal_elsewhere_or_for_another_root_is_refused},
     {"survives_every_allocation_failure", survives_every_allocation_failure},

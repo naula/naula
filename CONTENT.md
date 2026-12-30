@@ -319,7 +319,7 @@ A C library and command line that lays out, identifies and renames git repos fro
   with (`org-commit-unsignable`, found by signing an object no ref names).
 - **The command line** (`naula`, `src/cli`): `init` makes a root of an org and lays nothing out; `hold`, `release`,
   `sync` and `clone` lay a root out from the orgs it holds; `resolve` prints the homes that speak for an id; `repos` lists an org's repos; `stamp` prints what a
-  release is published under; `status` shows every checkout beneath a root with work only on this disk or out of date,
+  release is published under; `where` says which rule places a repo; `status` shows every checkout beneath a root with work only on this disk or out of date,
   whether or not naula laid it out, asking no host and writing nothing (its JSON codes are `status_code_text`'s); `check` is the gate a repo passes before a push;
   `siblings` checks every dependency out at its commit; `new`, `adopt`, `add` and `retire` are the writing half,
   below. It reads history with the `git` it runs under (2.24 or newer,
@@ -375,9 +375,9 @@ A C library and command line that lays out, identifies and renames git repos fro
   **naula removes no clone**, in no command. A journal of an earlier naula that did is read where that run ended; one
   it left unfinished refuses every run (`journal-step-retired`), naming what to look at before that file is moved
   away, the memory bank too that stayed behind where the run stopped between a clone's move and its bank's (`note
-  memory-bank-left`). An archived repo's clone is kept and laid out as any other, its link at `<org>/archive/<name>`;
-  a missing one is not cloned. The only folders it takes away in a root are an org folder the org moved out of and its
-  `repos`, and only by a call the system refuses for a folder that holds anything.
+  memory-bank-left`). An archived repo is cloned and laid out as any other, its link at `<org>/archive/<name>`.
+  The only folders it takes away in a root are those a link it removed lay in, an org folder the org moved out of and
+  that one's `repos`, and only by a call the system refuses for a folder that holds anything.
   **A checkout is of the repo it came from, never of any repo of its id**: the places its `naula-at` keeps, else what its
   first remote names, else, where no remote names a place, the homes its `repo.json` states, each by the number the id was
   admitted at there before or the one its host finds. Where that repo is unsettled, or is none this run lays out (it lives
@@ -582,6 +582,17 @@ A C library and command line that lays out, identifies and renames git repos fro
   own `standards` against its base and the replaced tip: `standard-behind`, `standard-unsupported`,
   `standard-missing`, `standard-waived`, `standard-lowered`, `standard-dropped`, `standard-window-closed`,
   `standard-unverifiable` and `standard-unresolved`, each with when it fires and its level in that document.
+- **Where a repo's link lies** (`folders` in the root's `.naula.json`, `src/cli/folder_rules.h`, `sync_folders.h`): a
+  list of rules, each asking for any of `repo` (an object of `git:` ids, each with the name for the reader beside it),
+  `org`, `language`, `topic` (exactly this, any case), `name` (`*` for any characters), `fork` and `archived` (`true` or
+  `false`), and answering `folder` (a path below the folder of the repo's org, `.` for that folder itself), `download`
+  or both. All that a rule asks for must hold, and for each of the two questions the first rule that holds and answers
+  it counts. Without one the link lies in the org's own folder and the repo is cloned; a repo's topics and its org's
+  `projects` place nothing by themselves. Whatever a rule says, an archived repo lies in `archive`, the repo that
+  declares an org and the one with its rules are cloned, so is the one `naula clone` or `naula new` names, and what is
+  on disk stays. A fact that could not be read stops the search at the first rule that needs it: the repo stays as it is
+  (`left-alone facts-unread`) and the rest goes on. A folder that cannot be one leaves out that repo alone and ends the
+  run red (`category-invalid`). `naula where <repo>` names the rule for each question and the facts it saw.
 - **The facts of a repo** (`cli_repo_facts` in `src/cli/repo_facts.h`): what naula and a repo's host say of it, each stated,
   left out where the host has none, or unread. `sync_facts_of` reads them out of the run's own answers: the home serving
   the true tip, and for what that leaves unread the listing of its account. `sync_complete_facts` asks the host for the

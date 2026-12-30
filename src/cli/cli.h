@@ -550,5 +550,6 @@ int cli_command_org(int count, char **values);
 int cli_command_stamp(int count, char **values);
 int cli_command_status(int count, char **values);
 int cli_command_update(int count, char **values);
+int cli_command_where(int count, char **values);
 
 #endif

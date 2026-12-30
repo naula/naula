@@ -18,6 +18,7 @@ static const char usage_text[] =
     "  sync [<org>] [--dry-run]             bring hosts to each repo.json, clone, relink; --dry-run only says it\n"
     "                                       sync, hold, release and clone show what they change and ask first; --yes says\n"
     "                                       yes beforehand, as a run without a terminal must\n"
+    "  where <repo>                         name the folder rule that places a repo, and the facts it saw\n"
     "  clone <home | id --at <place>...>    clone a repo into its repos/<12 hex> folder\n"
     "  resolve <id> --at <place>...         print the homes that speak for an id\n"
     "  check [--repo <dir>] [--home <place>] [--ref <ref>] [--previous <commit>]   the gate a change passes,\n"

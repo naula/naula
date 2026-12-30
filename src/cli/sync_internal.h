@@ -31,6 +31,13 @@ typedef struct sync_put_back {
 #define SYNC_TRUST_UNKNOWN_ORGS 1
 #define SYNC_TRUST_NEW_ROOT 2
 
+struct sync_request;
+struct sync_model;
+
+/** Reads what a run gathered of a root, and writes nothing. */
+typedef naula_status (*sync_look)(cli_context *context, struct sync_request *request, struct sync_model *model,
+                                  naula_refusal *refusal);
+
 /**
  * What one layout command asks of a root: the root, what `.naula.json` holds once the command is done, whether the
  * command changed that, whether it records the applied org state of an org it lays out first (`trust_first_use`), the
@@ -44,6 +51,8 @@ typedef struct sync_put_back {
  * `is_preview` marks the dry run that says what the run after it does (sync_preview): it leaves behind `is_previewed` once
  * it got through the layout, and `previewed`, the plan whose reports are said. `changes` counts what the last run wrote
  * or, dry, would write to the hosts, `.naula.json` and the disk, `left_out` the repos whose category cannot be.
+ *
+ * A run with `look`, always a dry one, hands it the model once every repo is gathered, and ends.
  */
 typedef struct sync_request {
     char *root;
@@ -72,6 +81,7 @@ typedef struct sync_request {
     naula_layout_plan previewed;
     size_t changes;
     size_t left_out;
+    sync_look look;
 } sync_request;
 
 /**
