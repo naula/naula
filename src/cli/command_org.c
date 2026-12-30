@@ -30,7 +30,7 @@ static naula_status read_head_file(const char *checkout, naula_repo_file *file, 
     }
     memset(file, 0, sizeof *file);
     file->size = sizeof *file;
-    status = naula_repo_file_parse_past((const uint8_t *)result.output, result.output_length, file, refusal);
+    status = naula_repo_file_parse((const uint8_t *)result.output, result.output_length, file, refusal);
     naula_run_result_release(&result);
     return status;
 }

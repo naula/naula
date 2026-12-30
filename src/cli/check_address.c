@@ -64,8 +64,13 @@ typedef struct private_report {
     int is_public;
 } private_report;
 
-static void add_private(void *data, const char *entry) {
+static void add_private(void *data, const char *entry, naula_visibility visibility) {
     private_report *report = data;
+    if (visibility != NAULA_VISIBILITY_PRIVATE) {
+        check_add(report->findings, CHECK_WARNING, "private-unchecked", "run it with a credential that sees the repo",
+                  "%s names a repo its host did not show, so whether it is private was not checked", entry);
+        return;
+    }
     check_add(report->findings, report->is_public ? CHECK_ERROR : CHECK_WARNING, "private-address",
               "take that entry out, or make the repo it names public",
               report->is_public ? "%s is the address of a private repo, and this repo is public"

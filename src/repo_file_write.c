@@ -16,12 +16,12 @@ typedef struct text_builder {
     size_t length;
     size_t capacity;
     int out_of_memory;
-    int is_past_form;
 } text_builder;
 
-/** A JSON object or array being written: its entries sit one level deeper than `level`. */
+/** A JSON object or array being written: its entries sit one level deeper than `level`, or all on one line. */
 typedef struct container {
     text_builder *builder;
+    int is_line;
     int level;
     size_t entries;
     char close;
@@ -101,14 +101,15 @@ static void append_number(text_builder *builder, double value) {
 }
 
 static container open_container(text_builder *builder, int level, char open) {
-    container opened = {builder, level, 0, open == '{' ? '}' : ']'};
+    container opened = {builder, 0, level, 0, open == '{' ? '}' : ']'};
     append(builder, &open, 1);
     return opened;
 }
 
 static void next_entry(container *into) {
-    append_text(into->builder, into->entries == 0 ? "\n" : ",\n");
-    append_indent(into->builder, into->level + 1);
+    append_text(into->builder, into->entries == 0 ? "" : ",");
+    append_text(into->builder, into->is_line ? " " : "\n");
+    append_indent(into->builder, into->is_line ? 0 : into->level + 1);
     into->entries++;
 }
 
@@ -120,8 +121,8 @@ static void next_key(container *into, const char *key) {
 
 static void close_container(container *into) {
     if (into->entries > 0) {
-        append(into->builder, "\n", 1);
-        append_indent(into->builder, into->level);
+        append_text(into->builder, into->is_line ? " " : "\n");
+        append_indent(into->builder, into->is_line ? 0 : into->level);
     }
     append(into->builder, &into->close, 1);
 }
@@ -195,33 +196,32 @@ static void write_homes(container *into, const char *key, const naula_home *home
     close_container(&list);
 }
 
-static void place_text(const naula_place *place, char *text, size_t capacity) {
-    if (place->kind == NAULA_HOME_WEB) {
-        snprintf(text, capacity, "%s:%s", REPO_FILE_WEB_PROVIDER, place->domain == NULL ? "" : place->domain);
-    } else if (place->kind == NAULA_HOME_URL) {
-        snprintf(text, capacity, "%s", place->url == NULL ? "" : place->url);
-    } else if (place->host != NULL) {
-        snprintf(text, capacity, "%s@%s:%" PRIu64, place->provider, place->host, place->number);
-    } else {
-        snprintf(text, capacity, "%s:%" PRIu64, place->provider == NULL ? "" : place->provider, place->number);
-    }
+static void write_number(container *into, const naula_place *place) {
+    char text[400];
+    snprintf(text, sizeof text, "%s%s%s:%" PRIu64, place->provider == NULL ? "" : place->provider,
+             place->host == NULL ? "" : "@", place->host == NULL ? "" : place->host, place->number);
+    write_text_member(into, REPO_FILE_PLACE_NUMBER, text);
 }
 
-static void write_place(text_builder *builder, int level, const naula_place *place) {
-    char text[2400];
-    if (builder->is_past_form) {
-        place_text(place, text, sizeof text);
-        append_string(builder, text);
-        return;
-    }
+static void write_place(text_builder *builder, int level, int is_line, const naula_place *place) {
     container object = open_container(builder, level, '{');
+    object.is_line = is_line;
     write_text_member(&object, REPO_FILE_HOME_URL, place->url);
     if (place->kind == NAULA_HOME_PROVIDER) {
-        place_text(place, text, sizeof text);
-        write_text_member(&object, REPO_FILE_PLACE_NUMBER, text);
+        write_number(&object, place);
     }
     write_text_member(&object, REPO_FILE_HOME_DOMAIN, place->domain);
     close_container(&object);
+}
+
+char *repo_file_place_line(const naula_place *place) {
+    text_builder builder = {NULL, 0, 0, 0};
+    write_place(&builder, 0, 1, place);
+    if (builder.out_of_memory) {
+        naula_memory_release(builder.text);
+        return NULL;
+    }
+    return builder.text;
 }
 
 static void write_reference_members(container *into, const naula_reference *reference) {
@@ -234,7 +234,7 @@ static void write_reference_members(container *into, const naula_reference *refe
     container list = open_container(into->builder, into->level + 1, '[');
     for (size_t index = 0; index < reference->at_count; index++) {
         next_entry(&list);
-        write_place(into->builder, into->level + 2, &reference->at[index]);
+        write_place(into->builder, into->level + 2, 0, &reference->at[index]);
     }
     close_container(&list);
 }
@@ -582,7 +582,7 @@ static void write_membership(text_builder *builder, int level, const naula_refer
 
 static void write_file(text_builder *builder, const naula_repo_file *file) {
     container object = open_container(builder, 0, '{');
-    write_whole_number(&object, "format", builder->is_past_form ? REPO_FILE_PAST_FORMAT : REPO_FILE_FORMAT);
+    write_whole_number(&object, "format", REPO_FILE_FORMAT);
     write_text_member(&object, "name", file->name);
     write_text_member(&object, "importName", file->import_name);
     write_homes(&object, "homes", file->homes, file->home_count);
@@ -616,7 +616,7 @@ static naula_status check_written(const text_builder *builder) {
     naula_refusal refusal;
     memset(&refusal, 0, sizeof refusal);
     refusal.size = sizeof refusal;
-    naula_status status = naula_repo_file_parse_past((const uint8_t *)builder->text, builder->length, &reread, &refusal);
+    naula_status status = naula_repo_file_parse((const uint8_t *)builder->text, builder->length, &reread, &refusal);
     naula_repo_file_release(&reread);
     if (status == NAULA_OK || status == NAULA_OUT_OF_MEMORY) {
         return status;
@@ -636,9 +636,14 @@ static int implementation_is_writable(const naula_implementation *entry) {
     return 1;
 }
 
-/** A struct the parser could never have answered: an org beside a `memberOf`, or an `implements` entry out of shape. */
+/**
+ * Not a struct the parser of this format could never have answered: an org beside a `memberOf`, a place without an
+ * address, or an `implements` entry out of shape.
+ */
 static int is_writable(const naula_repo_file *file) {
-    if (!repo_file_size_holds_first_shape(file) || (file->org != NULL && file->member_of != NULL)) {
+    char place[REPO_FILE_PLACE_NAME_SIZE];
+    if (!repo_file_size_holds_first_shape(file) || (file->org != NULL && file->member_of != NULL) ||
+        repo_file_find_no_address(file, place, sizeof place)) {
         return 0;
     }
     size_t count = 0;
@@ -651,26 +656,13 @@ static int is_writable(const naula_repo_file *file) {
     return 1;
 }
 
-/** A visitor that ends its walk at a reference with a place no address is known of. */
-static naula_status find_no_address(void *context, const char *member, naula_reference *reference) {
-    (void)context;
-    (void)member;
-    for (size_t index = 0; index < reference->at_count; index++) {
-        if (reference->at[index].url == NULL) {
-            return NAULA_NOT_FOUND;
-        }
-    }
-    return NAULA_OK;
-}
-
 naula_status naula_repo_file_write(const naula_repo_file *file, char **json, size_t *length) {
     *json = NULL;
     *length = 0;
     if (!is_writable(file)) {
         return NAULA_REFUSED;
     }
-    int is_past_form = repo_file_each_reference(file, find_no_address, NULL) == NAULA_NOT_FOUND;
-    text_builder builder = {NULL, 0, 0, 0, is_past_form};
+    text_builder builder = {NULL, 0, 0, 0};
     write_file(&builder, file);
     naula_status status = builder.out_of_memory ? NAULA_OUT_OF_MEMORY : check_written(&builder);
     if (status != NAULA_OK) {

@@ -10,6 +10,7 @@
 #include "naula/memory.h"
 #include "nested.h"
 #include "passed_commit.h"
+#include "pin_confirm.h"
 #include "private_address.h"
 
 /** One dependency the file lists, with where it is checked out and what the run does with it. */
@@ -326,7 +327,7 @@ static naula_status update_one(update_run *run, size_t index, naula_refusal *ref
         leave(run, index, refusal->detail);
         run->items[index].is_unread = 1;
         run->is_incomplete = 1;
-        status = pin_is_spent(status, refusal) ? NAULA_OK : address_update_warn_of_a_new_owner(&run->context, dependency);
+        status = NAULA_OK;
     } else if (status != NAULA_OK && status != NAULA_OUT_OF_MEMORY) {
         cli_print_verdicts(&resolution);
     }
@@ -573,6 +574,15 @@ static naula_status update_all(update_run *run, naula_refusal *refusal) {
     return status;
 }
 
+/**
+ * Refuses a file that may not be written, before a line of the update is printed: an update gives a number the address its
+ * host answers now, which of a private repo no public log may hold, and adds no private home and no pin of another's.
+ */
+static naula_status refuse_as_it_stands(update_run *run, const char *repository, naula_refusal *refusal) {
+    naula_status status = private_address_refuse(&run->context, repository, &run->file, refusal);
+    return status == NAULA_OK ? pin_confirm_every(&run->context, &run->file, refusal) : status;
+}
+
 int cli_command_update(int count, char **values) {
     if (chain_is_asked(count, values)) {
         return chain_command(count, values);
@@ -609,13 +619,13 @@ int cli_command_update(int count, char **values) {
         is_open = status == NAULA_OK;
     }
     if (status == NAULA_OK) {
+        status = refuse_as_it_stands(&run, repository, &refusal);
+    }
+    if (status == NAULA_OK) {
         status = update_all(&run, &refusal);
     }
     if (status == NAULA_OK) {
         status = address_update_check_used(&run.accepted, &refusal);
-    }
-    if (status == NAULA_OK && run.is_changed) {
-        status = private_address_refuse(&run.context, repository, &run.file, &refusal);
     }
     if (status == NAULA_OK && run.is_changed && !arguments.dry_run) {
         status = cli_write_repo_file_over(repository, &run.file, &read, &is_written, &refusal);

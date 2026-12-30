@@ -256,15 +256,9 @@ static int read_file_at(const char *repository, const char *commit, naula_repo_f
 }
 
 /** A copy of the file the resolution read at the true tip, owned by the gate for the whole run. */
-static naula_status copy_tip_file(const naula_resolution *resolution, sync_gate_org *org) {
-    char *text = NULL;
-    size_t length = 0;
-    naula_status status = naula_repo_file_write(&resolution->file, &text, &length);
-    if (status == NAULA_OK) {
-        org->tip_read = parse_org_file(text, length, &org->tip_file);
-    }
-    naula_memory_release(text);
-    return status == NAULA_OUT_OF_MEMORY ? status : NAULA_OK;
+static void copy_tip_file(const naula_resolution *resolution, sync_gate_org *org) {
+    org->tip_read = resolution->file_bytes != NULL &&
+                    parse_org_file((const char *)resolution->file_bytes, resolution->file_length, &org->tip_file);
 }
 
 static void print_outcome(FILE *say, const sync_gate_org *org, const naula_org_change *change, int carries,
@@ -669,8 +663,9 @@ static naula_status judge_resolution(cli_context *context, const sync_request *r
     org->outcome = NAULA_ORG_CHANGE_PENDING;
     snprintf(org->id, sizeof org->id, "%s", id);
     org->name = resolution->file.org->name == NULL ? NULL : naula_memory_duplicate_text(resolution->file.org->name);
-    naula_status status = copy_tip_file(resolution, org);
-    if (status == NAULA_OK && !org->tip_read) {
+    copy_tip_file(resolution, org);
+    naula_status status = NAULA_OK;
+    if (!org->tip_read) {
         naula_refuse(refusal, "org-gate-unread", "run naula sync again once the declaring repo answers",
                      "the declaring repo %s answered no org naula could keep", id);
         status = NAULA_REFUSED;

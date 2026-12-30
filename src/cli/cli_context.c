@@ -436,6 +436,9 @@ naula_status cli_context_open(const cli_arguments *arguments, cli_context *conte
         status = cli_history_open(context->cache_directory, context->providers, context->credentials,
                                   &context->history, refusal);
     }
+    if (status == NAULA_OK && arguments->offline) {
+        cli_history_stay_offline(context->history);
+    }
     if (status == NAULA_OK) {
         naula_session_options options;
         memset(&options, 0, sizeof options);

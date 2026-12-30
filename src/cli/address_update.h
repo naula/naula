@@ -30,10 +30,7 @@ naula_status address_update_find(cli_context *context, const naula_dependency *d
 /** Refuses `commit-not-offered` for a yes that no address of any dependency had a use for. */
 naula_status address_update_check_used(const accepted_commits *accepted, naula_refusal *refusal);
 
-/** For a dependency whose numbers gave no answer: says that someone else may be at an address of it that still does. */
-naula_status address_update_warn_of_a_new_owner(cli_context *context, const naula_dependency *dependency);
-
-/** Writes the address each number answers now in place of an older one, and says so. */
+/** Writes the address each number answers now in place of an older one, an entry of that address with it, and says so. */
 naula_status address_update_follow(naula_dependency *dependency, const naula_resolution *resolution, const char *title,
                                    int *is_changed);
 

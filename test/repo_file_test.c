@@ -906,7 +906,7 @@ static void format_one_reads_paths_and_github_ids(void) {
     check_text(file.dependencies[12].commit, "56c4a516ff1efb3ff2802f1122a14c52eb7458cf", "last commit");
     char *json = NULL;
     size_t length = 0;
-    CHECK(naula_repo_file_write(&file, &json, &length) == NAULA_MALFORMED && json == NULL);
+    CHECK(naula_repo_file_write(&file, &json, &length) == NAULA_REFUSED && json == NULL);
     naula_repo_file_release(&file);
     free(read.bytes);
 }

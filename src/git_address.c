@@ -8,7 +8,8 @@
 #define LETTERS "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 #define DIGITS "0123456789"
 #define HEX_DIGITS "0123456789ABCDEFabcdef"
-#define PATH_CHARACTERS LETTERS DIGITS "-._~/+@:,=!$&'()*;"
+#define UNRESERVED LETTERS DIGITS "-._~"
+#define SEGMENT_CHARACTERS UNRESERVED "+@:,=!$&'()*;"
 
 static int is_letter_digit_or(char character, const char *others) {
     return character != '\0' && (strchr(LETTERS DIGITS, character) != NULL || strchr(others, character) != NULL);
@@ -46,28 +47,57 @@ static const char *skip_port(const char *text) {
     return length > 0 && length <= REPO_FILE_PORT_DIGITS_LIMIT ? text + length + 1 : NULL;
 }
 
-/** Whether a `%` starts an encoded character that is no control character. */
-static int is_encoded_character(const char *text) {
-    int is_encoded = text[1] != '\0' && text[2] != '\0' && strchr(HEX_DIGITS, text[1]) != NULL &&
-                     strchr(HEX_DIGITS, text[2]) != NULL;
-    int is_delete = is_encoded && text[1] == '7' && (text[2] == 'F' || text[2] == 'f');
-    return is_encoded && text[1] != '0' && text[1] != '1' && !is_delete;
+/** The value of a hex digit, or a value past every encoded character for anything else. */
+static unsigned hex_value(char digit) {
+    static const char digits[] = "0123456789abcdef";
+    char lowered = digit >= 'A' && digit <= 'F' ? (char)(digit + ('a' - 'A')) : digit;
+    const char *found = lowered == '\0' ? NULL : strchr(digits, lowered);
+    return found == NULL ? 0x1000u : (unsigned)(found - digits);
 }
 
-static int is_path(const char *text) {
-    if (text[0] != '/' || text[1] == '\0') {
-        return 0;
+/** Whether a `%` starts an encoded character, and one that is no control character and has no plain spelling too. */
+static int is_encoded_character(const char *text) {
+    unsigned code = hex_value(text[1]) * 16 + (text[1] == '\0' ? 0 : hex_value(text[2]));
+    int is_plain = code < 0x80 && strchr(UNRESERVED "/", (int)code) != NULL;
+    return code >= 0x20 && code <= 0xFF && code != 0x7F && !is_plain;
+}
+
+static size_t segment_length(const char *text) {
+    size_t length = 0;
+    while (text[length] != '\0') {
+        int is_plain = strchr(SEGMENT_CHARACTERS, text[length]) != NULL;
+        if (!is_plain && (text[length] != '%' || !is_encoded_character(text + length))) {
+            break;
+        }
+        length += is_plain ? 1 : 3;
     }
-    while (*text != '\0') {
-        if (*text == '%' && is_encoded_character(text)) {
-            text += 3;
-        } else if (*text != '%' && strchr(PATH_CHARACTERS, *text) != NULL) {
-            text++;
-        } else {
+    return length;
+}
+
+/** Whether a segment names something, and not where it stands (`.`, `..`) or whose home it is in (`~`). */
+static int is_name(const char *segment, size_t length) {
+    int is_dots = (length == 1 || length == 2) && strspn(segment, ".") >= length;
+    return length > 0 && !is_dots && !(length == 1 && *segment == '~');
+}
+
+static int repeats_its_ending(const char *segment, size_t length) {
+    static const char twice[] = ".git.git";
+    return length >= sizeof twice - 1 && strncmp(segment + length - (sizeof twice - 1), twice, sizeof twice - 1) == 0;
+}
+
+/** @implNote A second spelling of one path would hide a private repo from the question whose repo is there. */
+static int is_path(const char *text) {
+    const char *segment = text;
+    size_t length = 0;
+    while (*text == '/' && (length == 0 || text[1] != '\0')) {
+        segment = text + 1;
+        length = segment_length(segment);
+        if (!is_name(segment, length)) {
             return 0;
         }
+        text = segment + length;
     }
-    return 1;
+    return length > 0 && (*text == '\0' || strcmp(text, "/") == 0) && !repeats_its_ending(segment, length);
 }
 
 int git_address_is_plain(const char *text) {

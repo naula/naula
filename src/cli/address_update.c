@@ -136,28 +136,6 @@ naula_status address_update_check_used(const accepted_commits *accepted, naula_r
     return NAULA_OK;
 }
 
-naula_status address_update_warn_of_a_new_owner(cli_context *context, const naula_dependency *dependency) {
-    for (size_t index = 0; index < dependency->reference.at_count; index++) {
-        const naula_place *place = &dependency->reference.at[index];
-        if (place->kind != NAULA_HOME_PROVIDER || place->url == NULL) {
-            continue;
-        }
-        char tip[65];
-        char *url = address_fetch_url(place->url);
-        naula_refusal ignored = cli_fresh_refusal();
-        if (url == NULL) {
-            return NAULA_OUT_OF_MEMORY;
-        }
-        if (cli_history_newest(context->history, url, tip, &ignored) == NAULA_OK) {
-            cli_print_plain_format(stdout, "  %s still answers though number %llu does not: someone else may hold its name, so "
-                                           "nothing newer is taken from it", place->url, (unsigned long long)place->number);
-            putchar('\n');
-        }
-        naula_memory_release(url);
-    }
-    return NAULA_OK;
-}
-
 static naula_status follow_home(naula_place *place, const naula_place *home, const char *title, int *is_changed) {
     if (place->url == NULL || home->url == NULL || strcmp(place->url, home->url) == 0) {
         return NAULA_OK;
@@ -175,17 +153,66 @@ static naula_status follow_home(naula_place *place, const naula_place *home, con
     return NAULA_OK;
 }
 
-naula_status address_update_follow(naula_dependency *dependency, const naula_resolution *resolution, const char *title,
-                                   int *is_changed) {
-    naula_status status = NAULA_OK;
-    for (size_t index = 0; index < dependency->reference.at_count; index++) {
-        naula_place *place = &dependency->reference.at[index];
-        naula_reference single = {.size = sizeof single, .at = place, .at_count = 1};
-        for (size_t home = 0; status == NAULA_OK && home < resolution->home_count; home++) {
-            int is_answered = place->kind == NAULA_HOME_PROVIDER && resolution->repositories[home].clone_url != NULL &&
-                              cli_reference_names(&single, &resolution->homes[home]);
-            status = is_answered ? follow_home(place, &resolution->homes[home], title, is_changed) : NAULA_OK;
+static int is_answer_for(const naula_place *place, const naula_resolution *resolution, size_t home) {
+    naula_place asked = *place;
+    naula_reference single = {.size = sizeof single, .at = &asked, .at_count = 1};
+    return place->kind == NAULA_HOME_PROVIDER && resolution->repositories[home].clone_url != NULL &&
+           cli_reference_names(&single, &resolution->homes[home]);
+}
+
+static int is_answered(const naula_place *place, const naula_resolution *resolution) {
+    for (size_t home = 0; home < resolution->home_count; home++) {
+        if (is_answer_for(place, resolution, home)) {
+            return 1;
         }
     }
-    return status;
+    return 0;
+}
+
+/** Whether another place has the address of the one at `index` and a better claim to it: a number that answers there. */
+static int is_outdone(const naula_reference *reference, size_t index, const naula_resolution *resolution) {
+    const naula_place *place = &reference->at[index];
+    for (size_t other = 0; other < reference->at_count; other++) {
+        const naula_place *rival = &reference->at[other];
+        if (other != index && place->url != NULL && rival->url != NULL && strcmp(place->url, rival->url) == 0 &&
+            is_answered(rival, resolution) && !is_answered(place, resolution)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/** @implNote After every number was followed: before that, a place may hold an address it is about to leave. */
+static void drop_outdone(naula_reference *reference, const naula_resolution *resolution) {
+    size_t index = 0;
+    while (index < reference->at_count) {
+        if (!is_outdone(reference, index, resolution)) {
+            index++;
+            continue;
+        }
+        naula_place_release(&reference->at[index]);
+        reference->at_count--;
+        memmove(&reference->at[index], &reference->at[index + 1],
+                (reference->at_count - index) * sizeof *reference->at);
+    }
+}
+
+naula_status address_update_follow(naula_dependency *dependency, const naula_resolution *resolution, const char *title,
+                                   int *is_changed) {
+    naula_reference *reference = &dependency->reference;
+    int is_followed = 0;
+    for (size_t index = 0; index < reference->at_count; index++) {
+        for (size_t home = 0; home < resolution->home_count; home++) {
+            naula_place *place = &reference->at[index];
+            if (is_answer_for(place, resolution, home) &&
+                follow_home(place, &resolution->homes[home], title, &is_followed) != NAULA_OK) {
+                return NAULA_OUT_OF_MEMORY;
+            }
+        }
+    }
+    if (is_followed) {
+        drop_outdone(reference, resolution);
+        *is_changed = 1;
+    }
+    return NAULA_OK;
 }

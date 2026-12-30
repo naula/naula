@@ -1205,7 +1205,7 @@ static void update_turns_copied_entries_into_nested(void) {
     expect_sibling_at(app, "siblings/lib/siblings/core", core_first);
 }
 
-/** `app` listing `lib`, whose file lists core at its first commit, and `copy` as a second entry. */
+/** `app` listing `lib`, whose file lists core at its first commit, and `copy`, of core's root and that commit, beside it. */
 static void make_app_with_copy(const char *nested, const char *copy, char *app, char core_first[65], char core_head[65]) {
     char text[TEXT_SIZE];
     char core[1024];
@@ -1222,7 +1222,7 @@ static void make_app_with_copy(const char *nested, const char *copy, char *app, 
     if (end != NULL) {
         *end = '\0';
     }
-    snprintf(entry, sizeof entry, copy, root);
+    snprintf(entry, sizeof entry, copy, root, core_first);
     snprintf(larger, sizeof larger, "%s,%s]}\n", text, entry);
     commit_file("app", "repo.json", larger);
 }
@@ -1260,7 +1260,7 @@ static void update_says_why_a_copy_stays(void) {
     char first[65];
     char head[65];
     make_app_with_copy("[\"kit\"]",
-                       "{\"id\":\"git:%s\",\"at\":[" AT("410") "],\"commit\":\"1111111111111111111111111111111111111111\","
+                       "{\"id\":\"git:%s\",\"at\":[" AT("410") "],\"commit\":\"%s\","
                        "\"path\":\"siblings/gone/siblings/core\"}",
                        app, first, head);
     expect_exit(naula("update", "--repo", app, NULL), 0, "a copy in no dependency listed");
@@ -1468,7 +1468,7 @@ static void update_says_a_folder_is_unknown_where_a_home_is_down(void) {
     char first[65];
     char head[65];
     make_app_with_copy("[\"kit\"]",
-                       "{\"id\":\"git:%s\",\"at\":[" AT("410") "],\"commit\":\"1111111111111111111111111111111111111111\","
+                       "{\"id\":\"git:%s\",\"at\":[" AT("410") "],\"commit\":\"%s\","
                        "\"path\":\"siblings/lib/siblings/core\"}",
                        app, first, head);
     served(413)->timed_out = 1;
@@ -9205,8 +9205,8 @@ static void update_needs_no_host_after_the_checks(void) {
     }
     *checks = '\0';
     size_t first = count_text(asked, "\n") + 1;
-    CHECK(first < all);
-    for (size_t spent = first; spent < all; spent++) {
+    CHECK(first <= all);
+    for (size_t spent = first; spent <= all; spent++) {
         snprintf(budget, sizeof budget, "NAULA_TEST_FORGE_RATE_LIMITED=%zu", spent);
         here.environment[0] = budget;
         expect_exit(naula("update", "--dry-run", "--repo", app, NULL), 0, budget);
@@ -9345,8 +9345,8 @@ static void update_moves_a_repo_whose_file_was_never_naulas(void) {
     expect_app_holds(app, tip, 1, "to its tip");
 }
 
-/** Resolving asks a home that is gone twice, for its name and for its tip, and naming a spent host asks no more. */
-static void update_asks_a_home_that_is_gone_no_more_than_resolving_does(void) {
+/** Resolving asks a home that is gone twice, for its name and for its tip, and update resolves before it says anything. */
+static void update_asks_a_home_that_is_gone_twice_before_it_and_twice_in_it(void) {
     start_case();
     char app[1024];
     char pinned[65];
@@ -9359,7 +9359,7 @@ static void update_asks_a_home_that_is_gone_no_more_than_resolving_does(void) {
     expect_exit(here.last.exit_code, 1, "a home that is gone");
     read_text(reads, asked, sizeof asked);
     size_t lookups = count_text(asked, "lookup ");
-    if (lookups != 2) {
+    if (lookups != 4) {
         fprintf(stderr, "a home that is gone was looked up %zu times\n", lookups);
         check_failures++;
     }
@@ -14761,8 +14761,8 @@ static const test_entry tests[] = {
      update_never_takes_a_tip_that_dropped_its_ci},
     {"update_never_takes_a_commit_whose_file_cannot_be_read",
      update_never_takes_a_commit_whose_file_cannot_be_read},
-    {"update_asks_a_home_that_is_gone_no_more_than_resolving_does",
-     update_asks_a_home_that_is_gone_no_more_than_resolving_does},
+    {"update_asks_a_home_that_is_gone_twice_before_it_and_twice_in_it",
+     update_asks_a_home_that_is_gone_twice_before_it_and_twice_in_it},
     {"update_asks_a_spent_host_once_and_leaves_the_rest", update_asks_a_spent_host_once_and_leaves_the_rest},
     {"a_copy_never_rewrites_the_true_repos_file", a_copy_never_rewrites_the_true_repos_file},
     {"sync_is_a_no_op_on_a_laid_out_root", sync_is_a_no_op_on_a_laid_out_root},

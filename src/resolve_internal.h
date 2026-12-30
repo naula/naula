@@ -86,6 +86,8 @@ typedef struct version_read {
     char commit[NAULA_COMMIT_SIZE];
     int parsed;
     naula_repo_file file;
+    uint8_t *bytes;
+    size_t length;
 } version_read;
 
 /** The homes admitted at a version: candidate indexes, and `stated` 0 when no version stated them. */

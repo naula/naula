@@ -13,6 +13,8 @@
 #include "naula/home.h"
 #include "naula/memory.h"
 #include "nested.h"
+#include "pin_confirm.h"
+#include "repo_file_references.h"
 
 #define ACCOUNT_LIMIT 64
 
@@ -174,16 +176,13 @@ static char *at_line(const naula_resolution *resolution) {
     char *line = naula_memory_duplicate_text("\"at\": [");
     int is_first = 1;
     for (size_t index = 0; line != NULL && index < resolution->home_count; index++) {
-        const naula_place *home = &resolution->homes[index];
         if (!cli_is_named_unasked(resolution, index)) {
             continue;
         }
-        char *text = naula_place_text(home);
-        char *longer = text == NULL ? NULL : cli_format("%s%s{ \"url\": \"%s\", \"%s\": \"%s\" }", line, is_first ? "" : ", ",
-                                                       home->url, home->kind == NAULA_HOME_WEB ? "domain" : "number",
-                                                       home->kind == NAULA_HOME_WEB ? home->domain : text);
+        char *place = repo_file_place_line(&resolution->homes[index]);
+        char *longer = place == NULL ? NULL : cli_format("%s%s%s", line, is_first ? "" : ", ", place);
         is_first = 0;
-        naula_memory_release(text);
+        naula_memory_release(place);
         naula_memory_release(line);
         line = longer;
     }
@@ -287,6 +286,18 @@ static void check_address_only(check_run *run, cli_context *context, size_t inde
     }
 }
 
+/** An address may serve a commit of its own, so the home the number confirms must have the pin. */
+static void check_pin(check_run *run, cli_context *context, size_t index, const naula_resolution *resolution) {
+    const naula_dependency *dependency = &run->file.dependencies[index];
+    naula_refusal refusal = cli_fresh_refusal();
+    naula_status status = pin_confirm(context, dependency, resolution, &refusal);
+    check_out_of_memory(&run->findings, status);
+    if (status == NAULA_REFUSED || status == NAULA_UNREACHABLE) {
+        check_add(&run->findings, status == NAULA_REFUSED ? CHECK_ERROR : CHECK_WARNING, refusal.code, refusal.fix,
+                  "dependencies[%zu]: %s", index, refusal.detail);
+    }
+}
+
 static void check_dependencies(check_run *run, cli_context *context, const check_standard_scope *scope) {
     int placing = check_naming_needs_dependencies(&run->naming);
     nested_files files = {NULL, 0};
@@ -316,11 +327,13 @@ static void check_dependencies(check_run *run, cli_context *context, const check
         check_addresses(&run->findings, context, label, &dependency->reference, status == NAULA_OK ? &resolution : NULL);
         if (status == NAULA_OK) {
             weigh_resolution(run, index, &resolution);
+            check_pin(run, context, index, &resolution);
             check_dependency_standard(scope, dependency, index, &resolution);
         } else if (status == NAULA_TIMED_OUT || status == NAULA_UNREACHABLE) {
             check_add(&run->findings, CHECK_WARNING, "dependency-unverifiable", "run the check again once its homes answer",
                       "dependencies[%zu] (%s) could not be heard: %s: %s", index, cli_dependency_label(dependency), refusal.code,
                       refusal.detail);
+            check_pin(run, context, index, &resolution);
         } else if (status == NAULA_OUT_OF_MEMORY) {
             run->findings.out_of_memory = 1;
         } else {

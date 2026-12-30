@@ -223,12 +223,18 @@ naula_status cli_history_count(cli_history *history, const naula_place *place, c
 naula_status cli_history_line(cli_history *history, const naula_place *place, const char *from, const char *to,
                               char (**commits)[65], size_t *count, naula_refusal *refusal);
 
+#define CLI_HELD_BRANCHES_SIZE 64
+
 /**
  * The command line's history reader: each home's branches are fetched once in a run, commits only, into a bare repo
  * under `<cache>/history`, and every question is answered there by git.
  */
 naula_status cli_history_open(const char *cache_directory, naula_providers *providers, cli_credentials *credentials,
                               cli_history **history, naula_refusal *refusal);
+/** From now on nothing is fetched: a home answers with what an earlier run fetched of it, or is refused `offline`. */
+void cli_history_stay_offline(cli_history *history);
+/** From now on each fetch brings trees and files too, so a commit found is one to check out with no second fetch. */
+void cli_history_fetch_whole(cli_history *history);
 const naula_history *cli_history_reader(cli_history *history);
 void cli_history_close(cli_history *history);
 
@@ -263,6 +269,13 @@ naula_status cli_history_check_commit(cli_history *history, const char *url, con
  */
 naula_status cli_history_file_at(cli_history *history, const char *url, const char *commit, uint8_t **bytes,
                                  size_t *length, naula_refusal *refusal);
+
+/**
+ * What was fetched from `url`, a branch of which holds `commit`: the bare repo it is in and, as `refs/naula/<space>/`,
+ * where that home's own branches stand there.
+ */
+naula_status cli_history_held(cli_history *history, const char *url, const char *commit, const char **repository,
+                              char branches[CLI_HELD_BRANCHES_SIZE], naula_refusal *refusal);
 
 /** The commit the development branch of `url` stands at, or its HEAD where it has none. It proves nothing of its owner. */
 naula_status cli_history_newest(cli_history *history, const char *url, char tip[65], naula_refusal *refusal);

@@ -65,6 +65,30 @@ static naula_status read_place(const cJSON *json, const member_path *path, naula
     return status == NAULA_OK ? NAULA_OK : refuse_with_inner(status, &inner, path, REFERENCE_FIX, refusal);
 }
 
+static int is_same_text(const char *one, const char *other) {
+    return one != NULL && other != NULL && strcmp(one, other) == 0;
+}
+
+/** Refuses the place at `index` where one before it has its address, or what confirms it, already. */
+static naula_status refuse_repeated_place(const naula_reference *reference, size_t index, const member_path *path,
+                                          naula_refusal *refusal) {
+    const naula_place *place = &reference->at[index];
+    char *text = naula_place_text(place);
+    naula_status status = text == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+    for (size_t before = 0; status == NAULA_OK && before < index; before++) {
+        char *other = naula_place_text(&reference->at[before]);
+        if (other == NULL) {
+            status = NAULA_OUT_OF_MEMORY;
+        } else if (is_same_text(other, text) || is_same_text(reference->at[before].url, place->url)) {
+            status = repo_file_refuse(refusal, path, "name each place once, its number beside its address",
+                                      "repeats the number or the address of a place listed before it");
+        }
+        naula_memory_release(other);
+    }
+    naula_memory_release(text);
+    return status;
+}
+
 static naula_status read_at(const cJSON *at, const member_path *path, naula_reference *reference,
                             naula_refusal *refusal) {
     int count = cJSON_GetArraySize(at);
@@ -80,6 +104,9 @@ static naula_status read_at(const cJSON *at, const member_path *path, naula_refe
     for (const cJSON *place = at->child; place != NULL; place = place->next, index++) {
         member_path place_path = member_path_index(path, index);
         naula_status status = read_place(place, &place_path, &reference->at[index], refusal);
+        if (status == NAULA_OK && cJSON_IsObject(place)) {
+            status = refuse_repeated_place(reference, index, &place_path, refusal);
+        }
         if (status != NAULA_OK) {
             return status;
         }

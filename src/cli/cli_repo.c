@@ -61,17 +61,6 @@ naula_status cli_read_repo_file(const char *repository, naula_repo_file *file, n
     return status;
 }
 
-static naula_status refuse_without_address(void *data, const char *member, naula_reference *reference) {
-    for (size_t index = 0; index < reference->at_count; index++) {
-        if (reference->at[index].url == NULL) {
-            naula_refuse(data, "address-unknown", "name another home of it, or run again once its host gives one",
-                         "%s.at[%zu] has no address, and repo.json holds no place without one", member, index);
-            return NAULA_REFUSED;
-        }
-    }
-    return NAULA_OK;
-}
-
 naula_status cli_read_repo_bytes(const char *repository, cli_repo_bytes *read, naula_refusal *refusal) {
     char *path = cli_join(repository, "repo.json");
     naula_status status = path == NULL ? NAULA_OUT_OF_MEMORY : cli_read_file(path, &read->bytes, &read->length, refusal);
@@ -96,11 +85,13 @@ naula_status cli_write_repo_file(const char *repository, const naula_repo_file *
     char *text = NULL;
     size_t length = 0;
     *changed = 0;
-    naula_status status = repo_file_each_reference(file, refuse_without_address, refusal);
-    if (status != NAULA_OK) {
-        return status;
+    char place[REPO_FILE_PLACE_NAME_SIZE];
+    if (repo_file_find_no_address(file, place, sizeof place)) {
+        naula_refuse(refusal, "address-unknown", "name another home of it, or run again once its host gives one",
+                     "%s has no address, and repo.json holds no place without one", place);
+        return NAULA_REFUSED;
     }
-    status = naula_repo_file_write(file, &text, &length);
+    naula_status status = naula_repo_file_write(file, &text, &length);
     if (status != NAULA_OK) {
         if (status != NAULA_OUT_OF_MEMORY) {
             naula_refuse(refusal, "repo-file-unwritable", "fix the members the file would hold by hand",

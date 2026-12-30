@@ -8,7 +8,8 @@
 #include "naula/memory.h"
 #include "repo_file_references.h"
 
-#define FIX "take that entry out, or make the repo it names public; a file of a private repo may hold it"
+#define FIX                                                                                                           \
+    "take that entry out, or make the repo it names public; the file of a repo its host calls private may hold it"
 
 typedef struct address_search {
     cli_context *context;
@@ -30,7 +31,7 @@ static naula_visibility visibility_of(cli_context *context, const naula_place *p
 /** An address on a host whose provider is known is asked for by its account and name, though it gives no number. */
 static naula_visibility visibility_at(cli_context *context, const char *address) {
     naula_home home;
-    naula_visibility visibility = NAULA_VISIBILITY_UNKNOWN;
+    naula_visibility visibility = NAULA_VISIBILITY_PUBLIC;
     char *name = NULL;
     memset(&home, 0, sizeof home);
     if (address != NULL && cli_home_for_url(address, &home, &name)) {
@@ -43,20 +44,23 @@ static naula_visibility visibility_at(cli_context *context, const char *address)
     return visibility;
 }
 
+static void tell(const address_search *search, const char *entry, naula_visibility visibility) {
+    if (visibility != NAULA_VISIBILITY_PUBLIC) {
+        search->visit(search->visitor, entry, visibility);
+    }
+}
+
 static naula_status search_reference(void *data, const char *member, naula_reference *reference) {
     address_search *search = data;
     char entry[160];
-    if (reference->at_count == 0 && visibility_at(search->context, reference->url) == NAULA_VISIBILITY_PRIVATE) {
-        search->visit(search->visitor, member);
+    if (reference->at_count == 0) {
+        tell(search, member, visibility_at(search->context, reference->url));
     }
     for (size_t index = 0; index < reference->at_count; index++) {
         const naula_place *place = &reference->at[index];
-        naula_visibility visibility = place->kind == NAULA_HOME_PROVIDER ? visibility_of(search->context, place)
-                                                                         : visibility_at(search->context, place->url);
-        if (visibility == NAULA_VISIBILITY_PRIVATE) {
-            snprintf(entry, sizeof entry, "%s.at[%zu]", member, index);
-            search->visit(search->visitor, entry);
-        }
+        snprintf(entry, sizeof entry, "%s.at[%zu]", member, index);
+        tell(search, entry, place->kind == NAULA_HOME_PROVIDER ? visibility_of(search->context, place)
+                                                               : visibility_at(search->context, place->url));
     }
     return NAULA_OK;
 }
@@ -91,9 +95,9 @@ typedef struct first_entry {
     size_t count;
 } first_entry;
 
-static void keep_first(void *data, const char *entry) {
+static void keep_first(void *data, const char *entry, naula_visibility visibility) {
     first_entry *first = data;
-    if (first->count++ == 0) {
+    if (visibility == NAULA_VISIBILITY_PRIVATE && first->count++ == 0) {
         snprintf(first->entry, sizeof first->entry, "%s", entry);
     }
 }
@@ -109,12 +113,7 @@ naula_status private_address_refuse(cli_context *context, const char *repository
     if (status != NAULA_OK || first.count == 0) {
         return status;
     }
-    if (own == NAULA_VISIBILITY_UNKNOWN) {
-        cli_print_plain_format(stderr, "warning private-address: %s is the address of a private repo, so this file is not one "
-                                       "to publish", first.entry);
-        fputc('\n', stderr);
-        return NAULA_OK;
-    }
-    naula_refuse(refusal, "private-address", FIX, "%s is the address of a private repo, and this repo is public", first.entry);
+    naula_refuse(refusal, "private-address", FIX, "%s is the address of a private repo, and %s", first.entry,
+                 own == NAULA_VISIBILITY_PUBLIC ? "this repo is public" : "whether this repo is public is unknown");
     return NAULA_REFUSED;
 }

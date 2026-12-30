@@ -67,33 +67,6 @@ static naula_status read_on_disk(const char *checkout, const naula_dependency *d
     return status;
 }
 
-static naula_status refuse_unserved(const naula_dependency *dependency, naula_refusal *refusal) {
-    naula_refuse(refusal, "true-tip-unreadable", "run again once a home serving the true tip answers",
-                 "%s has no home serving its true tip in this run, so its repo.json could not be read",
-                 cli_dependency_label(dependency));
-    return NAULA_UNREACHABLE;
-}
-
-/** The file from a home custody admits by its number, for a commit no address of the dependency serves. */
-static naula_status read_by_number(cli_context *context, const naula_dependency *dependency, uint8_t **bytes,
-                                   size_t *length, naula_refusal *refusal) {
-    naula_resolution resolution;
-    naula_status status = cli_resolve_trusting(context, &dependency->reference, dependency->commit, &resolution, refusal);
-    const naula_repository *serving = status == NAULA_OK ? cli_serving_repository(&resolution) : NULL;
-    if (status == NAULA_OK && (resolution.state != NAULA_CURRENT || serving == NULL)) {
-        status = refuse_unserved(dependency, refusal);
-    }
-    if (status == NAULA_OK) {
-        status = cli_history_check_commit(context->history, serving->clone_url, dependency->commit, dependency->reference.id,
-                                          refusal);
-    }
-    if (status == NAULA_OK) {
-        status = cli_history_file_at(context->history, serving->clone_url, dependency->commit, bytes, length, refusal);
-    }
-    naula_resolution_release(&resolution);
-    return status;
-}
-
 /**
  * The file as the pinned commit holds it, from the fetched history of one of the dependency's addresses.
  *
@@ -105,12 +78,9 @@ static naula_status read_from_home(cli_context *context, const naula_dependency 
     uint8_t *bytes = NULL;
     size_t length = 0;
     char *url = NULL;
-    naula_status status = address_pin_find(context, dependency, &url, refusal);
+    naula_status status = address_pin_locate(context, dependency, &url, refusal);
     if (status == NAULA_OK) {
         status = cli_history_file_at(context->history, url, dependency->commit, &bytes, &length, refusal);
-    } else if (address_pin_asks_number(dependency, refusal)) {
-        *refusal = cli_fresh_refusal();
-        status = read_by_number(context, dependency, &bytes, &length, refusal);
     }
     if (status == NAULA_OK) {
         status = parse(bytes, length, dependency, file, refusal);

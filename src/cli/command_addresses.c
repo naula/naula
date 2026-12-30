@@ -5,6 +5,7 @@
 
 #include "address_pin.h"
 #include "naula/memory.h"
+#include "pin_confirm.h"
 #include "private_address.h"
 #include "repo_file_references.h"
 
@@ -21,19 +22,6 @@ static naula_status address_of_number(cli_context *context, const naula_place *p
     }
     status = address_of_repository(&repository, address);
     naula_repository_release(&repository);
-    return status;
-}
-
-static naula_status address_of_domain(cli_context *context, const naula_reference *reference, char **address,
-                                      naula_refusal *why) {
-    naula_resolution resolution;
-    naula_status status = cli_resolve(context, reference, &resolution, why);
-    size_t home = status == NAULA_OK ? cli_serving_home(&resolution) : 0;
-    if (status == NAULA_OK && home < resolution.home_count && resolution.homes[home].url != NULL) {
-        *address = naula_memory_duplicate_text(resolution.homes[home].url);
-        status = *address == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
-    }
-    naula_resolution_release(&resolution);
     return status;
 }
 
@@ -60,8 +48,8 @@ static naula_status give_address(void *data, const char *member, naula_reference
         if (place->kind == NAULA_HOME_URL) {
             continue;
         }
-        naula_status status = place->kind == NAULA_HOME_PROVIDER ? address_of_number(run->context, place, &address, &why)
-                                                                 : address_of_domain(run->context, reference, &address, &why);
+        naula_status status =
+            place->kind == NAULA_HOME_PROVIDER ? address_of_number(run->context, place, &address, &why) : NAULA_NOT_FOUND;
         if (status != NAULA_OUT_OF_MEMORY && address == NULL) {
             status = say_silent(run, member, index, place, &why);
         } else if (address != NULL) {
@@ -95,6 +83,9 @@ static naula_status address_file(cli_context *context, const char *repository, c
     }
     if (status == NAULA_OK) {
         status = private_address_refuse(context, repository, file, refusal);
+    }
+    if (status == NAULA_OK) {
+        status = pin_confirm_every(context, file, refusal);
     }
     return status == NAULA_OK ? repo_file_each_reference(file, print_address, NULL) : status;
 }

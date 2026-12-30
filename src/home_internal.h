@@ -2,7 +2,8 @@
 #define NAULA_HOME_INTERNAL_H
 
 #define NAULA_HOME_ADDRESS_FAULT \
-    "is not a plain https or ssh git address, with a host, a path and no login, query or control character"
+    "is not a plain https or ssh git address, with a host, a path in its one plain spelling, and no login, query or "   \
+    "control character"
 
 #define NAULA_HOME_PLACE_FIX \
     "write the place as <provider>:<number>, <provider>@<host>:<number>, web:<domain> or an https url"

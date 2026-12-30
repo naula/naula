@@ -3,6 +3,7 @@
 
 #include "cli.h"
 #include "naula/memory.h"
+#include "pin_confirm.h"
 #include "private_address.h"
 #include "repo_file_internal.h"
 
@@ -48,7 +49,7 @@ static int has_a_home_named_unasked(const naula_resolution *resolution) {
  * `{ id, at, commit }`: `at` from every home admitted at the true tip, a private one only where there is no other, `commit` that true tip, whose own repo.json
  * gives the import name, so the entry writes none.
  */
-static naula_status add_by_home(cli_context *context, naula_repo_file *file, const char *text,
+static naula_status add_by_home(cli_context *context, naula_repo_file *file, const char *text, char **line,
                                 naula_refusal *refusal) {
     naula_reference reference;
     naula_status status = cli_reference_from_arguments(context, text, NULL, 0, &reference, refusal);
@@ -93,7 +94,8 @@ static naula_status add_by_home(cli_context *context, naula_repo_file *file, con
         }
     }
     if (status == NAULA_OK) {
-        printf("add %s as %s at %s\n", reference.id, naula_repo_file_import_name(&resolution.file), tip);
+        *line = cli_format("add %s as %s at %s\n", reference.id, naula_repo_file_import_name(&resolution.file), tip);
+        status = *line == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
     } else {
         cli_print_verdicts(&resolution);
     }
@@ -106,7 +108,7 @@ static naula_status add_by_home(cli_context *context, naula_repo_file *file, con
  * A dependency by url, the warned form: naula reads no file from a url before checking it out, so its `path` is written,
  * `siblings/<the url's last segment>`, and its commit is the one its HEAD names.
  */
-static naula_status add_by_url(naula_repo_file *file, const char *url, naula_refusal *refusal) {
+static naula_status add_by_url(naula_repo_file *file, const char *url, char **line, naula_refusal *refusal) {
     const char *slash = strrchr(url, '/');
     size_t length = slash == NULL ? 0 : strlen(slash + 1);
     if (length > 4 && strcmp(slash + 1 + length - 4, ".git") == 0) {
@@ -141,7 +143,8 @@ static naula_status add_by_url(naula_repo_file *file, const char *url, naula_ref
                                                                                                : NAULA_OK;
     }
     if (status == NAULA_OK) {
-        printf("add %s at %s\nwarning url-dependency: a rename or move of it cannot be followed\n", url, tip);
+        *line = cli_format("add %s at %s\nwarning url-dependency: a rename or move of it cannot be followed\n", url, tip);
+        status = *line == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
     }
     naula_memory_release(import_name);
     return status;
@@ -166,24 +169,30 @@ int cli_command_add(int count, char **values) {
     int by_url = strncmp(text, "https://", 8) == 0 || strncmp(text, "file://", 7) == 0;
     cli_context context;
     int opened = 0;
-    if (status == NAULA_OK && !by_url) {
+    char *line = NULL;
+    if (status == NAULA_OK) {
         status = cli_context_open(&arguments, &context, &refusal);
         opened = status == NAULA_OK;
     }
     if (status == NAULA_OK) {
-        status = by_url ? add_by_url(&file, text, &refusal) : add_by_home(&context, &file, text, &refusal);
+        status = by_url ? add_by_url(&file, text, &line, &refusal) : add_by_home(&context, &file, text, &line, &refusal);
     }
-    if (status == NAULA_OK && opened) {
+    if (status == NAULA_OK) {
         status = private_address_refuse(&context, repository, &file, &refusal);
+    }
+    if (status == NAULA_OK) {
+        status = pin_confirm_every(&context, &file, &refusal);
     }
     int changed = 0;
     if (status == NAULA_OK) {
+        cli_print_plain_lines(stdout, line);
         status = cli_write_repo_file(repository, &file, &changed, &refusal);
     }
     if (opened) {
         cli_print_questions(&context);
         cli_context_close(&context);
     }
+    naula_memory_release(line);
     naula_repo_file_release(&file);
     naula_memory_release(repository);
     return status == NAULA_OK ? CLI_DONE : cli_refused(status, &refusal);

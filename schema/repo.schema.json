@@ -211,7 +211,7 @@
     "gitUrl": {
       "type": "string",
       "maxLength": 2048,
-      "pattern": "^(?:https://|ssh://(?:[A-Za-z0-9_][A-Za-z0-9._-]*@)?)(?:(?![.-])[A-Za-z0-9.-]{1,255}|\\[[0-9A-Fa-f:.]{2,45}\\])(?::[0-9]{1,5})?/(?!$)[A-Za-z0-9._~/+@:,=!$&'()*;-]*(?:%(?:[2-689A-Fa-f][0-9A-Fa-f]|7[0-9A-Ea-e])[A-Za-z0-9._~/+@:,=!$&'()*;-]*)*$"
+      "pattern": "^(?:https://|ssh://(?:[A-Za-z0-9_][A-Za-z0-9._-]*@)?)(?:(?![.-])[A-Za-z0-9.-]{1,255}|\\[[0-9A-Fa-f:.]{2,45}\\])(?::[0-9]{1,5})?(?![^ ]*//)(?![^ ]*/(?:\\.\\.?|~)(?:/|$))(?![^ ]*\\.git\\.git/?$)/(?!$)[A-Za-z0-9._~/+@:,=!$&'()*;-]*(?:%(?:2[0-9A-Ca-c]|3[A-Fa-f]|[46]0|5[B-Eb-e]|7[B-Db-d]|[89A-Fa-f][0-9A-Fa-f])[A-Za-z0-9._~/+@:,=!$&'()*;-]*)*$"
     },
     "domain": {
       "type": "string",
@@ -281,8 +281,10 @@
       "not": { "type": "object", "required": ["number", "domain"] }
     },
     "at": {
+      "description": "Every place once: naula refuses a number, a domain or an address given a second time.",
       "type": "array",
       "minItems": 1,
+      "uniqueItems": true,
       "items": { "$ref": "#/definitions/place" }
     },
     "idOrUrl": {

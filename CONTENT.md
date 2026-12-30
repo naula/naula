@@ -79,11 +79,18 @@ A C library and command line that lays out, identifies and renames git repos fro
   place, and `naula_place_text` writes it in its normal form, hosts and domains lowercased and GitHub's own host left out.
   In `repo.json` (format 4) every place is an object: `{ url, number }`, `{ url, domain }` or `{ url }`. `url` is a plain
   https or ssh git address, refused with a login, a query, an encoded control character or any other transport in it,
-  and a refusal never repeats it. An address never tells two places apart, so the cache's key of a reference does not
+  and in any second spelling (an empty, `.`, `..` or `~` segment, `.git.git`, a character encoded that needs it not),
+  which would hide a repo from the question whether it is private. A refusal never repeats it. One list names a
+  number, a domain and an address once each. An address never tells two places apart, so the cache's key of a
+  reference does not
   change with it. The two formats before, whose places were text, are read in past commits and in the files other repos
   serve, never as a repo's own file (`repo-file-format-past`).
 - **What an address is believed for**: the bytes of a pinned commit, which the commit itself proves, so a pin is taken
-  from the first address that serves it and no host is asked. It is never believed for what is newest: that takes a
+  from the first address that serves it and no host is asked. A stranger's address serves a stranger's commit just as
+  well, so where a number resolves, `check` and every command that writes the file ask the confirmed home for the pin
+  too: one it has on none of its branches is an error (`commit-not-on-home`), and one no home answered for is said to
+  be unchecked (`pin-unchecked`). A pin every address answers for and none holds is an error (`pin-not-held`), and a
+  warning while one is silent (`pin-unserved`). It is never believed for what is newest: that takes a
   number its provider confirms, or a person's yes to one commit (`--accept-commit`). Two addresses that agree prove
   nothing, since one stranger can hold both.
 - **Providers** (`naula/provider.h`): GitHub, Gitea and Forgejo are built in, and a plugin adds a word. Each reads a
@@ -205,7 +212,8 @@ A C library and command line that lays out, identifies and renames git repos fro
   anything of, and says so. It writes `repo.json` and commits nothing. A dependency with no
   number a provider of this build confirms moves only to a commit named with `--accept-commit`, in full, that one of its
   addresses serves with the pin in its history; a yes nothing asked for is refused (`commit-not-offered`), as is every one
-  for a dependency whose number is gone while its address answers, where someone else may hold the name. Left as they are, each with its reason: one
+  for a dependency whose number is gone while its address answers: someone else may hold the name. Left as they are,
+  each with its reason: one
   `pinned` by a task, one named by url, one whose branch does not hold the commit pinned now, one of which nothing newer
   passed, one whose `nested` the commit that passed does not list, and one that is not on naula unless it is named. Left
   too, and the run ends red: one that passed at no home while a home could not be read or was not heard at all (one that
@@ -429,7 +437,11 @@ A C library and command line that lays out, identifies and renames git repos fro
   counts only when it is homed in an account the org holds (`rules-repo-foreign` otherwise, and no `CLAUDE.md`).
 - **`siblings`** resolves every dependency and checks that a branch of a home serving its true tip holds its commit before the first
   clone, so a refused dependency clones nothing; a clone that then fails (a disk error, a folder git will not clone
-  into) leaves the siblings already cloned. A link or reparse point anywhere in `siblings/<path>` below the repo, the
+  into) leaves the siblings already cloned. Each checkout is filled from what was fetched and checked, never from the
+  address a second time, its HEAD must be the whole pinned commit or the folder is taken away again, and it carries no
+  tags. The limits of a fetch (`NAULA_FETCH_BYTE_LIMIT`, `NAULA_FETCH_TIME_LIMIT_MS`) hold for it. With `--offline`
+  nothing is fetched: what an earlier run fetched answers, or the dependency is refused (`offline`). A link or reparse
+  point anywhere in `siblings/<path>` below the repo, the
   `siblings` folder included, is refused, asked again right before each clone. Two paths that differ only in case are
   one path. A dependency stating no `path` goes to `siblings/<importName>`, read from its own `repo.json` at the pinned
   commit (from the checkout itself where it already sits there at that commit, so no home is reached); one whose commit
@@ -501,8 +513,10 @@ A C library and command line that lays out, identifies and renames git repos fro
   until the `org` member is written by hand, since adopt never invents an org; a file already in format 4 is only rewritten
   canonically, so a second run changes no byte, and one of format 2 or 3 is refused towards `naula update --addresses`,
   which gives every place the address its provider answers and writes nothing where one is silent (`address-unanswered`).
-  `add`, `adopt` and `update` refuse to write a private repo's address into a public repo's file (`private-address`), as
-  `check` does, naming the entry and never the address. What format 4 derives is left out: an `importName` equal to `name`,
+  `add`, `adopt` and `update` refuse to write a private repo's address into a public repo's file (`private-address`),
+  and into that of a repo no host tells the visibility of, before a line is printed. `check` calls the first an error
+  and the second a warning, and warns where a host did not show the repo asked for (`private-unchecked`), naming the
+  entry and never the address. What format 4 derives is left out: an `importName` equal to `name`,
   `homes` exactly as the org holding the first home's account places it, and a dependency `path` that is
   `siblings/<importName>` of the dependency's own file at its commit; a pin whose file there gives no import name keeps
   the path its format 1 `importName` gave. A first-parent root another repo of its host account shares is

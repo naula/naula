@@ -162,7 +162,12 @@ naula_status naula_custody_version(resolver *subject, size_t home, const char *c
             kept->file.size = sizeof kept->file;
         }
     }
-    naula_memory_release(bytes);
+    if (kept != NULL && kept->parsed) {
+        kept->bytes = bytes;
+        kept->length = length;
+    } else {
+        naula_memory_release(bytes);
+    }
     *file = status == NAULA_OK && kept != NULL && kept->parsed ? &kept->file : NULL;
     return status;
 }

@@ -6,6 +6,7 @@
 #include "cli.h"
 #include "naula/git.h"
 #include "naula/memory.h"
+#include "pin_confirm.h"
 #include "private_address.h"
 #include "repo_file_internal.h"
 #include "sync_internal.h"
@@ -455,11 +456,7 @@ static naula_status copy_home(const naula_home *from, naula_home *to) {
 }
 
 static naula_status convert(adoption *run, naula_refusal *refusal) {
-    naula_status status = cli_context_open(run->arguments, &run->context, refusal);
-    run->context_open = status == NAULA_OK;
-    if (status == NAULA_OK) {
-        status = refuse_an_undeclared_org(run, refusal);
-    }
+    naula_status status = refuse_an_undeclared_org(run, refusal);
     if (status == NAULA_OK) {
         status = take_homes_and_name(run, refusal);
     }
@@ -553,10 +550,6 @@ static naula_status list_in_suborg(adoption *run, const char *suborg, naula_refu
         return NAULA_REFUSED;
     }
     naula_status status = NAULA_OK;
-    if (!run->context_open) {
-        status = cli_context_open(run->arguments, &run->context, refusal);
-        run->context_open = status == NAULA_OK;
-    }
     if (status == NAULA_OK && run->root[0] == 0) {
         status = naula_git_first_parent_root(run->repository, run->branch, run->root, refusal);
     }
@@ -620,14 +613,21 @@ int cli_command_adopt(int count, char **values) {
     if (status == NAULA_OK) {
         status = read_existing(&run, &adopted, &refusal);
     }
+    if (status == NAULA_OK) {
+        status = cli_context_open(&arguments, &run.context, &refusal);
+        run.context_open = status == NAULA_OK;
+    }
     if (status == NAULA_OK && adopted && arguments.fork_id != NULL) {
         status = take_fork_id(&run, &refusal);
     } else if (status == NAULA_OK && !adopted) {
         status = convert(&run, &refusal);
     }
     int changed = 0;
-    if (status == NAULA_OK && run.context_open) {
+    if (status == NAULA_OK) {
         status = private_address_refuse(&run.context, run.repository, &run.file, &refusal);
+    }
+    if (status == NAULA_OK) {
+        status = pin_confirm_every(&run.context, &run.file, &refusal);
     }
     if (status == NAULA_OK) {
         status = cli_write_repo_file(run.repository, &run.file, &changed, &refusal);

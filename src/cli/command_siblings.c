@@ -5,6 +5,7 @@
 
 #include "address_pin.h"
 #include "cli.h"
+#include "disk.h"
 #include "naula/memory.h"
 #include "nested.h"
 
@@ -78,18 +79,25 @@ static naula_status read_file(siblings_run *run, int *adopted, naula_refusal *re
     return status == NAULA_NOT_FOUND ? NAULA_OK : status;
 }
 
-/** HEAD of the checkout at `path`, compared with `commit`; anything else there is refused. */
+static int is_checked_out(const char *path, const char *commit) {
+    const char *arguments[] = {"rev-parse", "--verify", "--quiet", "HEAD", NULL};
+    naula_run_result result;
+    naula_refusal ignored = cli_fresh_refusal();
+    if (!cli_is_folder(path) || cli_git(path, arguments, &result, &ignored) != NAULA_OK) {
+        return 0;
+    }
+    result.output[strcspn(result.output, "\r\n")] = '\0';
+    int is_same = strcmp(result.output, commit) == 0;
+    naula_run_result_release(&result);
+    return is_same;
+}
+
+/** A checkout at the pinned commit is kept; anything else at its path is refused. */
 static naula_status judge_existing(sibling *item, naula_refusal *refusal) {
     if (!cli_exists(item->path)) {
         return NAULA_OK;
     }
-    const char *arguments[] = {"rev-parse", "--verify", "--quiet", "HEAD", NULL};
-    naula_run_result result;
-    naula_refusal ignored = cli_fresh_refusal();
-    if (cli_is_folder(item->path) && cli_git(item->path, arguments, &result, &ignored) == NAULA_OK) {
-        item->kept = strncmp(result.output, item->dependency->commit, strlen(item->dependency->commit)) == 0;
-        naula_run_result_release(&result);
-    }
+    item->kept = is_checked_out(item->path, item->dependency->commit);
     if (!item->kept) {
         naula_refuse(refusal, "sibling-occupied", "move what is there away, or check the repo out afresh",
                      "%s already holds something other than %s at %s", item->relative, item->label,
@@ -149,15 +157,9 @@ static int set_relative(sibling *item, const char *name) {
 
 /** The import name `checkout`'s own repo.json gives at `commit`, read from the checkout; NULL where it gives none. */
 static char *local_import_name(const char *checkout, const char *commit) {
-    const char *head[] = {"rev-parse", "--verify", "--quiet", "HEAD", NULL};
     naula_run_result result;
     naula_refusal ignored = cli_fresh_refusal();
-    if (cli_git(checkout, head, &result, &ignored) != NAULA_OK) {
-        return NULL;
-    }
-    int at_commit = strncmp(result.output, commit, strlen(commit)) == 0;
-    naula_run_result_release(&result);
-    char *object = at_commit ? cli_format("%s:repo.json", commit) : NULL;
+    char *object = is_checked_out(checkout, commit) ? cli_format("%s:repo.json", commit) : NULL;
     const char *show[] = {"show", object, NULL};
     if (object == NULL || cli_git(checkout, show, &result, &ignored) != NAULA_OK) {
         naula_memory_release(object);
@@ -222,43 +224,11 @@ static naula_status locate_by_url(cli_context *context, sibling *item, naula_ref
     return item->url == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
 }
 
-/** The clone url of a home custody admits by its number, for a commit no address of the dependency serves. */
-static naula_status locate_by_number(cli_context *context, sibling *item, naula_refusal *refusal) {
-    const naula_dependency *dependency = item->dependency;
-    naula_resolution resolution;
-    naula_status status =
-        cli_resolve_trusting(context, &dependency->reference, dependency->commit, &resolution, refusal);
-    const naula_repository *serving = status == NAULA_OK ? cli_serving_repository(&resolution) : NULL;
-    if (status == NAULA_OK && (resolution.state != NAULA_CURRENT || serving == NULL ||
-                               !cli_clone_url_is_allowed(serving->clone_url))) {
-        naula_refuse(refusal, "true-tip-unreadable", "run again once a home serving the true tip answers",
-                     "%s has no home serving its true tip naula can clone from in this run", item->label);
-        status = NAULA_REFUSED;
-    }
-    if (status == NAULA_OK) {
-        status = cli_history_check_commit(context->history, serving->clone_url, dependency->commit,
-                                          dependency->reference.id, refusal);
-    }
-    if (status == NAULA_OK) {
-        item->url = naula_memory_duplicate_text(serving->clone_url);
-        status = item->url == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
-    }
-    if (status != NAULA_OK && status != NAULA_OUT_OF_MEMORY) {
-        cli_print_verdicts(&resolution);
-    }
-    naula_resolution_release(&resolution);
-    return status;
-}
-
 static naula_status locate(cli_context *context, sibling *item, naula_refusal *refusal) {
     if (item->dependency->reference.url != NULL) {
         return locate_by_url(context, item, refusal);
     }
-    naula_status status = address_pin_find(context, item->dependency, &item->url, refusal);
-    if (status != NAULA_OK && address_pin_asks_number(item->dependency, refusal)) {
-        *refusal = cli_fresh_refusal();
-        status = locate_by_number(context, item, refusal);
-    }
+    naula_status status = address_pin_locate(context, item->dependency, &item->url, refusal);
     return status == NAULA_OK && item->relative == NULL ? name_from_commit(context, item, refusal) : status;
 }
 
@@ -370,23 +340,71 @@ static naula_status locate_all(siblings_run *run, cli_context *context, naula_re
     return status == NAULA_OK ? order(run, refusal) : status;
 }
 
-static naula_status check_out(const char *repository, const sibling *item, naula_refusal *refusal) {
-    const char *clone[] = {"clone", "--quiet", "--no-checkout", "--", item->url, item->path, NULL};
-    const char *checkout[] = {"checkout", "--quiet", "--detach", item->dependency->commit, NULL};
+static naula_status run_git(const char *folder, const char *const *arguments, naula_refusal *refusal) {
     naula_run_result result;
-    naula_status status = cli_refuse_links_below(repository, item->relative, refusal);
-    if (status == NAULA_OK) {
-        status = cli_git(NULL, clone, &result, refusal);
-    }
+    naula_status status = cli_git(folder, arguments, &result, refusal);
     if (status == NAULA_OK) {
         naula_run_result_release(&result);
-        status = cli_git(item->path, checkout, &result, refusal);
-    }
-    if (status == NAULA_OK) {
-        naula_run_result_release(&result);
-        printf("clone %s %s\n", item->relative, item->dependency->commit);
     }
     return status;
+}
+
+/** Fills the sibling's folder from `held`, whose own branches stand under `branches`, with `origin` at its url. */
+static naula_status fill_checkout(const sibling *item, const char *held, const char *branches, naula_refusal *refusal) {
+    const char *commit = item->dependency->commit;
+    char refspec[CLI_HELD_BRANCHES_SIZE * 2];
+    snprintf(refspec, sizeof refspec, "+%s*:refs/remotes/origin/*", branches);
+    const char *format = strlen(commit) == 64 ? "--object-format=sha256" : "--object-format=sha1";
+    const char *const steps[][12] = {
+        {"init", "--quiet", format, item->path, NULL},
+        {"remote", "add", "origin", item->url, NULL},
+        {"-c", "gc.auto=0", "-c", "maintenance.auto=false", "fetch", "--quiet", "--no-tags", "--end-of-options", held, refspec,
+         NULL},
+        {"checkout", "--quiet", "--detach", commit, NULL}};
+    naula_status status = NAULA_OK;
+    for (size_t step = 0; status == NAULA_OK && step < sizeof steps / sizeof steps[0]; step++) {
+        status = run_git(step == 0 ? NULL : item->path, steps[step], refusal);
+    }
+    return status;
+}
+
+static naula_status refuse_other_commit(const sibling *item, naula_refusal *refusal) {
+    naula_refuse(refusal, "checkout-differs", "run it again, and look at the address if it says so again",
+                 "%s was checked out at another commit than %s, so it was taken away", item->relative,
+                 item->dependency->commit);
+    return NAULA_REFUSED;
+}
+
+static void take_away(const char *repository, const sibling *item) {
+    disk_removal_refusal reason = DISK_REMOVAL_REFUSED;
+    unsigned long error = 0;
+    if (cli_exists(item->path) && disk_tree_remove(repository, item->relative, &reason, &error) != NAULA_OK) {
+        cli_print_plain_format(stderr, "note: %s is left unfinished; remove it before you run this again", item->relative);
+        fputc('\n', stderr);
+    }
+}
+
+/** @implNote From what the run fetched and checked, never from the address again, which may answer another repo by now. */
+static naula_status check_out(cli_context *context, const char *repository, const sibling *item, naula_refusal *refusal) {
+    const char *held = NULL;
+    char branches[CLI_HELD_BRANCHES_SIZE];
+    naula_status status = cli_refuse_links_below(repository, item->relative, refusal);
+    if (status == NAULA_OK) {
+        status = cli_history_held(context->history, item->url, item->dependency->commit, &held, branches, refusal);
+    }
+    if (status != NAULA_OK) {
+        return status;
+    }
+    status = fill_checkout(item, held, branches, refusal);
+    if (status == NAULA_OK && !is_checked_out(item->path, item->dependency->commit)) {
+        status = refuse_other_commit(item, refusal);
+    }
+    if (status != NAULA_OK) {
+        take_away(repository, item);
+        return status;
+    }
+    printf("clone %s %s\n", item->relative, item->dependency->commit);
+    return NAULA_OK;
 }
 
 static void release_run(siblings_run *run) {
@@ -420,18 +438,19 @@ static naula_status run_siblings(siblings_run *run, const cli_arguments *argumen
     if (status != NAULA_OK) {
         return status;
     }
+    cli_history_fetch_whole(context.history);
     status = locate_all(run, &context, refusal);
     if (status != NAULA_OK) {
         cli_print_questions(&context);
     }
-    cli_context_close(&context);
     for (size_t index = 0; status == NAULA_OK && index < run->count; index++) {
         if (run->items[index].kept) {
             printf("kept %s %s\n", run->items[index].relative, run->items[index].dependency->commit);
         } else {
-            status = check_out(run->repository, &run->items[index], refusal);
+            status = check_out(&context, run->repository, &run->items[index], refusal);
         }
     }
+    cli_context_close(&context);
     return status;
 }
 

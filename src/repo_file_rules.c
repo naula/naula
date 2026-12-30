@@ -31,11 +31,13 @@
     "^(?!" WEB "[:@])" PROVIDER "(?:@" DOMAIN PORT ")?:(?!0+$)[0-9]{1," TEXT_OF(REPO_FILE_NUMBER_DIGITS_LIMIT) "}$"
 
 #define PLAIN_CHARACTERS "[A-Za-z0-9._~/+@:,=!$&'()*;-]*"
-#define ESCAPED_CHARACTER "%(?:[2-689A-Fa-f][0-9A-Fa-f]|7[0-9A-Ea-e])"
+#define ESCAPED_CHARACTER                                                                                             \
+    "%(?:2[0-9A-Ca-c]|3[A-Fa-f]|[46]0|5[B-Eb-e]|7[B-Db-d]|[89A-Fa-f][0-9A-Fa-f])"
+#define ONE_SPELLING "(?![^ ]*//)(?![^ ]*/(?:\\.\\.?|~)(?:/|$))(?![^ ]*\\.git\\.git/?$)"
 #define ADDRESS_PATH "(?!$)" PLAIN_CHARACTERS "(?:" ESCAPED_CHARACTER PLAIN_CHARACTERS ")*$"
 #define NUMERIC_HOST "\\[[0-9A-Fa-f:.]{2," TEXT_OF(REPO_FILE_NUMERIC_HOST_LENGTH_LIMIT) "}\\]"
 #define ADDRESS_PATTERN                                                                                               \
-    "^(?:https://|ssh://(?:[A-Za-z0-9_][A-Za-z0-9._-]*@)?)(?:" DOMAIN "|" NUMERIC_HOST ")" PORT "/" ADDRESS_PATH
+    "^(?:https://|ssh://(?:[A-Za-z0-9_][A-Za-z0-9._-]*@)?)(?:" DOMAIN "|" NUMERIC_HOST ")" PORT ONE_SPELLING "/" ADDRESS_PATH
 
 #define WEB REPO_FILE_WEB_PROVIDER
 #define ENUM_FIRST(name) "[\"" name "\""
@@ -308,6 +310,7 @@ const repo_file_rule REPO_FILE_RULES[] = {
           "{\"type\":\"object\",\"required\":[\"" REPO_FILE_PLACE_NUMBER "\",\"" REPO_FILE_HOME_DOMAIN "\"]}"),
     VALUE(DEFINITION "at/type", "array"),
     VALUE(DEFINITION "at/minItems", TEXT_OF(REPO_FILE_LEAST_PLACES)),
+    VALUE(DEFINITION "at/uniqueItems", "true"),
     REFERENCE(DEFINITION "at/items", "place"),
 
     VALUE(DEFINITION "idOrUrl/oneOf/0/type", "object"),

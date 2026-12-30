@@ -74,7 +74,8 @@ typedef struct naula_verdict {
  * answer. `file` is the repo.json at the true tip, empty for a STALE answer. `cache_problem` is empty, or says why the
  * cache was ignored or could not be written, naming a record by its path below the cache folder
  * (`identities/<hex>-<anchor>.json`); neither stops an answer. `trust_start` is a naula_trust_start, set when `size`
- * covers it. A refused answer keeps its verdicts and has no homes;
+ * covers it. `file_bytes` are the bytes `file` was read from, given when `size` covers them.
+ * A refused answer keeps its verdicts and has no homes;
  * an answer of NAULA_OUT_OF_MEMORY leaves the resolution empty. The caller sets `size`, and the resolver every nested
  * one. First shape ends at `cache_problem`.
  */
@@ -90,6 +91,8 @@ typedef struct naula_resolution {
     size_t verdict_count;
     char cache_problem[256];
     uint32_t trust_start;
+    uint8_t *file_bytes;
+    size_t file_length;
 } naula_resolution;
 
 /**

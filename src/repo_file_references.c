@@ -1,5 +1,7 @@
 #include "repo_file_references.h"
 
+#include <stdio.h>
+
 #include "repo_file_internal.h"
 
 typedef struct reference_walk {
@@ -69,4 +71,25 @@ naula_status repo_file_each_reference(const naula_repo_file *file, repo_file_ref
         status = visit_org(&walk, &org, file->org);
     }
     return status == NAULA_OK ? visit_one(&walk, &member_of, file->member_of) : status;
+}
+
+typedef struct place_name {
+    char *text;
+    size_t capacity;
+} place_name;
+
+static naula_status stop_at_no_address(void *context, const char *member, naula_reference *reference) {
+    place_name *name = context;
+    for (size_t index = 0; index < reference->at_count; index++) {
+        if (reference->at[index].url == NULL) {
+            snprintf(name->text, name->capacity, "%s.at[%zu]", member, index);
+            return NAULA_NOT_FOUND;
+        }
+    }
+    return NAULA_OK;
+}
+
+int repo_file_find_no_address(const naula_repo_file *file, char *place, size_t capacity) {
+    place_name name = {place, capacity};
+    return repo_file_each_reference(file, stop_at_no_address, &name) == NAULA_NOT_FOUND;
 }

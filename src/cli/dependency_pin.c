@@ -4,6 +4,26 @@
 
 #include "naula/memory.h"
 
+static naula_place *place_at(naula_reference *reference, const char *address) {
+    for (size_t index = 0; address != NULL && index < reference->at_count; index++) {
+        if (reference->at[index].url != NULL && strcmp(reference->at[index].url, address) == 0) {
+            return &reference->at[index];
+        }
+    }
+    return NULL;
+}
+
+/** Puts `home` in the place of `there`, an entry of its address alone; one with a number is another repo's and stays. */
+static void confirm_there(naula_place *there, naula_place *home, int *is_wider) {
+    if (there->kind != NAULA_HOME_URL) {
+        naula_place_release(home);
+        return;
+    }
+    naula_place_release(there);
+    *there = *home;
+    *is_wider = 1;
+}
+
 naula_status pin_widen(naula_dependency *dependency, const naula_resolution *resolution, int *is_wider) {
     for (size_t home = 0; home < resolution->home_count; home++) {
         if (!cli_is_named_unasked(resolution, home) ||
@@ -17,6 +37,12 @@ naula_status pin_widen(naula_dependency *dependency, const naula_resolution *res
         single.at = &resolution->homes[home];
         single.at_count = 1;
         naula_status status = cli_reference_copy(&single, &copied);
+        naula_place *there = status == NAULA_OK ? place_at(&dependency->reference, copied.at[0].url) : NULL;
+        if (there != NULL) {
+            confirm_there(there, &copied.at[0], is_wider);
+            naula_memory_release(copied.at);
+            continue;
+        }
         naula_place *grown = status != NAULA_OK ? NULL
                                                 : naula_memory_reallocate(dependency->reference.at,
                                                                           (dependency->reference.at_count + 1) * sizeof *grown);

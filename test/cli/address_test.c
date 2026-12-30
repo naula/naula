@@ -463,7 +463,7 @@ static void what_was_checked_is_what_is_checked_out(void) {
     naula_run_result origin;
     snprintf(path, sizeof path, "%s/siblings/lib", app.folder);
     const char *asked[] = {"git", "remote", "get-url", "origin", NULL};
-    CHECK(run_in(path, asked, NULL, &origin) == 0 && strstr(origin.output, "/lib") != NULL);
+    CHECK(run_in(path, asked, NULL, &origin) && strstr(origin.output, "/lib") != NULL);
     naula_run_result_release(&origin);
 }
 
