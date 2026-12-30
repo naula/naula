@@ -1,0 +1,177 @@
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "cJSON.h"
+#include "check.h"
+#include "ci_file.h"
+#include "ci_output.h"
+#include "memory_testing.h"
+#include "naula/json.h"
+#include "schema_json.h"
+#include "schema_validate.h"
+
+#if !defined(NAULA_CI_SCHEMA) || !defined(NAULA_CI_DOCUMENTS)
+#error "NAULA_CI_SCHEMA names schema/ci.schema.json and NAULA_CI_DOCUMENTS the documents both readers judge"
+#endif
+
+#define COMMIT "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+#define WHOLE_FILE                                                                                                \
+    "{\"format\":1,\"naula\":\"" COMMIT "\",\"jobs\":{"                                                          \
+    "\"page\":{\"on\":{\"push\":[\"default\"],\"schedule\":\"17 5 * * *\",\"manual\":true},"                      \
+    "\"run\":[[\"tool\",\"make\",\"a page\"],[\"other\"]],\"reads\":[\"api.example.org\"],"                       \
+    "\"writes\":[\"PAGE.md\",\"page/*.svg\"]},"                                                                   \
+    "\"test\":{\"on\":{\"push\":[\"development\"],\"pull\":true,\"tag\":true},\"run\":[[\"tool\",\"test\"]]}}}"
+
+static cJSON *read_json(const char *path) {
+    FILE *stream = fopen(path, "rb");
+    if (stream == NULL) {
+        return NULL;
+    }
+    fseek(stream, 0, SEEK_END);
+    long size = ftell(stream);
+    fseek(stream, 0, SEEK_SET);
+    char *bytes = malloc((size_t)size + 1);
+    size_t length = bytes == NULL ? 0 : fread(bytes, 1, (size_t)size, stream);
+    cJSON *json = bytes == NULL ? NULL : schema_json_read(bytes, length);
+    free(bytes);
+    fclose(stream);
+    return json;
+}
+
+static naula_status parse(const char *text, ci_file *file, naula_refusal *refusal) {
+    memset(refusal, 0, sizeof *refusal);
+    refusal->size = sizeof *refusal;
+    return ci_file_parse((const uint8_t *)text, strlen(text), file, refusal);
+}
+
+static void check_document(const cJSON *schema, const char *name, const char *text, int accepted, int beyond_schema) {
+    char problem[512] = "";
+    ci_file file;
+    naula_refusal refusal;
+    int parsed = parse(text, &file, &refusal) == NAULA_OK;
+    ci_file_release(&file);
+    if (parsed != accepted) {
+        fprintf(stderr, "%s should be %s; the parser says %s\n", name, accepted ? "accepted" : "refused",
+                parsed ? "accepted" : refusal.detail);
+        check_failures++;
+    }
+    CHECK(parsed || (refusal.code[0] != '\0' && refusal.fix != NULL));
+    cJSON *document = schema_json_read(text, strlen(text));
+    schema_verdict verdict = schema_validate(schema, schema, document, problem, sizeof problem);
+    cJSON_Delete(document);
+    if (verdict == SCHEMA_UNSUPPORTED || (verdict == SCHEMA_ACCEPTED) != (accepted || beyond_schema)) {
+        fprintf(stderr, "%s: the schema gives %d, %s\n", name, (int)verdict, problem);
+        check_failures++;
+    }
+}
+
+/** A document marked `beyondSchema` is refused by the parser for something no schema can state. */
+static void every_document_has_one_verdict(const cJSON *schema, const cJSON *documents) {
+    CHECK(cJSON_GetArraySize(documents) > 0);
+    for (const cJSON *each = documents->child; each != NULL; each = each->next) {
+        const cJSON *written = cJSON_GetObjectItemCaseSensitive(each, "text");
+        char *text = cJSON_PrintUnformatted(cJSON_GetObjectItemCaseSensitive(each, "document"));
+        check_document(schema, cJSON_GetObjectItemCaseSensitive(each, "name")->valuestring,
+                       written == NULL ? text : written->valuestring,
+                       cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(each, "accepted")),
+                       cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(each, "beyondSchema")));
+        cJSON_free(text);
+    }
+}
+
+static void a_file_is_read_as_written(void) {
+    ci_file file;
+    naula_refusal refusal;
+    CHECK(parse(WHOLE_FILE, &file, &refusal) == NAULA_OK);
+    CHECK(file.job_count == 2);
+    check_text(file.naula, COMMIT, "naula");
+    const ci_job *page = file.job_count == 2 ? ci_file_job(&file, "page") : NULL;
+    const ci_job *test = file.job_count == 2 ? ci_file_job(&file, "test") : NULL;
+    CHECK(page != NULL && test != NULL && ci_file_job(&file, "pages") == NULL);
+    if (page == NULL || test == NULL) {
+        return;
+    }
+    CHECK(page->on.push_default && !page->on.push_development && !page->on.pull && !page->on.tag && page->on.manual);
+    CHECK(!test->on.push_default && test->on.push_development && test->on.pull && test->on.tag && !test->on.manual);
+    check_text(page->on.schedule, "17 5 * * *", "schedule");
+    CHECK(test->on.schedule == NULL && test->reads.count == 0 && test->writes.count == 0);
+    CHECK(page->command_count == 2 && page->commands[0].count == 3 && page->commands[0].items[3] == NULL);
+    check_text(page->commands[0].items[2], "a page", "a word");
+    check_text(page->commands[1].items[0], "other", "the second command");
+    CHECK(page->reads.count == 1 && page->writes.count == 2);
+    check_text(page->writes.items[1], "page/*.svg", "an output");
+    ci_file_release(&file);
+}
+
+static void expect_refusal(const char *text, const char *code, const char *detail, const char *fix) {
+    ci_file file;
+    naula_refusal refusal;
+    CHECK(parse(text, &file, &refusal) != NAULA_OK);
+    check_text(refusal.code, code, "code");
+    if (strstr(refusal.detail, detail) == NULL || refusal.fix == NULL || strstr(refusal.fix, fix) == NULL) {
+        fprintf(stderr, "expected \"%s\" with \"%s\", got \"%s\" with \"%s\"\n", detail, fix, refusal.detail,
+                refusal.fix == NULL ? "" : refusal.fix);
+        check_failures++;
+    }
+}
+
+#define JOB_START "{\"format\":1,\"naula\":\"" COMMIT "\",\"jobs\":{\"page\":{\"on\":{\"manual\":true},"
+
+static void a_refusal_names_the_member_and_the_fix(void) {
+    expect_refusal("{\"format\":1", "ci-file-not-json", "ci.json", "one JSON object");
+    expect_refusal("{\"format\":2,\"stages\":[]}", "ci-file-invalid", "format: is not 1", "newer naula");
+    expect_refusal(JOB_START "\"run\":[\"tool make\"]}}}", "ci-file-invalid", "jobs.page.run[0]", "[\"tool\", \"make\"]");
+    expect_refusal(JOB_START "\"run\":[[\"a\"]],\"needs\":\"b\"}}}", "ci-file-invalid", "jobs.page: \"needs\"", "ci.json");
+    expect_refusal(JOB_START "\"run\":[[\"a\"]],\"writes\":[\"A.md\",\"*.json\"]}}}", "ci-file-invalid",
+                   "jobs.page.writes[1]", "one by one");
+}
+
+static void every_failed_allocation_is_answered(void) {
+    ci_file file;
+    naula_refusal refusal;
+    uint64_t before = naula_memory_live_blocks();
+    naula_memory_fail_at(0);
+    CHECK(parse(WHOLE_FILE, &file, &refusal) == NAULA_OK);
+    uint64_t attempts = naula_memory_attempts();
+    ci_file_release(&file);
+    CHECK(attempts > 0 && naula_memory_live_blocks() == before);
+    for (uint64_t attempt = 1; attempt <= attempts; attempt++) {
+        naula_memory_fail_at(attempt);
+        CHECK(parse(WHOLE_FILE, &file, &refusal) == NAULA_OUT_OF_MEMORY);
+        naula_memory_fail_at(0);
+        CHECK(naula_memory_live_blocks() == before);
+    }
+}
+
+static void a_star_stays_inside_one_name(void) {
+    CHECK(ci_output_names("page/*.svg", "page/a.svg"));
+    CHECK(ci_output_names("page/*.svg", "page/.svg"));
+    CHECK(ci_output_names("page/*.svg", "page/a b.svg.svg"));
+    CHECK(ci_output_names("*/a*c/*", "x/abcabc/y"));
+    CHECK(ci_output_names("PAGE.md", "PAGE.md"));
+    CHECK(!ci_output_names("PAGE.md", "page.md"));
+    CHECK(!ci_output_names("page/*.svg", "page/below/a.svg"));
+    CHECK(!ci_output_names("page/*", "page"));
+    CHECK(!ci_output_names("*", "page/a.svg"));
+    CHECK(!ci_output_names("page/*.svg", "page/a.svgz"));
+    CHECK(!ci_output_names("*/a*c/*", "x/abcab/y"));
+}
+
+int main(void) {
+    naula_json_use_allocator();
+    cJSON *schema = read_json(NAULA_CI_SCHEMA);
+    cJSON *documents = read_json(NAULA_CI_DOCUMENTS);
+    if (schema == NULL || documents == NULL) {
+        fprintf(stderr, "cannot read the schema and its documents\n");
+        return 1;
+    }
+    every_document_has_one_verdict(schema, documents);
+    a_file_is_read_as_written();
+    a_refusal_names_the_member_and_the_fix();
+    a_star_stays_inside_one_name();
+    cJSON_Delete(documents);
+    cJSON_Delete(schema);
+    every_failed_allocation_is_answered();
+    return check_summary("ci_file_test");
+}

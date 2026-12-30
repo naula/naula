@@ -86,7 +86,8 @@ set(NAULA_CLI_SOURCES src/cli/cli_common.c src/cli/cli_text.c src/cli/cli_platfo
     src/cli/checkout_places.c src/cli/chain_probe.c src/cli/chain_read.c src/cli/chain_plan.c src/cli/chain_moves.c
     src/cli/chain_print.c src/cli/command_chain.c src/cli/dependency_pin.c src/cli/repo_file_edit.c
     src/cli/chain_clone.c src/cli/chain_prepare.c src/cli/chain_decide.c
-    src/cli/chain_ground.c src/cli/chain_land.c src/cli/chain_report.c)
+    src/cli/chain_ground.c src/cli/chain_land.c src/cli/chain_report.c
+    src/cli/ci_file.c src/cli/ci_schedule.c src/cli/ci_output.c)
 list(TRANSFORM NAULA_CLI_SOURCES PREPEND ${CMAKE_CURRENT_SOURCE_DIR}/)
 set(NAULA_HELPER_SOURCES src/helper/git_remote_naula.c src/helper/helper_protocol.c src/helper/helper_resolve.c
     src/helper/helper_transfer.c src/helper/helper_push.c src/helper/helper_after.c src/helper/helper_refs.c
@@ -142,7 +143,7 @@ include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/allocation_check.cmake)
 naula_refuse_plain_allocation(${CMAKE_CURRENT_SOURCE_DIR}/src)
 
 include(GNUInstallDirs)
-install(FILES schema/repo.schema.json DESTINATION ${CMAKE_INSTALL_DATADIR}/naula)
+install(FILES schema/repo.schema.json schema/ci.schema.json DESTINATION ${CMAKE_INSTALL_DATADIR}/naula)
 if(NAULA_COMMAND_LINE)
     install(TARGETS naula_command git_remote_naula RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 endif()

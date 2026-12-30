@@ -7,7 +7,7 @@ typedef enum schema_verdict { SCHEMA_REFUSED = 0, SCHEMA_ACCEPTED = 1, SCHEMA_UN
 
 /**
  * Validates `instance` against `schema`, a subschema of the draft-07 document `root` that `#/...` references
- * resolve in. Only the keywords schema/repo.schema.json uses are implemented; any other keyword, an unresolved
+ * resolve in. Only the keywords the schemas in schema/ use are implemented; any other keyword, an unresolved
  * reference or a pattern outside schema_pattern's subset answers SCHEMA_UNSUPPORTED and names it in `problem`.
  */
 schema_verdict schema_validate(const cJSON *root, const cJSON *schema, const cJSON *instance, char *problem,

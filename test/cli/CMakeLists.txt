@@ -594,6 +594,17 @@ foreach(line IN LISTS status_cases)
     set_tests_properties(status/${name} PROPERTIES TIMEOUT 300 ENVIRONMENT "${NAULA_CLI_ENVIRONMENT}")
 endforeach()
 
+# ci.json, by its reader and by its schema.
+add_executable(ci_file_test ci_file_test.c ${PROJECT_SOURCE_DIR}/test/schema_json.c ${PROJECT_SOURCE_DIR}/test/schema_pattern.c
+    ${PROJECT_SOURCE_DIR}/test/schema_validate.c)
+target_include_directories(ci_file_test PRIVATE ${PROJECT_SOURCE_DIR}/test)
+target_link_libraries(ci_file_test PRIVATE naula_cli_testing naula_allocator_counting)
+target_compile_definitions(ci_file_test PRIVATE NAULA_CI_SCHEMA="${PROJECT_SOURCE_DIR}/schema/ci.schema.json"
+    NAULA_CI_DOCUMENTS="${PROJECT_SOURCE_DIR}/test/fixtures/ci-file/documents.json")
+naula_strict_warnings(ci_file_test)
+add_test(NAME ci_file_test COMMAND ci_file_test)
+set_tests_properties(ci_file_test PROPERTIES TIMEOUT 60)
+
 add_executable(home_url_test home_url_test.c)
 target_include_directories(home_url_test PRIVATE ${PROJECT_SOURCE_DIR}/test)
 target_link_libraries(home_url_test PRIVATE naula_cli_testing naula_allocator)
