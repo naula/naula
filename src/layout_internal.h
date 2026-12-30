@@ -44,6 +44,8 @@ void layout_builder_release(layout_builder *builder);
 int layout_same_name(const char *left, const char *right);
 /** Names an org folder keeps for naula and Claude Code, so no repo, category or org may take them. */
 int layout_is_reserved(const char *name);
+/** Whether a category may name the folder `name`, one segment of it. */
+int layout_is_folder_of_links(const char *name);
 char *layout_join(const char *parent, const char *name);
 char *layout_concatenate(const char *first, const char *second);
 /** Whether `inner` is `outer` or below it, case folded and either separator, so a doubt counts as a clash. */
@@ -109,7 +111,7 @@ typedef struct layout_left_out {
     const char *owner;
 } layout_left_out;
 
-/** What the plan does with a link of the input it does not make again. KEPT is one of a repo its category left out. */
+/** What the plan does with a link of the input it does not make again. KEPT is one of a repo that gets no other. */
 typedef enum layout_link_fate { LAYOUT_LINK_LASTING = 0, LAYOUT_LINK_REMOVABLE = 1, LAYOUT_LINK_KEPT = 2 } layout_link_fate;
 
 typedef struct layout_tree {
@@ -163,6 +165,7 @@ typedef enum layout_note {
 /**
  * Where one repo goes. `stays` means it is left exactly where it is: not moved or linked. `category_problem`, NULL for
  * none, is why its category gives it no link, with `category_other` the path of what is in its way, NULL for none.
+ * `is_link_refused` says that something else is where its link goes.
  */
 typedef struct layout_placement {
     const naula_layout_repo *repo;
@@ -174,6 +177,7 @@ typedef struct layout_placement {
     char *link;
     const char *category_problem;
     char *category_other;
+    int is_link_refused;
     size_t order;
 } layout_placement;
 
@@ -195,10 +199,12 @@ int layout_placement_has_link(const layout_placement *placement);
  */
 naula_status layout_enter_category(const layout_tree *tree, layout_placement *placement, const char *category,
                                    char **folder);
-/** Takes the link of every repo that wants it where the category of another is a folder. */
+/** Leaves the placement out where its link, which it has, is too long a path. */
+naula_status layout_check_link_length(layout_placement *placement);
+/** Leaves out every repo whose category leads through the link of another. */
 naula_status layout_settle_categories(const layout_tree *tree, layout_placements *placements);
 naula_status layout_report_category(const layout_placement *placement, layout_builder *builder);
-/** Keeps the link a repo its category left out has, unless something the plan makes goes there, above or below. */
+/** Keeps the link of a repo that gets no other, unless something the plan makes goes there, above or below. */
 void layout_keep_links_left_out(const naula_layout_input *input, layout_tree *tree, const layout_placements *placements);
 /** Removes each folder between `link`, which the plan removes, and the org folder `top` that nothing needs any more. */
 naula_status layout_empty_folders(const naula_layout_input *input, const layout_tree *tree,

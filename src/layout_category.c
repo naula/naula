@@ -5,11 +5,20 @@
 #include "naula/memory.h"
 #include "repo_file_internal.h"
 
-static int is_folder_of_links(const char *name) {
-    return name[0] != '.' && repo_file_is_folder_name(name) && !layout_is_reserved(name);
+#define FOLDER_NAME_LENGTH_LIMIT 255
+/** The longest path macOS takes, the shortest limit of the three systems, so a rule holds on each of them or on none. */
+#define LINK_PATH_LENGTH_LIMIT 1023
+
+int layout_is_folder_of_links(const char *name) {
+    return name[0] != '.' && strlen(name) <= FOLDER_NAME_LENGTH_LIMIT && repo_file_is_folder_name(name) &&
+           !layout_is_reserved(name);
 }
 
+/** Takes the link from the placement, and leaves its clone where it is unless that is its place already. */
 static naula_status leave_out(layout_placement *placement, const char *why, const char *other) {
+    naula_memory_release(placement->link);
+    placement->link = NULL;
+    placement->stays = layout_placement_moves(placement);
     placement->category_problem = why;
     placement->category_other = other == NULL ? NULL : naula_memory_duplicate_text(other);
     return other != NULL && placement->category_other == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
@@ -17,8 +26,9 @@ static naula_status leave_out(layout_placement *placement, const char *why, cons
 
 /** Whether `segment` may be the folder below `parent`, which it is joined to, else `placement` is left out. */
 static naula_status enter_folder(const layout_tree *tree, layout_placement *placement, char **parent, const char *segment) {
-    if (!is_folder_of_links(segment)) {
-        return leave_out(placement, "a part of it is no plain folder name, starts with a dot or is one naula keeps", NULL);
+    if (!layout_is_folder_of_links(segment)) {
+        return leave_out(placement, "a part of it is no plain folder name, is too long, starts with a dot or is one naula "
+                                    "keeps", NULL);
     }
     char *folder = layout_join(*parent, segment);
     naula_memory_release(*parent);
@@ -46,55 +56,44 @@ naula_status layout_enter_category(const layout_tree *tree, layout_placement *pl
     return status;
 }
 
+naula_status layout_check_link_length(layout_placement *placement) {
+    return strlen(placement->link) > LINK_PATH_LENGTH_LIMIT
+               ? leave_out(placement, "the path of the link is longer than every system takes", NULL)
+               : NAULA_OK;
+}
+
 int layout_placement_has_link(const layout_placement *placement) {
     return placement->link != NULL && !placement->stays;
 }
 
-/** The placement whose link lies in the folder `link` names, NULL when there is none. */
-static const layout_placement *category_at(const layout_placements *placements, const char *link) {
+/** The repo whose link stands where a folder on the way to `link` goes, the outermost of several, NULL for none. */
+static const layout_placement *holder_over(const layout_tree *tree, const layout_placements *placements,
+                                           const char *link) {
+    const layout_placement *outermost = NULL;
     for (size_t index = 0; index < placements->count; index++) {
         const layout_placement *placement = &placements->items[index];
-        if (layout_placement_has_link(placement) && layout_path_strictly_encloses(link, placement->link)) {
-            return placement;
+        if (layout_placement_has_link(placement) && layout_path_strictly_encloses(placement->link, link) &&
+            !layout_is_reserved(layout_basename(placement->link)) &&
+            layout_tree_org_folder_at(tree, placement->link) == NULL &&
+            (outermost == NULL || layout_path_strictly_encloses(placement->link, outermost->link))) {
+            outermost = placement;
         }
     }
-    return NULL;
+    return outermost;
 }
 
-/** Answers in `losers` who gives way before any link is taken back, so the order of the repos decides nothing. */
-static naula_status find_losers(const layout_tree *tree, layout_placements *placements, unsigned char *losers) {
+/** @implNote The outermost of several links in one line never gives way, so the order of the repos decides nothing. */
+naula_status layout_settle_categories(const layout_tree *tree, layout_placements *placements) {
     naula_status status = NAULA_OK;
     for (size_t index = 0; status == NAULA_OK && index < placements->count; index++) {
         layout_placement *placement = &placements->items[index];
-        int collides_anyway = !layout_placement_has_link(placement) ||
-                              layout_is_reserved(layout_basename(placement->link)) ||
-                              layout_tree_org_folder_at(tree, placement->link) != NULL;
-        const layout_placement *holder = collides_anyway ? NULL : category_at(placements, placement->link);
-        losers[index] = holder != NULL;
+        const layout_placement *holder =
+            layout_placement_has_link(placement) ? holder_over(tree, placements, placement->link) : NULL;
         if (holder != NULL) {
-            status = leave_out(placement, "that is the folder of a category, which holds the link of the other repo",
+            status = leave_out(placement, "the link of another repo is where one of its folders goes",
                                layout_placement_subject(holder));
         }
     }
-    return status;
-}
-
-naula_status layout_settle_categories(const layout_tree *tree, layout_placements *placements) {
-    if (placements->count == 0) {
-        return NAULA_OK;
-    }
-    unsigned char *losers = naula_memory_allocate(placements->count);
-    if (losers == NULL) {
-        return NAULA_OUT_OF_MEMORY;
-    }
-    naula_status status = find_losers(tree, placements, losers);
-    for (size_t index = 0; status == NAULA_OK && index < placements->count; index++) {
-        if (losers[index]) {
-            naula_memory_release(placements->items[index].link);
-            placements->items[index].link = NULL;
-        }
-    }
-    naula_memory_release(losers);
     return status;
 }
 
@@ -104,11 +103,11 @@ static const char *category_of(const layout_placement *placement) {
 }
 
 naula_status layout_report_category(const layout_placement *placement, layout_builder *builder) {
-    return placement->category_problem == NULL || placement->stays
+    return placement->category_problem == NULL
                ? NAULA_OK
                : layout_report(builder, "category-invalid", layout_placement_subject(placement), placement->category_other,
-                               "%s cannot be linked in the category \"%s\": %s; it keeps the link it has, where nothing "
-                               "else goes there",
+                               "%s cannot be linked in the category \"%s\": %s; its clone stays where it is, and so "
+                               "does the link it has, where nothing else goes there",
                                layout_placement_name(placement), category_of(placement), placement->category_problem);
 }
 
@@ -129,7 +128,8 @@ static int is_in_the_way(const layout_tree *tree, const layout_placements *place
 static int is_of_a_repo_left_out(const layout_placements *placements, const char *target) {
     for (size_t index = 0; index < placements->count; index++) {
         const layout_placement *placement = &placements->items[index];
-        if (placement->category_problem != NULL && !placement->stays && layout_path_equal(placement->checkout, target)) {
+        if ((placement->category_problem != NULL || placement->is_link_refused) &&
+            layout_path_equal(layout_placement_subject(placement), target)) {
             return 1;
         }
     }

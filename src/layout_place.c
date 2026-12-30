@@ -195,6 +195,9 @@ static naula_status place_link(const layout_tree *tree, layout_placement *placem
         placement->link = layout_join(parent, repo->name);
         status = placement->link == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
     }
+    if (status == NAULA_OK && category != NULL && placement->link != NULL) {
+        status = layout_check_link_length(placement);
+    }
     naula_memory_release(parent);
     return status;
 }
