@@ -88,11 +88,12 @@ A C library and command line that lays out, identifies and renames git repos fro
 - **What an address is believed for**: the bytes of a pinned commit, which the commit itself proves, so a pin is taken
   from the first address that serves it and no host is asked. A stranger's address serves a stranger's commit just as
   well, so where a number resolves, `check` and every command that writes the file ask the confirmed home for the pin
-  too: one it has on none of its branches is an error (`commit-not-on-home`), and one no home answered for is said to
-  be unchecked (`pin-unchecked`). A pin every address answers for and none holds is an error (`pin-not-held`), and a
-  warning while one is silent (`pin-unserved`). It is never believed for what is newest: that takes a
-  number its provider confirms, or a person's yes to one commit (`--accept-commit`). Two addresses that agree prove
-  nothing, since one stranger can hold both.
+  too: one it has on none of its branches is an error (`commit-not-on-home`), and one that could not be checked is
+  said to be so, with what kept it from that (`pin-unchecked`). `update` leaves such an entry as it is written, names
+  it, ends with 1 and goes on with the others; `add` judges the entry it adds and warns of the rest. A pin every
+  address answers for and none holds is an error (`pin-not-held`), and a warning while one is silent (`pin-unserved`).
+  It is never believed for what is newest: that takes a number its provider confirms, or a person's yes to one commit
+  (`--accept-commit`). Two addresses that agree prove nothing, since one stranger can hold both.
 - **Providers** (`naula/provider.h`): GitHub, Gitea and Forgejo are built in, and a plugin adds a word. Each reads a
   repository by its number, including `release_index`, the named asset of its latest or tagged release with the address
   that release offers it at. `read_checks` answers what CI says of a whole commit id: each workflow run at its latest
@@ -439,7 +440,9 @@ A C library and command line that lays out, identifies and renames git repos fro
   clone, so a refused dependency clones nothing; a clone that then fails (a disk error, a folder git will not clone
   into) leaves the siblings already cloned. Each checkout is filled from what was fetched and checked, never from the
   address a second time, its HEAD must be the whole pinned commit or the folder is taken away again, and it carries no
-  tags. The limits of a fetch (`NAULA_FETCH_BYTE_LIMIT`, `NAULA_FETCH_TIME_LIMIT_MS`) hold for it. With `--offline`
+  tags and no local `main`, so a build there cannot rely on `git describe`. Its folder is made anew, so that one
+  another program made in between is refused (`sibling-occupied`) and never taken away. The limits of a fetch
+  (`NAULA_FETCH_BYTE_LIMIT`, `NAULA_FETCH_TIME_LIMIT_MS`) hold for it. With `--offline`
   nothing is fetched: what an earlier run fetched answers, or the dependency is refused (`offline`). A link or reparse
   point anywhere in `siblings/<path>` below the repo, the
   `siblings` folder included, is refused, asked again right before each clone. Two paths that differ only in case are
@@ -514,7 +517,9 @@ A C library and command line that lays out, identifies and renames git repos fro
   canonically, so a second run changes no byte, and one of format 2 or 3 is refused towards `naula update --addresses`,
   which gives every place the address its provider answers and writes nothing where one is silent (`address-unanswered`).
   `add`, `adopt` and `update` refuse to write a private repo's address into a public repo's file (`private-address`),
-  and into that of a repo no host tells the visibility of, before a line is printed. `check` calls the first an error
+  and into that of a repo whose host naula knows and did not say, before a line is printed; with no such host to ask, as
+  before the first push, they warn and go on. No message tells what a private repo is called now: a dependency goes by
+  its id or its entry, and what git says of an address is told without it. `check` calls the first an error
   and the second a warning, and warns where a host did not show the repo asked for (`private-unchecked`), naming the
   entry and never the address. What format 4 derives is left out: an `importName` equal to `name`,
   `homes` exactly as the org holding the first home's account places it, and a dependency `path` that is

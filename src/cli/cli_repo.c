@@ -131,7 +131,7 @@ naula_status cli_remote_tip(const char *url, const char *branch, char tip[65], n
     tip[0] = '\0';
     if (!cli_clone_url_is_allowed(url) && (url == NULL || !git_address_is_plain(url))) {
         naula_refuse(refusal, "clone-url-refused", "ask the host for an https or ssh url",
-                     "%s is not a url naula hands to git", url == NULL ? "(none)" : url);
+                     "it has no url naula hands to git");
         return NAULA_REFUSED;
     }
     char *ref = branch == NULL ? naula_memory_duplicate_text("HEAD") : cli_format("refs/heads/%s", branch);
@@ -149,13 +149,15 @@ naula_status cli_remote_tip(const char *url, const char *branch, char tip[65], n
         status = NAULA_REFUSED;
     }
     if (status != NAULA_OK) {
+        cli_refusal_conceal(refusal, url);
         return status;
     }
     size_t length = strspn(result.output, "0123456789abcdef");
     if (length == 40 || length == 64) {
         snprintf(tip, 65, "%.*s", (int)length, result.output);
     } else {
-        naula_refuse(refusal, "branch-missing", "push the branch first", "%s holds no branch %s", url, branch == NULL ? "HEAD" : branch);
+        naula_refuse(refusal, "branch-missing", "push the branch first", "it holds no branch %s",
+                     branch == NULL ? "HEAD" : branch);
         status = NAULA_REFUSED;
     }
     naula_run_result_release(&result);
@@ -164,6 +166,11 @@ naula_status cli_remote_tip(const char *url, const char *branch, char tip[65], n
 
 const char *cli_dependency_label(const naula_dependency *dependency) {
     return dependency->reference.id != NULL ? dependency->reference.id : dependency->reference.url;
+}
+
+void cli_refusal_name(naula_refusal *refusal, const naula_dependency *dependency) {
+    naula_refusal said = *refusal;
+    naula_refuse(refusal, said.code, said.fix, "%s: %s", cli_dependency_label(dependency), said.detail);
 }
 
 naula_status cli_remote_urls(const char *repository, char **urls, size_t *count, naula_refusal *refusal) {

@@ -571,7 +571,10 @@ foreach(name IN ITEMS a_pin_comes_from_an_address_and_no_host_is_asked a_mirror_
         a_commit_of_another_repo_is_refused_from_any_address a_yes_takes_only_a_later_commit_of_the_repo
         a_yes_without_a_use_refuses_the_rest a_silent_address_leaves_the_update_open
         a_number_of_a_provider_naula_lacks_confirms_nothing a_domain_is_no_address_alone
-        the_newest_commit_is_that_of_the_development_branch the_place_pushed_to_tells_whether_the_repo_is_public a_checkout_at_another_commit_is_not_taken_for_the_pin files_a_dependency_brought_along_are_left_alone an_ssh_url_dependency_never_reaches_git)
+        the_newest_commit_is_that_of_the_development_branch the_place_pushed_to_tells_whether_the_repo_is_public a_checkout_at_another_commit_is_not_taken_for_the_pin
+        no_refusal_tells_a_private_repos_new_name a_repo_no_provider_was_asked_of_is_only_warned
+        what_a_home_refused_is_said_of_an_unchecked_pin a_rewritten_dependency_holds_up_no_other
+        a_folder_made_in_between_is_never_taken_away files_a_dependency_brought_along_are_left_alone an_ssh_url_dependency_never_reaches_git)
     add_test(NAME address/${name} COMMAND address_test ${name})
     set_tests_properties(address/${name} PROPERTIES TIMEOUT 300 ENVIRONMENT "${NAULA_CLI_ENVIRONMENT}")
 endforeach()

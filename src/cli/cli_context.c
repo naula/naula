@@ -535,14 +535,17 @@ const naula_repository *cli_serving_repository(const naula_resolution *resolutio
     return index < resolution->home_count ? &resolution->repositories[index] : NULL;
 }
 
+static int is_verdict_on(const naula_verdict *verdict, const naula_place *place) {
+    return verdict->home.kind == place->kind && verdict->home.number == place->number &&
+           verdict->home.kind == NAULA_HOME_PROVIDER && strcmp(verdict->home.provider, place->provider) == 0 &&
+           (verdict->home.host == NULL) == (place->host == NULL) &&
+           (verdict->home.host == NULL || strcmp(verdict->home.host, place->host) == 0);
+}
+
 int cli_serves_true_tip(const naula_resolution *resolution, size_t home) {
     for (size_t index = 0; index < resolution->verdict_count; index++) {
         const naula_verdict *verdict = &resolution->verdicts[index];
-        const naula_place *place = &resolution->homes[home];
-        if (verdict->home.kind == place->kind && verdict->home.number == place->number &&
-            verdict->home.kind == NAULA_HOME_PROVIDER && strcmp(verdict->home.provider, place->provider) == 0 &&
-            (verdict->home.host == NULL) == (place->host == NULL) &&
-            (verdict->home.host == NULL || strcmp(verdict->home.host, place->host) == 0)) {
+        if (is_verdict_on(verdict, &resolution->homes[home])) {
             return strcmp(verdict->code, "admitted") == 0 || strcmp(verdict->code, "rename-pending") == 0 ||
                    strcmp(verdict->code, "move-pending") == 0;
         }
@@ -568,11 +571,36 @@ naula_status cli_refuse_without_org(const naula_resolution *resolution, const ch
     return NAULA_UNREACHABLE;
 }
 
+static void print_verdict(const naula_verdict *verdict, const char *detail) {
+    char *text = naula_place_text(&verdict->home);
+    cli_print_plain_lines_format(stderr, "  %s %s: %s\n", text == NULL ? "(home)" : text, verdict->code, detail);
+    naula_memory_release(text);
+}
+
 void cli_print_verdicts(const naula_resolution *resolution) {
     for (size_t index = 0; index < resolution->verdict_count; index++) {
+        print_verdict(&resolution->verdicts[index], resolution->verdicts[index].detail);
+    }
+}
+
+static int tells_a_new_name(const naula_verdict *verdict) {
+    return strcmp(verdict->code, "rename-pending") == 0 || strcmp(verdict->code, "move-pending") == 0 ||
+           strcmp(verdict->code, "number-changed") == 0;
+}
+
+static int is_on_a_public_home(const naula_resolution *resolution, const naula_verdict *verdict) {
+    for (size_t home = 0; home < resolution->home_count; home++) {
+        if (is_verdict_on(verdict, &resolution->homes[home])) {
+            return resolution->repositories[home].visibility == NAULA_VISIBILITY_PUBLIC;
+        }
+    }
+    return 0;
+}
+
+void cli_print_dependency_verdicts(const naula_resolution *resolution) {
+    for (size_t index = 0; index < resolution->verdict_count; index++) {
         const naula_verdict *verdict = &resolution->verdicts[index];
-        char *text = naula_place_text(&verdict->home);
-        cli_print_plain_lines_format(stderr, "  %s %s: %s\n", text == NULL ? "(home)" : text, verdict->code, verdict->detail);
-        naula_memory_release(text);
+        int is_told = !tells_a_new_name(verdict) || is_on_a_public_home(resolution, verdict);
+        print_verdict(verdict, is_told ? verdict->detail : "its host calls it otherwise; naula resolve says how");
     }
 }

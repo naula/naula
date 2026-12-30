@@ -82,10 +82,12 @@ static void add_private(void *data, const char *entry, naula_visibility visibili
 static naula_visibility own_visibility(check_run *run, cli_context *context) {
     naula_visibility visibility = NAULA_VISIBILITY_UNKNOWN;
     naula_refusal refusal = cli_fresh_refusal();
+    int is_unanswered = 0;
     if (run->home_known) {
         return (naula_visibility)run->home_repository.visibility;
     }
-    naula_status status = private_address_own_visibility(context, run->repository, &run->file, &visibility, &refusal);
+    naula_status status = private_address_own_visibility(context, run->repository, &run->file, &visibility,
+                                                         &is_unanswered, &refusal);
     check_out_of_memory(&run->findings, status);
     return visibility;
 }

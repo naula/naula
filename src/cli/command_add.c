@@ -97,7 +97,7 @@ static naula_status add_by_home(cli_context *context, naula_repo_file *file, con
         *line = cli_format("add %s as %s at %s\n", reference.id, naula_repo_file_import_name(&resolution.file), tip);
         status = *line == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
     } else {
-        cli_print_verdicts(&resolution);
+        cli_print_dependency_verdicts(&resolution);
     }
     naula_resolution_release(&resolution);
     cli_reference_release(&reference);
@@ -181,7 +181,7 @@ int cli_command_add(int count, char **values) {
         status = private_address_refuse(&context, repository, &file, &refusal);
     }
     if (status == NAULA_OK) {
-        status = pin_confirm_every(&context, &file, &refusal);
+        status = pin_confirm_every(&context, &file, file.dependency_count - 1, &refusal);
     }
     int changed = 0;
     if (status == NAULA_OK) {

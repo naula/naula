@@ -64,9 +64,13 @@ static naula_status give_address(void *data, const char *member, naula_reference
 }
 
 static naula_status print_address(void *data, const char *member, naula_reference *reference) {
-    (void)data;
+    cli_context *context = data;
     for (size_t index = 0; index < reference->at_count; index++) {
-        cli_print_plain_format(stdout, "%s.at[%zu] is at %s", member, index, reference->at[index].url);
+        const naula_place *place = &reference->at[index];
+        int is_told = place->kind != NAULA_HOME_PROVIDER ||
+                      private_address_visibility(context, place) == NAULA_VISIBILITY_PUBLIC;
+        cli_print_plain_format(stdout, "%s.at[%zu] is at %s", member, index,
+                               is_told ? place->url : "an address left out here, since its repo is not public");
         putchar('\n');
     }
     return NAULA_OK;
@@ -85,9 +89,9 @@ static naula_status address_file(cli_context *context, const char *repository, c
         status = private_address_refuse(context, repository, file, refusal);
     }
     if (status == NAULA_OK) {
-        status = pin_confirm_every(context, file, refusal);
+        status = pin_confirm_every(context, file, 0, refusal);
     }
-    return status == NAULA_OK ? repo_file_each_reference(file, print_address, NULL) : status;
+    return status == NAULA_OK ? repo_file_each_reference(file, print_address, context) : status;
 }
 
 static naula_status address_checkout(const cli_arguments *arguments, const char *repository, int *is_changed,

@@ -85,19 +85,6 @@ static naula_status places_from_naula_at(const char *repository, const char *rem
     return status;
 }
 
-static naula_status places_from_stated_homes(cli_context *context, const naula_repo_file *file,
-                                             checkout_places *places) {
-    naula_status status = NAULA_OK;
-    for (size_t index = 0; status == NAULA_OK && index < file->home_count; index++) {
-        const naula_home *home = &file->homes[index];
-        if (home->kind == NAULA_HOME_PROVIDER) {
-            status = checkout_places_add(places, home->provider, home->host,
-                                         check_find_number(context, home, file->name));
-        }
-    }
-    return status;
-}
-
 static naula_status copy_home(const naula_home *from, naula_home *to) {
     *to = *from;
     to->provider = naula_memory_duplicate_text(from->provider);
@@ -107,11 +94,12 @@ static naula_status copy_home(const naula_home *from, naula_home *to) {
                                                                                                    : NAULA_OK;
 }
 
-static naula_status add_remote(cli_context *context, checkout_places *places, const naula_home *home, const char *name) {
+static naula_status add_asked(cli_context *context, checkout_places *places, const naula_home *home, const char *name) {
     naula_refusal refusal = cli_fresh_refusal();
     uint64_t number = 0;
     naula_status status = check_ask_number(context, home, name, &number, &refusal);
     if (status == NAULA_OK) {
+        places->is_unshown |= number == 0;
         return checkout_places_add(places, home->provider, home->host, number);
     }
     if (status != NAULA_OUT_OF_MEMORY && places->unheard == NULL) {
@@ -121,6 +109,23 @@ static naula_status add_remote(cli_context *context, checkout_places *places, co
     }
     return status == NAULA_OUT_OF_MEMORY || places->unheard == NULL || places->unheard_name == NULL ? NAULA_OUT_OF_MEMORY
                                                                                                     : NAULA_OK;
+}
+
+static int is_known_provider(const cli_context *context, const char *word) {
+    naula_refusal ignored = cli_fresh_refusal();
+    return naula_providers_find(context->providers, word, &ignored) != NULL;
+}
+
+static naula_status places_from_stated_homes(cli_context *context, const naula_repo_file *file,
+                                             checkout_places *places) {
+    naula_status status = NAULA_OK;
+    for (size_t index = 0; status == NAULA_OK && file->name != NULL && index < file->home_count; index++) {
+        const naula_home *home = &file->homes[index];
+        if (home->kind == NAULA_HOME_PROVIDER && is_known_provider(context, home->provider)) {
+            status = add_asked(context, places, home, file->name);
+        }
+    }
+    return status;
 }
 
 /** A checkout whose file leaves its homes to its org, as CI's checkout does, still names its host by its remotes. */
@@ -134,7 +139,7 @@ static naula_status places_from_remotes(cli_context *context, const char *reposi
         memset(&home, 0, sizeof home);
         char *name = NULL;
         if (status == NAULA_OK && cli_home_for_url(urls[index], &home, &name)) {
-            status = add_remote(context, places, &home, name);
+            status = add_asked(context, places, &home, name);
         }
         naula_home_release(&home);
         naula_memory_release(name);
@@ -174,7 +179,7 @@ static naula_status read_remote(cli_context *context, const char *repository, ch
     }
     url.output[strcspn(url.output, "\r\n")] = '\0';
     if (cli_home_for_url(url.output, &home, &name)) {
-        status = add_remote(context, &remote->places, &home, name);
+        status = add_asked(context, &remote->places, &home, name);
     } else {
         remote->is_local = status_url_is_local(url.output);
         remote->is_unknown = !remote->is_local;

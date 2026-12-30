@@ -217,6 +217,7 @@ static naula_status locate_by_url(cli_context *context, sibling *item, naula_ref
     naula_status status =
         cli_history_check_commit(context->history, dependency->reference.url, dependency->commit, NULL, refusal);
     if (status != NAULA_OK) {
+        cli_refusal_name(refusal, dependency);
         return status;
     }
     fprintf(stdout, "warning url-dependency: %s is checked out by url, unconfirmed\n", item->label);
@@ -396,6 +397,47 @@ static naula_status clear_place(const char *repository, const sibling *item, nau
     return NAULA_REFUSED;
 }
 
+#if defined(NAULA_TEST_HOOKS)
+/** NAULA_TEST_SIBLING_MADE_FIRST=<folder> makes that folder, with a file, as another program does in between. */
+static void make_first_for_test(void) {
+    char *folder = cli_environment("NAULA_TEST_SIBLING_MADE_FIRST");
+    char *file = folder == NULL ? NULL : cli_join(folder, "repo.json");
+    naula_refusal ignored = cli_fresh_refusal();
+    FILE *written = file != NULL && cli_make_folders(folder, &ignored) == NAULA_OK ? fopen(file, "wb") : NULL;
+    if (written != NULL) {
+        fputs("another program's\n", written);
+        fclose(written);
+    }
+    naula_memory_release(file);
+    naula_memory_release(folder);
+}
+#else
+static void make_first_for_test(void) {
+}
+#endif
+
+/** Makes the folder itself, never taking one another program made since, so that taking it away removes only its own. */
+static naula_status make_place(const char *repository, const sibling *item, naula_refusal *refusal) {
+    const char *slash = strrchr(item->relative, '/');
+    char *parent = cli_format("%.*s", slash == NULL ? 0 : (int)(slash - item->relative), item->relative);
+    unsigned long error = 0;
+    naula_status status = parent == NULL ? NAULA_OUT_OF_MEMORY : cli_make_folders_below(repository, parent, refusal);
+    naula_memory_release(parent);
+    if (status != NAULA_OK) {
+        return status;
+    }
+    make_first_for_test();
+    status = disk_folder_make(repository, item->relative, DISK_FOR_PLAN_STEP, &error);
+    if (status == NAULA_OK || status == NAULA_OUT_OF_MEMORY) {
+        return status;
+    }
+    char why[256];
+    disk_error_text(error, why, sizeof why);
+    naula_refuse(refusal, "sibling-occupied", "run it again, or move what is there away",
+                 "%s could not be made anew, so nothing was checked out there: %s", item->relative, why);
+    return NAULA_REFUSED;
+}
+
 /** @implNote From what the run fetched and checked, never from the address again, which may answer another repo by now. */
 static naula_status check_out(cli_context *context, const char *repository, const sibling *item, naula_refusal *refusal) {
     const char *held = NULL;
@@ -406,6 +448,9 @@ static naula_status check_out(cli_context *context, const char *repository, cons
     }
     if (status == NAULA_OK) {
         status = cli_history_held(context->history, item->url, item->dependency->commit, &held, branches, refusal);
+    }
+    if (status == NAULA_OK) {
+        status = make_place(repository, item, refusal);
     }
     if (status != NAULA_OK) {
         return status;

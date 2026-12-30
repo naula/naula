@@ -136,7 +136,8 @@ naula_status address_update_check_used(const accepted_commits *accepted, naula_r
     return NAULA_OK;
 }
 
-static naula_status follow_home(naula_place *place, const naula_place *home, const char *title, int *is_changed) {
+static naula_status follow_home(naula_place *place, const naula_place *home, int is_public, const char *title,
+                                int *is_changed) {
     if (place->url == NULL || home->url == NULL || strcmp(place->url, home->url) == 0) {
         return NAULA_OK;
     }
@@ -145,7 +146,7 @@ static naula_status follow_home(naula_place *place, const naula_place *home, con
         return NAULA_OUT_OF_MEMORY;
     }
     cli_print_plain_format(stdout, "readdress %s: number %llu is at %s now, no longer at %s", title,
-                           (unsigned long long)place->number, address, place->url);
+                           (unsigned long long)place->number, is_public ? address : "another address", place->url);
     putchar('\n');
     naula_memory_release(place->url);
     place->url = address;
@@ -205,7 +206,9 @@ naula_status address_update_follow(naula_dependency *dependency, const naula_res
         for (size_t home = 0; home < resolution->home_count; home++) {
             naula_place *place = &reference->at[index];
             if (is_answer_for(place, resolution, home) &&
-                follow_home(place, &resolution->homes[home], title, &is_followed) != NAULA_OK) {
+                follow_home(place, &resolution->homes[home],
+                            resolution->repositories[home].visibility == NAULA_VISIBILITY_PUBLIC, title,
+                            &is_followed) != NAULA_OK) {
                 return NAULA_OUT_OF_MEMORY;
             }
         }

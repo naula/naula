@@ -9,12 +9,14 @@
  * The provider places a checkout is known to have a home at, each once. `are_kept` says they are the `naula-at` custody
  * gave it as homes of one repo; else they are what a file or a person wrote there, and one may be a copy. `unheard` is
  * what the first host said that could not tell which repo a remote leads to, NULL for none, and `unheard_home` with
- * `unheard_name` the account and name that were asked for. Start it zeroed.
+ * `unheard_name` the account and name that were asked for. `is_unshown` says that a host was asked and showed no such
+ * repo, which one that is gone, renamed or hidden from the credential all look like. Start it zeroed.
  */
 typedef struct checkout_places {
     naula_place items[CLI_LIST_LIMIT];
     size_t count;
     int are_kept;
+    int is_unshown;
     char *unheard;
     naula_home unheard_home;
     char *unheard_name;

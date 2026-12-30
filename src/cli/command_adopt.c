@@ -627,7 +627,7 @@ int cli_command_adopt(int count, char **values) {
         status = private_address_refuse(&run.context, run.repository, &run.file, &refusal);
     }
     if (status == NAULA_OK) {
-        status = pin_confirm_every(&run.context, &run.file, &refusal);
+        status = pin_confirm_every(&run.context, &run.file, 0, &refusal);
     }
     if (status == NAULA_OK) {
         status = cli_write_repo_file(run.repository, &run.file, &changed, &refusal);

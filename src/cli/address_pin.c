@@ -110,12 +110,15 @@ static naula_status locate_by_number(cli_context *context, const naula_dependenc
     if (status == NAULA_OK) {
         status = cli_history_check_commit(context->history, serving->clone_url, dependency->commit, dependency->reference.id,
                                           refusal);
+        if (status != NAULA_OK) {
+            cli_refusal_name(refusal, dependency);
+        }
     }
     if (status == NAULA_OK) {
         *url = naula_memory_duplicate_text(serving->clone_url);
         status = *url == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
     } else if (status != NAULA_OUT_OF_MEMORY) {
-        cli_print_verdicts(&resolution);
+        cli_print_dependency_verdicts(&resolution);
     }
     naula_resolution_release(&resolution);
     return status;

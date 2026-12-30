@@ -3,6 +3,9 @@
 
 #include "cli.h"
 
+/** Whether the provider of the place calls its repo public or private; NAULA_VISIBILITY_UNKNOWN where it gave no answer. */
+naula_visibility private_address_visibility(cli_context *context, const naula_place *place);
+
 /** Told of an address by the entry that holds it, as `dependencies[0].at[1]`, never by the address itself. */
 typedef void (*private_address_visitor)(void *context, const char *entry, naula_visibility visibility);
 
@@ -16,12 +19,17 @@ naula_status private_address_each(cli_context *context, const naula_repo_file *f
 
 /**
  * Who may read the repo checked out at `repository`, by every place its remote and its homes name: public where one
- * of them is, private only where every one is, and unknown for a repo that has no place yet or whose host is silent.
+ * of them is, private only where every one is, and unknown else. `*is_unanswered` says that a host naula knows was asked
+ * and did not say.
  */
 naula_status private_address_own_visibility(cli_context *context, const char *repository, const naula_repo_file *file,
-                                            naula_visibility *visibility, naula_refusal *refusal);
+                                            naula_visibility *visibility, int *is_unanswered,
+                                            naula_refusal *refusal);
 
-/** For a command about to write or print `file`: refuses `private-address` unless the repo is known to be private. */
+/**
+ * For a command about to write `file`: refuses `private-address` where the repo is public or a host naula knows did not
+ * say, and only warns where there is no such host to ask, as before the first push.
+ */
 naula_status private_address_refuse(cli_context *context, const char *repository, const naula_repo_file *file,
                                     naula_refusal *refusal);
 

@@ -153,6 +153,12 @@ naula_status cli_git(const char *repository, const char *const *arguments, naula
 void cli_git_refusal(const char *const *arguments, const naula_run_result *result, naula_refusal *refusal);
 
 /**
+ * Takes every address out of what git or a host said while `url` was read, NULL for none: a log may be public, and the
+ * address may be the new name of a private repo.
+ */
+void cli_refusal_conceal(naula_refusal *refusal, const char *url);
+
+/**
  * The names of the folders directly in `folder`, never a link or other reparse point; none for a folder that is
  * missing. Release each name and the list with naula_memory_release.
  */
@@ -364,6 +370,9 @@ const naula_repository *cli_serving_repository(const naula_resolution *resolutio
 /** The verdicts of a resolution as lines on standard error, for a refused one. */
 void cli_print_verdicts(const naula_resolution *resolution);
 
+/** The same for a dependency, without what its host calls it now unless the host says that it is public. */
+void cli_print_dependency_verdicts(const naula_resolution *resolution);
+
 /**
  * Refuses a repo held as an org whose resolution carries no `org`: `home-unheard` when no admitted home was heard
  * (a STALE answer, whose file was never read), naming why from the first unheard verdict, and `not-an-org`, with
@@ -496,6 +505,9 @@ naula_status cli_write_repo_file_over(const char *repository, const naula_repo_f
 
 /** What names a dependency in a message: its id, else its url. */
 const char *cli_dependency_label(const naula_dependency *dependency);
+
+/** Puts what names the dependency before the refusal's detail. */
+void cli_refusal_name(naula_refusal *refusal, const naula_dependency *dependency);
 
 /** The repo.json in the working tree of `repository`, in the present format; NAULA_NOT_FOUND when there is none. */
 naula_status cli_read_repo_file(const char *repository, naula_repo_file *file, naula_refusal *refusal);

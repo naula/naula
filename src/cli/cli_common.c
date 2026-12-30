@@ -10,6 +10,9 @@
 #include "naula/git.h"
 #include "naula/memory.h"
 
+#define CONCEALED "its address"
+#define WORD_ENDS " \t\r\n'\""
+
 static const char usage_text[] =
     "usage: naula <command> [options]\n"
     "  init <folder> <top org home>         make a root and lay its orgs out\n"
@@ -282,6 +285,41 @@ void cli_git_refusal(const char *const *arguments, const naula_run_result *resul
     }
     naula_refuse(refusal, "git-failed", "run the same git command by hand to see why", "git %s exited %d: %.*s",
                  arguments[0], result->exit_code, (int)(length > 700 ? 700 : length), result->error);
+}
+
+/** What of `url` git may print without its scheme: `account/name` or a folder, "" for none. */
+static void path_of_url(const char *url, char *path, size_t size) {
+    const char *authority = url == NULL ? NULL : strstr(url, "://");
+    const char *slash = authority == NULL ? NULL : strchr(authority + 3, '/');
+    snprintf(path, size, "%s", slash == NULL ? "" : slash + 1);
+    size_t length = strlen(path);
+    if (length > 4 && strcmp(path + length - 4, ".git") == 0) {
+        path[length - 4] = '\0';
+    }
+}
+
+static int starts_address(const char *detail, const char *at, const char *path) {
+    int is_start = at == detail || strchr(WORD_ENDS, at[-1]) != NULL;
+    const char *scheme = is_start ? strstr(at, "://") : NULL;
+    return (scheme != NULL && (size_t)(scheme - at) < strcspn(at, WORD_ENDS)) ||
+           (path[0] != '\0' && strncmp(at, path, strlen(path)) == 0);
+}
+
+void cli_refusal_conceal(naula_refusal *refusal, const char *url) {
+    char told[sizeof refusal->detail];
+    char path[sizeof refusal->detail];
+    size_t length = 0;
+    path_of_url(url, path, sizeof path);
+    for (const char *at = refusal->detail; *at != '\0' && length + sizeof CONCEALED < sizeof told;) {
+        if (starts_address(refusal->detail, at, path)) {
+            length += (size_t)snprintf(told + length, sizeof told - length, "%s", CONCEALED);
+            at += strcspn(at, WORD_ENDS);
+        } else {
+            told[length++] = *at++;
+        }
+    }
+    told[length] = '\0';
+    memcpy(refusal->detail, told, length + 1);
 }
 
 naula_status cli_git(const char *repository, const char *const *arguments, naula_run_result *result,

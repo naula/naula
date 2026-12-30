@@ -295,6 +295,15 @@ static naula_status update_by_address(update_run *run, size_t index) {
     return repin(run, index, &taken);
 }
 
+/** An entry whose pin its confirmed home does not have stays as it is written, and holds up no other. */
+static void leave_denied(update_run *run, size_t index, naula_refusal *refusal) {
+    cli_print_plain_format(stdout, "left %s: %s: %s", title(run, index), refusal->code, refusal->detail);
+    putchar('\n');
+    *refusal = cli_fresh_refusal();
+    run->items[index].is_unread = 1;
+    run->is_incomplete = 1;
+}
+
 static naula_status update_one(update_run *run, size_t index, naula_refusal *refusal) {
     const naula_dependency *dependency = &run->file.dependencies[index];
     const char *task = naula_dependency_pinned(dependency);
@@ -310,26 +319,34 @@ static naula_status update_one(update_run *run, size_t index, naula_refusal *ref
         return update_by_address(run, index);
     }
     naula_resolution resolution;
+    int is_denied = 0;
     naula_status status = pin_resolve(&run->context, dependency, &resolution, refusal);
     if (status == NAULA_OK && (resolution.state != NAULA_CURRENT || cli_serving_repository(&resolution) == NULL)) {
         int is_stale = resolution.state == NAULA_STALE;
         naula_refuse(refusal, "true-tip-unreadable", NULL, "%s",
                      is_stale ? "no home serving its true tip answered" : "its homes do not agree on one newest commit, as shown");
         if (!is_stale) {
-            cli_print_verdicts(&resolution);
+            cli_print_dependency_verdicts(&resolution);
         }
         status = NAULA_UNREACHABLE;
     }
     if (status == NAULA_OK) {
+        status = pin_confirm(&run->context, dependency, &resolution, refusal);
+        is_denied = status == NAULA_REFUSED;
+    }
+    if (status == NAULA_OK) {
         status = move(run, index, &resolution, refusal);
     }
-    if (pin_is_silence(status) || pin_is_spent(status, refusal)) {
+    if (is_denied) {
+        leave_denied(run, index, refusal);
+        status = NAULA_OK;
+    } else if (pin_is_silence(status) || pin_is_spent(status, refusal)) {
         leave(run, index, refusal->detail);
         run->items[index].is_unread = 1;
         run->is_incomplete = 1;
         status = NAULA_OK;
     } else if (status != NAULA_OK && status != NAULA_OUT_OF_MEMORY) {
-        cli_print_verdicts(&resolution);
+        cli_print_dependency_verdicts(&resolution);
     }
     naula_resolution_release(&resolution);
     return status;
@@ -574,15 +591,6 @@ static naula_status update_all(update_run *run, naula_refusal *refusal) {
     return status;
 }
 
-/**
- * Refuses a file that may not be written, before a line of the update is printed: an update gives a number the address its
- * host answers now, which of a private repo no public log may hold, and adds no private home and no pin of another's.
- */
-static naula_status refuse_as_it_stands(update_run *run, const char *repository, naula_refusal *refusal) {
-    naula_status status = private_address_refuse(&run->context, repository, &run->file, refusal);
-    return status == NAULA_OK ? pin_confirm_every(&run->context, &run->file, refusal) : status;
-}
-
 int cli_command_update(int count, char **values) {
     if (chain_is_asked(count, values)) {
         return chain_command(count, values);
@@ -619,7 +627,7 @@ int cli_command_update(int count, char **values) {
         is_open = status == NAULA_OK;
     }
     if (status == NAULA_OK) {
-        status = refuse_as_it_stands(&run, repository, &refusal);
+        status = private_address_refuse(&run.context, repository, &run.file, &refusal);
     }
     if (status == NAULA_OK) {
         status = update_all(&run, &refusal);
@@ -648,7 +656,8 @@ int cli_command_update(int count, char **values) {
     }
     if (run.is_incomplete) {
         fputs("naula: update-incomplete: something above was left because a home is silent or gone, because its host did "
-              "not say whether a commit passed CI, or because naula does not vouch for what it serves; the rest is done\n",
+              "not say whether a commit passed CI, because no branch of its home holds the pin, or because naula does not "
+              "vouch for what it serves; the rest is done\n",
               stderr);
     }
     return run.is_incomplete ? CLI_REFUSED : CLI_DONE;
