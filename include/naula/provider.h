@@ -36,6 +36,7 @@ extern "C" {
 #define NAULA_OP_RENAME_ACCOUNT (1u << 15)
 #define NAULA_OP_READ_CHECKS (1u << 16)
 #define NAULA_OP_RERUN (1u << 17)
+#define NAULA_OP_PUBLIC_FACTS (1u << 18)
 
 #define NAULA_UNKNOWN_PROVIDER_FIX "install a plugin that provides a resolver"
 
@@ -132,6 +133,65 @@ typedef struct naula_check {
 
 void naula_check_list_release(naula_check *checks, size_t count);
 
+typedef enum naula_account_kind {
+    NAULA_ACCOUNT_KIND_UNKNOWN = 0,
+    NAULA_ACCOUNT_PERSON = 1,
+    NAULA_ACCOUNT_ORGANIZATION = 2
+} naula_account_kind;
+
+/**
+ * Which facts the host's answer stated, in `stated` below. A text that is stated and NULL is one the host has none of; a
+ * fact that is not stated is unknown, never empty or 0.
+ */
+#define NAULA_FACT_TITLE (1u << 0)
+#define NAULA_FACT_DESCRIPTION (1u << 1)
+#define NAULA_FACT_TOPICS (1u << 2)
+#define NAULA_FACT_STARS (1u << 3)
+#define NAULA_FACT_ADDRESS (1u << 4)
+
+/** What a host says in public of an account: `name` as the host writes it, `title` the name for people to read. */
+typedef struct naula_public_account {
+    uint32_t stated;
+    naula_account_kind kind;
+    char *name;
+    char *address;
+    char *title;
+    char *description;
+} naula_public_account;
+
+/** One repo of a listing. The caller goes by `repository.visibility`, whatever the listing was asked for. */
+typedef struct naula_public_repository {
+    naula_repository repository;
+    uint32_t stated;
+    int is_fork;
+    char *address;
+    char *description;
+    char **topics;
+    size_t topic_count;
+    uint64_t stars;
+} naula_public_repository;
+
+/** One published release: `version` its tag, `published` in UTC as `2026-01-31T12:00:00Z`, `early` a pre-release. */
+typedef struct naula_public_release {
+    uint32_t stated;
+    char *version;
+    char published[21];
+    int early;
+    char *address;
+} naula_public_release;
+
+/** Every published release of a repo, and how often their files were downloaded together. */
+typedef struct naula_public_releases {
+    naula_public_release *items;
+    size_t count;
+    uint64_t downloads;
+} naula_public_releases;
+
+void naula_public_account_release(naula_public_account *account);
+void naula_public_repository_list_release(naula_public_repository *repositories, size_t count);
+void naula_public_releases_release(naula_public_releases *releases);
+void naula_name_list_release(char **names, size_t count);
+
 /**
  * `describe` answers the NAULA_OP_ bits this provider supports; a call to an operation it lacks is refused. `word` and
  * `context` outlive the registration. Bytes answered by read_file are released with naula_memory_release. First
@@ -178,6 +238,14 @@ void naula_check_list_release(naula_check *checks, size_t count);
  * one that does and for none, which has nothing to say: that an anonymous listing lacks every private repository, and
  * one by no owner of the account may lack some, is the caller's to know, on every provider. A provider that cannot say
  * leaves it NULL, or has a `size` that does not cover it (naula_provider_tells_hiding).
+ *
+ * The public facts, `public_account` to `public_releases`, were appended after that and are offered together
+ * (naula_provider_offers_facts). They answer what anyone may read, also for a token that may read more, and each answers the
+ * whole or refuses: a list is never cut short without a word. `public_account` takes the kind where the caller knows it,
+ * which saves a request. `public_memberships` answers the organisations a person shows to anyone. `public_repositories`
+ * says of each repo who may read it, and a caller leaves out what is not NAULA_VISIBILITY_PUBLIC. `public_releases` leaves
+ * out a draft and refuses a release that does not say whether it is one. No order is promised. Lists are released with
+ * naula_name_list_release, naula_public_repository_list_release and naula_public_releases_release.
  */
 typedef struct naula_provider {
     uint32_t size;
@@ -224,6 +292,15 @@ typedef struct naula_provider {
                           naula_refusal *refusal);
     naula_status (*listing_may_hide)(void *context, const char *host, const char *token, int *may_hide,
                                      naula_refusal *refusal);
+    naula_status (*public_account)(void *context, const char *host, const char *account, naula_account_kind kind,
+                                   const char *token, naula_public_account *out, naula_refusal *refusal);
+    naula_status (*public_memberships)(void *context, const char *host, const char *person, const char *token,
+                                       char ***names, size_t *count, naula_refusal *refusal);
+    naula_status (*public_repositories)(void *context, const char *host, const char *account, naula_account_kind kind,
+                                        const char *token, naula_public_repository **out, size_t *count,
+                                        naula_refusal *refusal);
+    naula_status (*public_releases)(void *context, const char *host, uint64_t number, const char *token,
+                                    naula_public_releases *out, naula_refusal *refusal);
 } naula_provider;
 
 /** Whether provider's size covers the writes, so its write members may be read. */
@@ -237,6 +314,9 @@ int naula_provider_offers_checks(const naula_provider *provider);
 
 /** Whether provider says if a listing may hide repositories, so `listing_may_hide` may be called. */
 int naula_provider_tells_hiding(const naula_provider *provider);
+
+/** Whether provider answers public facts, so `public_account` to `public_releases` may be called. */
+int naula_provider_offers_facts(const naula_provider *provider);
 
 typedef struct naula_providers naula_providers;
 

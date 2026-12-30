@@ -111,6 +111,28 @@ docs.gitea.com/api (rename-org, org-create, org-get-user-permissions), the merge
   `NAULA_OP_ACCOUNT_ROLE` alone of the three, and `create_account` and `rename_account` refuse
   `unsupported_operation` with the fix to do it on the website.
 
+## Public facts, on GitHub
+
+`public_account`, `public_memberships`, `public_repositories` and `public_releases` are appended after
+`listing_may_hide` and offered together (`naula_provider_offers_facts`, `NAULA_OP_PUBLIC_FACTS`). They answer what anyone
+may read, whatever the token sees; [facts.md](facts.md) says what is made of them. Gitea, Forgejo and `web` leave them NULL.
+
+| call | GitHub |
+|---|---|
+| `public_account` | `GET users/{name}`; for an organization `GET orgs/{name}`, which alone has its description, and at once where the caller knows the kind |
+| `public_memberships` | `GET users/{name}/orgs`, "only lists public memberships, regardless of authentication"; never `GET user/orgs`, which lists the hidden ones |
+| `public_repositories` | `GET users/{name}/repos`, which lists public ones alone, or `GET orgs/{name}/repos?type=public`; each repo still says who may read it, and the caller goes by that |
+| `public_releases` | `GET repositories/{id}/releases`. "Only users with push access will receive listings for draft releases", so a draft is dropped and a release that does not say is refused |
+
+- **A fact the answer does not hold is not stated**, and never read as empty or 0. A text of spaces alone reads as none.
+- **A list is whole or refused.** Every full page but the last is read again and compared by the items' numbers; a list that
+  moved is `listing_changed`, as a listing of an account's repositories is. More than 10,000 items are refused
+  `too_many_repositories`, `too_many_organizations` or `too_many_releases`.
+- A page of releases is read up to 32 MiB, since each carries its notes and every file.
+- They are never remembered; a spent host still answers `rate_limited` from the memo. A dry run reads them from the host.
+
+Read on docs.github.com, API version 2022-11-28, on 2026-12-30: the pages for organizations, repositories and releases.
+
 ## A commit's checks, on every provider
 
 `read_checks` and `rerun` are appended after the account calls and offered only when the provider's `size` covers `rerun`

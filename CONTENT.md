@@ -53,6 +53,7 @@ There are over 800 tests, and on Windows they take most of an hour.
 
 - [docs/providers.md](docs/providers.md): what GitHub, Gitea and Forgejo answer, as measured.
 - [docs/standards.md](docs/standards.md): the standards a repo can state that it follows, and how they are checked.
+- [docs/facts.md](docs/facts.md): the public facts of accounts and repos naula writes into one file for a program.
 
 ## Reference
 

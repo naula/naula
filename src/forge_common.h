@@ -229,6 +229,10 @@ const cJSON *naula_forge_release_asset(const forge_flavor *flavor, const cJSON *
 naula_status naula_forge_keep_release_index(const forge_flavor *flavor, forge_reply *reply, const cJSON *asset,
                                             naula_release_index *out, naula_refusal *refusal);
 
+/** Appends the one repository `json` describes. */
+naula_status naula_forge_append_repository(const forge_flavor *flavor, forge_repository_list *list, const cJSON *json,
+                                           naula_refusal *refusal);
+
 naula_status naula_forge_append_page(const forge_flavor *flavor, forge_repository_list *list, const forge_reply *reply,
                                      size_t *page_count, naula_refusal *refusal);
 

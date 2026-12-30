@@ -724,8 +724,8 @@ int naula_forge_answers_to_the_name(const cJSON *json, const char *account, cons
            naula_forge_equals_ignoring_case(answered_name, name);
 }
 
-static naula_status append_repository(const forge_flavor *flavor, forge_repository_list *list, const cJSON *json,
-                                      naula_refusal *refusal) {
+naula_status naula_forge_append_repository(const forge_flavor *flavor, forge_repository_list *list, const cJSON *json,
+                                           naula_refusal *refusal) {
     if (list->count == list->capacity) {
         size_t capacity = list->capacity == 0 ? PAGE_CAPACITY : list->capacity * 2;
         naula_repository *items = naula_memory_reallocate(list->items, capacity * sizeof *items);
@@ -757,7 +757,7 @@ naula_status naula_forge_append_page(const forge_flavor *flavor, forge_repositor
     *page_count = status == NAULA_OK ? (size_t)cJSON_GetArraySize(json) : 0;
     for (const cJSON *item = status == NAULA_OK ? json->child : NULL; item != NULL && status == NAULA_OK;
          item = item->next) {
-        status = append_repository(flavor, list, item, refusal);
+        status = naula_forge_append_repository(flavor, list, item, refusal);
     }
     cJSON_Delete(json);
     return status;

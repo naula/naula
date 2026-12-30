@@ -439,6 +439,62 @@ static naula_status memo_rerun(void *context, const char *host, uint64_t number,
     return subject->real.rerun(subject->real.context, host, number, check, token, refusal);
 }
 
+/** @implNote No answer of these is kept: one gathering asks each once. */
+static naula_status memo_public_account(void *context, const char *host, const char *account, naula_account_kind kind,
+                                        const char *token, naula_public_account *out, naula_refusal *refusal) {
+    memo *subject = context;
+    naula_status status = NAULA_OK;
+    memset(out, 0, sizeof *out);
+    if (refuse_spent(subject, host, &status, refusal)) {
+        return status;
+    }
+    return heard(subject, host,
+                 subject->real.public_account(subject->real.context, host, account, kind, token, out, refusal),
+                 refusal);
+}
+
+static naula_status memo_public_memberships(void *context, const char *host, const char *person, const char *token,
+                                            char ***names, size_t *count, naula_refusal *refusal) {
+    memo *subject = context;
+    naula_status status = NAULA_OK;
+    *names = NULL;
+    *count = 0;
+    if (refuse_spent(subject, host, &status, refusal)) {
+        return status;
+    }
+    return heard(subject, host,
+                 subject->real.public_memberships(subject->real.context, host, person, token, names, count, refusal),
+                 refusal);
+}
+
+static naula_status memo_public_repositories(void *context, const char *host, const char *account,
+                                             naula_account_kind kind, const char *token,
+                                             naula_public_repository **out, size_t *count, naula_refusal *refusal) {
+    memo *subject = context;
+    naula_status status = NAULA_OK;
+    *out = NULL;
+    *count = 0;
+    if (refuse_spent(subject, host, &status, refusal)) {
+        return status;
+    }
+    return heard(subject, host,
+                 subject->real.public_repositories(subject->real.context, host, account, kind, token, out, count, refusal),
+                 refusal);
+}
+
+static naula_status memo_public_releases(void *context, const char *host, uint64_t number, const char *token,
+                                         naula_public_releases *out, naula_refusal *refusal) {
+    memo *subject = context;
+    naula_status status = NAULA_OK;
+    memset(out, 0, sizeof *out);
+    if (refuse_spent(subject, host, &status, refusal)) {
+        return status;
+    }
+    return heard(subject, host,
+                 subject->real.public_releases(subject->real.context, host, number, token, out, refusal),
+                 refusal);
+}
+
 void naula_memo_release(void *owned) {
     memo *subject = owned;
     if (subject == NULL) {
@@ -490,6 +546,12 @@ naula_status naula_memo_wrap(naula_provider *entry, void **owned) {
     }
     if (naula_provider_tells_hiding(entry)) {
         entry->listing_may_hide = memo_listing_may_hide;
+    }
+    if (naula_provider_offers_facts(entry)) {
+        entry->public_account = memo_public_account;
+        entry->public_memberships = memo_public_memberships;
+        entry->public_repositories = memo_public_repositories;
+        entry->public_releases = memo_public_releases;
     }
     *owned = subject;
     return NAULA_OK;
