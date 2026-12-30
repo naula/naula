@@ -979,6 +979,20 @@ static const naula_provider forge_provider = {
     forge_read_checks,      forge_rerun,      forge_listing_may_hide, forge_complete_facts,
 };
 
+void cli_test_forge_read_again(void) {
+    uint8_t *bytes = NULL;
+    size_t length = 0;
+    cJSON *read = NULL;
+    const char *reason = NULL;
+    naula_refusal ignored = cli_fresh_refusal();
+    if (forge_path != NULL && cli_read_file(forge_path, &bytes, &length, &ignored) == NAULA_OK &&
+        naula_json_parse(bytes, length, &read, &reason) == NAULA_OK) {
+        cJSON_Delete(forge);
+        forge = read;
+    }
+    naula_memory_release(bytes);
+}
+
 naula_status cli_test_forge_register(naula_providers *providers, naula_refusal *refusal) {
     char *path = cli_environment("NAULA_TEST_FORGE");
     if (path == NULL) {

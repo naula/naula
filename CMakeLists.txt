@@ -87,7 +87,7 @@ set(NAULA_CLI_SOURCES src/cli/cli_common.c src/cli/cli_text.c src/cli/cli_platfo
     src/cli/chain_print.c src/cli/command_chain.c src/cli/dependency_pin.c src/cli/repo_file_edit.c
     src/cli/chain_clone.c src/cli/chain_prepare.c src/cli/chain_decide.c
     src/cli/chain_ground.c src/cli/chain_land.c src/cli/chain_report.c
-    src/cli/repo_facts.c src/cli/sync_facts.c src/cli/sync_clones.c src/cli/sync_ask.c
+    src/cli/repo_facts.c src/cli/sync_facts.c src/cli/sync_clones.c src/cli/sync_ask.c src/cli/sync_shown.c
     src/cli/folder_rules.c src/cli/sync_folders.c src/cli/command_where.c src/cli/folder_lists.c
     src/cli/command_organize.c)
 list(TRANSFORM NAULA_CLI_SOURCES PREPEND ${CMAKE_CURRENT_SOURCE_DIR}/)

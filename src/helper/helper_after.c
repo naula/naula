@@ -64,7 +64,7 @@ static void reconcile(helper *session, const char *root) {
     if (opened) {
         request.gate = gate;
         int incomplete = 0;
-        moves_carried = sync_org_moves(&session->context, &request, stderr, &incomplete) == NAULA_OK;
+        moves_carried = sync_org_moves(&session->context, &request, stderr, &incomplete, &refusal) == NAULA_OK;
         if (!moves_carried || incomplete) {
             fputs("naula: warning org-move-incomplete: an org move did not finish, so its org's applied state stays "
                   "where it was; run naula sync to resume it\n",

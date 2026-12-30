@@ -13,9 +13,44 @@
 static char *answer_of_test(void) {
     return cli_environment("NAULA_TEST_ANSWER");
 }
+
+/** NAULA_TEST_TERMINAL has the run read what its input holds, as one at a terminal does. */
+static int is_at_a_terminal(void) {
+    char *stated = cli_environment("NAULA_TEST_TERMINAL");
+    int is_stated = stated != NULL;
+    naula_memory_release(stated);
+    return is_stated || cli_is_at_a_terminal();
+}
+
+/** Puts NAULA_TEST_AFTER_ANSWER_FROM in the place of NAULA_TEST_AFTER_ANSWER_TO, a change nobody was shown. */
+static void change_something_for_test(void) {
+    char *from = cli_environment("NAULA_TEST_AFTER_ANSWER_FROM");
+    char *to = cli_environment("NAULA_TEST_AFTER_ANSWER_TO");
+    uint8_t *bytes = NULL;
+    size_t length = 0;
+    naula_refusal ignored = cli_fresh_refusal();
+    if (from != NULL && to != NULL && cli_read_file(from, &bytes, &length, &ignored) == NAULA_OK) {
+        FILE *file = fopen(to, "wb");
+        if (file != NULL) {
+            fwrite(bytes, 1, length, file);
+            fclose(file);
+        }
+        cli_test_forge_read_again();
+    }
+    naula_memory_release(bytes);
+    naula_memory_release(to);
+    naula_memory_release(from);
+}
 #else
 static char *answer_of_test(void) {
     return NULL;
+}
+
+static int is_at_a_terminal(void) {
+    return cli_is_at_a_terminal();
+}
+
+static void change_something_for_test(void) {
 }
 #endif
 
@@ -23,7 +58,7 @@ static int is_someone_there(void) {
     char *answer = answer_of_test();
     int is_answered = answer != NULL;
     naula_memory_release(answer);
-    return is_answered || cli_is_at_a_terminal();
+    return is_answered || is_at_a_terminal();
 }
 
 naula_status sync_can_ask(const cli_arguments *arguments, naula_refusal *refusal) {
@@ -106,6 +141,7 @@ naula_status sync_run_asked(const cli_arguments *arguments, cli_context *context
         status = sync_confirm(arguments, request, refusal);
     }
     if (status == NAULA_OK) {
+        change_something_for_test();
         status = sync_run(context, request, refusal);
     }
     request->root_held = was_held;

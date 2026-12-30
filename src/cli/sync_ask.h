@@ -15,7 +15,8 @@ naula_status sync_can_ask(const cli_arguments *arguments, naula_refusal *refusal
  * that laid the root out and still ends in a refusal, as where one id is contested, is no refusal here: the run after it
  * ends the same way. `--yes` leaves it out.
  *
- * The caller holds the root's lock from here until the run is done, so what was said is what is carried out.
+ * The caller holds the root's lock from here until the run is done. The run plans anew, since a host write is planned
+ * from what the write before it left, and is refused as `changed-since-shown` before anything this did not say is done.
  */
 naula_status sync_preview(const cli_arguments *arguments, sync_request *request, naula_refusal *refusal);
 

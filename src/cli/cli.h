@@ -267,7 +267,7 @@ naula_status cli_history_lookup(cli_history *history, const naula_place *place, 
 
 /**
  * Everything a command that reaches homes needs, opened from its arguments. `host_changes` counts what it wrote to hosts
- * or, as a dry run, would write.
+ * or, as a dry run, would write. `shown_writes`, NULL for none, is the list sync_shown_hear_write keeps or holds to.
  */
 typedef struct cli_context {
     const cli_arguments *arguments;
@@ -284,6 +284,7 @@ typedef struct cli_context {
     struct cli_account_answer *answers;
     size_t answer_count;
     size_t host_changes;
+    struct cli_paths *shown_writes;
 } cli_context;
 
 naula_status cli_context_open(const cli_arguments *arguments, cli_context *context, naula_refusal *refusal);
@@ -525,6 +526,9 @@ naula_status cli_remote_tip(const char *url, const char *branch, char tip[65], n
 #if defined(NAULA_TEST_HOOKS)
 /** Registers the test forge `NAULA_TEST_FORGE` describes, and points no provider at any real host. */
 naula_status cli_test_forge_register(naula_providers *providers, naula_refusal *refusal);
+
+/** Reads the file of the test forge again, which a run reads once otherwise. */
+void cli_test_forge_read_again(void);
 
 /** The credential a test hands the test forge in `NAULA_TEST_FORGE_TOKEN`, NULL for an anonymous run. */
 const char *cli_test_forge_token(void);

@@ -79,6 +79,8 @@ typedef struct sync_request {
     int is_preview;
     int is_previewed;
     naula_layout_plan previewed;
+    cli_paths shown_writes;
+    cli_paths shown_layout;
     size_t changes;
     size_t left_out;
     sync_look look;
@@ -344,9 +346,13 @@ naula_status sync_correct_records(sync_model *model, naula_refusal *refusal);
 
 /**
  * Holds the plan against what stands on the disk before anything is written: a file where a folder goes refuses it, and a
- * link whose place something naula did not make has becomes a report, no CLAUDE.md importing through it.
+ * link whose place something naula did not make has becomes a report, no CLAUDE.md importing through it, and the link
+ * the repo has stays where nothing else needs its place.
  */
 naula_status sync_weigh_the_disk(const char *root, naula_layout_plan *plan, naula_refusal *refusal);
+
+/** Takes the step at `index` out of the plan. */
+void sync_drop_step(naula_layout_plan *plan, size_t index);
 
 /** Whether the checkout keeps the repo's own number or url as its origin. */
 int sync_is_cloned_from(const sync_checkout *checkout, const sync_repo *repo);
@@ -474,9 +480,9 @@ naula_status sync_scan_checkouts(sync_model *model, const char *root);
 /**
  * The push half of `naula sync`: reconciles the hosts of every adopted checkout under the root to its true version's
  * repo.json. A checkout whose hosts it could not bring there sets `incomplete` and is named on standard error; one
- * without a repo.json naula reads is left alone.
+ * without a repo.json naula reads is left alone. A write the run before did not show stops it as `changed-since-shown`.
  */
-naula_status sync_push_half(cli_context *context, const sync_request *request, int *incomplete);
+naula_status sync_push_half(cli_context *context, const sync_request *request, int *incomplete, naula_refusal *refusal);
 
 typedef struct sync_held sync_held;
 
@@ -632,7 +638,8 @@ naula_status sync_gate_view_applied(sync_gate *gate, const char *declaring_id, i
  * push half. A move that waits, or that this machine may not make, holds its org back at the applied state and is
  * written to `say` as a note; one a host refused sets `incomplete`.
  */
-naula_status sync_org_moves(cli_context *context, const sync_request *request, FILE *say, int *incomplete);
+naula_status sync_org_moves(cli_context *context, const sync_request *request, FILE *say, int *incomplete,
+                            naula_refusal *refusal);
 
 /**
  * What carrying the org `name` from `applied` to `tip` would move, as the text of one `org-move-pending` note (spec

@@ -11,6 +11,7 @@
 #include "naula/org.h"
 #include "sync_folders.h"
 #include "sync_internal.h"
+#include "sync_shown.h"
 #include "worktrees.h"
 
 static const char *const note_codes[] = {"unadopted", "not-held", "path-outside-root", "suborg-declares-itself"};
@@ -33,6 +34,8 @@ void sync_request_release(sync_request *request) {
     naula_root_file_release(&request->root_file);
     sync_put_back_release(&request->put_back);
     naula_layout_plan_release(&request->previewed);
+    cli_paths_release(&request->shown_writes);
+    cli_paths_release(&request->shown_layout);
     memset(request, 0, sizeof *request);
 }
 
@@ -541,6 +544,14 @@ typedef struct apply_context {
     int is_dry;
 } apply_context;
 
+static void say_step(const char *prefix, const naula_layout_step *step) {
+    char *text = sync_step_text(step);
+    if (text != NULL) {
+        cli_print_plain_lines_format(stdout, "%s%s\n", prefix, text);
+    }
+    naula_memory_release(text);
+}
+
 /**
  * One line for each step that changes the disk, said once it is applied, or with `would ` before it by a dry run,
  * which applies nothing. A report step is printed before the plan runs, and a clone whose worktrees could not be mended
@@ -553,18 +564,8 @@ static void report_applied(void *context, const naula_layout_step *step, naula_s
         if (*applied->failed_move == NULL) {
             cli_print_plain_lines_format(stdout, "stopped at %s\n", step->path == NULL ? "(step)" : step->path);
         }
-    } else if (step->kind == NAULA_MAKE_FOLDER) {
-        cli_print_plain_lines_format(stdout, "%sfolder %s\n", prefix, step->path);
-    } else if (step->kind == NAULA_WRITE_FILE) {
-        cli_print_plain_lines_format(stdout, "%sfile %s\n", prefix, step->path);
-    } else if (step->kind == NAULA_MAKE_LINK) {
-        cli_print_plain_lines_format(stdout, "%slink %s -> %s\n", prefix, step->path, step->target);
-    } else if (step->kind == NAULA_MOVE_CHECKOUT) {
-        cli_print_plain_lines_format(stdout, "%smove %s -> %s\n", prefix, step->path, step->target);
-    } else if (step->kind == NAULA_REMOVE_LINK) {
-        cli_print_plain_lines_format(stdout, "%sunlink %s\n", prefix, step->path);
-    } else if (step->kind == NAULA_REMOVE_FOLDER) {
-        cli_print_plain_lines_format(stdout, "%sremove the empty folder %s\n", prefix, step->path);
+    } else {
+        say_step(prefix, step);
     }
     *applied->changes += status == NAULA_OK && step->kind != NAULA_REPORT;
     if (!applied->is_dry) {
@@ -701,15 +702,6 @@ naula_status sync_resume_unfinished(sync_request *request, naula_refusal *refusa
     return status;
 }
 
-static void drop_step(naula_layout_plan *plan, size_t index) {
-    naula_layout_step *step = &plan->steps[index];
-    naula_memory_release(step->path);
-    naula_memory_release(step->target);
-    naula_memory_release(step->content);
-    memmove(step, step + 1, (plan->step_count - index - 1) * sizeof *step);
-    plan->step_count--;
-}
-
 static void forget_link(sync_model *model, const char *path) {
     for (size_t index = 0; index < model->links.count; index++) {
         naula_layout_link *link = &model->links.links[index];
@@ -739,7 +731,7 @@ static naula_status clear_the_way(sync_request *request, sync_model *model, naul
         naula_status status = apply(request, &removal, refusal);
         if (status == NAULA_OK) {
             forget_link(model, step->path);
-            drop_step(plan, index);
+            sync_drop_step(plan, index);
         }
         return status;
     }
@@ -752,8 +744,7 @@ static naula_status find_missing(const sync_request *request, sync_model *model,
     naula_status status = NAULA_OK;
     for (size_t index = 0; status == NAULA_OK && index < model->repo_count; index++) {
         const naula_layout_repo *repo = &model->repos[index].layout;
-        if (repo->current_path != NULL || repo->not_downloaded || repo->id.kind != NAULA_ID_GIT ||
-            repo->left_code != NULL) {
+        if (repo->current_path != NULL || repo->id.kind != NAULA_ID_GIT || repo->left_code != NULL) {
             continue;
         }
         status = planned_checkout_of(request, model, plan, index, &checkouts[index], refusal);
@@ -783,19 +774,79 @@ static naula_status clone_into(sync_request *request, sync_model *model, naula_l
     return status;
 }
 
+static void release_checkouts(char **checkouts, size_t count) {
+    for (size_t index = 0; checkouts != NULL && index < count; index++) {
+        naula_memory_release(checkouts[index]);
+    }
+    naula_memory_release(checkouts);
+}
+
+/** find_missing into a list of its own. Release with release_checkouts, whatever it answers. */
+static naula_status list_missing(const sync_request *request, sync_model *model, const naula_layout_plan *plan,
+                                 char ***checkouts, naula_refusal *refusal) {
+    size_t length = (model->repo_count + 1) * sizeof **checkouts;
+    *checkouts = naula_memory_allocate(length);
+    if (*checkouts == NULL) {
+        return NAULA_OUT_OF_MEMORY;
+    }
+    memset(*checkouts, 0, length);
+    return find_missing(request, model, plan, *checkouts, refusal);
+}
+
+static naula_status add_line(cli_paths *lines, char *line) {
+    naula_status status = line == NULL ? NAULA_OUT_OF_MEMORY : cli_paths_add(lines, line);
+    naula_memory_release(line);
+    return status;
+}
+
+/** What the run is about to do to the disk, a line each: the root's file, the clones and the steps of the plan. */
+static naula_status list_layout(const sync_request *request, sync_model *model, const naula_layout_plan *plan,
+                                cli_paths *lines, naula_refusal *refusal) {
+    char **checkouts = NULL;
+    naula_status status = list_missing(request, model, plan, &checkouts, refusal);
+    if (status == NAULA_OK && request->write_root_file) {
+        status = add_line(lines, cli_format("file %s/.naula.json", request->root));
+    }
+    for (size_t index = 0; status == NAULA_OK && index < model->repo_count; index++) {
+        if (checkouts[index] != NULL) {
+            status = add_line(lines, cli_format("clone %s %s", model->repos[index].layout.name, checkouts[index]));
+        }
+    }
+    for (size_t index = 0; status == NAULA_OK && index < plan->step_count; index++) {
+        if (plan->steps[index].kind != NAULA_REPORT) {
+            status = add_line(lines, sync_step_text(&plan->steps[index]));
+        }
+    }
+    release_checkouts(checkouts, model->repo_count);
+    return status;
+}
+
+/** Keeps what a preview is about to show, and holds the run after it to that before anything of the root changes. */
+static naula_status hold_to_what_was_shown(sync_request *request, sync_model *model, const naula_layout_plan *plan,
+                                           naula_refusal *refusal) {
+    if (request->is_preview) {
+        return list_layout(request, model, plan, &request->shown_layout, refusal);
+    }
+    if (!request->is_previewed) {
+        return NAULA_OK;
+    }
+    cli_paths now = {NULL, 0};
+    naula_status status = list_layout(request, model, plan, &now, refusal);
+    if (status == NAULA_OK) {
+        status = sync_shown_compare(&request->shown_layout, &now, refusal);
+    }
+    cli_paths_release(&now);
+    return status;
+}
+
 /**
  * Clones every placed repo that has no checkout yet straight into the checkout the plan gives it, so the plan made
  * afterwards moves nothing. The plan already refused every link at or above those folders but one it removes itself.
  */
 static naula_status clone_missing(sync_request *request, sync_model *model, naula_layout_plan *plan,
                                   int *cloned, naula_refusal *refusal) {
-    size_t length = (model->repo_count + 1) * sizeof(char *);
-    char **checkouts = naula_memory_allocate(length);
-    if (checkouts == NULL) {
-        return NAULA_OUT_OF_MEMORY;
-    }
-    memset(checkouts, 0, length);
-    naula_status status = find_missing(request, model, plan, checkouts, refusal);
+    char **checkouts = NULL;
+    naula_status status = list_missing(request, model, plan, &checkouts, refusal);
     if (status == NAULA_OK) {
         status = sync_say_clones(model, checkouts, request->dry_run);
     }
@@ -810,10 +861,7 @@ static naula_status clone_missing(sync_request *request, sync_model *model, naul
             *cloned = 1;
         }
     }
-    for (size_t index = 0; index < model->repo_count; index++) {
-        naula_memory_release(checkouts[index]);
-    }
-    naula_memory_release(checkouts);
+    release_checkouts(checkouts, model->repo_count);
     return status;
 }
 
@@ -1066,7 +1114,10 @@ static naula_status lay_out(cli_context *context, sync_request *request, sync_mo
         if (!request->relink_only && !request->is_previewed) {
             sync_say_passed_over(model);
         }
-        status = write_root(request, held, refusal);
+        status = hold_to_what_was_shown(request, model, &plan, refusal);
+        if (status == NAULA_OK) {
+            status = write_root(request, held, refusal);
+        }
         if (status == NAULA_OK && !request->founds_only) {
             status = carry_out(context, request, model, &plan, refusal);
         }
@@ -1104,6 +1155,7 @@ naula_status sync_run(cli_context *context, sync_request *request, naula_refusal
     size_t host_changes = context->host_changes;
     naula_status status = NAULA_OK;
     request->changes = 0;
+    context->shown_writes = request->is_preview || request->is_previewed ? &request->shown_writes : NULL;
     if (!held && !request->dry_run && cli_is_folder(request->root)) {
         status = naula_root_hold(request->root, refusal);
         held = status == NAULA_OK;
@@ -1124,7 +1176,7 @@ naula_status sync_run(cli_context *context, sync_request *request, naula_refusal
 #endif
     int moves_ran = request->carries_org_changes;
     if (status == NAULA_OK && moves_ran) {
-        status = sync_org_moves(context, request, stdout, &incomplete);
+        status = sync_org_moves(context, request, stdout, &incomplete, refusal);
     }
     if (status == NAULA_OK && moves_ran) {
         status = sync_gate_accept_suborg_accounts(gate, context);
@@ -1138,7 +1190,7 @@ naula_status sync_run(cli_context *context, sync_request *request, naula_refusal
     }
     if (status == NAULA_OK && request->reconcile) {
         int pushed_incomplete = 0;
-        status = sync_push_half(context, request, &pushed_incomplete);
+        status = sync_push_half(context, request, &pushed_incomplete, refusal);
         incomplete = incomplete || pushed_incomplete;
     }
     sync_model model;
@@ -1166,6 +1218,7 @@ naula_status sync_run(cli_context *context, sync_request *request, naula_refusal
     }
     sync_model_release(&model);
     request->gate = NULL;
+    context->shown_writes = NULL;
     request->org_filter = named;
     sync_gate_release(gate);
     if (held && !request->root_held) {

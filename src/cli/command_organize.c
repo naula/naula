@@ -190,7 +190,8 @@ static naula_status list_place(cli_context *context, sync_request *request, cons
         status = folder_lists_put(&request->root_file, &entry, &outcome);
     }
     if (status == NAULA_OK && outcome == FOLDER_LISTED) {
-        cli_print_plain_lines_format(stdout, "list %s/%s in %s\n", sync_subject_org(found->subject), found->subject->name,
+        cli_print_plain_lines_format(stdout, "list %s/%s in %s\n", sync_subject_org(found->subject),
+                                     found->subject->name,
                                      strcmp(found->folder, ".") == 0 ? "the folder of its org" : found->folder);
         request->changes++;
     }

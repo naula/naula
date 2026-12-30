@@ -7,6 +7,7 @@
 
 #include "check.h"
 #include "cli_fixture.h"
+#include "disk.h"
 #include "naula/json.h"
 
 #define SAYS_NO "NAULA_TEST_ANSWER=n"
@@ -43,6 +44,14 @@ static int sync_root(void) {
 
 static int ask_where(const char *repo) {
     return naula("where", repo, "--root", root, NULL);
+}
+
+static void clone_to(unsigned number, const char *relative) {
+    char url[1100];
+    char path[1300];
+    snprintf(url, sizeof url, "file://%s%s", served(number)->path[0] == '/' ? "" : "/", served(number)->path);
+    snprintf(path, sizeof path, "%s/%s", root, relative);
+    git(NULL, "clone", "--quiet", url, path, NULL);
 }
 
 static void the_first_rule_that_answers_counts(void) {
@@ -109,6 +118,75 @@ static void a_folder_that_cannot_be_leaves_its_repo_alone_out(void) {
     expect_path(root, "tool", 1, "the repo keeps the link it had");
 }
 
+static void a_folder_too_long_for_a_disk_leaves_its_repo_alone_out(void) {
+    char segment[257];
+    char rules[600];
+    memset(segment, 'a', sizeof segment - 1);
+    segment[sizeof segment - 1] = '\0';
+    make_root();
+    expect_exit(sync_root(), 0, "the first sync");
+    snprintf(rules, sizeof rules, "{\"name\":\"tool\",\"folder\":\"%s\"},{\"name\":\"docs\",\"folder\":\"papers\"}", segment);
+    set_folder_rules(root, rules);
+    expect_exit(sync_root(), 1, "a sync with a folder of 256 letters");
+    expect_text(here.last.error, "category-invalid", 1, "it ends red");
+    expect_path(root, "papers/docs", 1, "the other repo is laid out");
+    expect_path(root, "tool", 1, "the repo keeps the link it had");
+}
+
+static void a_folder_named_like_a_repo_leaves_that_repo_its_link(void) {
+    make_root();
+    expect_exit(sync_root(), 0, "the first sync");
+    set_folder_rules(root, "{\"name\":\"tool\",\"folder\":\"Docs\"}");
+    expect_exit(sync_root(), 1, "a sync with a folder where another repo's link is");
+    expect_output("tool cannot be linked in the category \"Docs\"", 1, "it names the repo and its folder");
+    expect_output("docs cannot be linked", 0, "and not the other repo");
+    expect_path(root, "docs", 1, "that one keeps its link");
+    expect_path(root, "tool", 1, "and so does the repo left out");
+}
+
+static void a_checkout_whose_folder_cannot_be_stays_where_it_is(void) {
+    make_root();
+    clone_to(102, "mine/tool");
+    set_folder_rules(root, "{\"name\":\"tool\",\"folder\":\"../out\"}");
+    expect_exit(sync_root(), 1, "a first sync with a rule that names no folder");
+    expect_output("left-alone category-invalid", 1, "it names the repo");
+    expect_path(root, "mine/tool", 0, "its checkout is where it was");
+    expect_path(root, "docs", 1, "the other repo is laid out");
+}
+
+static void a_repo_whose_place_is_taken_keeps_its_link(void) {
+    char path[1100];
+    make_root();
+    expect_exit(sync_root(), 0, "the first sync");
+    snprintf(path, sizeof path, "%s/apps", root);
+    make_folder(path);
+    snprintf(path, sizeof path, "%s/apps/tool", root);
+    write_text(path, "a person's own\n");
+    set_folder_rules(root, "{\"name\":\"tool\",\"folder\":\"apps\"}");
+    expect_exit(sync_root(), 0, "a sync that finds the new place taken");
+    expect_output("left-alone path-occupied", 1, "it says so");
+    expect_path(root, "tool", 1, "the repo keeps the link it had");
+    expect_path(root, "apps/tool", 0, "what a person put there stays");
+}
+
+static void an_unread_fact_of_a_download_leaves_its_repo_alone(void) {
+    make_root();
+    set_folder_rules(root, "{\"name\":\"tool\",\"fork\":true,\"download\":false}");
+    expect_exit(sync_root(), 0, "a sync that could not read whether to download");
+    expect_output("left-alone facts-unread", 1, "it names the repo");
+    expect_absent(root, "tool", "the repo is not cloned on a guess");
+    expect_path(root, "docs", 1, "the rest goes on");
+}
+
+static void no_folder_is_asked_for_an_archived_repo(void) {
+    make_root();
+    served(102)->archived = 1;
+    set_folder_rules(root, "{\"name\":\"tool\",\"fork\":true,\"folder\":\"programs\"}");
+    expect_exit(sync_root(), 0, "a sync with a rule only a live repo is asked");
+    expect_output("facts-unread", 0, "no fact of it is needed");
+    expect_path(root, "archive/tool", 1, "it lies among the archived");
+}
+
 static void a_repo_named_to_clone_is_cloned_where_its_rule_says(void) {
     make_root();
     set_folder_rules(root, "{\"name\":\"thing\",\"folder\":\"foreign\"},{\"download\":false}");
@@ -172,12 +250,12 @@ static void where_without_rules_names_the_orgs_folder(void) {
     expect_output("/root/tool", 1, "its link");
 }
 
-static void clone_to(unsigned number, const char *relative) {
-    char url[1100];
-    char path[1300];
-    snprintf(url, sizeof url, "file://%s%s", served(number)->path[0] == '/' ? "" : "/", served(number)->path);
-    snprintf(path, sizeof path, "%s/%s", root, relative);
-    git(NULL, "clone", "--quiet", url, path, NULL);
+static void link_by_hand(const char *folder, const char *target) {
+    char path[1200];
+    unsigned long error = 0;
+    snprintf(path, sizeof path, "%s/%s", root, folder);
+    make_folder(path);
+    CHECK(disk_link_make(path, "tool", target, DISK_FOR_PLAN_STEP, &error) == NAULA_OK);
 }
 
 static int organize(void) {
@@ -268,6 +346,41 @@ static void organize_adds_what_is_new(void) {
     expect_path(root, "programs/tool", 1, "the tool");
 }
 
+static void organize_lists_no_repo_with_several_links(void) {
+    char target[1300];
+    char checkout[128];
+    make_root();
+    checkout_of(tool, checkout, NULL);
+    clone_to(102, checkout);
+    snprintf(target, sizeof target, "%s/%s", root, checkout);
+    link_by_hand("one", target);
+    link_by_hand("two", target);
+    expect_exit(organize(), 0, "organize");
+    expect_output("not listed alpha/tool: several links lead to it", 1, "it does not choose one");
+}
+
+static void organize_names_a_live_repo_among_more_archived(void) {
+    make_root();
+    for (unsigned number = 110; number < 112; number++) {
+        char name[32];
+        char folder[64];
+        char file[TEXT_SIZE];
+        char place[64];
+        snprintf(name, sizeof name, "old%u", number);
+        snprintf(folder, sizeof folder, "alpha-%s", name);
+        snprintf(place, sizeof place, "museum/%s", name);
+        app_file(file, name, "alpha", NULL);
+        const char *files[] = {"repo.json", file, NULL};
+        make_repo(folder, files);
+        serve(number, "alpha", name, folder, NULL);
+        served(number)->archived = 1;
+        clone_to(number, place);
+    }
+    clone_to(102, "museum/tool");
+    expect_exit(organize(), 0, "organize");
+    expect_output("not listed alpha/tool: it is live and lies among the archived", 1, "the live one");
+}
+
 typedef struct named_test {
     const char *name;
     void (*run)(void);
@@ -289,6 +402,14 @@ static const named_test tests[] = {
     {"organize_names_what_it_cannot_place", organize_names_what_it_cannot_place},
     {"organize_says_nothing_of_an_archived_repo", organize_says_nothing_of_an_archived_repo},
     {"organize_adds_what_is_new", organize_adds_what_is_new},
+    {"a_folder_too_long_for_a_disk_leaves_its_repo_alone_out", a_folder_too_long_for_a_disk_leaves_its_repo_alone_out},
+    {"a_folder_named_like_a_repo_leaves_that_repo_its_link", a_folder_named_like_a_repo_leaves_that_repo_its_link},
+    {"a_checkout_whose_folder_cannot_be_stays_where_it_is", a_checkout_whose_folder_cannot_be_stays_where_it_is},
+    {"a_repo_whose_place_is_taken_keeps_its_link", a_repo_whose_place_is_taken_keeps_its_link},
+    {"an_unread_fact_of_a_download_leaves_its_repo_alone", an_unread_fact_of_a_download_leaves_its_repo_alone},
+    {"no_folder_is_asked_for_an_archived_repo", no_folder_is_asked_for_an_archived_repo},
+    {"organize_lists_no_repo_with_several_links", organize_lists_no_repo_with_several_links},
+    {"organize_names_a_live_repo_among_more_archived", organize_names_a_live_repo_among_more_archived},
 };
 
 int main(int count, char **values) {

@@ -849,14 +849,30 @@ foreach(suite IN ITEMS asking folders)
 endforeach()
 set(asking_cases init_lays_nothing_out sync_without_a_terminal_needs_yes a_no_changes_nothing
     a_yes_carries_out_what_was_shown nothing_to_change_asks_nothing hold_release_and_clone_ask_too
-    the_size_of_the_clones_is_said_first)
+    the_size_of_the_clones_is_said_first
+    only_a_clear_yes_is_a_yes
+    the_end_of_the_input_is_a_no
+    a_preview_that_ends_in_a_refusal_still_asks
+    a_link_alone_is_asked_about
+    what_stays_is_said_once
+    a_disk_changed_after_the_answer_stops_the_run
+    a_repo_new_after_nothing_was_shown_stops_the_run
+    a_host_changed_after_nothing_was_shown_is_not_written_to)
 set(folders_cases the_first_rule_that_answers_counts a_new_rule_moves_the_link_and_takes_the_empty_folder
     an_unread_fact_leaves_its_repo_alone a_repo_not_downloaded_is_left_out_and_never_removed
     a_folder_that_cannot_be_leaves_its_repo_alone_out a_repo_named_to_clone_is_cloned_where_its_rule_says
     a_new_repo_lies_where_its_rule_says what_was_shown_is_what_is_done where_names_the_rule_and_the_facts
     where_without_rules_names_the_orgs_folder organize_keeps_every_repo_where_it_lies
     organize_asks_before_it_writes organize_names_what_it_cannot_place organize_adds_what_is_new
-    organize_says_nothing_of_an_archived_repo)
+    organize_says_nothing_of_an_archived_repo
+    a_folder_too_long_for_a_disk_leaves_its_repo_alone_out
+    a_folder_named_like_a_repo_leaves_that_repo_its_link
+    a_checkout_whose_folder_cannot_be_stays_where_it_is
+    a_repo_whose_place_is_taken_keeps_its_link
+    an_unread_fact_of_a_download_leaves_its_repo_alone
+    no_folder_is_asked_for_an_archived_repo
+    organize_lists_no_repo_with_several_links
+    organize_names_a_live_repo_among_more_archived)
 foreach(suite IN ITEMS asking folders)
     foreach(name IN LISTS ${suite}_cases)
         add_test(NAME ${suite}/${name} COMMAND ${suite}_test ${name})
