@@ -36,6 +36,12 @@ typedef struct naula_refusal {
 /** Fills `refusal`, truncating `code` and the formatted `detail` to their arrays with a terminator. NULL does nothing. */
 void naula_refuse(naula_refusal *refusal, const char *code, const char *fix, const char *format, ...);
 
+/**
+ * naula_refuse for a detail that repeats text from a repo, a file name included: each control character in it becomes `?`, so
+ * no such text ends the line and writes one that reads as naula's own.
+ */
+void naula_refuse_on_one_line(naula_refusal *refusal, const char *code, const char *fix, const char *format, ...);
+
 /** Zeroes `length` bytes in a way the compiler may not drop, for a secret before its block is released. */
 void naula_overwrite(void *bytes, size_t length);
 

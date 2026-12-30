@@ -71,7 +71,8 @@ naula_status naula_run_limited(const char *const *arguments, const char *directo
 /**
  * naula_run for a program whose output a person follows: what it writes goes to this process's own standard output and
  * error as it writes it, so nothing is collected and a terminal is still one to the program. Its standard input is
- * empty, and it ends with this process on an interrupt from the terminal. NAULA_OK is any program that ran, with how it
+ * empty, and it ends with this process on an interrupt from the terminal. On POSIX a signal that would end this process is
+ * passed on and the program waited for, and `exit_code` is then never 0; one call at a time. NAULA_OK is any program that ran, with how it
  * ended in `exit_code`: on POSIX 128 and the signal for one a signal ended. Flush this process's own output first.
  */
 naula_status naula_run_shown(const char *const *arguments, const char *directory, const char *const *environment,

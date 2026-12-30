@@ -44,7 +44,7 @@ naula_status run_begin(const char *const *arguments, naula_run_result *result, n
     memset(result, 0, sizeof *result);
     result->size = (uint32_t)sizeof *result;
     if (arguments == NULL || arguments[0] == NULL || arguments[0][0] == '\0') {
-        naula_refuse(refusal, "run-no-program", "pass the program as the first argument",
+        naula_refuse_on_one_line(refusal, "run-no-program", "pass the program as the first argument",
                      "no program to run was given");
         return NAULA_MALFORMED;
     }
@@ -53,7 +53,7 @@ naula_status run_begin(const char *const *arguments, naula_run_result *result, n
 
 naula_status run_check_input(const char *input, size_t input_length, naula_refusal *refusal) {
     if (input != NULL && input_length > NAULA_RUN_INPUT_LIMIT) {
-        naula_refuse(refusal, "run-input-too-large", "pass at most 4096 bytes of input",
+        naula_refuse_on_one_line(refusal, "run-input-too-large", "pass at most 4096 bytes of input",
                      "the input is %zu bytes", input_length);
         return NAULA_MALFORMED;
     }
@@ -96,12 +96,12 @@ run_stop run_limits_judge_ended(const run_limits_clock *clock, uint64_t ended) {
 naula_status run_refuse_stopped(run_stop stopped, const naula_run_limits *limits, const char *program,
                                 naula_refusal *refusal) {
     if (stopped == RUN_TIMED_OUT) {
-        naula_refuse(refusal, "run-timed-out", "run it again once whatever it waits on answers faster",
+        naula_refuse_on_one_line(refusal, "run-timed-out", "run it again once whatever it waits on answers faster",
                      "%s ran past its limit of %llu ms and was stopped", program,
                      (unsigned long long)limits->time_limit_milliseconds);
         return NAULA_TIMED_OUT;
     }
-    naula_refuse(refusal, "run-stopped", "see why its caller stopped it", "%s was stopped by its caller", program);
+    naula_refuse_on_one_line(refusal, "run-stopped", "see why its caller stopped it", "%s was stopped by its caller", program);
     return NAULA_REFUSED;
 }
 

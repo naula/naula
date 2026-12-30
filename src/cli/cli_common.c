@@ -328,7 +328,7 @@ naula_status cli_refuse_links_below(const char *repository, const char *relative
             naula_refuse(refusal, "path-unreadable", "check the folder can be read", "cannot read %s", prefix);
             status = NAULA_REFUSED;
         } else if (kind == DISK_LINK || kind == DISK_OTHER) {
-            naula_refuse(refusal, "path-linked", "remove the link; naula writes only into real folders",
+            naula_refuse_on_one_line(refusal, "path-linked", "remove the link; naula writes only into real folders",
                          "%s is a link or reparse point, so writing %s could reach outside", prefix,
                          relative);
             status = NAULA_REFUSED;

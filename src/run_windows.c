@@ -378,7 +378,7 @@ static int collect(HANDLE process, run_handles *handles, run_buffer *output, run
 #define LONGEST_DIRECTORY (MAX_PATH - 2)
 
 static naula_status refuse_long_directory(const char *directory, naula_refusal *refusal) {
-    naula_refuse(refusal, "run-directory-too-long", "use a folder with a shorter path",
+    naula_refuse_on_one_line(refusal, "run-directory-too-long", "use a folder with a shorter path",
                  "Windows starts no program in a folder whose path is longer than %d characters, as %s is",
                  LONGEST_DIRECTORY, directory);
     return NAULA_REFUSED;
@@ -386,15 +386,15 @@ static naula_status refuse_long_directory(const char *directory, naula_refusal *
 
 static naula_status refuse_create_failure(DWORD error, const char *program, const char *directory, naula_refusal *refusal) {
     if (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND) {
-        naula_refuse(refusal, "program-not-found", "install it and put it on PATH", "%s was not found", program);
+        naula_refuse_on_one_line(refusal, "program-not-found", "install it and put it on PATH", "%s was not found", program);
         return NAULA_NOT_FOUND;
     }
     if (error == ERROR_DIRECTORY) {
-        naula_refuse(refusal, "run-directory-missing", "run it from a folder that exists", "cannot enter %s",
+        naula_refuse_on_one_line(refusal, "run-directory-missing", "run it from a folder that exists", "cannot enter %s",
                      directory == NULL ? "" : directory);
         return NAULA_REFUSED;
     }
-    naula_refuse(refusal, "run-failed", "check the program is executable", "cannot run %s: Windows error %lu", program,
+    naula_refuse_on_one_line(refusal, "run-failed", "check the program is executable", "cannot run %s: Windows error %lu", program,
                  (unsigned long)error);
     return NAULA_REFUSED;
 }
@@ -411,7 +411,7 @@ static naula_status run_prepared(const run_inputs *inputs, const char *const *ar
     if (limits != NULL) {
         watch.job = open_job();
         if (watch.job == NULL) {
-            naula_refuse(refusal, "run-failed", "close some programs and try again",
+            naula_refuse_on_one_line(refusal, "run-failed", "close some programs and try again",
                          "cannot make a job object for %s: Windows error %lu", arguments[0],
                          (unsigned long)GetLastError());
             return NAULA_REFUSED;
@@ -430,7 +430,7 @@ static naula_status run_prepared(const run_inputs *inputs, const char *const *ar
         CloseHandle(information.hThread);
         CloseHandle(information.hProcess);
         close_handle(&watch.job);
-        naula_refuse(refusal, "run-failed", "close some programs and try again",
+        naula_refuse_on_one_line(refusal, "run-failed", "close some programs and try again",
                      "cannot start %s inside a job object: Windows error %lu", arguments[0], (unsigned long)failure);
         return NAULA_REFUSED;
     }
@@ -692,7 +692,7 @@ static naula_status build_inputs(const char *const *arguments, const char *direc
     inputs->application = name == NULL ? NULL : resolve_program(name, &out_of_memory);
     naula_memory_release(name);
     if (!out_of_memory && name != NULL && inputs->application == NULL) {
-        naula_refuse(refusal, "program-not-found", "install it and put it on PATH", "%s was not found", arguments[0]);
+        naula_refuse_on_one_line(refusal, "program-not-found", "install it and put it on PATH", "%s was not found", arguments[0]);
         return NAULA_NOT_FOUND;
     }
     if (!out_of_memory && directory != NULL) {
@@ -703,7 +703,7 @@ static naula_status build_inputs(const char *const *arguments, const char *direc
         return NAULA_OK;
     }
     if (!out_of_memory) {
-        naula_refuse(refusal, "run-failed", "pass UTF-8 text", "an argument, the directory or an environment entry is not UTF-8");
+        naula_refuse_on_one_line(refusal, "run-failed", "pass UTF-8 text", "an argument, the directory or an environment entry is not UTF-8");
     }
     return out_of_memory ? NAULA_OUT_OF_MEMORY : NAULA_MALFORMED;
 }
@@ -735,7 +735,7 @@ naula_status naula_run_limited(const char *const *arguments, const char *directo
         if (prepare(&handles, input, input_length)) {
             status = run_prepared(&inputs, arguments, directory, &handles, limits, result, refusal);
         } else {
-            naula_refuse(refusal, "run-failed", "close some programs and try again", "cannot prepare to run %s",
+            naula_refuse_on_one_line(refusal, "run-failed", "close some programs and try again", "cannot prepare to run %s",
                          arguments[0]);
             status = NAULA_REFUSED;
         }
@@ -806,7 +806,7 @@ naula_status naula_run_shown(const char *const *arguments, const char *directory
         if (prepare_shown(&handles)) {
             status = run_in_own_console(&inputs, &handles, arguments[0], directory, exit_code, refusal);
         } else {
-            naula_refuse(refusal, "run-failed", "close some programs and try again", "cannot prepare to run %s",
+            naula_refuse_on_one_line(refusal, "run-failed", "close some programs and try again", "cannot prepare to run %s",
                          arguments[0]);
             status = NAULA_REFUSED;
         }
