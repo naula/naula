@@ -12,6 +12,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/types.h>
+#include <time.h>
 
 static int write_file(const char *path, const char *text) {
     FILE *file = fopen(path, "wb");
@@ -45,6 +46,15 @@ static void note(int number) {
     was_told = 1;
 }
 
+/** Becomes the program `values` names, in a process group of its own, so what is sent to the group stays with it. */
+static int run_in_own_group(char **values) {
+    if (setpgid(0, 0) != 0) {
+        return 98;
+    }
+    execv(values[0], values);
+    return 97;
+}
+
 /** Interrupts everything in the process group it runs in and lives on. */
 static int interrupt_group(void) {
     signal(SIGINT, SIG_IGN);
@@ -67,7 +77,8 @@ static int end_parent(const char *path) {
 
 /**
  * What a job of a test runs: `say <text>`, `write <path> <text>`, `rewrite <path> <text>`, `remove <path>` or
- * `fail <exit code>`, and elsewhere than on Windows `executable <path>`, `interrupt-group` or `end-parent <path>`.
+ * `fail <exit code>`, and elsewhere than on Windows `executable <path>`, `interrupt-group`,
+ * `end-parent <path>` or `own-group <program> <word>...`.
  */
 int main(int count, char **values) {
     const char *word = count > 1 ? values[1] : "";
@@ -86,6 +97,9 @@ int main(int count, char **values) {
 #if !defined(_WIN32)
     if (count == 3 && strcmp(word, "executable") == 0) {
         return chmod(values[2], 0755) != 0;
+    }
+    if (count > 2 && strcmp(word, "own-group") == 0) {
+        return run_in_own_group(values + 2);
     }
     if (count == 2 && strcmp(word, "interrupt-group") == 0) {
         return interrupt_group();

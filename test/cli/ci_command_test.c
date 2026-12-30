@@ -359,9 +359,11 @@ static void a_second_run_in_the_same_checkout_is_refused(void) {
     make_site("\"run\":[" SAY("x") "]");
     snprintf(text, sizeof text,
              "{\"format\":1,\"naula\":\"" COMMIT "\",\"jobs\":{"
-             "\"page\":{\"on\":{\"manual\":true},\"run\":[[\"" NAULA_PROGRAM "\",\"ci\",\"run\",\"inner\"]],"
+             "\"page\":{\"on\":{\"manual\":true},\"run\":[[\"" NAULA_CMAKE "\",\"-E\",\"env\",\"NAULA_CACHE=%s/cache\","
+             "\"" NAULA_PROGRAM "\",\"ci\",\"run\",\"inner\"]],"
              "\"writes\":[\"PAGE.md\"]},"
-             "\"inner\":{\"on\":{\"manual\":true},\"run\":[" WRITE("PAGE.md", "x") "],\"writes\":[\"PAGE.md\"]}}}");
+             "\"inner\":{\"on\":{\"manual\":true},\"run\":[" WRITE("PAGE.md", "x") "],\"writes\":[\"PAGE.md\"]}}}",
+             here.folder);
     write_site("ci.json", text);
     expect_run(1);
     expect_text(here.last.error, "ci-busy", 1, "the refusal's code");
@@ -428,7 +430,8 @@ static void posix_a_job_ends_with_naula_and_naula_waits_for_it(void) {
     CHECK(site_has("told.txt"));
     expect_text(here.last.output, "\nwent on", 0, "the next command");
     make_site("\"run\":[[\"" NAULA_CI_TOOL "\",\"interrupt-group\"]," SAY("went on") "]");
-    expect_run(128 + 2);
+    const char *grouped[] = {NAULA_CI_TOOL, "own-group", NAULA_PROGRAM, "ci", "run", "page", "--repo", repo, NULL};
+    expect_exit(run_program(grouped), 128 + 2, "a job that interrupts its process group");
     expect_text(here.last.output, "\nwent on", 0, "the next command");
 }
 #else

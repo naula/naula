@@ -267,8 +267,8 @@ A C library and command line that lays out, identifies and renames git repos fro
   what a program the job left running does later, an empty folder, and of a repo or submodule inside this one anything but
   its files. A file nobody can read is refused as `ci-file-unreadable` before the job. The two readings took about 3
   seconds for 3,200 files of 6 MB and 20 for 30,000 files of 590 MB, on Windows.
-  `ci write` and `ci check` judge the file, find the kinds of host the repo has a home on, at most 16, and end with `ci-no-writer`,
-  since no host has a writer yet.
+  `ci write` and `ci check` judge the file, find the kinds of host the repo has a home on, at most 16, and end with
+  `ci-no-writer`, since no host has a writer yet.
 - **What a person reads** (`cli_print_plain`): in text, `status`, `update --chain`, every refusal and what the layout
   commands say of a repo, a folder or a step print what came from a host, a repo, git or a path with `?` for each
   control character and change of direction. Other commands still hold lines that print a text as it is:

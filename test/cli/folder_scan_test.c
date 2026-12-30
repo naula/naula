@@ -76,7 +76,19 @@ static const char *const PIECES[] = {"a",  "b",  "a",     "b",         "/",     
                                      "/**", "**/", "[ab]", "[!a]",     "[^b-z]", "[a-",     "\\",    ".",       " ",
                                      "[[:alpha:]]", "[[:none:]]", "[]a]", "[a-]", "[[:punct:]-]", "log", "#", "!", "-", "c"};
 
-static void make_rules(char *text, size_t size) {
+/** Whether every git reads the rules alike: git 2.47 takes the stars of `b**` before a slash for folders, 2.54 does not. */
+static int is_read_alike(const char *text) {
+    for (const char *stars = strstr(text, "**"); stars != NULL; stars = strstr(stars, "**")) {
+        int is_at_a_start = stars == text || strchr("/!\n", stars[-1]) != NULL;
+        stars += strspn(stars, "*");
+        if (!is_at_a_start && *stars == '/') {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static void write_rules(char *text, size_t size) {
     size_t length = 0;
     size_t lines = 1 + pick(4);
     text[0] = '\0';
@@ -89,6 +101,12 @@ static void make_rules(char *text, size_t size) {
         }
         length += (size_t)snprintf(text + length, size - length, "%s", end);
     }
+}
+
+static void make_rules(char *text, size_t size) {
+    do {
+        write_rules(text, size);
+    } while (!is_read_alike(text));
 }
 
 static naula_status scan_repo(folder_tracked *tracked, folder_scan *scan) {
@@ -109,6 +127,15 @@ static size_t count_paths(const naula_run_result *listed) {
     return count;
 }
 
+static int is_listed(const naula_run_result *listed, const char *path) {
+    for (size_t at = 0; at < listed->output_length; at += strlen(listed->output + at) + 1) {
+        if (strcmp(listed->output + at, path) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 /** Compares what naula sees with the files git would add. */
 static void compare_with_git(const char *what, int ignores_case) {
     const char *list[] = {"-c", ignores_case ? "core.ignoreCase=true" : "core.ignoreCase=false", "ls-files", "-z",
@@ -123,6 +150,11 @@ static void compare_with_git(const char *what, int ignores_case) {
         if (folder_scan_file(&scan, listed.output + at) == NULL) {
             fprintf(stderr, "only git sees %s\n", listed.output + at);
             is_same = 0;
+        }
+    }
+    for (size_t index = 0; index < scan.count && count_paths(&listed) < scan.count; index++) {
+        if (!is_listed(&listed, scan.files[index].path)) {
+            fprintf(stderr, "only naula sees %s\n", scan.files[index].path);
         }
     }
     if (!is_same || count_paths(&listed) != scan.count) {
