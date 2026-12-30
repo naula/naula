@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "ci_changes.h"
+#include "ci_environment.h"
 #include "ci_output.h"
 #include "cli.h"
 #include "disk.h"
@@ -41,18 +42,31 @@ static int is_path_from_the_repo(const char *program) {
  * A program named by a path is the repo's own, so it is given whole: Windows would look for it from naula's folder, not
  * from the one the program starts in.
  */
-static naula_status run_command(const char *repository, const ci_texts *words, int *exit_code, naula_refusal *refusal) {
+static naula_status start_program(const char *repository, const ci_texts *words, const ci_texts *environment,
+                                  int *exit_code, naula_refusal *refusal) {
     char *named = words->items[0];
     char *whole = is_path_from_the_repo(named) ? cli_join(repository, named) : named;
     if (whole == NULL) {
         return NAULA_OUT_OF_MEMORY;
     }
     words->items[0] = whole;
-    naula_status status = naula_run_shown((const char *const *)words->items, repository, NULL, exit_code, refusal);
+    naula_status status = naula_run_shown((const char *const *)words->items, repository,
+                                          (const char *const *)environment->items, exit_code, refusal);
     words->items[0] = named;
     if (whole != named) {
         naula_memory_release(whole);
     }
+    return status;
+}
+
+static naula_status run_command(const char *repository, const ci_texts *words, int *exit_code, naula_refusal *refusal) {
+    const ci_texts no_additions = {NULL, 0};
+    ci_texts environment;
+    naula_status status = ci_environment_build(&no_additions, &environment);
+    if (status == NAULA_OK) {
+        status = start_program(repository, words, &environment, exit_code, refusal);
+    }
+    ci_environment_release(&environment);
     return status;
 }
 

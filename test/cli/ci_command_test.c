@@ -24,6 +24,7 @@
 #define REWRITE(path, text) "[\"" NAULA_CI_TOOL "\",\"rewrite\",\"" path "\",\"" text "\"]"
 #define MAKE_FOLDER(path) "[\"" NAULA_CMAKE "\",\"-E\",\"make_directory\",\"" path "\"]"
 #define GIT(words) "[\"git\"," words "]"
+#define ENVIRONMENT "[\"" NAULA_CI_TOOL "\",\"environment\"]"
 #define FAIL(code) "[\"" NAULA_CI_TOOL "\",\"fail\",\"" code "\"]"
 
 static char repo[1024];
@@ -504,6 +505,56 @@ static void write_and_check_refuse_a_wrong_file_first(void) {
     expect_text(here.last.error, "ci-file-invalid", 1, "the refusal's code");
 }
 
+static int is_kept_name(const char *line, size_t length) {
+    static const char *const kept[] = {
+        "CI", "PATH", "HOME", "LANG", "LANGUAGE", "LC_ALL", "LC_CTYPE", "TZ", "TMPDIR",
+#if defined(_WIN32)
+        "ALLUSERSPROFILE", "APPDATA", "CommonProgramFiles", "CommonProgramFiles(x86)", "CommonProgramW6432", "ComSpec",
+        "HOMEDRIVE", "HOMEPATH", "LOCALAPPDATA", "NUMBER_OF_PROCESSORS", "OS", "PATHEXT", "PROCESSOR_ARCHITECTURE",
+        "PROCESSOR_ARCHITEW6432", "ProgramData", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "PUBLIC",
+        "SystemDrive", "SystemRoot", "TEMP", "TMP", "USERPROFILE", "windir",
+#endif
+        "__CF_USER_TEXT_ENCODING"};
+    for (size_t index = 0; index < sizeof kept / sizeof kept[0]; index++) {
+        if (strlen(kept[index]) == length && strncmp(kept[index], line, length) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/** Every line after the command's own, so a variable nobody thought of fails the case as a token does. */
+static void expect_kept_names_alone(void) {
+    const char *line = strchr(here.last.output, '\n');
+    for (line = line == NULL ? "" : line + 1; *line != '\0'; line += strcspn(line, "\n") + 1) {
+        size_t length = strcspn(line, "=");
+        if (!is_kept_name(line, length)) {
+            fprintf(stderr, "a command sees %.*s\n", (int)length, line);
+            check_failures++;
+        }
+    }
+}
+
+static void a_command_sees_no_token_and_no_variable_of_naulas_own(void) {
+    static const char *const tokens[] = {
+        "GITHUB_TOKEN=invented-a", "GH_TOKEN=invented-b", "ACTIONS_RUNTIME_TOKEN=invented-c",
+        "ACTIONS_ID_TOKEN_REQUEST_TOKEN=invented-d", "FORGEJO_TOKEN=invented-e", "CI_JOB_TOKEN=invented-f",
+        "GIT_CONFIG_COUNT=0", "SOME_VENDOR_KEY=invented-g"};
+    make_site("\"run\":[" ENVIRONMENT "]");
+    for (size_t index = 0; index < sizeof tokens / sizeof tokens[0]; index++) {
+        here.environment[index] = tokens[index];
+    }
+    expect_run(0);
+    CHECK(strstr(here.last.output, "invented") == NULL);
+    expect_text(here.last.output, "\nCI=true", 1, "what a command sees");
+    expect_text(here.last.output, "\nPATH=", 1, "what a command sees");
+    expect_text(here.last.output, "\nHOME=", 1, "what a command sees");
+#if defined(_WIN32)
+    expect_text(here.last.output, "\nSystemRoot=", 1, "what a command sees");
+#endif
+    expect_kept_names_alone();
+}
+
 static void other_words_are_a_usage_error(void) {
     make_site("\"run\":[" SAY("x") "]");
     expect_exit(naula("ci", NULL), 2, "naula ci");
@@ -555,6 +606,7 @@ static const named_case tests[] = {
     CASE(windows_shows_a_crash_as_it_writes_it),
 #endif
     CASE(write_and_check_refuse_a_wrong_file_first),
+    CASE(a_command_sees_no_token_and_no_variable_of_naulas_own),
     CASE(other_words_are_a_usage_error),
 };
 

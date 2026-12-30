@@ -39,6 +39,17 @@ static int rewrite_file(const char *path, const char *text) {
 }
 
 #if !defined(_WIN32)
+extern char **environ;
+#endif
+
+static int print_environment(void) {
+    for (char **entry = environ; *entry != NULL; entry++) {
+        printf("%s\n", *entry);
+    }
+    return 0;
+}
+
+#if !defined(_WIN32)
 static volatile sig_atomic_t was_told;
 
 static void note(int number) {
@@ -76,8 +87,8 @@ static int end_parent(const char *path) {
 #endif
 
 /**
- * What a job of a test runs: `say <text>`, `write <path> <text>`, `rewrite <path> <text>`, `remove <path>` or
- * `fail <exit code>`, and elsewhere than on Windows `executable <path>`, `interrupt-group`,
+ * What a job of a test runs: `say <text>`, `write <path> <text>`, `rewrite <path> <text>`, `remove <path>`,
+ * `environment` or `fail <exit code>`, and elsewhere than on Windows `executable <path>`, `interrupt-group`,
  * `end-parent <path>` or `own-group <program> <word>...`.
  */
 int main(int count, char **values) {
@@ -93,6 +104,9 @@ int main(int count, char **values) {
     }
     if (count == 3 && strcmp(word, "remove") == 0) {
         return remove(values[2]) != 0;
+    }
+    if (count == 2 && strcmp(word, "environment") == 0) {
+        return print_environment();
     }
 #if !defined(_WIN32)
     if (count == 3 && strcmp(word, "executable") == 0) {
