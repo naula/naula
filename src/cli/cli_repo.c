@@ -3,6 +3,7 @@
 
 #include "cli.h"
 #include "disk.h"
+#include "git_address.h"
 #include "naula/git.h"
 #include "naula/memory.h"
 #include "repo_file_references.h"
@@ -137,8 +138,8 @@ naula_status cli_write_repo_file(const char *repository, const naula_repo_file *
 
 naula_status cli_remote_tip(const char *url, const char *branch, char tip[65], naula_refusal *refusal) {
     tip[0] = '\0';
-    if (!cli_clone_url_is_allowed(url)) {
-        naula_refuse(refusal, "clone-url-refused", "ask the host for an https url",
+    if (!cli_clone_url_is_allowed(url) && (url == NULL || !git_address_is_plain(url))) {
+        naula_refuse(refusal, "clone-url-refused", "ask the host for an https or ssh url",
                      "%s is not a url naula hands to git", url == NULL ? "(none)" : url);
         return NAULA_REFUSED;
     }
