@@ -139,6 +139,7 @@ static int names_naula_files(const char *below) {
     memcpy(first, below, length);
     first[length] = '\0';
     return layout_same_name(first, APPLY_JOURNAL_FOLDER) || layout_same_name(first, ".naula.json") ||
+           layout_same_name(first, ".naula") ||
            (WINDOWS_ALIASES && is_naula_short_alias(first));
 }
 

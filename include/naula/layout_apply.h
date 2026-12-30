@@ -152,9 +152,24 @@ naula_status naula_layout_links_scan(const char *root, naula_layout_links *links
 void naula_layout_links_release(naula_layout_links *links);
 
 /**
+ * One script a decision asks: the file `<root>/.naula/<script>.lua`, which runs only while its bytes have this `sha256`
+ * in lowercase hex. `settings` is the text of the JSON object it is handed, NULL for none. `from` is the repo it was copied
+ * from, at `from_commit` and `from_path`, its `id` NULL for a script of the root's own.
+ */
+typedef struct naula_decision_script {
+    char *script;
+    char *sha256;
+    char *settings;
+    naula_reference from;
+    char *from_commit;
+    char *from_path;
+} naula_decision_script;
+
+/**
  * `<root>/.naula.json`: the top org, the orgs added and dropped against its `org.hold`, and `extra`, the single repos
  * kept from accounts no held org owns, `extra_orgs[i]` naming the org `extra[i]` is kept in, NULL for the top org.
- * `quiet` lists folders relative to the root that `naula status` folds away.
+ * `quiet` lists folders relative to the root that `naula status` folds away. `category` and `download` are the lists of its
+ * `decisions`, asked in order until one answers.
  * First shape ends at `extra_count`.
  */
 typedef struct naula_root_file {
@@ -169,6 +184,10 @@ typedef struct naula_root_file {
     char **extra_orgs;
     char **quiet;
     size_t quiet_count;
+    naula_decision_script *category;
+    size_t category_count;
+    naula_decision_script *download;
+    size_t download_count;
 } naula_root_file;
 
 /**

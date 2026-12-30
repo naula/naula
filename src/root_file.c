@@ -7,13 +7,14 @@
 #include "naula/json.h"
 #include "naula/memory.h"
 #include "repo_file_internal.h"
+#include "root_file_internal.h"
 #include "shape.h"
 
 #define ROOT_FILE_NAME ".naula.json"
 
 static const char *const ROOT_FILE_FIX = "write .naula.json as naula hold and naula release do: an object with top, "
-                                         "and optionally added, dropped, extra and quiet";
-static const char *const ROOT_MEMBERS[] = {"top", "added", "dropped", "extra", "quiet", NULL};
+                                         "and optionally added, dropped, extra, quiet and decisions";
+static const char *const ROOT_MEMBERS[] = {"top", "added", "dropped", "extra", "quiet", "decisions", NULL};
 static const char *const REFERENCE_MEMBERS[] = {"id", "url", "at", NULL};
 static const char *const EXTRA_MEMBERS[] = {"repo", "org", NULL};
 
@@ -64,11 +65,12 @@ void naula_root_file_release(naula_root_file *file) {
     if (covers_quiet(file)) {
         naula_root_quiet_release(file->quiet, file->quiet_count);
     }
+    root_decisions_release(file);
     start(file);
 }
 
-static naula_status read_reference(const cJSON *json, const member_path *path, naula_reference *reference,
-                                   naula_refusal *refusal) {
+naula_status root_file_read_reference(const cJSON *json, const member_path *path, naula_reference *reference,
+                                      naula_refusal *refusal) {
     reference->size = sizeof *reference;
     naula_status status = repo_file_check_members(json, path, REFERENCE_MEMBERS, refusal);
     return status == NAULA_OK ? repo_file_read_reference(json, path, reference, refusal) : status;
@@ -104,7 +106,7 @@ static naula_status read_added(const cJSON *json, const member_path *path, naula
     const cJSON *item = NULL;
     cJSON_ArrayForEach(item, cJSON_GetObjectItemCaseSensitive(json, "added")) {
         member_path child = member_path_index(&list, file->added_count);
-        status = read_reference(item, &child, &file->added[file->added_count], refusal);
+        status = root_file_read_reference(item, &child, &file->added[file->added_count], refusal);
         file->added_count++;
         if (status != NAULA_OK) {
             return status;
@@ -155,7 +157,8 @@ static naula_status read_extra_item(const cJSON *item, const member_path *path, 
     }
     member_path repo = member_path_child(path, "repo");
     if (status == NAULA_OK) {
-        status = read_reference(cJSON_GetObjectItemCaseSensitive(item, "repo"), &repo, &file->extra[index], refusal);
+        status = root_file_read_reference(cJSON_GetObjectItemCaseSensitive(item, "repo"), &repo, &file->extra[index],
+                                          refusal);
     }
     file->extra_count++;
     const cJSON *org = cJSON_GetObjectItemCaseSensitive(item, "org");
@@ -239,6 +242,7 @@ static naula_status read_quiet(const cJSON *json, const member_path *path, char 
 
 static int names_quiet_alone(const cJSON *json) {
     return cJSON_GetObjectItemCaseSensitive(json, "top") == NULL &&
+           cJSON_GetObjectItemCaseSensitive(json, "decisions") == NULL &&
            cJSON_GetObjectItemCaseSensitive(json, "quiet") != NULL;
 }
 
@@ -258,7 +262,7 @@ static naula_status read_root_file(const cJSON *json, naula_root_file *file, nau
     }
     if (status == NAULA_OK) {
         member_path top = member_path_child(&path, "top");
-        status = read_reference(cJSON_GetObjectItemCaseSensitive(json, "top"), &top, &file->top, refusal);
+        status = root_file_read_reference(cJSON_GetObjectItemCaseSensitive(json, "top"), &top, &file->top, refusal);
     }
     if (status == NAULA_OK) {
         status = read_added(json, &path, file, refusal);
@@ -268,6 +272,9 @@ static naula_status read_root_file(const cJSON *json, naula_root_file *file, nau
     }
     if (status == NAULA_OK) {
         status = read_extra(json, &path, file, refusal);
+    }
+    if (status == NAULA_OK) {
+        status = root_decisions_read(json, &path, file, refusal);
     }
     return status;
 }
@@ -371,7 +378,7 @@ naula_status naula_root_quiet_read(const char *root, char ***quiet, size_t *coun
     return status == NAULA_MALFORMED ? NAULA_REFUSED : status;
 }
 
-static cJSON *reference_json(const naula_reference *reference) {
+cJSON *root_file_reference_json(const naula_reference *reference) {
     cJSON *object = cJSON_CreateObject();
     if (object == NULL) {
         return NULL;
@@ -402,7 +409,7 @@ static int add_references(cJSON *json, const char *name, const naula_reference *
     }
     cJSON *list = cJSON_AddArrayToObject(json, name);
     for (size_t index = 0; list != NULL && index < count; index++) {
-        cJSON *item = reference_json(&references[index]);
+        cJSON *item = root_file_reference_json(&references[index]);
         if (item == NULL || !cJSON_AddItemToArray(list, item)) {
             cJSON_Delete(item);
             return 0;
@@ -422,7 +429,7 @@ static int add_extra(cJSON *json, const naula_root_file *file) {
     cJSON *list = cJSON_AddArrayToObject(json, "extra");
     for (size_t index = 0; list != NULL && index < file->extra_count; index++) {
         cJSON *item = cJSON_CreateObject();
-        cJSON *repo = item == NULL ? NULL : reference_json(&file->extra[index]);
+        cJSON *repo = item == NULL ? NULL : root_file_reference_json(&file->extra[index]);
         char *const *orgs = extra_orgs_of(file);
         const char *org = orgs == NULL ? NULL : orgs[index];
         int built = repo != NULL && cJSON_AddItemToObject(item, "repo", repo) &&
@@ -441,7 +448,7 @@ static int add_extra(cJSON *json, const naula_root_file *file) {
 
 static cJSON *root_file_json(const naula_root_file *file) {
     cJSON *json = cJSON_CreateObject();
-    cJSON *top = json == NULL ? NULL : reference_json(&file->top);
+    cJSON *top = json == NULL ? NULL : root_file_reference_json(&file->top);
     int built = top != NULL && cJSON_AddItemToObject(json, "top", top);
     if (!built) {
         cJSON_Delete(top);
@@ -461,7 +468,7 @@ static cJSON *root_file_json(const naula_root_file *file) {
         cJSON *folder = cJSON_CreateString(file->quiet[index]);
         built = folder != NULL && cJSON_AddItemToArray(quiet, folder);
     }
-    if (!built) {
+    if (!built || !root_decisions_add(json, file)) {
         cJSON_Delete(json);
         return NULL;
     }

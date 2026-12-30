@@ -1391,6 +1391,9 @@ static void a_step_outside_the_root_or_on_naulas_files_is_refused(void) {
     plan_add(NAULA_WRITE_FILE, at(".naula-journal/links.json"), NULL, "{\"links\":[]}");
     CHECK(refused_with(apply_plan(), "apply-input-invalid"));
     plan_start();
+    plan_add(NAULA_WRITE_FILE, at(".naula/own.lua"), NULL, "return nil");
+    CHECK(refused_with(apply_plan(), "apply-input-invalid"));
+    plan_start();
     plan_add(NAULA_MAKE_FOLDER, root, NULL, NULL);
     CHECK(refused_with(apply_plan(), "apply-input-invalid"));
     plan_start();
@@ -1536,6 +1539,92 @@ static void root_file_round_trips(void) {
                                   "\"claims\":[]}");
     CHECK(naula_root_file_read(root, &read, &refusal) == NAULA_REFUSED);
     finish("root-file");
+}
+
+#define SCRIPT_SHA256 "9f2c000000000000000000000000000000000000000000000000000000000abc"
+#define TOP_MEMBER "\"top\":{\"id\":\"git:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"at\":[\"github:7\"]}"
+
+static void root_file_keeps_decisions(void) {
+    fresh("root-file-decisions");
+    write_text(at(".naula.json"),
+               "{" TOP_MEMBER ",\"decisions\":{\"category\":[{\"script\":\"category-list\",\"sha256\":\"" SCRIPT_SHA256
+               "\",\"settings\":{\"b/c\":{\"git:1a\":\"x\"},\"a\":{}},\"from\":{\"id\":"
+               "\"git:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"at\":[\"github:9\"],\"commit\":"
+               "\"cccccccccccccccccccccccccccccccccccccccc\",\"path\":\"presets/category-list.lua\"}},"
+               "{\"script\":\"own\",\"sha256\":\"" SCRIPT_SHA256 "\"}],"
+               "\"download\":[{\"script\":\"own\",\"sha256\":\"" SCRIPT_SHA256 "\"}]}}");
+    naula_root_file read;
+    memset(&read, 0, sizeof read);
+    read.size = sizeof read;
+    CHECK(naula_root_file_read(root, &read, &refusal) == NAULA_OK);
+    CHECK(read.category_count == 2 && read.download_count == 1);
+    if (read.category_count == 2 && read.download_count == 1) {
+        check_text(read.category[0].script, "category-list", "the first script");
+        check_text(read.category[0].sha256, SCRIPT_SHA256, "its sha256");
+        check_text(read.category[0].settings, "{\"b/c\":{\"git:1a\":\"x\"},\"a\":{}}", "its settings in their order");
+        check_text(read.category[0].from.id, "git:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "its source");
+        check_text(read.category[0].from_path, "presets/category-list.lua", "its path there");
+        CHECK(read.category[1].settings == NULL && read.category[1].from.id == NULL);
+        check_text(read.download[0].script, "own", "the script of the other decision");
+    }
+    CHECK(naula_root_file_write(root, &read, &refusal) == NAULA_OK);
+    char *first = read_text(at(".naula.json"));
+    naula_root_file_release(&read);
+    CHECK(naula_root_file_read(root, &read, &refusal) == NAULA_OK);
+    CHECK(read.category_count == 2 && read.category[0].from.at_count == 1);
+    CHECK(naula_root_file_write(root, &read, &refusal) == NAULA_OK);
+    char *second = read_text(at(".naula.json"));
+    CHECK(first != NULL && second != NULL && strcmp(first, second) == 0 && strstr(first, "category-list") != NULL);
+    naula_root_file_release(&read);
+    naula_memory_fail_at(0);
+    CHECK(naula_root_file_read(root, &read, &refusal) == NAULA_OK);
+    uint64_t attempts = naula_memory_attempts();
+    naula_root_file_release(&read);
+    uint64_t live_before = naula_memory_live_blocks();
+    for (uint64_t failing = 1; failing <= attempts; failing++) {
+        naula_memory_fail_at(failing);
+        naula_status status = naula_root_file_read(root, &read, &refusal);
+        naula_memory_fail_at(0);
+        CHECK(status == NAULA_OUT_OF_MEMORY && naula_memory_live_blocks() == live_before);
+    }
+    free(first);
+    free(second);
+    finish("root-file-decisions");
+}
+
+static void root_file_refuses_a_decision_it_cannot_carry_out(void) {
+    static const char *const REFUSED[] = {
+        "\"decisions\":[]",
+        "\"decisions\":{\"colour\":[]}",
+        "\"decisions\":{\"category\":{}}",
+        "\"decisions\":{\"category\":[{\"script\":\"own\"}]}",
+        "\"decisions\":{\"category\":[{\"sha256\":\"" SCRIPT_SHA256 "\"}]}",
+        "\"decisions\":{\"category\":[{\"script\":\"../own\",\"sha256\":\"" SCRIPT_SHA256 "\"}]}",
+        "\"decisions\":{\"category\":[{\"script\":\".own\",\"sha256\":\"" SCRIPT_SHA256 "\"}]}",
+        "\"decisions\":{\"category\":[{\"script\":\"own\",\"sha256\":\"9F2C\"}]}",
+        "\"decisions\":{\"category\":[{\"script\":\"own\",\"sha256\":\"" SCRIPT_SHA256 "\",\"settings\":[]}]}",
+        "\"decisions\":{\"category\":[{\"script\":\"own\",\"sha256\":\"" SCRIPT_SHA256 "\",\"run\":1}]}",
+        "\"decisions\":{\"category\":[{\"script\":\"own\",\"sha256\":\"" SCRIPT_SHA256 "\",\"from\":{\"id\":"
+        "\"git:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"}}]}",
+        "\"decisions\":{\"category\":[{\"script\":\"own\",\"sha256\":\"" SCRIPT_SHA256 "\"},"
+        "{\"script\":\"OWN\",\"sha256\":\"" SCRIPT_SHA256 "\"}]}",
+    };
+    fresh("root-file-decisions-refused");
+    naula_root_file read;
+    memset(&read, 0, sizeof read);
+    read.size = sizeof read;
+    for (size_t index = 0; index < sizeof REFUSED / sizeof REFUSED[0]; index++) {
+        char text[1024];
+        snprintf(text, sizeof text, "{" TOP_MEMBER ",%s}", REFUSED[index]);
+        write_text(at(".naula.json"), text);
+        if (!refused_with(naula_root_file_read(root, &read, &refusal), "repo-file-invalid")) {
+            fprintf(stderr, "  for %s\n", REFUSED[index]);
+            check_failures++;
+        }
+    }
+    write_text(at(".naula.json"), "{\"quiet\":[\"a\"],\"decisions\":{}}");
+    CHECK(refused_with(naula_root_file_read(root, &read, &refusal), "repo-file-invalid"));
+    finish("root-file-decisions-refused");
 }
 
 static void root_file_keeps_quiet(void) {
@@ -3718,6 +3807,8 @@ static const named_test TESTS[] = {
     {"a_step_outside_the_root_or_on_naulas_files_is_refused", a_step_outside_the_root_or_on_naulas_files_is_refused},
     {"dry_run_changes_nothing", dry_run_changes_nothing},
     {"root_file_round_trips", root_file_round_trips},
+    {"root_file_keeps_decisions", root_file_keeps_decisions},
+    {"root_file_refuses_a_decision_it_cannot_carry_out", root_file_refuses_a_decision_it_cannot_carry_out},
     {"root_file_keeps_quiet", root_file_keeps_quiet},
     {"root_file_refuses_a_quiet_outside_the_root", root_file_refuses_a_quiet_outside_the_root},
     {"quiet_alone_is_read_only_as_quiet", quiet_alone_is_read_only_as_quiet},
