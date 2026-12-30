@@ -100,7 +100,7 @@ find_package(Threads REQUIRED)
 # What a script may do and how it answers comes from these files alone, so their sha256 tells one naula-decide from
 # another: both programs of a build hold it, and refuse each other where it differs.
 file(GLOB naula_decide_files CONFIGURE_DEPENDS src/decide/*.c src/decide/*.h vendor/lua/*.c vendor/lua/*.h vendor/cjson/*.c
-    vendor/cjson/*.h src/json.c src/json_grammar.c)
+    vendor/cjson/*.h src/json.c src/json_grammar.c src/status.c)
 list(SORT naula_decide_files)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${naula_decide_files})
 set(naula_decide_sums "")
@@ -149,7 +149,7 @@ if(NAULA_COMMAND_LINE)
     # to a host.
     add_executable(naula_decide src/decide/decide_main.c src/decide/decide_sandbox.c src/decide/decide_data.c
         src/decide/decide_exchange.c
-        src/json.c src/json_grammar.c)
+        src/json.c src/json_grammar.c src/status.c)
     target_include_directories(naula_decide PRIVATE include src)
     target_compile_definitions(naula_decide PRIVATE NAULA_DECIDE_VERSION="${NAULA_DECIDE_VERSION}")
     target_link_libraries(naula_decide PRIVATE naula_lua naula_cjson naula_allocator)
