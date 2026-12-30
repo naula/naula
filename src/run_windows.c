@@ -506,11 +506,40 @@ static wchar_t *search_path(const wchar_t *path, const wchar_t *name, int *out_o
     }
 }
 
+static int is_slash(wchar_t character) {
+    return character == L'\\' || character == L'/';
+}
+
+/** Whether the entry names one folder wherever this process is: from a drive's root or on a named machine. */
+static int is_whole_entry(const wchar_t *entry) {
+    int has_drive = ((entry[0] >= L'A' && entry[0] <= L'Z') || (entry[0] >= L'a' && entry[0] <= L'z')) &&
+                    entry[1] == L':' && is_slash(entry[2]);
+    return has_drive || (is_slash(entry[0]) && is_slash(entry[1]));
+}
+
+/** Takes out of `path` every entry that would be read from the current directory, an empty one among them. */
+static void keep_whole_entries(wchar_t *path) {
+    wchar_t *kept = path;
+    for (const wchar_t *entry = path; *entry != L'\0';) {
+        size_t length = wcscspn(entry, L";");
+        const wchar_t *next = entry + length + (entry[length] == L';');
+        if (is_whole_entry(entry)) {
+            if (kept > path) {
+                *kept++ = L';';
+            }
+            wmemmove(kept, entry, length);
+            kept += length;
+        }
+        entry = next;
+    }
+    *kept = L'\0';
+}
+
 /**
  * The full path of the program, searched on PATH only; NULL when absent.
  *
- * @implNote SearchPathW given an explicit path never looks in the current directory, which a bare CreateProcessW
- * does first, so a program planted beside the caller cannot stand in for a tool.
+ * @implNote A bare CreateProcessW looks in the current directory first, and SearchPathW does for an entry of PATH that is
+ * empty or relative, so a program planted beside the caller could stand in for a tool.
  */
 static wchar_t *resolve_program(const wchar_t *name, int *out_of_memory) {
     if (has_separator(name)) {
@@ -521,7 +550,8 @@ static wchar_t *resolve_program(const wchar_t *name, int *out_of_memory) {
     *out_of_memory = path_length != 0 && path == NULL;
     wchar_t *found = NULL;
     if (path != NULL && GetEnvironmentVariableW(L"PATH", path, path_length) != 0) {
-        found = search_path(path, name, out_of_memory);
+        keep_whole_entries(path);
+        found = path[0] == L'\0' ? NULL : search_path(path, name, out_of_memory);
     }
     naula_memory_release(path);
     return found;

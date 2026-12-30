@@ -209,8 +209,8 @@ static int is_runnable(const char *path) {
 }
 
 /**
- * The program as a path to exec, found on PATH only: an empty PATH entry, which the shell reads as the current
- * directory, is skipped. NULL when absent, with *out_of_memory set when memory ran out.
+ * The program as a path to exec, found on PATH only: an entry that does not start at the root is skipped, an
+ * empty one among them, since it is read from the current directory. NULL when absent, with *out_of_memory set when memory ran out.
  */
 static char *resolve_program(const char *name, const char *search, int *out_of_memory) {
     if (strchr(name, '/') != NULL) {
@@ -221,7 +221,7 @@ static char *resolve_program(const char *name, const char *search, int *out_of_m
     size_t name_size = strlen(name);
     for (const char *entry = search; *entry != '\0';) {
         size_t length = strcspn(entry, ":");
-        if (length > 0) {
+        if (entry[0] == '/') {
             char *candidate = naula_memory_allocate(length + name_size + 2);
             if (candidate == NULL) {
                 *out_of_memory = 1;
