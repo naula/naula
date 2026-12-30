@@ -136,20 +136,6 @@ static naula_status emit_tree_folders(const layout_tree *tree, layout_builder *b
     return status;
 }
 
-/** The org or `repos` folder at or below `path`, NULL when there is none. */
-static const char *held_tree_folder(const layout_tree *tree, const char *path) {
-    for (size_t index = 0; index < tree->count; index++) {
-        const layout_org *org = &tree->orgs[index];
-        if (layout_path_encloses(path, org->folder)) {
-            return org->folder;
-        }
-        if (layout_path_encloses(path, org->repos_folder)) {
-            return org->repos_folder;
-        }
-    }
-    return NULL;
-}
-
 static int is_kept_for_hidden(const naula_layout_link *link) {
     return link->size >= offsetof(naula_layout_link, kept_for_hidden) + sizeof link->kept_for_hidden &&
            !link->made_by_naula && link->kept_for_hidden;
@@ -183,7 +169,7 @@ static naula_status refuse_occupied_tree(const naula_layout_input *input, const 
                                          naula_refusal *refusal) {
     for (size_t repo = 0; repo < input->repo_count; repo++) {
         const char *current = input->repos[repo].current_path;
-        const char *held = current == NULL ? NULL : held_tree_folder(tree, current);
+        const char *held = current == NULL ? NULL : layout_tree_folder_within(tree, current);
         if (held != NULL) {
             naula_refuse(refusal, "path-occupied", OCCUPIED_FIX, "the checkout at %s holds the folder %s", current,
                          held);
@@ -192,7 +178,8 @@ static naula_status refuse_occupied_tree(const naula_layout_input *input, const 
     }
     for (size_t index = 0; index < input->existing_link_count; index++) {
         const naula_layout_link *link = &input->existing_links[index];
-        const char *held = tree->removable_links[index] ? NULL : held_tree_folder(tree, link->path);
+        int goes_first = tree->removable_links[index] == LAYOUT_LINK_REMOVABLE;
+        const char *held = goes_first ? NULL : layout_tree_folder_within(tree, link->path);
         const naula_layout_repo *left = held == NULL ? NULL : left_repo_of(input, link);
         if (left != NULL) {
             naula_refuse(refusal, "path-occupied", SETTLE_FIX,
@@ -214,10 +201,6 @@ static int links_equal(const layout_placement *left, const layout_placement *rig
     return layout_path_encloses(left->link, right->link) && layout_path_encloses(right->link, left->link);
 }
 
-static int has_link(const layout_placement *placement) {
-    return placement->link != NULL && !placement->stays;
-}
-
 /** Why `placement` may not take its link, and who else is involved; NULL when it may. */
 static const char *link_clash(const layout_tree *tree, const layout_placements *placements,
                               const layout_placement *placement, const char **code, const char **other) {
@@ -226,8 +209,8 @@ static const char *link_clash(const layout_tree *tree, const layout_placements *
     if (layout_is_reserved(layout_basename(placement->link))) {
         return "a name naula keeps for itself";
     }
-    if (layout_tree_is_folder(tree, placement->link)) {
-        return "an org or project folder";
+    if (layout_tree_org_folder_at(tree, placement->link) != NULL) {
+        return "an org folder";
     }
     for (size_t index = 0; index < placements->count; index++) {
         const layout_placement *peer = &placements->items[index];
@@ -235,7 +218,7 @@ static const char *link_clash(const layout_tree *tree, const layout_placements *
         if (peer == placement) {
             continue;
         }
-        if (has_link(peer) && links_equal(peer, placement)) {
+        if (layout_placement_has_link(peer) && links_equal(peer, placement)) {
             *other = layout_placement_subject(peer);
             return "the link of another repo";
         }
@@ -260,7 +243,8 @@ static naula_status settle_links(const layout_tree *tree, layout_placements *pla
         layout_placement *placement = &placements->items[index];
         const char *code = NULL;
         const char *other = NULL;
-        const char *why = has_link(placement) ? link_clash(tree, placements, placement, &code, &other) : NULL;
+        const char *why =
+            layout_placement_has_link(placement) ? link_clash(tree, placements, placement, &code, &other) : NULL;
         refused[index] = why != NULL;
         if (why != NULL) {
             status = layout_report(builder, code, layout_placement_subject(placement), other,
@@ -418,16 +402,6 @@ static naula_status emit_rules_files(const naula_layout_input *input, const layo
     return status;
 }
 
-static int is_recorded_link_at(const naula_layout_input *input, const char *path) {
-    for (size_t index = 0; index < input->existing_link_count; index++) {
-        const naula_layout_link *link = &input->existing_links[index];
-        if (link->made_by_naula && layout_path_equal(link->path, path)) {
-            return 1;
-        }
-    }
-    return 0;
-}
-
 /** The checkout at `path` or below it, NULL when there is none: a record naming a link there is wrong about it. */
 static const char *checkout_at_or_below(const naula_layout_input *input, const char *path) {
     for (size_t index = 0; index < input->repo_count; index++) {
@@ -439,8 +413,25 @@ static const char *checkout_at_or_below(const naula_layout_input *input, const c
     return NULL;
 }
 
-static naula_status emit_link_removal(const naula_layout_input *input, const char *path, const char *target,
+/** Cuts the last segment and its separator off `path` in place. */
+static void cut_parent(char *path) {
+    path[layout_basename(path) - path - 1] = '\0';
+}
+
+/** Makes every folder on the way from the org's own to its link, the outer one first since the steps are sorted. */
+static naula_status emit_link_folders(const char *top, char *parent, layout_builder *builder) {
+    naula_status status = NAULA_OK;
+    for (; status == NAULA_OK && layout_path_strictly_encloses(top, parent); cut_parent(parent)) {
+        status = layout_add(builder, LAYOUT_PHASE_LINK_FOLDERS, 0, NAULA_MAKE_FOLDER, parent, NULL, NULL);
+    }
+    return status;
+}
+
+/** Removes the link, and each folder on the way to it that nothing needs any more. */
+static naula_status emit_link_removal(const naula_layout_input *input, const layout_tree *tree,
+                                      const layout_placements *placements, const naula_layout_link *link,
                                       layout_builder *builder) {
+    const char *path = link->path;
     const naula_layout_link *foreign = layout_unrecorded_link_over(input, path);
     if (foreign != NULL) {
         return layout_report(builder, "path-occupied", path, foreign->path,
@@ -453,7 +444,18 @@ static naula_status emit_link_removal(const naula_layout_input *input, const cha
                              "naula's record names a link here, but a checkout is at or below it, so nothing is "
                              "removed");
     }
-    return layout_add(builder, LAYOUT_PHASE_LINK_REMOVALS, 0, NAULA_REMOVE_LINK, path, target, NULL);
+    char *top = naula_memory_duplicate_text(link->target);
+    if (top == NULL) {
+        return NAULA_OUT_OF_MEMORY;
+    }
+    cut_parent(top);
+    cut_parent(top);
+    naula_status status = layout_add(builder, LAYOUT_PHASE_LINK_REMOVALS, 0, NAULA_REMOVE_LINK, path, link->target, NULL);
+    if (status == NAULA_OK) {
+        status = layout_empty_folders(input, tree, placements, path, top, builder);
+    }
+    naula_memory_release(top);
+    return status;
 }
 
 static naula_status emit_link(const naula_layout_input *input, const layout_tree *tree,
@@ -469,7 +471,7 @@ static naula_status emit_link(const naula_layout_input *input, const layout_tree
     if (parent == NULL) {
         return NAULA_OUT_OF_MEMORY;
     }
-    parent[layout_basename(parent) - parent - 1] = '\0';
+    cut_parent(parent);
     const naula_layout_link *lasting = layout_lasting_link_over(input, tree, parent);
     if (lasting != NULL) {
         naula_memory_release(parent);
@@ -478,10 +480,7 @@ static naula_status emit_link(const naula_layout_input *input, const layout_tree
                              "first",
                              layout_placement_name(placement));
     }
-    naula_status status = NAULA_OK;
-    if (!layout_path_equal(parent, tree->orgs[placement->org].folder)) {
-        status = layout_add(builder, LAYOUT_PHASE_LINK_FOLDERS, 0, NAULA_MAKE_FOLDER, parent, NULL, NULL);
-    }
+    naula_status status = emit_link_folders(tree->orgs[placement->org].folder, parent, builder);
     naula_memory_release(parent);
     return status == NAULA_OK ? layout_add(builder, LAYOUT_PHASE_LINKS, 0, NAULA_MAKE_LINK, placement->link,
                                            placement->checkout, NULL)
@@ -497,10 +496,6 @@ static naula_status emit_placement(const naula_layout_input *input, const layout
     if (layout_placement_moves(placement)) {
         status = layout_add(builder, LAYOUT_PHASE_MOVES, placement->order, NAULA_MOVE_CHECKOUT,
                             placement->repo->current_path, placement->checkout, NULL);
-    }
-    if (status == NAULA_OK && placement->repo->current_path != NULL && placement->stale_link != NULL &&
-        is_recorded_link_at(input, placement->stale_link)) {
-        status = emit_link_removal(input, placement->stale_link, placement->repo->current_path, builder);
     }
     if (status == NAULA_OK && placement->link != NULL) {
         status = emit_link(input, tree, placement, builder);
@@ -547,9 +542,8 @@ static naula_status report_notes(const layout_placement *placement, layout_build
         status = layout_report(builder, "name-invalid", at, NULL, "the name \"%s\" cannot be a folder, so %s",
                                repo->name == NULL ? "" : repo->name, "the repo gets no link");
     }
-    if (status == NAULA_OK && (placement->notes & LAYOUT_NOTE_TWO_PROJECT_TOPICS)) {
-        status = layout_report(builder, "two-project-topics", at, NULL,
-                               "%s carries more than one project topic of its org, so it gets no link", name);
+    if (status == NAULA_OK) {
+        status = layout_report_category(placement, builder);
     }
     if (status == NAULA_OK && !layout_repo_is_adopted(repo)) {
         status = layout_report(builder, "unadopted", at, NULL,
@@ -619,34 +613,30 @@ static int is_checkout_name(const char *name) {
     return length == 12 && strspn(name, "0123456789abcdef") == length;
 }
 
-static int is_laid_out_folder(const layout_tree *tree, const char *path) {
-    for (size_t index = 0; index < tree->count; index++) {
-        if (layout_path_equal(tree->orgs[index].folder, path)) {
-            return 1;
-        }
-    }
-    return 0;
-}
-
 /**
- * Whether `segment` under `folder` may hold naula's links: `archive`, or any folder that is not reserved and is not a
- * laid-out org, since a project folder that was renamed away, or belongs to an org no longer held, is named nowhere.
+ * Whether `below`, the folders under the org folder `folder` that lead to a link, may hold naula's links: `archive` alone,
+ * or folders none of which is reserved or a laid-out org's, since a category that nothing answers any more, or one of an
+ * org no longer held, is named nowhere. -1 where memory ran out.
  */
-static int may_hold_links(const layout_tree *tree, const char *folder, const char *segment, int *failed) {
-    if (layout_same_name(segment, "archive")) {
+static int may_hold_links(const layout_tree *tree, const char *folder, char *below) {
+    if (layout_same_name(below, "archive")) {
         return 1;
     }
-    if (layout_is_reserved(segment)) {
-        return 0;
+    char *reached = naula_memory_duplicate_text(folder);
+    int answer = reached == NULL ? -1 : 1;
+    for (char *segment = below; answer == 1 && segment != NULL;) {
+        char *end = strchr(segment, '/');
+        if (end != NULL) {
+            *end = '\0';
+        }
+        char *joined = layout_join(reached, segment);
+        naula_memory_release(reached);
+        reached = joined;
+        answer = joined == NULL ? -1 : !layout_is_reserved(segment) && layout_tree_org_folder_at(tree, joined) == NULL;
+        segment = end == NULL ? NULL : end + 1;
     }
-    char *joined = layout_join(folder, segment);
-    if (joined == NULL) {
-        *failed = 1;
-        return 0;
-    }
-    int laid_out = is_laid_out_folder(tree, joined);
-    naula_memory_release(joined);
-    return !laid_out;
+    naula_memory_release(reached);
+    return answer;
 }
 
 static int is_inside_a_checkout(const naula_layout_input *input, const char *path) {
@@ -661,7 +651,8 @@ static int is_inside_a_checkout(const naula_layout_input *input, const char *pat
 
 /**
  * Whether naula could have made `link`: its target is a checkout folder directly in some org folder's `repos`, and the
- * link sits where that org folder keeps links, at its top or one folder down, outside every checkout.
+ * link sits where that org folder keeps links, at its top or in folders below it, outside every checkout. -1 where memory
+ * ran out.
  */
 static int is_naula_link_place(const naula_layout_input *input, const layout_tree *tree, char *folder,
                                const char *path) {
@@ -680,12 +671,9 @@ static int is_naula_link_place(const naula_layout_input *input, const layout_tre
         return -1;
     }
     const char *name = cut_last_segment(rest);
-    int failed = 0;
-    int answer = name == NULL                ? !layout_is_reserved(rest)
-                 : strchr(rest, '/') != NULL ? 0
-                                             : may_hold_links(tree, folder, rest, &failed);
+    int answer = name == NULL ? !layout_is_reserved(rest) : may_hold_links(tree, folder, rest);
     naula_memory_release(rest);
-    return failed ? -1 : answer;
+    return answer;
 }
 
 static naula_status is_stale_link(const naula_layout_input *input, const layout_tree *tree,
@@ -725,10 +713,10 @@ static naula_status emit_stale_links(const naula_layout_input *input, const layo
     for (size_t index = 0; index < input->existing_link_count && status == NAULA_OK; index++) {
         const naula_layout_link *link = &input->existing_links[index];
         int stale = 0;
-        status = !link->made_by_naula || is_made(placements, link) ? NAULA_OK
-                                                                   : is_stale_link(input, tree, link, &stale);
+        int is_left = !link->made_by_naula || tree->removable_links[index] == LAYOUT_LINK_KEPT || is_made(placements, link);
+        status = is_left ? NAULA_OK : is_stale_link(input, tree, link, &stale);
         if (status == NAULA_OK && stale && !targets_a_shared_checkout(input, link)) {
-            status = emit_link_removal(input, link->path, link->target, builder);
+            status = emit_link_removal(input, tree, placements, link, builder);
         }
     }
     return status;
@@ -747,8 +735,9 @@ static naula_status mark_removable_links(const naula_layout_input *input, layout
         if (status != NAULA_OK) {
             return status;
         }
-        tree->removable_links[index] = (unsigned char)(stale && !targets_a_shared_checkout(input, link) &&
-                                                       checkout_at_or_below(input, link->path) == NULL);
+        int is_removable = stale && !targets_a_shared_checkout(input, link) &&
+                           checkout_at_or_below(input, link->path) == NULL;
+        tree->removable_links[index] = is_removable ? LAYOUT_LINK_REMOVABLE : LAYOUT_LINK_LASTING;
     }
     return NAULA_OK;
 }
@@ -917,7 +906,13 @@ static naula_status plan_layout(const naula_layout_input *input, layout_tree *tr
         status = layout_order_moves(placements, builder);
     }
     if (status == NAULA_OK) {
+        status = layout_settle_categories(tree, placements);
+    }
+    if (status == NAULA_OK) {
         status = settle_links(tree, placements, builder);
+    }
+    if (status == NAULA_OK) {
+        layout_keep_links_left_out(input, tree, placements);
     }
     if (status == NAULA_OK) {
         status = emit_tree_folders(tree, builder);
@@ -953,6 +948,45 @@ naula_status layout_checkout_of(const naula_layout_input *input, size_t index, c
     if (status == NAULA_OK && !placements.items[index].stays && placements.items[index].checkout != NULL) {
         *checkout = naula_memory_duplicate_text(placements.items[index].checkout);
         status = *checkout == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+    }
+    layout_builder_release(&reports);
+    layout_placements_release(&placements);
+    layout_tree_release(&tree);
+    return status;
+}
+
+/** Whether the repo declares an org of the tree or holds its rules. */
+static int serves_an_org(const layout_tree *tree, const naula_id *id) {
+    for (size_t index = 0; index < tree->count; index++) {
+        const layout_org *org = &tree->orgs[index];
+        int foreign = 0;
+        const naula_id *rules = org->declaration->rules == NULL ? NULL : rules_repository(tree, org, &foreign);
+        if ((org->repository != NULL && layout_same_repository(org->repository, id)) ||
+            (rules != NULL && layout_same_repository(rules, id))) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+naula_status layout_holdings_of(const naula_layout_input *input, layout_holding *holdings, naula_refusal *refusal) {
+    layout_tree tree;
+    layout_placements placements = {NULL, 0};
+    layout_builder reports = {NULL, 0, 0};
+    naula_status status = check_input(input, refusal);
+    if (status != NAULA_OK) {
+        return status;
+    }
+    status = layout_tree_build(input, &tree, &reports, refusal);
+    if (status == NAULA_OK) {
+        status = layout_place(input, &tree, &placements, refusal);
+    }
+    for (size_t index = 0; status == NAULA_OK && index < placements.count; index++) {
+        const layout_placement *placement = &placements.items[index];
+        int is_held = placement->org != LAYOUT_NONE && !placement->homeless &&
+                      (placement->notes & LAYOUT_NOTE_OUTSIDE_ROOT) == 0;
+        holdings[index].org = is_held ? tree.orgs[placement->org].declaration : NULL;
+        holdings[index].serves_the_org = is_held && serves_an_org(&tree, &placement->repo->id);
     }
     layout_builder_release(&reports);
     layout_placements_release(&placements);

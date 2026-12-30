@@ -10,9 +10,9 @@
 #define LAYOUT_ORG_LIMIT 4096u
 
 static const char INPUT_FIX[] = "set each struct's size to its sizeof and give the input a root and a top org";
-static const char NAME_FIX[] = "name each org, project and rules path with letters, digits, dot, dash and "
+static const char NAME_FIX[] = "name each org and rules path with letters, digits, dot, dash and "
                                "underscore, never ., .., .git, a trailing dot or a Windows device name";
-static const char COLLISION_FIX[] = "rename the org or project so no two folders of one org folder share a name, "
+static const char COLLISION_FIX[] = "rename the org so no two folders of one org folder share a name, "
                                     "ignoring case, and none is repos, archive or CLAUDE.md";
 static const char ACCOUNT_FIX[] = "list each host account in the org member of one org only";
 static const char CYCLE_FIX[] = "point one of these orgs' parent at an org above them";
@@ -468,9 +468,6 @@ static const char *folder_owner(const layout_tree *tree, size_t index) {
     if (layout_is_reserved(name)) {
         return "a folder naula keeps";
     }
-    if (layout_org_has_project(&tree->orgs[org->parent], name)) {
-        return "a project of its parent";
-    }
     for (size_t other = 1; other < tree->count; other++) {
         if (other != index && takes_the_folder_of(&tree->orgs[other], org)) {
             return "an org its parent accepted";
@@ -535,9 +532,8 @@ static naula_status record_left_out(layout_tree *tree, const layout_org *org, co
 }
 
 /**
- * An org at the root by default, or refused by its parent, never takes the folder of an org its parent accepted, of a
- * project of its parent or of a folder naula keeps: it is left out, so a held org's name alone can neither capture nor
- * block an accepted folder.
+ * An org at the root by default, or refused by its parent, never takes the folder of an org its parent accepted or of a
+ * folder naula keeps: it is left out, so a held org's name alone can neither capture nor block an accepted folder.
  */
 static naula_status leave_out_name_takers(layout_tree *tree) {
     for (size_t index = 1; index < tree->count; index++) {
@@ -618,34 +614,8 @@ static naula_status set_folders(layout_tree *tree, naula_refusal *refusal) {
     return NAULA_OK;
 }
 
-int layout_org_has_project(const layout_org *org, const char *name) {
-    for (size_t index = 0; index < org->declaration->project_count; index++) {
-        if (layout_same_name(org->declaration->project_names[index], name)) {
-            return 1;
-        }
-    }
-    return 0;
-}
-
-static naula_status check_projects(const layout_org *org, naula_refusal *refusal) {
+static naula_status check_rules_path(const layout_org *org, naula_refusal *refusal) {
     const naula_org_declaration *declaration = org->declaration;
-    for (size_t index = 0; index < declaration->project_count; index++) {
-        const char *project = declaration->project_names[index];
-        if (project == NULL || !repo_file_is_folder_name(project)) {
-            naula_refuse(refusal, "name-invalid", NAME_FIX, "the project \"%s\" of %s cannot be a folder",
-                         project == NULL ? "" : project, name_of(org));
-            return NAULA_REFUSED;
-        }
-        int repeated = 0;
-        for (size_t earlier = 0; earlier < index; earlier++) {
-            repeated |= layout_same_name(declaration->project_names[earlier], project);
-        }
-        if (layout_is_reserved(project) || repeated) {
-            naula_refuse(refusal, "name-collides", COLLISION_FIX, "the project %s of %s collides with %s", project,
-                         name_of(org), repeated ? "another project" : "a folder naula keeps");
-            return NAULA_REFUSED;
-        }
-    }
     if (declaration->rules != NULL &&
         (!repo_file_is_relative_path(declaration->rules) || !repo_file_is_one_line(declaration->rules))) {
         naula_refuse(refusal, "name-invalid", NAME_FIX, "the rules path \"%s\" of %s is not a path inside its repo",
@@ -657,11 +627,8 @@ static naula_status check_projects(const layout_org *org, naula_refusal *refusal
 
 static naula_status check_org_folder(const layout_tree *tree, size_t index, naula_refusal *refusal) {
     const layout_org *org = &tree->orgs[index];
-    const layout_org *parent = &tree->orgs[org->parent];
     const char *name = org->declaration->name;
-    const char *collides = layout_is_reserved(name) ? "a folder naula keeps"
-                           : layout_org_has_project(parent, name) ? "a project of its parent"
-                                                                   : NULL;
+    const char *collides = layout_is_reserved(name) ? "a folder naula keeps" : NULL;
     for (size_t other = 1; other < tree->count && collides == NULL; other++) {
         if (other != index && tree->orgs[other].parent == org->parent &&
             layout_same_name(tree->orgs[other].declaration->name, name)) {
@@ -678,7 +645,7 @@ static naula_status check_org_folder(const layout_tree *tree, size_t index, naul
 
 static naula_status check_names(const layout_tree *tree, naula_refusal *refusal) {
     for (size_t index = 0; index < tree->count; index++) {
-        naula_status status = check_projects(&tree->orgs[index], refusal);
+        naula_status status = check_rules_path(&tree->orgs[index], refusal);
         if (status == NAULA_OK && index > 0) {
             status = check_org_folder(tree, index, refusal);
         }
@@ -1158,23 +1125,24 @@ size_t layout_tree_enclosing(const layout_tree *tree, const char *path) {
     return deepest;
 }
 
-static int same_path_folded(const char *left, const char *right) {
-    return layout_path_encloses(left, right) && layout_path_encloses(right, left);
-}
-
-static int is_project_folder(const layout_org *org, const char *path) {
-    if (!layout_path_strictly_encloses(org->folder, path)) {
-        return 0;
-    }
-    const char *rest = path + strlen(org->folder) + 1;
-    return strpbrk(rest, "/\\") == NULL && layout_org_has_project(org, rest);
-}
-
-int layout_tree_is_folder(const layout_tree *tree, const char *path) {
+const char *layout_tree_folder_within(const layout_tree *tree, const char *path) {
     for (size_t index = 0; index < tree->count; index++) {
-        if (same_path_folded(tree->orgs[index].folder, path) || is_project_folder(&tree->orgs[index], path)) {
-            return 1;
+        const layout_org *org = &tree->orgs[index];
+        if (layout_path_encloses(path, org->folder)) {
+            return org->folder;
+        }
+        if (layout_path_encloses(path, org->repos_folder)) {
+            return org->repos_folder;
         }
     }
-    return 0;
+    return NULL;
+}
+
+const char *layout_tree_org_folder_at(const layout_tree *tree, const char *path) {
+    for (size_t index = 0; index < tree->count; index++) {
+        if (layout_path_equal(tree->orgs[index].folder, path)) {
+            return tree->orgs[index].folder;
+        }
+    }
+    return NULL;
 }

@@ -2,6 +2,7 @@
 #include <string.h>
 
 #include "check.h"
+#include "layout_internal.h"
 #include "memory_testing.h"
 #include "naula/layout.h"
 
@@ -140,8 +141,14 @@ static void set_topics(naula_layout_repo *repo, char **topics, size_t count) {
     repo->topic_count = count;
 }
 
-static char *naula_topics[] = {"tools"};
-static char *library_topics[] = {"shared"};
+static char tools_category[] = "tools";
+static char shared_category[] = "shared";
+
+static naula_layout_repo *add_categorized(scenario *world, naula_layout_repo repo, const char *category) {
+    naula_layout_repo *added = add_repo(world, repo);
+    added->category = (char *)category;
+    return added;
+}
 
 static void start_world(scenario *world) {
     memset(world, 0, sizeof *world);
@@ -168,9 +175,9 @@ static void start_world(scenario *world) {
     world->org_count = 3;
 
     add_repo(world, repo_at(hex_of('a'), "docs", "intisy", NULL));
-    set_topics(add_repo(world, repo_at(hex_of('d'), "naula", "intisy", NULL)), naula_topics, 1);
+    add_categorized(world, repo_at(hex_of('d'), "naula", "intisy", NULL), tools_category);
     add_repo(world, repo_at(hex_of('b'), "docs", "spisor", NULL));
-    set_topics(add_repo(world, repo_at(hex_of('e'), "library", "spisor", NULL)), library_topics, 1);
+    add_categorized(world, repo_at(hex_of('e'), "library", "spisor", NULL), shared_category);
     add_repo(world, repo_at(hex_of('f'), "host", "forebay", NULL));
     add_repo(world, repo_at(hex_of('c'), "records", "weivel", NULL));
     add_repo(world, repo_at(hex_of('9'), "docs", "pinaxis", NULL));
@@ -679,7 +686,7 @@ static void a_listed_suborg_declaring_itself_takes_its_members_from_its_own_decl
     naula_layout_plan_release(&plan);
 }
 
-static void links_by_the_one_project_topic(void) {
+static void links_in_the_category_a_repo_is_given(void) {
     scenario world;
     start_world(&world);
     naula_layout_plan plan;
@@ -693,7 +700,7 @@ static void links_by_the_one_project_topic(void) {
     naula_layout_plan_release(&plan);
 }
 
-static void links_at_the_org_top_with_no_project_topic(void) {
+static void links_at_the_org_top_without_a_category(void) {
     scenario world;
     start_world(&world);
     naula_layout_plan plan;
@@ -704,24 +711,211 @@ static void links_at_the_org_top_with_no_project_topic(void) {
     naula_layout_plan_release(&plan);
 }
 
+static char *one_topic[] = {"shared"};
 static char *two_topics[] = {"shared", "platform"};
 
-static void two_project_topics_get_no_link(void) {
+static void a_project_topic_places_nothing(void) {
     scenario world;
     start_world(&world);
     set_topics(add_repo(&world, repo_at(hex_of('1'), "both", "spisor", NULL)), two_topics, 2);
+    set_topics(add_repo(&world, repo_at(hex_of('2'), "single", "spisor", NULL)), one_topic, 1);
     naula_layout_plan plan;
     naula_refusal refusal;
     CHECK(plan_world(&world, &plan, &refusal) == NAULA_OK);
-    CHECK(find_report(&plan, "two-project-topics", ROOT "/spisor/repos/111111111111") != NULL);
-    CHECK(find_step(&plan, NAULA_MAKE_LINK, ROOT "/spisor/shared/both") == NULL);
-    CHECK(find_step(&plan, NAULA_MAKE_LINK, ROOT "/spisor/platform/both") == NULL);
-    CHECK(find_step(&plan, NAULA_MAKE_LINK, ROOT "/spisor/both") == NULL);
+    CHECK(links_to(&plan, ROOT "/spisor/both", ROOT "/spisor/repos/111111111111"));
+    CHECK(links_to(&plan, ROOT "/spisor/single", ROOT "/spisor/repos/222222222222"));
     naula_layout_plan_release(&plan);
 }
 
+static void a_category_may_be_several_folders_deep(void) {
+    scenario world;
+    start_world(&world);
+    add_categorized(&world, repo_at(hex_of('1'), "sodium", "spisor", NULL), "minecraft/mods");
+    add_categorized(&world, repo_at(hex_of('2'), "launcher", "spisor", NULL), "minecraft");
+    naula_layout_plan plan;
+    naula_refusal refusal;
+    CHECK(plan_world(&world, &plan, &refusal) == NAULA_OK);
+    CHECK(links_to(&plan, ROOT "/spisor/minecraft/mods/sodium", ROOT "/spisor/repos/111111111111"));
+    CHECK(links_to(&plan, ROOT "/spisor/minecraft/launcher", ROOT "/spisor/repos/222222222222"));
+    size_t outer = step_index(&plan, NAULA_MAKE_FOLDER, ROOT "/spisor/minecraft");
+    size_t inner = step_index(&plan, NAULA_MAKE_FOLDER, ROOT "/spisor/minecraft/mods");
+    CHECK(outer != (size_t)-1 && inner != (size_t)-1 && outer < inner);
+    CHECK(find_report(&plan, "category-invalid", NULL) == NULL);
+    naula_layout_plan_release(&plan);
+}
+
+static int is_linked(const naula_layout_plan *plan, const char *checkout) {
+    for (size_t index = 0; index < plan->step_count; index++) {
+        if (plan->steps[index].kind == NAULA_MAKE_LINK && strcmp(plan->steps[index].target, checkout) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/** Plans the world with one more repo in `category`, and wants that repo alone left out, `other` named beside it. */
+static void expect_category_refused(const char *category, const char *other) {
+    scenario world;
+    start_world(&world);
+    add_categorized(&world, repo_at(hex_of('1'), "added", "spisor", NULL), category);
+    naula_layout_plan plan;
+    naula_refusal refusal;
+    CHECK(plan_world(&world, &plan, &refusal) == NAULA_OK);
+    const naula_layout_step *report = find_report(&plan, "category-invalid", ROOT "/spisor/repos/111111111111");
+    if (report == NULL || is_linked(&plan, ROOT "/spisor/repos/111111111111")) {
+        fprintf(stderr, "  the category \"%s\" was not refused\n", category);
+        check_failures++;
+    } else if (other != NULL) {
+        CHECK(report->target != NULL && check_text(report->target, other, category));
+    }
+    CHECK(links_to(&plan, ROOT "/spisor/shared/library", ROOT "/spisor/repos/eeeeeeeeeeee"));
+    CHECK(links_to(&plan, ROOT "/spisor/docs", ROOT "/spisor/repos/bbbbbbbbbbbb"));
+    naula_layout_plan_release(&plan);
+}
+
+static void a_category_that_is_no_folder_leaves_its_repo_alone_out(void) {
+    static const char *const categories[] = {
+        "",         "/",       "a//b",    "a/",        "/a",       "..",        "a/..",            "a/./b",
+        ".hidden",  "a/.git",  "repos",   "a/repos",   "Archive",  "a/archive", "claude.md",       "a/CLAUDE.local.md",
+        "con",      "a/nul.x", "a\\b",    "C:",        "trailing.", "a/b ",     "T:/elsewhere",    "a\nb"};
+    for (size_t index = 0; index < sizeof categories / sizeof categories[0]; index++) {
+        expect_category_refused(categories[index], NULL);
+    }
+}
+
+static void a_category_never_takes_the_folder_of_an_org(void) {
+    expect_category_refused("forebay", ROOT "/spisor/forebay");
+    expect_category_refused("Forebay/inner", ROOT "/spisor/forebay");
+    scenario world;
+    start_world(&world);
+    world.repos[1].category = "spisor/tools";
+    naula_layout_plan plan;
+    naula_refusal refusal;
+    CHECK(plan_world(&world, &plan, &refusal) == NAULA_OK);
+    CHECK(find_report(&plan, "category-invalid", ROOT "/repos/dddddddddddd") != NULL);
+    CHECK(!is_linked(&plan, ROOT "/repos/dddddddddddd"));
+    naula_layout_plan_release(&plan);
+}
+
+static void a_category_stands_where_a_repo_wants_its_link(void) {
+    scenario world;
+    start_world(&world);
+    add_repo(&world, repo_at(hex_of('1'), "Shared", "spisor", NULL));
+    add_categorized(&world, repo_at(hex_of('2'), "mods", "spisor", NULL), "minecraft");
+    add_categorized(&world, repo_at(hex_of('3'), "sodium", "spisor", NULL), "minecraft/mods/client");
+    naula_layout_plan plan;
+    naula_refusal refusal;
+    CHECK(plan_world(&world, &plan, &refusal) == NAULA_OK);
+    CHECK(links_to(&plan, ROOT "/spisor/shared/library", ROOT "/spisor/repos/eeeeeeeeeeee"));
+    CHECK(links_to(&plan, ROOT "/spisor/minecraft/mods/client/sodium", ROOT "/spisor/repos/333333333333"));
+    CHECK(!is_linked(&plan, ROOT "/spisor/repos/111111111111") && !is_linked(&plan, ROOT "/spisor/repos/222222222222"));
+    const naula_layout_step *beside = find_report(&plan, "category-invalid", ROOT "/spisor/repos/111111111111");
+    CHECK(beside != NULL && beside->target != NULL &&
+          check_text(beside->target, ROOT "/spisor/repos/eeeeeeeeeeee", "the repo of the category"));
+    CHECK(find_report(&plan, "category-invalid", ROOT "/spisor/repos/222222222222") != NULL);
+    CHECK(find_report(&plan, "name-collides", NULL) == NULL);
+    naula_layout_plan_release(&plan);
+}
+
+static void a_repo_left_out_keeps_the_link_it_has(void) {
+    scenario world;
+    start_world(&world);
+    add_categorized(&world, repo_at(hex_of('1'), "added", "spisor", ROOT "/spisor/repos/111111111111"), "a/../b");
+    add_repo(&world, repo_at(hex_of('2'), "shared", "spisor", ROOT "/spisor/repos/222222222222"));
+    add_link(&world, ROOT "/spisor/apps/deep/added", ROOT "/spisor/repos/111111111111");
+    add_link(&world, ROOT "/spisor/apps/deep/gone", ROOT "/spisor/repos/999999999999");
+    add_link(&world, ROOT "/spisor/apps/shared", ROOT "/spisor/repos/222222222222");
+    naula_layout_plan plan;
+    naula_refusal refusal;
+    CHECK(plan_world(&world, &plan, &refusal) == NAULA_OK);
+    CHECK(find_report(&plan, "category-invalid", ROOT "/spisor/repos/111111111111") != NULL);
+    CHECK(find_step(&plan, NAULA_REMOVE_LINK, ROOT "/spisor/apps/deep/added") == NULL);
+    CHECK(find_step(&plan, NAULA_REMOVE_LINK, ROOT "/spisor/apps/shared") == NULL);
+    CHECK(find_step(&plan, NAULA_REMOVE_LINK, ROOT "/spisor/apps/deep/gone") != NULL);
+    CHECK(count_kind(&plan, NAULA_REMOVE_FOLDER) == 0);
+    naula_layout_plan_release(&plan);
+}
+
+static void a_repo_left_out_loses_a_link_that_is_in_the_way(void) {
+    scenario world;
+    start_world(&world);
+    add_repo(&world, repo_at(hex_of('1'), "shared", "spisor", ROOT "/spisor/repos/111111111111"));
+    add_categorized(&world, repo_at(hex_of('2'), "second", "spisor", ROOT "/spisor/repos/222222222222"), "..");
+    add_repo(&world, repo_at(hex_of('3'), "taken", "spisor", ROOT "/spisor/repos/333333333333"));
+    add_link(&world, ROOT "/spisor/shared", ROOT "/spisor/repos/111111111111");
+    add_link(&world, ROOT "/spisor/taken", ROOT "/spisor/repos/222222222222");
+    naula_layout_plan plan;
+    naula_refusal refusal;
+    CHECK(plan_world(&world, &plan, &refusal) == NAULA_OK);
+    CHECK(step_index(&plan, NAULA_REMOVE_LINK, ROOT "/spisor/shared") <
+          step_index(&plan, NAULA_MAKE_FOLDER, ROOT "/spisor/shared"));
+    CHECK(links_to(&plan, ROOT "/spisor/shared/library", ROOT "/spisor/repos/eeeeeeeeeeee"));
+    CHECK(find_step(&plan, NAULA_REMOVE_LINK, ROOT "/spisor/taken") != NULL);
+    CHECK(links_to(&plan, ROOT "/spisor/taken", ROOT "/spisor/repos/333333333333"));
+    naula_layout_plan_release(&plan);
+}
+
+static void an_emptied_folder_goes_with_its_last_link(void) {
+    scenario world;
+    start_world(&world);
+    add_repo(&world, repo_at(hex_of('1'), "apps", "spisor", ROOT "/spisor/repos/111111111111"));
+    add_link(&world, ROOT "/spisor/apps/web/library", ROOT "/spisor/repos/eeeeeeeeeeee");
+    add_link(&world, ROOT "/spisor/shared/old/library", ROOT "/spisor/repos/eeeeeeeeeeee");
+    add_link(&world, ROOT "/spisor/top", ROOT "/spisor/repos/bbbbbbbbbbbb");
+    naula_layout_plan plan;
+    naula_refusal refusal;
+    CHECK(plan_world(&world, &plan, &refusal) == NAULA_OK);
+    size_t link = step_index(&plan, NAULA_REMOVE_LINK, ROOT "/spisor/apps/web/library");
+    size_t inner = step_index(&plan, NAULA_REMOVE_FOLDER, ROOT "/spisor/apps/web");
+    size_t outer = step_index(&plan, NAULA_REMOVE_FOLDER, ROOT "/spisor/apps");
+    CHECK(link < inner && inner < outer && outer != (size_t)-1);
+    CHECK(outer < step_index(&plan, NAULA_MAKE_LINK, ROOT "/spisor/apps"));
+    CHECK(find_step(&plan, NAULA_REMOVE_FOLDER, ROOT "/spisor/shared/old") != NULL);
+    CHECK(find_step(&plan, NAULA_REMOVE_FOLDER, ROOT "/spisor/shared") == NULL);
+    CHECK(count_kind(&plan, NAULA_REMOVE_FOLDER) == 3);
+    naula_layout_plan_release(&plan);
+}
+
+static void a_repo_not_downloaded_is_neither_made_nor_removed(void) {
+    scenario world;
+    start_world(&world);
+    add_repo(&world, repo_at(hex_of('1'), "large", "spisor", NULL))->not_downloaded = 1;
+    add_repo(&world, repo_at(hex_of('2'), "here", "spisor", ROOT "/old/here"))->not_downloaded = 1;
+    naula_layout_plan plan;
+    naula_refusal refusal;
+    CHECK(plan_world(&world, &plan, &refusal) == NAULA_OK);
+    for (size_t index = 0; index < plan.step_count; index++) {
+        CHECK(plan.steps[index].path == NULL || strstr(plan.steps[index].path, "111111111111") == NULL);
+        CHECK(plan.steps[index].path == NULL || strstr(plan.steps[index].path, "large") == NULL);
+    }
+    CHECK(find_step(&plan, NAULA_MOVE_CHECKOUT, ROOT "/old/here") != NULL);
+    CHECK(links_to(&plan, ROOT "/spisor/here", ROOT "/spisor/repos/222222222222"));
+    naula_layout_plan_release(&plan);
+}
+
+static void tells_the_org_a_repo_is_laid_out_in(void) {
+    scenario world;
+    start_world(&world);
+    world.repos[4].member_of = &spisor_docs_reference;
+    add_repo(&world, repo_at(hex_of('1'), "stranger", "nobody", NULL));
+    add_repo(&world, repo_at(hex_of('2'), "left", "spisor", NULL))->left_code = "homes-unsettled";
+    layout_holding holdings[MAX_REPOS];
+    naula_layout_input input = input_of(&world);
+    naula_refusal refusal;
+    memset(&refusal, 0, sizeof refusal);
+    refusal.size = sizeof refusal;
+    CHECK(layout_holdings_of(&input, holdings, &refusal) == NAULA_OK);
+    CHECK(holdings[0].org == &world.top && holdings[0].serves_the_org);
+    CHECK(holdings[1].org == &world.top && !holdings[1].serves_the_org);
+    CHECK(holdings[2].org == &world.orgs[0] && holdings[2].serves_the_org);
+    CHECK(holdings[3].org == &world.orgs[0] && !holdings[3].serves_the_org);
+    CHECK(holdings[4].org == &forebay_suborg && !holdings[4].serves_the_org);
+    CHECK(holdings[7].org == NULL && !holdings[7].serves_the_org);
+    CHECK(holdings[8].org == NULL);
+}
+
 static void refuses_a_name_colliding_with_repos(void) {
-    const char *names[] = {"repos", "archive", "CLAUDE.md", "Repos", "shared", "forebay", ".claude"};
+    const char *names[] = {"repos", "archive", "CLAUDE.md", "Repos", "forebay", ".claude"};
     for (size_t index = 0; index < sizeof names / sizeof names[0]; index++) {
         scenario world;
         start_world(&world);
@@ -742,7 +936,7 @@ static void refuses_a_name_colliding_with_repos(void) {
 }
 
 static void refuses_an_org_folder_colliding_with_repos(void) {
-    const char *names[] = {"repos", "Shared", "CLAUDE.md"};
+    const char *names[] = {"repos", "Archive", "CLAUDE.md"};
     for (size_t index = 0; index < sizeof names / sizeof names[0]; index++) {
         scenario world;
         start_world(&world);
@@ -756,7 +950,7 @@ static void refuses_an_org_folder_colliding_with_repos(void) {
     }
 }
 
-static void refuses_an_unsafe_org_or_project_name(void) {
+static void refuses_an_unsafe_org_name_or_rules_path(void) {
     const char *names[] = {"..", "con", "nul.txt", ".git", "a/b", "trailing.", ""};
     for (size_t index = 0; index < sizeof names / sizeof names[0]; index++) {
         scenario world;
@@ -769,13 +963,8 @@ static void refuses_an_unsafe_org_or_project_name(void) {
     }
     scenario world;
     start_world(&world);
-    char *bad_projects[] = {"..", "platform"};
-    world.orgs[0].project_names = bad_projects;
     naula_layout_plan plan;
     naula_refusal refusal;
-    CHECK(plan_world(&world, &plan, &refusal) == NAULA_REFUSED);
-    CHECK(check_text(refusal.code, "name-invalid", "project .."));
-    start_world(&world);
     world.orgs[1].rules = "../outside/RULES.md";
     CHECK(plan_world(&world, &plan, &refusal) == NAULA_REFUSED);
     CHECK(check_text(refusal.code, "name-invalid", "rules ../outside"));
@@ -999,7 +1188,9 @@ static void plan_lays_an_archived_clone_out_below_archive(void) {
     old->archived = 1;
     naula_layout_repo *never_cloned = add_repo(&world, repo_at(hex_of('2'), "argocd", "spisor", NULL));
     never_cloned->archived = 1;
-    add_link(&world, ROOT "/spisor/backend", ROOT "/old/backend");
+    add_categorized(&world, repo_at(hex_of('3'), "kendo", "spisor", ROOT "/spisor/repos/333333333333"), shared_category)
+        ->archived = 1;
+    add_link(&world, ROOT "/spisor/kendo", ROOT "/spisor/repos/333333333333");
     naula_layout_plan plan;
     naula_refusal refusal;
     CHECK(plan_world(&world, &plan, &refusal) == NAULA_OK);
@@ -1008,12 +1199,10 @@ static void plan_lays_an_archived_clone_out_below_archive(void) {
     CHECK(links_to(&plan, ROOT "/spisor/archive/backend", ROOT "/spisor/repos/111111111111"));
     CHECK(find_step(&plan, NAULA_MAKE_FOLDER, ROOT "/spisor/archive") != NULL);
     CHECK(find_step(&plan, NAULA_MAKE_LINK, ROOT "/spisor/backend") == NULL);
-    const naula_layout_step *old_link = find_step(&plan, NAULA_REMOVE_LINK, ROOT "/spisor/backend");
-    CHECK(old_link != NULL && strcmp(old_link->target, ROOT "/old/backend") == 0);
-    for (size_t index = 0; index < plan.step_count; index++) {
-        CHECK(plan.steps[index].path == NULL || strstr(plan.steps[index].path, "222222222222") == NULL);
-        CHECK(plan.steps[index].path == NULL || strstr(plan.steps[index].path, "argocd") == NULL);
-    }
+    CHECK(links_to(&plan, ROOT "/spisor/archive/argocd", ROOT "/spisor/repos/222222222222"));
+    CHECK(links_to(&plan, ROOT "/spisor/archive/kendo", ROOT "/spisor/repos/333333333333"));
+    const naula_layout_step *old_link = find_step(&plan, NAULA_REMOVE_LINK, ROOT "/spisor/kendo");
+    CHECK(old_link != NULL && strcmp(old_link->target, ROOT "/spisor/repos/333333333333") == 0);
     naula_layout_plan_release(&plan);
 }
 
@@ -1036,7 +1225,7 @@ static void places_an_unadopted_repo_from_its_host_with_a_note(void) {
     scenario world;
     start_world(&world);
     naula_layout_repo *fork = add_repo(&world, repo_at(hex_of('1'), "SensibleFork", "spisor", NULL));
-    set_topics(fork, library_topics, 1);
+    fork->category = shared_category;
     fork->adopted = 0;
     naula_layout_plan plan;
     naula_refusal refusal;
@@ -1517,7 +1706,7 @@ static void a_filesystem_root_is_refused_as_the_root(void) {
 }
 
 static void never_moves_a_clone_at_a_naula_made_path(void) {
-    const char *moved_from[] = {ROOT "/spisor/shared", ROOT "/spisor/archive/x", ROOT "/spisor/archive"};
+    const char *moved_from[] = {ROOT "/spisor/archive/x", ROOT "/spisor/archive"};
     for (size_t index = 0; index < sizeof moved_from / sizeof moved_from[0]; index++) {
         scenario world;
         start_world(&world);
@@ -1532,6 +1721,21 @@ static void never_moves_a_clone_at_a_naula_made_path(void) {
         CHECK(find_report(&plan, "path-occupied", moved_from[index]) != NULL);
         naula_layout_plan_release(&plan);
     }
+}
+
+static void a_clone_where_a_category_goes_moves_out_first(void) {
+    scenario world;
+    start_world(&world);
+    add_repo(&world, repo_at(hex_of('1'), "shared", "spisor", ROOT "/spisor/shared"));
+    naula_layout_plan plan;
+    naula_refusal refusal;
+    CHECK(plan_world(&world, &plan, &refusal) == NAULA_OK);
+    size_t move = step_index(&plan, NAULA_MOVE_CHECKOUT, ROOT "/spisor/shared");
+    size_t folder = step_index(&plan, NAULA_MAKE_FOLDER, ROOT "/spisor/shared");
+    CHECK(move != (size_t)-1 && folder != (size_t)-1 && move < folder);
+    CHECK(links_to(&plan, ROOT "/spisor/shared/library", ROOT "/spisor/repos/eeeeeeeeeeee"));
+    CHECK(find_report(&plan, "category-invalid", ROOT "/spisor/repos/111111111111") != NULL);
+    naula_layout_plan_release(&plan);
 }
 
 static void a_foreign_checkout_in_a_target_folder_blocks_the_repo(void) {
@@ -1596,7 +1800,7 @@ static void removes_the_link_left_by_a_rename(void) {
     naula_layout_plan_release(&plan);
 }
 
-static void removes_the_link_left_by_a_topic_change(void) {
+static void removes_the_link_left_by_another_category(void) {
     scenario world;
     start_world(&world);
     add_link(&world, ROOT "/spisor/platform/library", ROOT "/spisor/repos/eeeeeeeeeeee");
@@ -1685,7 +1889,7 @@ static void removes_only_links_in_the_places_naula_links(void) {
     CHECK(find_step(&plan, NAULA_REMOVE_LINK, ROOT "/spisor/shared/upper") == NULL);
     CHECK(find_step(&plan, NAULA_REMOVE_LINK, ROOT "/repos/aaaaaaaaaaaa/siblings/naula") == NULL);
     CHECK(find_step(&plan, NAULA_REMOVE_LINK, ROOT "/some/repos/x") == NULL);
-    CHECK(find_step(&plan, NAULA_REMOVE_LINK, ROOT "/spisor/shared/deep/lib") == NULL);
+    CHECK(find_step(&plan, NAULA_REMOVE_LINK, ROOT "/spisor/shared/deep/lib") != NULL);
     CHECK(find_step(&plan, NAULA_REMOVE_LINK, ROOT "/spisor/archive/old") != NULL);
     CHECK(find_step(&plan, NAULA_REMOVE_LINK, ROOT "/tools/naula-old") != NULL);
     CHECK(find_step(&plan, NAULA_REMOVE_LINK, ROOT "/elsewhere/repos/k/x") == NULL);
@@ -2103,7 +2307,7 @@ static void refuses_an_id_that_could_name_a_path(void) {
     CHECK(check_text(refusal.code, "layout-input-invalid", "kind 0"));
 }
 
-static void removes_a_link_left_in_a_renamed_project_folder(void) {
+static void removes_a_link_left_in_a_folder_no_category_names(void) {
     scenario world;
     start_world(&world);
     world.repos[4].member_of = &spisor_docs_reference;
@@ -2115,7 +2319,7 @@ static void removes_a_link_left_in_a_renamed_project_folder(void) {
     naula_layout_plan_release(&plan);
 }
 
-static void removes_the_project_links_of_a_released_org(void) {
+static void removes_the_category_links_of_a_released_org(void) {
     scenario world;
     start_world(&world);
     world.orgs[0] = world.orgs[1];
@@ -2280,7 +2484,7 @@ static void what_a_kept_link_is_in_the_way_of_is_told_why(void) {
     naula_layout_plan_release(&plan);
 }
 
-static void nothing_is_made_through_an_unrecorded_link_at_a_project_folder(void) {
+static void nothing_is_made_through_an_unrecorded_link_at_a_category_folder(void) {
     scenario world;
     start_world(&world);
     world.repos[4].member_of = &spisor_docs_reference;
@@ -2299,7 +2503,7 @@ static void rules_never_import_through_an_unrecorded_link_above_their_link(void)
     scenario world;
     start_world(&world);
     world.repos[4].member_of = &spisor_docs_reference;
-    set_topics(&world.repos[0], naula_topics, 1);
+    world.repos[0].category = tools_category;
     world.repos[0].current_path = ROOT "/repos/aaaaaaaaaaaa";
     add_foreign_link(&world, ROOT "/tools", "D:/foreign");
     naula_layout_plan plan;
@@ -2370,8 +2574,8 @@ static void no_link_is_removed_through_an_unrecorded_link(void) {
     naula_layout_plan_release(&plan);
 }
 
-static void a_held_org_named_like_a_top_project_or_kept_folder_is_left_out(void) {
-    const char *names[] = {"tools", "Tools", "archive"};
+static void a_held_org_named_like_a_kept_folder_is_left_out(void) {
+    const char *names[] = {"repos", "Archive", "archive"};
     for (size_t index = 0; index < sizeof names / sizeof names[0]; index++) {
         scenario world;
         start_world(&world);
@@ -2474,7 +2678,7 @@ static void a_recorded_link_where_an_org_folder_goes_is_removed_first(void) {
     CHECK(strstr(refusal.detail, ROOT "/lab") != NULL);
 }
 
-static void a_recorded_link_where_a_project_folder_goes_is_removed_first(void) {
+static void a_recorded_link_where_a_category_folder_goes_is_removed_first(void) {
     scenario world;
     start_world(&world);
     add_link(&world, ROOT "/spisor/shared", ROOT "/spisor/repos/eeeeeeeeeeee");
@@ -2556,12 +2760,21 @@ int main(void) {
     one_repo_declaring_an_org_twice_with_other_rules_is_refused();
     a_rules_repo_homed_in_the_org_wins_over_a_copy_found_first();
     a_listed_suborg_declaring_itself_takes_its_members_from_its_own_declaration();
-    links_by_the_one_project_topic();
-    links_at_the_org_top_with_no_project_topic();
-    two_project_topics_get_no_link();
+    links_in_the_category_a_repo_is_given();
+    links_at_the_org_top_without_a_category();
+    a_project_topic_places_nothing();
+    a_category_may_be_several_folders_deep();
+    a_category_that_is_no_folder_leaves_its_repo_alone_out();
+    a_category_never_takes_the_folder_of_an_org();
+    a_category_stands_where_a_repo_wants_its_link();
+    a_repo_left_out_keeps_the_link_it_has();
+    a_repo_left_out_loses_a_link_that_is_in_the_way();
+    an_emptied_folder_goes_with_its_last_link();
+    a_repo_not_downloaded_is_neither_made_nor_removed();
+    tells_the_org_a_repo_is_laid_out_in();
     refuses_a_name_colliding_with_repos();
     refuses_an_org_folder_colliding_with_repos();
-    refuses_an_unsafe_org_or_project_name();
+    refuses_an_unsafe_org_name_or_rules_path();
     a_hostile_repo_name_is_never_a_path();
     names_differing_only_in_case_collide();
     refuses_an_account_held_by_two_orgs();
@@ -2594,10 +2807,11 @@ int main(void) {
     a_held_repo_outside_the_root_is_left_alone();
     a_filesystem_root_is_refused_as_the_root();
     never_moves_a_clone_at_a_naula_made_path();
+    a_clone_where_a_category_goes_moves_out_first();
     a_foreign_checkout_in_a_target_folder_blocks_the_repo();
     a_checkout_nested_in_another_is_left_alone();
     removes_the_link_left_by_a_rename();
-    removes_the_link_left_by_a_topic_change();
+    removes_the_link_left_by_another_category();
     removes_the_links_of_a_dropped_org();
     removes_the_links_of_a_renamed_org();
     leaves_links_naula_did_not_make();
@@ -2624,8 +2838,8 @@ int main(void) {
     a_self_declared_suborg_nests_when_its_repo_is_in_a_parent_account();
     refuses_input_smaller_than_its_first_shape();
     refuses_an_id_that_could_name_a_path();
-    removes_a_link_left_in_a_renamed_project_folder();
-    removes_the_project_links_of_a_released_org();
+    removes_a_link_left_in_a_folder_no_category_names();
+    removes_the_category_links_of_a_released_org();
     a_sub_org_never_nests_through_a_claim_set_aside();
     a_stranger_named_like_the_tops_entry_is_left_out();
     two_orgs_of_equal_standing_with_one_folder_refuse_the_plan();
@@ -2633,15 +2847,15 @@ int main(void) {
     two_different_declarations_from_one_repo_are_refused();
     an_unrecorded_link_at_an_org_or_repos_folder_refuses_the_plan();
     what_a_kept_link_is_in_the_way_of_is_told_why();
-    nothing_is_made_through_an_unrecorded_link_at_a_project_folder();
+    nothing_is_made_through_an_unrecorded_link_at_a_category_folder();
     rules_never_import_through_an_unrecorded_link_above_their_link();
     a_checkout_folder_reached_through_an_unrecorded_link_is_left_alone();
     no_rules_file_is_written_through_an_unrecorded_link();
     no_link_is_removed_through_an_unrecorded_link();
-    a_held_org_named_like_a_top_project_or_kept_folder_is_left_out();
+    a_held_org_named_like_a_kept_folder_is_left_out();
     a_member_of_naming_a_left_out_org_says_it_was_left_out();
     a_recorded_link_where_an_org_folder_goes_is_removed_first();
-    a_recorded_link_where_a_project_folder_goes_is_removed_first();
+    a_recorded_link_where_a_category_folder_goes_is_removed_first();
     a_recorded_link_naula_cannot_remove_at_a_checkout_folder_blocks_the_repo();
     survives_every_allocation_failure();
     return check_summary("layout_plan_test");

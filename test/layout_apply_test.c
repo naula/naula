@@ -856,6 +856,80 @@ static void removing_a_link_leaves_its_target_intact(void) {
     finish("unlink");
 }
 
+/** The scene of an emptied folder in another: `apps/web` holds one link, `apps` that folder, and `file` in it or NULL. */
+static void plan_emptied_folders(const char *file) {
+    make_folder(at("repos"));
+    make_folder(at("repos/" HEX));
+    make_folder(at("apps"));
+    make_folder(at("apps/web"));
+    make_link(at("apps/web/name"), at("repos/" HEX));
+    record_link(at("apps/web/name"), at("repos/" HEX));
+    if (file != NULL) {
+        write_text(at(file), "a person's");
+    }
+    plan_start();
+    plan_add(NAULA_REMOVE_LINK, at("apps/web/name"), at("repos/" HEX), NULL);
+    plan_add(NAULA_REMOVE_FOLDER, at("apps/web"), NULL, NULL);
+    plan_add(NAULA_REMOVE_FOLDER, at("apps"), NULL, NULL);
+    plan_add(NAULA_REMOVE_FOLDER, at("missing"), NULL, NULL);
+}
+
+static size_t reported_steps;
+
+static void count_reports(void *context, const naula_layout_step *step, naula_status status) {
+    (void)context;
+    (void)step;
+    reported_steps += status == NAULA_OK;
+}
+
+/** A dry run and the run after it, each telling the steps that change something. */
+static void expect_told_and_done(size_t wanted) {
+    for (int is_dry = 1; is_dry >= 0; is_dry--) {
+        naula_apply_options options = options_for(banks);
+        options.dry_run = is_dry;
+        options.report = count_reports;
+        reported_steps = 0;
+        CHECK(naula_layout_apply(&plans.plan, &options, &refusal) == NAULA_OK);
+        if (reported_steps != wanted) {
+            fprintf(stderr, "%s told %zu steps, not %zu\n", is_dry ? "the dry run" : "the run", reported_steps, wanted);
+            check_failures++;
+        }
+        CHECK(kind_at(at("apps/web/name")) == (is_dry ? 3 : 0));
+    }
+}
+
+static void an_emptied_folder_is_removed_and_one_holding_anything_stays(void) {
+    fresh("emptied");
+    plan_emptied_folders(NULL);
+    expect_told_and_done(3);
+    CHECK(kind_at(at("apps")) == 0);
+    fresh("emptied");
+    plan_emptied_folders("apps/notes.txt");
+    expect_told_and_done(2);
+    CHECK(kind_at(at("apps/web")) == 0 && file_holds(at("apps/notes.txt"), "a person's"));
+    fresh("emptied");
+    plan_emptied_folders("apps/web/notes.txt");
+    expect_told_and_done(1);
+    CHECK(file_holds(at("apps/web/notes.txt"), "a person's"));
+    finish("emptied");
+}
+
+static void remove_folder_leaves_a_link_and_a_file_alone(void) {
+    fresh("remove-folder-other");
+    make_folder(at("target"));
+    make_link(at("link"), at("target"));
+    write_text(at("file"), "kept");
+    plan_start();
+    plan_add(NAULA_REMOVE_FOLDER, at("link"), NULL, NULL);
+    plan_add(NAULA_REMOVE_FOLDER, at("file"), NULL, NULL);
+    CHECK(apply_plan() == NAULA_OK);
+    CHECK(links_to(at("link"), at("target")) && file_holds(at("file"), "kept"));
+    plan_start();
+    plan_add(NAULA_REMOVE_FOLDER, at("link/inner"), NULL, NULL);
+    CHECK(refused_with(apply_plan(), "through-link"));
+    finish("remove-folder-other");
+}
+
 static void remove_link_refuses_a_folder(void) {
     fresh("unlink-folder");
     make_folder(at("name"));
@@ -1326,14 +1400,6 @@ static void a_step_outside_the_root_or_on_naulas_files_is_refused(void) {
     finish("outside");
 }
 
-static size_t reported_steps;
-
-static void count_reports(void *context, const naula_layout_step *step, naula_status status) {
-    (void)context;
-    (void)step;
-    reported_steps += status == NAULA_OK;
-}
-
 static void dry_run_changes_nothing(void) {
     fresh("dry");
     make_checkout(at("old"), "checkout");
@@ -1537,13 +1603,14 @@ static void quiet_alone_is_read_only_as_quiet(void) {
     finish("root-file-quiet-alone");
 }
 
-/** Everything a resumed run must converge on: a link removed, a move with its bank, a file, links. */
+/** Everything a resumed run must converge on: a link and its folder removed, a move with its bank, a file, links. */
 static void lay_out_the_crash_scene(void) {
     fresh("crash");
     make_checkout(at("old"), "moved checkout");
     make_folder(at("target-x"));
-    make_link(at("stale"), at("target-x"));
-    record_link(at("stale"), at("target-x"));
+    make_folder(at("emptied"));
+    make_link(at("emptied/stale"), at("target-x"));
+    record_link(at("emptied/stale"), at("target-x"));
     write_text(at("CLAUDE.md"), "hand written");
     char bank[PATH_SIZE];
     compose(bank, bank_of(at("old")), NULL);
@@ -1554,7 +1621,8 @@ static void lay_out_the_crash_scene(void) {
     make_link(at("other"), at("target-x"));
     record_link(at("other"), at("target-x"));
     plan_start();
-    plan_add(NAULA_REMOVE_LINK, at("stale"), at("target-x"), NULL);
+    plan_add(NAULA_REMOVE_LINK, at("emptied/stale"), at("target-x"), NULL);
+    plan_add(NAULA_REMOVE_FOLDER, at("emptied"), NULL, NULL);
     plan_add(NAULA_MAKE_FOLDER, at("org"), NULL, NULL);
     plan_add(NAULA_MAKE_FOLDER, at("org/repos"), NULL, NULL);
     plan_add(NAULA_MOVE_CHECKOUT, at("old"), at("org/repos/" HEX), NULL);
@@ -1571,7 +1639,7 @@ static void a_resume_after_a_crash_at_every_boundary_converges(void) {
     unsigned long boundaries = naula_apply_test_boundaries();
     char *expected = snapshot("crash");
     CHECK(strstr(expected, "link /root/org/name") != NULL);
-    CHECK(strstr(expected, "/root/stale") == NULL);
+    CHECK(strstr(expected, "/root/emptied") == NULL);
     CHECK(boundaries > 20);
     for (unsigned long stop = 1; stop <= boundaries; stop++) {
         lay_out_the_crash_scene();
@@ -3631,6 +3699,9 @@ static const named_test TESTS[] = {
     {"apply_refuses_an_existing_memory_bank_target", apply_refuses_an_existing_memory_bank_target},
     {"a_memory_banks_folder_that_is_a_link_moves_each_bank", a_memory_banks_folder_that_is_a_link_moves_each_bank},
     {"removing_a_link_leaves_its_target_intact", removing_a_link_leaves_its_target_intact},
+    {"an_emptied_folder_is_removed_and_one_holding_anything_stays",
+     an_emptied_folder_is_removed_and_one_holding_anything_stays},
+    {"remove_folder_leaves_a_link_and_a_file_alone", remove_folder_leaves_a_link_and_a_file_alone},
     {"remove_link_refuses_a_folder", remove_link_refuses_a_folder},
     {"remove_link_refuses_a_link_to_another_target", remove_link_refuses_a_link_to_another_target},
     {"removing_a_clone_never_follows_a_link_inside_it", removing_a_clone_never_follows_a_link_inside_it},
