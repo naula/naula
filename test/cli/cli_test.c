@@ -9345,8 +9345,8 @@ static void update_moves_a_repo_whose_file_was_never_naulas(void) {
     expect_app_holds(app, tip, 1, "to its tip");
 }
 
-/** Resolving asks a home that is gone twice, for its name and for its tip, and update resolves before it says anything. */
-static void update_asks_a_home_that_is_gone_twice_before_it_and_twice_in_it(void) {
+/** Resolving asks a home that is gone twice, for its name and for its tip, and update asks before whether it is private. */
+static void update_asks_a_home_that_is_gone_once_more_than_resolving_does(void) {
     start_case();
     char app[1024];
     char pinned[65];
@@ -9359,7 +9359,7 @@ static void update_asks_a_home_that_is_gone_twice_before_it_and_twice_in_it(void
     expect_exit(here.last.exit_code, 1, "a home that is gone");
     read_text(reads, asked, sizeof asked);
     size_t lookups = count_text(asked, "lookup ");
-    if (lookups != 4) {
+    if (lookups != 3) {
         fprintf(stderr, "a home that is gone was looked up %zu times\n", lookups);
         check_failures++;
     }
@@ -14761,8 +14761,8 @@ static const test_entry tests[] = {
      update_never_takes_a_tip_that_dropped_its_ci},
     {"update_never_takes_a_commit_whose_file_cannot_be_read",
      update_never_takes_a_commit_whose_file_cannot_be_read},
-    {"update_asks_a_home_that_is_gone_twice_before_it_and_twice_in_it",
-     update_asks_a_home_that_is_gone_twice_before_it_and_twice_in_it},
+    {"update_asks_a_home_that_is_gone_once_more_than_resolving_does",
+     update_asks_a_home_that_is_gone_once_more_than_resolving_does},
     {"update_asks_a_spent_host_once_and_leaves_the_rest", update_asks_a_spent_host_once_and_leaves_the_rest},
     {"a_copy_never_rewrites_the_true_repos_file", a_copy_never_rewrites_the_true_repos_file},
     {"sync_is_a_no_op_on_a_laid_out_root", sync_is_a_no_op_on_a_laid_out_root},
