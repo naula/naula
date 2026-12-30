@@ -135,6 +135,8 @@ static void expect_visibility(const char *member, naula_visibility wanted) {
 static void lookup_says_who_may_read_the_repo(void) {
     expect_visibility(",\"private\":true", NAULA_VISIBILITY_PRIVATE);
     expect_visibility(",\"private\":false", NAULA_VISIBILITY_PUBLIC);
+    expect_visibility(",\"private\":false,\"visibility\":\"public\"", NAULA_VISIBILITY_PUBLIC);
+    expect_visibility(",\"private\":false,\"visibility\":\"internal\"", NAULA_VISIBILITY_PRIVATE);
     expect_visibility("", NAULA_VISIBILITY_UNKNOWN);
 }
 
