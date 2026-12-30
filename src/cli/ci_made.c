@@ -234,17 +234,12 @@ static naula_status refuse_no_hand_over(const char *folder, const ci_job *job, n
     return NAULA_REFUSED;
 }
 
-/** The base is the only file at the top, so the size of that folder's own files is its size, read before the file is. */
 static naula_status read_handed_base(const char *folder, const ci_job *job, ci_made *made, naula_refusal *refusal) {
     uint8_t *bytes = NULL;
     size_t length = 0;
-    uint64_t size = 0;
     unsigned long error = 0;
     char *path = cli_join(folder, BASE_FILE);
-    naula_status status = path == NULL ? NAULA_OUT_OF_MEMORY : cli_folder_bytes(folder, &size);
-    if (status == NAULA_OK) {
-        status = size > sizeof made->base ? NAULA_REFUSED : disk_file_read(path, &bytes, &length, &error);
-    }
+    naula_status status = path == NULL ? NAULA_OUT_OF_MEMORY : disk_file_read(path, &bytes, &length, &error);
     if (status == NAULA_OK && length > 0 && bytes[length - 1] == '\n') {
         snprintf(made->base, sizeof made->base, "%.*s", (int)length - 1, (const char *)bytes);
     }

@@ -271,7 +271,9 @@ static void a_push_the_home_refuses_is_not_tried_again(void) {
     put(home, "hooks/pre-receive", "#!/bin/sh\necho asked >> asked\nprintf 'a\\r::error::b\\n' >&2\nexit 1\n");
     allow_to_run(home, "hooks/pre-receive");
     expect_refused(commit_handed(), "git-failed", "::error::b");
-    CHECK(strstr(here.last.error, "\r::") == NULL);
+    for (const char *at = here.last.error; (at = strchr(at, '\r')) != NULL; at++) {
+        CHECK(at[1] == '\n');
+    }
     in_folder(path, home, "asked");
     read_text(path, text, sizeof text);
     check_text(text, "asked\n", "how often the home was asked");

@@ -101,7 +101,9 @@ static naula_status print_not_judged(const char *repository, const char *made, n
                                    names[index]);
         }
     }
-    fputs(shown == 0 ? "" : "\n", stdout);
+    if (shown > 0) {
+        fputs("\n", stdout);
+    }
     disk_names_release(names, count);
     return status;
 }

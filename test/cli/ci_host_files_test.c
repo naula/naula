@@ -173,27 +173,34 @@ static void a_job_that_writes_never_runs_on_a_pull_request(void) {
     expect_refused("check", "ci-file-invalid", "pull request");
 }
 
+#define CONDITION(OTHERS)                                                                                               \
+    "    if: >-\n      github.event_name != 'push' ||\n" OTHERS                                                         \
+    "      github.ref == format('refs/heads/{0}', github.event.repository.default_branch)\n"
+
+typedef struct trigger_case {
+    const char *on;
+    const char *triggers;
+    const char *condition;
+} trigger_case;
+
 /** Each event starts what `on` names and nothing else, which `on` alone cannot say of a default branch. */
 static void a_job_runs_where_its_triggers_say(void) {
-    static const char *const triggers[] = {"\"push\":[\"default\",\"development\"],\"tag\":true", "\"push\":[\"development\"]",
-                                           "\"push\":[\"default\"]", "\"tag\":true"};
-    static const char *const wanted[] = {
-        "on:\n  push:\n    branches: ['**']\n    tags: ['**']\n", "on:\n  push:\n    branches: [development]\npermissions",
-        "on:\n  push:\n    branches: ['**']\npermissions", "on:\n  push:\n    tags: ['**']\npermissions"};
-    static const char *const conditions[] = {
-        "    if: >-\n      github.event_name != 'push' ||\n      github.ref == 'refs/heads/development' ||\n"
-        "      github.ref_type == 'tag' ||\n"
-        "      github.ref == format('refs/heads/{0}', github.event.repository.default_branch)\n",
-        "", "    if: >-\n      github.event_name != 'push' ||\n"
-            "      github.ref == format('refs/heads/{0}', github.event.repository.default_branch)\n", ""};
-    for (size_t index = 0; index < sizeof triggers / sizeof triggers[0]; index++) {
+    static const trigger_case cases[] = {
+        {"\"push\":[\"default\",\"development\"],\"tag\":true",
+         "on:\n  push:\n    branches: ['**']\n    tags: ['**']\npermissions",
+         CONDITION("      github.ref == 'refs/heads/development' ||\n      github.ref_type == 'tag' ||\n")},
+        {"\"push\":[\"development\"]", "on:\n  push:\n    branches: [development]\npermissions", NULL},
+        {"\"push\":[\"default\"]", "on:\n  push:\n    branches: ['**']\npermissions", CONDITION("")},
+        {"\"tag\":true", "on:\n  push:\n    tags: ['**']\npermissions", NULL},
+    };
+    for (size_t index = 0; index < sizeof cases / sizeof cases[0]; index++) {
         char job[256];
-        snprintf(job, sizeof job, "\"test\":{\"on\":{%s},\"run\":[[\"tool\"]]}", triggers[index]);
+        snprintf(job, sizeof job, "\"test\":{\"on\":{%s},\"run\":[[\"tool\"]]}", cases[index].on);
         make_site(job);
         expect_done("write");
-        expect_text(read(TEST_FILE), wanted[index], 1, "its triggers");
-        expect_text(text, conditions[index], 1, "its condition");
-        expect_text(text, "    if:", conditions[index][0] != '\0', "whether it has a condition");
+        expect_text(read(TEST_FILE), cases[index].triggers, 1, "its triggers");
+        expect_text(text, cases[index].condition == NULL ? "    if:" : cases[index].condition,
+                    cases[index].condition != NULL, "its condition");
     }
 }
 
