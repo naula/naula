@@ -268,19 +268,23 @@ static void a_link_and_a_right_to_run_are_changes(void) {
 }
 #endif
 
-static void expect_refused_scan(const char *code, const char *detail) {
-    folder_tracked tracked = {NULL, 0, 0};
+static void expect_refused_with(const folder_tracked *tracked, const char *code, const char *detail) {
     folder_scan scan;
     ignore_rules rules;
     naula_refusal refusal = {sizeof refusal, "", "", NULL};
     memset(&rules, 0, sizeof rules);
-    CHECK(folder_scan_take(REPO, &tracked, &rules, 1, WORKERS, &scan, &refusal) == NAULA_REFUSED);
+    CHECK(folder_scan_take(REPO, tracked, &rules, 1, WORKERS, &scan, &refusal) == NAULA_REFUSED);
     if (strcmp(refusal.code, code) != 0 || strstr(refusal.detail, detail) == NULL) {
         fprintf(stderr, "refused %s: %s\nexpected %s with %s\n", refusal.code, refusal.detail, code, detail);
         check_failures++;
     }
     folder_scan_release(&scan);
     ignore_rules_release(&rules);
+}
+
+static void expect_refused_scan(const char *code, const char *detail) {
+    folder_tracked tracked = {NULL, 0, 0};
+    expect_refused_with(&tracked, code, detail);
 }
 
 static void take_away(disk_test_point point, const char *name, void *path) {
@@ -352,6 +356,32 @@ static void an_ignored_name_windows_takes_for_another_is_passed_over(void) {
             expect_refused_scan("ci-name-unsafe", shown[index]);
         }
         change_strange_file(names[index], 0);
+    }
+    forget_ignore_files();
+}
+
+/** A file git tracks counts in an ignored folder too, so the folder's name is not passed over. */
+static void an_ignored_name_with_a_tracked_file_is_refused(void) {
+    static const wchar_t *const names[] = {L"aux", L"gen."};
+    static const char *const shown[] = {"aux", "gen."};
+    const char *paths[] = {"aux/x", "gen./x"};
+    const char *similar[] = {"auxiliary/x", "gen.x"};
+    forget_ignore_files();
+    write_file(".gitignore", "aux\ngen.\n");
+    for (size_t index = 0; index < sizeof names / sizeof names[0]; index++) {
+        const folder_tracked tracked = {&paths[index], 1, 0};
+        folder_tracked other = {&similar[index], 1, 0};
+        folder_scan scan;
+        wchar_t path[EXACT_SIZE];
+        write_exact_path(names[index], path);
+        CHECK(CreateDirectoryW(path, NULL));
+        expect_refused_with(&tracked, "ci-name-unsafe", shown[index]);
+        CHECK(scan_repo(&other, &scan) == NAULA_OK);
+        folder_scan_release(&scan);
+        change_strange_file(index == 0 ? L"aux\\x" : L"gen.\\x", 1);
+        expect_refused_with(&tracked, "ci-name-unsafe", shown[index]);
+        change_strange_file(index == 0 ? L"aux\\x" : L"gen.\\x", 0);
+        CHECK(RemoveDirectoryW(path));
     }
     forget_ignore_files();
 }
@@ -431,6 +461,7 @@ int main(void) {
 #if defined(_WIN32)
     a_name_windows_takes_for_another_is_refused();
     an_ignored_name_windows_takes_for_another_is_passed_over();
+    an_ignored_name_with_a_tracked_file_is_refused();
 #endif
 #if !defined(__APPLE__)
     a_folder_too_deep_is_refused();

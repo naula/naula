@@ -177,12 +177,25 @@ static naula_status walk_below(const folder_walk *walk, const walked_folder *out
     return status;
 }
 
+/** Whether git tracks `path` as a file, or a file below it where it is a folder. */
+static naula_status find_tracked(const folder_tracked *tracked, const char *path, int *found) {
+    char *inner = cli_format("%s/", path);
+    if (inner == NULL) {
+        return NAULA_OUT_OF_MEMORY;
+    }
+    *found = is_tracked(tracked, path, strlen(path) + 1) || is_tracked(tracked, inner, strlen(inner));
+    naula_memory_release(inner);
+    return NAULA_OK;
+}
+
 /** An ignored one is passed over; since it cannot be asked for its kind, the rules must ignore a file and a folder there. */
 static naula_status judge_strange_name(const folder_walk *walk, const walked_folder *folder, const char *path) {
     int is_ignored = folder->is_ignored || (ignore_rules_ignore(walk->rules, folder->list, path, 0) &&
                                             ignore_rules_ignore(walk->rules, folder->list, path, 1));
-    if (is_ignored && !is_tracked(walk->tracked, path, strlen(path) + 1)) {
-        return NAULA_OK;
+    int counts = 1;
+    naula_status status = is_ignored ? find_tracked(walk->tracked, path, &counts) : NAULA_OK;
+    if (status != NAULA_OK || !counts) {
+        return status;
     }
     naula_refuse_on_one_line(walk->refusal, "ci-name-unsafe",
                              "let git ignore it, or rename or remove it by a path that starts with \\\\?\\",
