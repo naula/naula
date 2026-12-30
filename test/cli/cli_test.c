@@ -7046,6 +7046,82 @@ static void sync_reads_the_whole_history_where_the_commits_alone_are_too_slow(vo
     CHECK(!names_a_remote(store));
 }
 
+/** Leaves in the commits store the section of its host, as a filtered fetch cut short does. */
+static void name_the_host_in(const char *store) {
+    char url[1100];
+    char promisor[1200];
+    char path[1200];
+    forge_url("alpha-vast", url);
+    snprintf(promisor, sizeof promisor, "remote.%s.promisor", url);
+    snprintf(path, sizeof path, "%s/cache/history/%s", here.folder, store);
+    git(path, "config", promisor, "true", NULL);
+}
+
+static void sync_reads_the_commits_alone_again_after_a_git_was_killed(void) {
+    start_case();
+    char tip[65];
+    char noise[65];
+    char store[64];
+    char locked[1200];
+    serve_an_unadopted_vast_repo(tip, noise);
+    commits_store_of("alpha-vast", store);
+    char root[1024];
+    init_root(root);
+    name_the_host_in(store);
+    snprintf(locked, sizeof locked, "%s/cache/history/%s/config.lock", here.folder, store);
+    write_text(locked, "");
+    commit_file("alpha-vast", "more.txt", "a commit the killed fetch never brought\n");
+    revision(served(191)->path, "HEAD", tip);
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync after a git was killed");
+    CHECK(scratch_holds(store, tip));
+    CHECK(!scratch_holds("sha1.git", tip));
+    CHECK(!names_a_remote(store) && !exists(locked));
+}
+
+static void a_git_killed_over_the_config_leaves_no_host_in_the_commits_store(void) {
+    start_case();
+    char tip[65];
+    char noise[65];
+    char store[64];
+    serve_an_unadopted_vast_repo(tip, noise);
+    commits_store_of("alpha-vast", store);
+    char root[1024];
+    init_root(root);
+    name_the_host_in(store);
+    here.environment[0] = "NAULA_TEST_PLANT_CONFIG_LOCK=1";
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync whose commits-only git is killed");
+    CHECK(scratch_holds("sha1.git", tip));
+    CHECK(!names_a_remote(store));
+}
+
+static void sync_reads_a_whole_history_again_after_a_git_was_killed(void) {
+    start_case();
+    char tip[65];
+    char noise[65];
+    char store[64];
+    char path[1200];
+    serve_an_unadopted_vast_repo(tip, noise);
+    commits_store_of("alpha-vast", store);
+    git(served(191)->path, "branch", "gone", NULL);
+    char root[1024];
+    init_root(root);
+    snprintf(path, sizeof path, "%s/cache/history/%s/HEAD", here.folder, store);
+    write_text(path, "no ref\n");
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync that reads the whole history");
+    CHECK(scratch_holds("sha1.git", tip));
+    snprintf(path, sizeof path, "%s/cache/history/sha1.git/packed-refs.lock", here.folder);
+    write_text(path, "");
+    snprintf(path, sizeof path, "%s/cache/history/sha1.git/refs/naula/%.16s/main.lock", here.folder,
+             store + strlen("commits/"));
+    write_text(path, "");
+    git(served(191)->path, "branch", "-D", "gone", NULL);
+    commit_file("alpha-vast", "more.txt", "a commit the killed fetch never brought\n");
+    revision(served(191)->path, "HEAD", tip);
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync after a git was killed");
+    expect_output("repos-unread", 0, "the repo is still read");
+    CHECK(scratch_holds("sha1.git", tip));
+}
+
 /** Serves at `account` an archived fork of alpha's tool, one commit past it, whose repo.json is of format 1. */
 static void serve_an_archived_fork_of_the_tool(const char *account) {
     char alpha[65];
@@ -14889,6 +14965,12 @@ static const test_entry tests[] = {
      init_never_asks_a_shallow_repo_for_the_commits_it_lacks},
     {"sync_reads_the_whole_history_where_the_commits_alone_are_too_slow",
      sync_reads_the_whole_history_where_the_commits_alone_are_too_slow},
+    {"sync_reads_the_commits_alone_again_after_a_git_was_killed",
+     sync_reads_the_commits_alone_again_after_a_git_was_killed},
+    {"a_git_killed_over_the_config_leaves_no_host_in_the_commits_store",
+     a_git_killed_over_the_config_leaves_no_host_in_the_commits_store},
+    {"sync_reads_a_whole_history_again_after_a_git_was_killed",
+     sync_reads_a_whole_history_again_after_a_git_was_killed},
     {"sync_never_gives_a_hand_made_clone_of_an_archived_repo_to_a_live_fork",
      sync_never_gives_a_hand_made_clone_of_an_archived_repo_to_a_live_fork},
     {"repos_never_answers_from_an_earlier_fetch_where_the_home_is_now_shallow",
