@@ -1653,7 +1653,7 @@ static void init_keeps_the_quiet_list_of_a_root_not_yet_made(void) {
     read_text(file, text, sizeof text);
     expect_text(text, "\"top\"", 1, "the root file names its top org");
     expect_text(text, "\"old\"", 1, "the root file keeps its quiet folders");
-    expect_exit(init_and_sync(root, "forge:101"), 1, "init over a root");
+    expect_exit(naula("init", root, "forge:101", NULL), 1, "init over a root");
     expect_output("root-exists", 1, "a root is not made twice");
 }
 
@@ -6979,7 +6979,7 @@ static void init_never_asks_a_shallow_repo_for_the_commits_it_lacks(void) {
     here.environment[0] = variable;
     char root[1024];
     path_in(root, "root");
-    expect_exit(init_and_sync(root, "forge:101"), 1, "init beside a shallow home");
+    expect_exit(naula("init", root, "forge:101", NULL), 1, "init beside a shallow home");
     expect_output("history-incomplete", 1, "a shallow home is never taken for an empty one");
     CHECK(traced_gits(trace) > 0);
     CHECK(traced_gits(trace) < 500 || !git_knows_no_lazy_fetch());
@@ -7174,7 +7174,7 @@ static void init_refuses_a_live_repo_whose_file_it_cannot_read(void) {
     serve_a_format_one_relic(0);
     char root[1024];
     path_in(root, "root");
-    expect_exit(init_and_sync(root, "forge:101"), 1, "a repo still of format 1");
+    expect_exit(naula("init", root, "forge:101", NULL), 1, "a repo still of format 1");
     expect_output("repo-file-format-one", 1, "the repo to convert is named");
     expect_output("repos-unread", 1, "and nothing is laid out from part of a root");
 }
@@ -7192,7 +7192,7 @@ static void init_skips_an_unadopted_fork_whose_account_is_listed_first(void) {
 }
 
 /** Neither delta's tool nor the fork at delta-mirror states a repo file: the id is contested and neither is cloned. */
-static void init_refuses_one_unadopted_id_in_two_accounts_of_its_org(void) {
+static void one_unadopted_id_in_two_accounts_of_its_org_is_refused(void) {
     start_case();
     char tool[65];
     make_delta(tool);
@@ -7203,7 +7203,9 @@ static void init_refuses_one_unadopted_id_in_two_accounts_of_its_org(void) {
     make_unadopted_fork(0, 0);
     char root[1024];
     path_in(root, "root");
-    expect_exit(init_and_sync(root, "forge:401"), 1, "init with one unadopted id in two accounts");
+    expect_exit(naula("init", root, "forge:401", NULL), 0, "init, which clones nothing yet");
+    expect_output("id-contested", 1, "it names the contested id");
+    expect_exit(naula("sync", "--root", root, NULL), 1, "a sync with one unadopted id in two accounts");
     expect_output("id-contested", 1, "the id is contested");
     char relative[128];
     checkout_of(tool, relative, NULL);
@@ -9768,7 +9770,7 @@ static void the_secrets_place_is_private(void) {
     here.environment[0] = variable;
     char refused_root[1100];
     path_in(refused_root, "refused-root");
-    expect_exit(init_and_sync(refused_root, "forge:101"), 1, "a secrets place others may read");
+    expect_exit(naula("init", refused_root, "forge:101", NULL), 1, "a secrets place others may read");
     expect_output("secrets-place-unsafe", 1, "refused as unsafe");
     here.environment[0] = NULL;
     char root[1024];
@@ -10115,7 +10117,7 @@ static void a_relative_secrets_place_is_refused(void) {
     here.environment[0] = "NAULA_SECRETS=relative-secrets";
     char root[1024];
     path_in(root, "root");
-    expect_exit(init_and_sync(root, "forge:101"), 1, "a relative secrets place");
+    expect_exit(naula("init", root, "forge:101", NULL), 1, "a relative secrets place");
     expect_output("secrets-place-invalid", 1, "refused, never ignored");
     here.environment[0] = NULL;
 }
@@ -14916,8 +14918,8 @@ static const test_entry tests[] = {
      init_skips_an_archived_fork_in_a_second_account_of_its_org},
     {"init_skips_an_unadopted_fork_whose_account_is_listed_first",
      init_skips_an_unadopted_fork_whose_account_is_listed_first},
-    {"init_refuses_one_unadopted_id_in_two_accounts_of_its_org",
-     init_refuses_one_unadopted_id_in_two_accounts_of_its_org},
+    {"one_unadopted_id_in_two_accounts_of_its_org_is_refused",
+     one_unadopted_id_in_two_accounts_of_its_org_is_refused},
     {"repos_lists_a_copy_in_another_account_with_its_verdict", repos_lists_a_copy_in_another_account_with_its_verdict},
     {"repos_leaves_out_an_account_the_org_does_not_hold", repos_leaves_out_an_account_the_org_does_not_hold},
     {"repos_holds_an_archive_account_its_owner_vouches_for", repos_holds_an_archive_account_its_owner_vouches_for},

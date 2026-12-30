@@ -103,6 +103,20 @@ static void a_rule_written_by_hand_stays_and_is_listed_before(void) {
     naula_root_file_release(&file);
 }
 
+/** The rule asks for a topic no repo here has, so nothing but its place in the file tells where a new list goes. */
+static void a_new_list_joins_those_the_file_starts_with(void) {
+    naula_root_file file = empty_file();
+    add_topic_rule(&file, "libs");
+    put(&file, "two", "apps", FOLDER_LISTED);
+    naula_folder_rule list = file.folders[0];
+    file.folders[0] = file.folders[1];
+    file.folders[1] = list;
+    file.folders[0].topic[0] = 'x';
+    put(&file, "three", "tools", FOLDER_LISTED);
+    expect_rules(&file, "tools=three;libs[topic]=;apps=two;", "before the rule written by hand");
+    naula_root_file_release(&file);
+}
+
 static void an_unread_fact_lists_nothing(void) {
     naula_root_file file = empty_file();
     folder_outcome outcome = FOLDER_KEPT;
@@ -135,6 +149,7 @@ int main(void) {
     lists_grow_by_folder();
     a_moved_repo_changes_its_list();
     a_rule_written_by_hand_stays_and_is_listed_before();
+    a_new_list_joins_those_the_file_starts_with();
     an_unread_fact_lists_nothing();
     every_failed_allocation_is_survived();
     return check_summary("folder_lists_test");

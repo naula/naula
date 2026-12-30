@@ -14,6 +14,12 @@ static const cli_fact LIBRARY[] = {
     {"is_archived", NULL, NULL, 0, 0, 0, CLI_FACT_FLAG},
 };
 
+/** A repo whose host answered neither its topics nor whether it is a fork. */
+static const cli_fact UNTOLD[] = {
+    {"topics", NULL, NULL, 0, 0, 0, CLI_FACT_UNREAD},
+    {"is_fork", NULL, NULL, 0, 0, 0, CLI_FACT_UNREAD},
+};
+
 /** A repo whose host names no language and has no forks, and whose topics it did not answer. */
 static const cli_fact SILENT[] = {
     {"name", "tool", NULL, 0, 0, 0, CLI_FACT_TEXT},
@@ -64,6 +70,13 @@ static void a_star_stands_for_any_characters(void) {
     }
 }
 
+/** The text that fits starts inside what the pattern took for its start at first. */
+static void a_star_gives_back_what_it_did_not_need(void) {
+    const cli_fact name = {"name", "aab", NULL, 0, 0, 0, CLI_FACT_TEXT};
+    const naula_folder_rule rule = {.name = "*ab", .folder = "somewhere"};
+    CHECK(folder_rules_ask(&rule, 1, FOLDER_PLACE, &name, 1).rule == 0);
+}
+
 static void a_list_holds_its_ids_and_nothing_else(void) {
     char *ids[] = {"git:9f", "git:1a"};
     char *others[] = {"git:9f", "git:1"};
@@ -105,6 +118,11 @@ static void an_unread_fact_stops_at_the_first_rule_that_needs_it(void) {
     CHECK(ask_silent(&late, 1).rule == FOLDER_NO_RULE);
 }
 
+static void the_first_of_two_unread_facts_is_named(void) {
+    const naula_folder_rule rule = {.topic = "library", .fork = NAULA_RULE_YES, .folder = "somewhere"};
+    check_text(folder_rules_ask(&rule, 1, FOLDER_PLACE, UNTOLD, COUNT(UNTOLD)).unread, "topic", "the first unread fact");
+}
+
 static void a_fact_its_host_does_not_have_is_read(void) {
     naula_folder_rule language = {.language = "C", .folder = "a"};
     naula_folder_rule no_fork = {.fork = NAULA_RULE_NO, .folder = "a"};
@@ -117,9 +135,11 @@ static void a_fact_its_host_does_not_have_is_read(void) {
 int main(void) {
     every_condition_is_held_against_its_fact();
     a_star_stands_for_any_characters();
+    a_star_gives_back_what_it_did_not_need();
     a_list_holds_its_ids_and_nothing_else();
     the_first_rule_that_answers_the_question_counts();
     an_unread_fact_stops_at_the_first_rule_that_needs_it();
+    the_first_of_two_unread_facts_is_named();
     a_fact_its_host_does_not_have_is_read();
     return check_summary("folder_rules_test");
 }

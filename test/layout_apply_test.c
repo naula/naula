@@ -68,10 +68,29 @@ static int is_inside_base(const char *path) {
     return strncmp(path, base, strlen(base)) == 0 && strstr(path, "..") == NULL;
 }
 
+/** The path as the system takes it: Windows takes one past MAX_PATH only in its extended form, with `\\` alone. */
+static const char *reachable(const char *path) {
+#ifdef _WIN32
+    static char forms[4][PATH_SIZE + 8];
+    static size_t next;
+    if (strlen(path) + 16 < MAX_PATH) {
+        return path;
+    }
+    char *form = forms[next++ % 4];
+    snprintf(form, sizeof forms[0], "\\\\?\\%s", path);
+    for (char *character = form; *character != '\0'; character++) {
+        *character = *character == '/' ? '\\' : *character;
+    }
+    return form;
+#else
+    return path;
+#endif
+}
+
 /** 0 missing, 1 folder, 2 file, 3 link or other reparse point; never follows a link. */
 static int kind_at(const char *path) {
 #ifdef _WIN32
-    DWORD attributes = GetFileAttributesA(path);
+    DWORD attributes = GetFileAttributesA(reachable(path));
     if (attributes == INVALID_FILE_ATTRIBUTES) {
         return 0;
     }
@@ -117,7 +136,7 @@ static names list_names(const char *folder) {
     char pattern[PATH_SIZE];
     compose(pattern, folder, "/*", NULL);
     WIN32_FIND_DATAA entry;
-    HANDLE search = FindFirstFileA(pattern, &entry);
+    HANDLE search = FindFirstFileA(reachable(pattern), &entry);
     if (search == INVALID_HANDLE_VALUE) {
         return found;
     }
@@ -180,15 +199,15 @@ static void remove_tree(const char *path) {
         release_names(&found);
     }
 #ifdef _WIN32
-    DWORD attributes = GetFileAttributesA(path);
+    DWORD attributes = GetFileAttributesA(reachable(path));
     if (attributes == INVALID_FILE_ATTRIBUTES) {
         return;
     }
     if (attributes & FILE_ATTRIBUTE_DIRECTORY) {
-        RemoveDirectoryA(path);
+        RemoveDirectoryA(reachable(path));
     } else {
-        SetFileAttributesA(path, FILE_ATTRIBUTE_NORMAL);
-        DeleteFileA(path);
+        SetFileAttributesA(reachable(path), FILE_ATTRIBUTE_NORMAL);
+        DeleteFileA(reachable(path));
     }
 #else
     if (kind == 1) {
@@ -201,14 +220,14 @@ static void remove_tree(const char *path) {
 
 static void make_folder(const char *path) {
 #ifdef _WIN32
-    CreateDirectoryA(path, NULL);
+    CreateDirectoryA(reachable(path), NULL);
 #else
     mkdir(path, 0777);
 #endif
 }
 
 static void write_text(const char *path, const char *text) {
-    FILE *file = fopen(path, "wb");
+    FILE *file = fopen(reachable(path), "wb");
     if (file == NULL) {
         fprintf(stderr, "cannot write %s\n", path);
         check_failures++;
@@ -219,7 +238,7 @@ static void write_text(const char *path, const char *text) {
 }
 
 static char *read_text(const char *path) {
-    FILE *file = fopen(path, "rb");
+    FILE *file = fopen(reachable(path), "rb");
     if (file == NULL) {
         return NULL;
     }

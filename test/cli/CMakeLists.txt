@@ -276,7 +276,7 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         init_skips_an_unadopted_fork_in_a_second_account_of_its_org
         init_skips_an_archived_fork_in_a_second_account_of_its_org
         init_skips_an_unadopted_fork_whose_account_is_listed_first
-        init_refuses_one_unadopted_id_in_two_accounts_of_its_org
+        one_unadopted_id_in_two_accounts_of_its_org_is_refused
         repos_lists_a_copy_in_another_account_with_its_verdict repos_leaves_out_an_account_the_org_does_not_hold
         repos_holds_an_archive_account_its_owner_vouches_for owning_one_of_the_two_accounts_confirms_nothing
         an_org_also_served_by_a_stranger_captures_no_owned_account
