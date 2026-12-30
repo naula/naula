@@ -13091,7 +13091,7 @@ static void an_account_its_org_no_longer_lists_is_let_go_beside_a_hiding_one(voi
 /** Its repo states gamma itself, and is alpha's no longer all the same. */
 static void an_account_its_repo_states_is_let_go_beside_a_hiding_one(void) {
     expect_gamma_let_go("{\"format\":4,\"name\":\"thing\",\"importName\":\"thing\",\"homes\":[{\"provider\":\"forge\","
-                        "\"account\":\"gamma\"}]}\n",
+                        "\"account\":\"gamma\"}],\"topics\":[\"things\"]}\n",
                         NULL);
 }
 
