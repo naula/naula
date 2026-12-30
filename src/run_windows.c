@@ -487,26 +487,6 @@ static wchar_t *long_form(const wchar_t *path, int *out_of_memory) {
     return wide;
 }
 
-static wchar_t *search_path(const wchar_t *path, const wchar_t *name, int *out_of_memory) {
-    DWORD capacity = MAX_PATH;
-    for (;;) {
-        wchar_t *found = naula_memory_allocate(capacity * sizeof *found);
-        if (found == NULL) {
-            *out_of_memory = 1;
-            return NULL;
-        }
-        DWORD length = SearchPathW(path, name, L".exe", capacity, found, NULL);
-        if (length > 0 && length < capacity) {
-            return found;
-        }
-        naula_memory_release(found);
-        if (length == 0) {
-            return NULL;
-        }
-        capacity = length + 1;
-    }
-}
-
 static int is_slash(wchar_t character) {
     return character == L'\\' || character == L'/';
 }
@@ -518,53 +498,14 @@ static int is_whole_entry(const wchar_t *entry) {
     return has_drive || (is_slash(entry[0]) && is_slash(entry[1]));
 }
 
-/** Takes out of `path` every entry that would be read from the current directory, an empty one among them. */
-static void keep_whole_entries(wchar_t *path) {
-    wchar_t *kept = path;
-    for (const wchar_t *entry = path; *entry != L'\0';) {
-        size_t length = wcscspn(entry, L";");
-        const wchar_t *next = entry + length + (entry[length] == L';');
-        if (is_whole_entry(entry)) {
-            if (kept > path) {
-                *kept++ = L';';
-            }
-            wmemmove(kept, entry, length);
-            kept += length;
-        }
-        entry = next;
-    }
-    *kept = L'\0';
-}
-
-/**
- * The full path of the program, searched on PATH only; NULL when absent.
- *
- * @implNote A bare CreateProcessW looks in the current directory first, and SearchPathW does for an entry of PATH that is
- * empty or relative, so a program planted beside the caller could stand in for a tool.
- */
-static wchar_t *resolve_program(const wchar_t *name, int *out_of_memory) {
-    if (has_separator(name)) {
-        return wcslen(name) < MAX_PATH ? copy_or_fail(name, out_of_memory) : long_form(name, out_of_memory);
-    }
-    DWORD path_length = GetEnvironmentVariableW(L"PATH", NULL, 0);
-    wchar_t *path = path_length == 0 ? NULL : naula_memory_allocate(path_length * sizeof *path);
-    *out_of_memory = path_length != 0 && path == NULL;
-    wchar_t *found = NULL;
-    if (path != NULL && GetEnvironmentVariableW(L"PATH", path, path_length) != 0) {
-        keep_whole_entries(path);
-        found = path[0] == L'\0' ? NULL : search_path(path, name, out_of_memory);
-    }
-    naula_memory_release(path);
-    return found;
-}
-
-static const wchar_t *const PROGRAM_EXTENSIONS[] = {L".com", L".exe", L".bat", L".cmd"};
-#define PROGRAM_EXTENSION_COUNT (sizeof PROGRAM_EXTENSIONS / sizeof PROGRAM_EXTENSIONS[0])
+/** What a program's name may end in as a person's shell finds it, and as every other start does. */
+static const wchar_t *const TYPED_EXTENSIONS[] = {L".com", L".exe", L".bat", L".cmd", NULL};
+static const wchar_t *const PROGRAM_EXTENSION[] = {L".exe", NULL};
 
 static int has_program_extension(const wchar_t *name) {
     size_t length = wcslen(name);
-    for (size_t index = 0; index < PROGRAM_EXTENSION_COUNT; index++) {
-        if (length > 4 && _wcsicmp(name + length - 4, PROGRAM_EXTENSIONS[index]) == 0) {
+    for (const wchar_t *const *extension = TYPED_EXTENSIONS; *extension != NULL; extension++) {
+        if (length > 4 && _wcsicmp(name + length - 4, *extension) == 0) {
             return 1;
         }
     }
@@ -579,14 +520,15 @@ static int is_file(const wchar_t *path, int *out_of_memory) {
 }
 
 /** `folder` (`folder_length` of it, none for a `name` that is a path) and `name` with the first extension that is there. */
-static wchar_t *find_runnable(const wchar_t *folder, size_t folder_length, const wchar_t *name, int *out_of_memory) {
+static wchar_t *find_runnable(const wchar_t *folder, size_t folder_length, const wchar_t *name,
+                              const wchar_t *const *extensions, int *out_of_memory) {
+    static const wchar_t *const none[] = {L"", NULL};
     size_t capacity = folder_length + wcslen(name) + 6;
     wchar_t *path = naula_memory_allocate(capacity * sizeof *path);
-    int is_whole = has_program_extension(name);
     *out_of_memory = path == NULL;
-    for (size_t index = 0; !*out_of_memory && index < (is_whole ? 1 : PROGRAM_EXTENSION_COUNT); index++) {
+    for (extensions = has_program_extension(name) ? none : extensions; !*out_of_memory && *extensions != NULL; extensions++) {
         swprintf(path, capacity, L"%.*ls%ls%ls%ls", (int)folder_length, folder, folder_length > 0 ? L"\\" : L"", name,
-                 is_whole ? L"" : PROGRAM_EXTENSIONS[index]);
+                 *extensions);
         if (is_file(path, out_of_memory)) {
             return path;
         }
@@ -595,7 +537,13 @@ static wchar_t *find_runnable(const wchar_t *folder, size_t folder_length, const
     return NULL;
 }
 
-static wchar_t *find_on_path(const wchar_t *name, int *out_of_memory) {
+/**
+ * The full path of the program `name`, searched on PATH only; NULL when absent.
+ *
+ * @implNote A bare CreateProcessW looks in the current directory first, and an entry of PATH that is empty or relative
+ * leads there, so a program planted beside the caller could stand in for a tool.
+ */
+static wchar_t *find_on_path(const wchar_t *name, const wchar_t *const *extensions, int *out_of_memory) {
     DWORD length = GetEnvironmentVariableW(L"PATH", NULL, 0);
     wchar_t *path = length == 0 ? NULL : naula_memory_allocate(length * sizeof *path);
     wchar_t *found = NULL;
@@ -606,12 +554,19 @@ static wchar_t *find_on_path(const wchar_t *name, int *out_of_memory) {
     for (const wchar_t *folder = path; folder != NULL && found == NULL && !*out_of_memory && *folder != L'\0';) {
         size_t folder_length = wcscspn(folder, L";");
         if (is_whole_entry(folder)) {
-            found = find_runnable(folder, folder_length, name, out_of_memory);
+            found = find_runnable(folder, folder_length, name, extensions, out_of_memory);
         }
         folder += folder_length + (folder[folder_length] == L';');
     }
     naula_memory_release(path);
     return found;
+}
+
+static wchar_t *resolve_program(const wchar_t *name, int *out_of_memory) {
+    if (!has_separator(name)) {
+        return find_on_path(name, PROGRAM_EXTENSION, out_of_memory);
+    }
+    return wcslen(name) < MAX_PATH ? copy_or_fail(name, out_of_memory) : long_form(name, out_of_memory);
 }
 
 /**
@@ -620,9 +575,9 @@ static wchar_t *find_on_path(const wchar_t *name, int *out_of_memory) {
  */
 static wchar_t *resolve_as_typed(const wchar_t *name, int *out_of_memory) {
     if (!has_separator(name)) {
-        return find_on_path(name, out_of_memory);
+        return find_on_path(name, TYPED_EXTENSIONS, out_of_memory);
     }
-    wchar_t *found = find_runnable(L"", 0, name, out_of_memory);
+    wchar_t *found = find_runnable(L"", 0, name, TYPED_EXTENSIONS, out_of_memory);
     if (found == NULL && !*out_of_memory) {
         return resolve_program(name, out_of_memory);
     }

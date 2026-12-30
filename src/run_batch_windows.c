@@ -7,6 +7,7 @@
 
 #include "naula/memory.h"
 #include "run_internal.h"
+#include "wide_path.h"
 
 /** What cmd.exe takes on one line, its end included. */
 #define LONGEST_LINE 8191
@@ -79,25 +80,6 @@ static naula_status append_words(run_buffer *line, const char *const *arguments,
     return NAULA_OK;
 }
 
-static int append_wide(run_buffer *line, const wchar_t *text) {
-    int needed = WideCharToMultiByte(CP_UTF8, 0, text, -1, NULL, 0, NULL, NULL);
-    char *narrow = needed <= 0 ? NULL : naula_memory_allocate((size_t)needed);
-    int appended = narrow != NULL && WideCharToMultiByte(CP_UTF8, 0, text, -1, narrow, needed, NULL, NULL) == needed &&
-                   run_buffer_append(line, narrow, (size_t)needed - 1);
-    naula_memory_release(narrow);
-    return appended;
-}
-
-static wchar_t *widen(const run_buffer *text) {
-    int needed = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text->bytes, (int)text->length, NULL, 0);
-    wchar_t *wide = naula_memory_allocate(((size_t)needed + 1) * sizeof *wide);
-    if (wide != NULL) {
-        MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text->bytes, (int)text->length, wide, needed);
-        wide[needed] = L'\0';
-    }
-    return wide;
-}
-
 /** @implNote The system's own folder is asked for it, since COMSPEC and PATH are anybody's to set. */
 static wchar_t *find_shell(void) {
     static const wchar_t name[] = L"\\cmd.exe";
@@ -110,18 +92,19 @@ static wchar_t *find_shell(void) {
     return shell;
 }
 
-/** The file as a whole path with backslashes, no dot or space behind its name, in `path`. */
-static naula_status find_whole_path(const wchar_t *program, const char *named, wchar_t path[MAX_PATH],
-                                    naula_refusal *refusal) {
-    DWORD length = GetFullPathNameW(program, MAX_PATH, path, NULL);
-    if (length == 0 || length >= MAX_PATH || wcschr(path, L'%') != NULL || wcsncmp(path, L"\\\\", 2) == 0) {
+/** The file as a whole path with backslashes, no dot or space behind its name, for the caller to release. */
+static naula_status find_whole_path(const wchar_t *program, const char *named, char **path, naula_refusal *refusal) {
+    wchar_t whole[MAX_PATH];
+    DWORD length = GetFullPathNameW(program, MAX_PATH, whole, NULL);
+    int is_plain_path = length > 0 && length < MAX_PATH && wcschr(whole, L'%') == NULL && wcsncmp(whole, L"\\\\", 2) != 0;
+    naula_status status = is_plain_path ? narrow_text(whole, path) : NAULA_REFUSED;
+    if (status == NAULA_REFUSED) {
         naula_refuse_on_one_line(refusal, "run-batch-path", "move the repo or the program to another folder",
                                  "%s is a batch file at a path the Windows shell cannot be given: a long one, one on another machine or "
                                  "one with a percent sign",
                                  named);
-        return NAULA_REFUSED;
     }
-    return NAULA_OK;
+    return status;
 }
 
 static naula_status check_directory(const char *directory, const char *named, naula_refusal *refusal) {
@@ -133,10 +116,11 @@ static naula_status check_directory(const char *directory, const char *named, na
     return NAULA_OK;
 }
 
-static naula_status build_line(const wchar_t *shell, const wchar_t *path, const char *const *arguments,
-                               run_buffer *line, naula_refusal *refusal) {
-    if (!run_buffer_append(line, "\"", 1) || !append_wide(line, shell) || !run_buffer_append(line, "\"", 1) ||
-        !run_buffer_append(line, SHELL_OPTIONS "\"", strlen(SHELL_OPTIONS "\"")) || !append_wide(line, path) ||
+static naula_status build_line(const char *shell, const char *path, const char *const *arguments, run_buffer *line,
+                               naula_refusal *refusal) {
+    if (!run_buffer_append(line, "\"", 1) || !run_buffer_append(line, shell, strlen(shell)) ||
+        !run_buffer_append(line, "\"" SHELL_OPTIONS "\"", strlen("\"" SHELL_OPTIONS "\"")) ||
+        !run_buffer_append(line, path, strlen(path)) ||
         !run_buffer_append(line, "\"", 1)) {
         return NAULA_OUT_OF_MEMORY;
     }
@@ -146,20 +130,23 @@ static naula_status build_line(const wchar_t *shell, const wchar_t *path, const 
 
 naula_status run_batch_command(const wchar_t *program, const char *const *arguments, const char *directory,
                                wchar_t **shell, wchar_t **line, naula_refusal *refusal) {
-    wchar_t path[MAX_PATH];
+    char *path = NULL;
+    char *narrow_shell = NULL;
     run_buffer text = {NULL, 0, 0};
     *line = NULL;
     *shell = find_shell();
     naula_status status = *shell == NULL ? NAULA_OUT_OF_MEMORY : check_directory(directory, arguments[0], refusal);
     if (status == NAULA_OK) {
-        status = find_whole_path(program, arguments[0], path, refusal);
+        status = find_whole_path(program, arguments[0], &path, refusal);
     }
     if (status == NAULA_OK) {
-        status = build_line(*shell, path, arguments, &text, refusal);
+        status = narrow_text(*shell, &narrow_shell);
     }
     if (status == NAULA_OK) {
-        *line = widen(&text);
-        status = *line == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+        status = build_line(narrow_shell, path, arguments, &text, refusal);
+    }
+    if (status == NAULA_OK) {
+        status = wide_text(text.bytes, line);
     }
     if (status == NAULA_OK && wcslen(*line) >= LONGEST_LINE) {
         naula_refuse_on_one_line(refusal, "run-batch-too-long", "give it fewer or shorter words",
@@ -168,6 +155,8 @@ naula_status run_batch_command(const wchar_t *program, const char *const *argume
         status = NAULA_REFUSED;
     }
     run_buffer_discard(&text);
+    naula_memory_release(narrow_shell);
+    naula_memory_release(path);
     if (status != NAULA_OK) {
         naula_memory_release(*line);
         naula_memory_release(*shell);
