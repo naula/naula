@@ -332,6 +332,7 @@ static void a_name_windows_takes_for_another_is_refused(void) {
 }
 #endif
 
+#if !defined(__APPLE__)
 /** Makes `levels` folders inside each other, all named `d`. */
 static void make_deep_folder(size_t levels) {
 #if defined(_WIN32)
@@ -354,7 +355,6 @@ static void make_deep_folder(size_t levels) {
 }
 
 /** @implNote Left out on macOS, which opens no path of more than 1,024 characters. */
-#if !defined(__APPLE__)
 static void a_folder_too_deep_is_refused(void) {
     static char path[2 * 1001 + 1];
     folder_tracked tracked = {NULL, 0, 0};
