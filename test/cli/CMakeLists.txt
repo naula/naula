@@ -855,7 +855,8 @@ set(folders_cases the_first_rule_that_answers_counts a_new_rule_moves_the_link_a
     a_folder_that_cannot_be_leaves_its_repo_alone_out a_repo_named_to_clone_is_cloned_where_its_rule_says
     a_new_repo_lies_where_its_rule_says what_was_shown_is_what_is_done where_names_the_rule_and_the_facts
     where_without_rules_names_the_orgs_folder organize_keeps_every_repo_where_it_lies
-    organize_asks_before_it_writes organize_names_what_it_cannot_place organize_adds_what_is_new)
+    organize_asks_before_it_writes organize_names_what_it_cannot_place organize_adds_what_is_new
+    organize_says_nothing_of_an_archived_repo)
 foreach(suite IN ITEMS asking folders)
     foreach(name IN LISTS ${suite}_cases)
         add_test(NAME ${suite}/${name} COMMAND ${suite}_test ${name})

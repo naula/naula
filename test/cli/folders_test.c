@@ -240,6 +240,16 @@ static void organize_names_what_it_cannot_place(void) {
     expect_unwritten("the root file with nothing to list");
 }
 
+static void organize_says_nothing_of_an_archived_repo(void) {
+    make_root();
+    served(102)->archived = 1;
+    clone_to(102, "one/tool");
+    clone_to(102, "two/tool");
+    expect_exit(organize(), 0, "organize");
+    expect_output("not listed", 0, "an archived repo has its place without a rule");
+    expect_unwritten("the root file with an archived repo alone");
+}
+
 static void organize_adds_what_is_new(void) {
     char written[TEXT_SIZE * 2];
     make_root();
@@ -277,6 +287,7 @@ static const named_test tests[] = {
     {"organize_keeps_every_repo_where_it_lies", organize_keeps_every_repo_where_it_lies},
     {"organize_asks_before_it_writes", organize_asks_before_it_writes},
     {"organize_names_what_it_cannot_place", organize_names_what_it_cannot_place},
+    {"organize_says_nothing_of_an_archived_repo", organize_says_nothing_of_an_archived_repo},
     {"organize_adds_what_is_new", organize_adds_what_is_new},
 };
 

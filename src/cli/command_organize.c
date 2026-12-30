@@ -107,7 +107,7 @@ static naula_status find_folder(const found_places *places, const char *path, fo
     }
     char *parent = cli_format("%.*s", (int)length, path);
     char *folder = parent == NULL ? NULL : naula_memory_duplicate_text(parent + strlen(org_folder) + 1);
-    if (folder != NULL && !is_folder_of_links(places, org_folder, parent) && !found->repo->layout.archived) {
+    if (folder != NULL && !is_folder_of_links(places, org_folder, parent)) {
         found->why = is_below_archive(folder) ? AMONG_ARCHIVED : NO_FOLDER;
     }
     found->folder = folder;
@@ -146,7 +146,7 @@ static void mark_among_archived(found_places *places) {
                 live += places->items[other].repo->layout.archived == 0;
             }
         }
-        if (archived > live && !found->repo->layout.archived) {
+        if (archived > live) {
             found->why = AMONG_ARCHIVED;
         }
     }
@@ -221,9 +221,12 @@ static naula_status list_places(cli_context *context, sync_request *request, syn
     }
     for (size_t index = 0; status == NAULA_OK && index < places.count; index++) {
         const found_place *found = &places.items[index];
+        if (found->repo->layout.archived) {
+            continue;
+        }
         if (found->why != NULL) {
             say_not_listed(found, found->why);
-        } else if (found->folder != NULL && !found->repo->layout.archived) {
+        } else if (found->folder != NULL) {
             status = list_place(context, request, found);
         }
     }
