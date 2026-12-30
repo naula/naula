@@ -52,7 +52,7 @@ static naula_status refuse_below_the_top(const char *repository, naula_refusal *
     }
     if (result.output[0] != '\0') {
         naula_refuse_on_one_line(refusal, "ci-not-at-the-top", "move ci.json to the top of the repo, which its paths start at",
-                     "%s lies below the top of its checkout", repository);
+                                 "%s lies below the top of its checkout", repository);
         status = NAULA_REFUSED;
     }
     naula_run_result_release(&result);
@@ -77,7 +77,7 @@ static naula_status lock_in(const char *cache, const char *key, ci_changes *chan
         status = disk_lock_try(cache, name, &is_busy, &changes->lock, &error);
         if (status == NAULA_REFUSED && is_busy) {
             naula_refuse_on_one_line(refusal, "ci-busy", "wait until that run has ended",
-                         "another naula ci run compares the files of %s", changes->repository);
+                                     "another naula ci run compares the files of %s", changes->repository);
         } else if (status == NAULA_REFUSED) {
             status = refuse_lock(cache, error, refusal);
         }
@@ -93,7 +93,7 @@ static naula_status take_lock(ci_changes *changes, naula_refusal *refusal) {
     naula_status status = cli_root_key(changes->repository, &key, refusal);
     if (status == NAULA_OK && cache == NULL) {
         naula_refuse_on_one_line(refusal, "no-cache-folder", "set NAULA_CACHE to a folder naula may keep its cache in",
-                     "no cache folder could be found for this user");
+                                 "no cache folder could be found for this user");
         status = NAULA_REFUSED;
     }
     if (status == NAULA_OK) {

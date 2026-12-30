@@ -683,7 +683,7 @@ naula_status repo_file_parse_json(const uint8_t *bytes, size_t length, cJSON **j
     naula_status status = naula_json_parse(bytes, length, json, &reason);
     if (status == NAULA_MALFORMED) {
         naula_refuse_on_one_line(refusal, "repo-file-not-json", "write repo.json as one JSON object in UTF-8", "repo.json %s",
-                     reason);
+                                 reason);
     }
     return status;
 }

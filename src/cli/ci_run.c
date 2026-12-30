@@ -95,8 +95,8 @@ static naula_status refuse_unnamed(const ci_job *job, const char *paths, size_t 
         snprintf(more, sizeof more, " and %zu more", others);
     }
     naula_refuse_on_one_line(refusal, "ci-output-unnamed",
-                 "name each file the job makes in its writes, or have the job remove it, or let .gitignore name it",
-                 "%s changed %.600s%s, which its writes does not name", job->name, first, more);
+                             "name each file the job makes in its writes, or have the job remove it, or let .gitignore name it",
+                             "%s changed %.600s%s, which its writes does not name", job->name, first, more);
     return NAULA_REFUSED;
 }
 
@@ -116,10 +116,10 @@ static naula_status check_plain_file(const char *repository, const char *path, i
     }
     if (kind == DISK_MISSING) {
         naula_refuse_on_one_line(refusal, "ci-output-missing", "have the job make it, or take it out of writes",
-                     "writes names %s, and the job left no such file", path);
+                                 "writes names %s, and the job left no such file", path);
     } else {
         naula_refuse_on_one_line(refusal, "ci-output-not-a-file", "name the files in it, for example with /* behind it",
-                     "%s is a folder or no plain file", path);
+                                 "%s is a folder or no plain file", path);
     }
     return NAULA_REFUSED;
 }
@@ -142,7 +142,7 @@ static naula_status check_named(const ci_changes *changes, const ci_job *job, na
         status = check_plain_file(changes->repository, entry, 1, refusal);
         if (status == NAULA_OK && ci_changes_ignored(changes, entry)) {
             naula_refuse_on_one_line(refusal, "ci-output-ignored", "take it out of .gitignore, or out of writes",
-                         "git ignores %s, which writes names, so it would never be committed", entry);
+                                     "git ignores %s, which writes names, so it would never be committed", entry);
             status = NAULA_REFUSED;
         }
     }

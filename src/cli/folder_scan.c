@@ -79,7 +79,7 @@ static naula_status refuse_unreadable(const folder_walk *walk, const char *path,
     char why[256];
     disk_error_text(error, why, sizeof why);
     naula_refuse_on_one_line(walk->refusal, "ci-file-unreadable", "let naula read it, or let .gitignore name it",
-                 "cannot read %.600s, so no change in it could be seen: %s", path[0] == '\0' ? "the repo" : path, why);
+                             "cannot read %.600s, so no change in it could be seen: %s", path[0] == '\0' ? "the repo" : path, why);
     return NAULA_REFUSED;
 }
 

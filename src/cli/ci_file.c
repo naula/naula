@@ -305,7 +305,7 @@ naula_status ci_file_read(const char *repository, ci_file *file, naula_refusal *
     naula_status status = path == NULL ? NAULA_OUT_OF_MEMORY : cli_read_file(path, &bytes, &length, refusal);
     if (status == NAULA_NOT_FOUND) {
         naula_refuse_on_one_line(refusal, "ci-file-missing", "write one there, or name another folder with --repo",
-                     "%s holds no ci.json", repository);
+                                 "%s holds no ci.json", repository);
         status = NAULA_REFUSED;
     } else if (status == NAULA_OK) {
         status = ci_file_parse(bytes, length, file, refusal);

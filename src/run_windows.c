@@ -379,8 +379,8 @@ static int collect(HANDLE process, run_handles *handles, run_buffer *output, run
 
 static naula_status refuse_long_directory(const char *directory, naula_refusal *refusal) {
     naula_refuse_on_one_line(refusal, "run-directory-too-long", "use a folder with a shorter path",
-                 "Windows starts no program in a folder whose path is longer than %d characters, as %s is",
-                 LONGEST_DIRECTORY, directory);
+                             "Windows starts no program in a folder whose path is longer than %d characters, as %s is",
+                             LONGEST_DIRECTORY, directory);
     return NAULA_REFUSED;
 }
 
@@ -391,11 +391,11 @@ static naula_status refuse_create_failure(DWORD error, const char *program, cons
     }
     if (error == ERROR_DIRECTORY) {
         naula_refuse_on_one_line(refusal, "run-directory-missing", "run it from a folder that exists", "cannot enter %s",
-                     directory == NULL ? "" : directory);
+                                 directory == NULL ? "" : directory);
         return NAULA_REFUSED;
     }
     naula_refuse_on_one_line(refusal, "run-failed", "check the program is executable", "cannot run %s: Windows error %lu", program,
-                 (unsigned long)error);
+                             (unsigned long)error);
     return NAULA_REFUSED;
 }
 
@@ -412,8 +412,8 @@ static naula_status run_prepared(const run_inputs *inputs, const char *const *ar
         watch.job = open_job();
         if (watch.job == NULL) {
             naula_refuse_on_one_line(refusal, "run-failed", "close some programs and try again",
-                         "cannot make a job object for %s: Windows error %lu", arguments[0],
-                         (unsigned long)GetLastError());
+                                     "cannot make a job object for %s: Windows error %lu", arguments[0],
+                                     (unsigned long)GetLastError());
             return NAULA_REFUSED;
         }
     }
@@ -431,7 +431,7 @@ static naula_status run_prepared(const run_inputs *inputs, const char *const *ar
         CloseHandle(information.hProcess);
         close_handle(&watch.job);
         naula_refuse_on_one_line(refusal, "run-failed", "close some programs and try again",
-                     "cannot start %s inside a job object: Windows error %lu", arguments[0], (unsigned long)failure);
+                                 "cannot start %s inside a job object: Windows error %lu", arguments[0], (unsigned long)failure);
         return NAULA_REFUSED;
     }
     watch.clock.started = now_milliseconds();
@@ -766,7 +766,7 @@ naula_status naula_run_limited(const char *const *arguments, const char *directo
             status = run_prepared(&inputs, arguments, directory, &handles, limits, result, refusal);
         } else {
             naula_refuse_on_one_line(refusal, "run-failed", "close some programs and try again", "cannot prepare to run %s",
-                         arguments[0]);
+                                     arguments[0]);
             status = NAULA_REFUSED;
         }
         release_handles(&handles);
@@ -837,7 +837,7 @@ naula_status naula_run_shown(const char *const *arguments, const char *directory
             status = run_in_own_console(&inputs, &handles, arguments[0], directory, exit_code, refusal);
         } else {
             naula_refuse_on_one_line(refusal, "run-failed", "close some programs and try again", "cannot prepare to run %s",
-                         arguments[0]);
+                                     arguments[0]);
             status = NAULA_REFUSED;
         }
         release_handles(&handles);

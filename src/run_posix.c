@@ -397,7 +397,7 @@ static naula_status refuse_child_failure(const child_failure *failure, const cha
     }
     if (failure->stage == STAGE_DIRECTORY) {
         naula_refuse_on_one_line(refusal, "run-directory-missing", "run it from a folder that exists", "cannot enter %s: %s",
-                     directory, strerror(failure->error));
+                                 directory, strerror(failure->error));
         return NAULA_REFUSED;
     }
     if (failure->error == ENOENT) {
@@ -405,7 +405,7 @@ static naula_status refuse_child_failure(const child_failure *failure, const cha
         return NAULA_NOT_FOUND;
     }
     naula_refuse_on_one_line(refusal, "run-failed", "check the program is executable", "cannot run %s: %s", program,
-                 strerror(failure->error));
+                             strerror(failure->error));
     return NAULA_REFUSED;
 }
 
@@ -414,7 +414,7 @@ static naula_status refuse_collecting(const collect_state *state, const char *pr
         return NAULA_OUT_OF_MEMORY;
     }
     naula_refuse_on_one_line(refusal, "run-failed", "do not ignore SIGCHLD around naula_run",
-                 state->poll_failed ? "cannot read the output of %s" : "cannot wait for %s", program);
+                             state->poll_failed ? "cannot read the output of %s" : "cannot wait for %s", program);
     return NAULA_REFUSED;
 }
 
@@ -477,7 +477,7 @@ static naula_status run_started(pid_t child, run_pipe *output, run_pipe *error, 
 static naula_status refuse_system_failure(const char *what, const char *program, naula_refusal *refusal) {
     int saved = errno;
     naula_refuse_on_one_line(refusal, "run-failed", "close some programs and try again", "cannot %s %s: %s", what, program,
-                 strerror(saved));
+                             strerror(saved));
     return saved == ENOMEM ? NAULA_OUT_OF_MEMORY : NAULA_REFUSED;
 }
 

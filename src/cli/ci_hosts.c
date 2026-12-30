@@ -76,7 +76,7 @@ naula_status ci_hosts_find(const char *repository, ci_hosts *hosts, naula_refusa
     }
     if (status == NAULA_OK && hosts->count == 0) {
         naula_refuse_on_one_line(refusal, "ci-no-host", "state a home in repo.json, or add the repo's address as a remote",
-                     "%s has no home on a git host naula knows", repository);
+                                 "%s has no home on a git host naula knows", repository);
         status = NAULA_REFUSED;
     }
     return status;
