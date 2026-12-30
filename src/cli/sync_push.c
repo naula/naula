@@ -160,7 +160,9 @@ naula_status cli_reconcile(cli_context *context, const char *repository, const n
     cli_history_forget_fetches(context->history);
     memset(report, 0, sizeof *report);
     report->size = sizeof *report;
-    return naula_reconcile(context->session, repository, &options, report, refusal);
+    naula_status status = naula_reconcile(context->session, repository, &options, report, refusal);
+    context->host_changes += report->changed;
+    return status;
 }
 
 /**

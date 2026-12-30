@@ -317,8 +317,8 @@ A C library and command line that lays out, identifies and renames git repos fro
   `naula org commit` that finishes it: the checkout missing or
   unclean, the sub-org unknown to it, its working branch not checked out, and where it signs, a key git cannot sign
   with (`org-commit-unsignable`, found by signing an object no ref names).
-- **The command line** (`naula`, `src/cli`): `init`, `hold`, `release`, `sync` and `clone` lay a root out from the
-  orgs it holds; `resolve` prints the homes that speak for an id; `repos` lists an org's repos; `stamp` prints what a
+- **The command line** (`naula`, `src/cli`): `init` makes a root of an org and lays nothing out; `hold`, `release`,
+  `sync` and `clone` lay a root out from the orgs it holds; `resolve` prints the homes that speak for an id; `repos` lists an org's repos; `stamp` prints what a
   release is published under; `status` shows every checkout beneath a root with work only on this disk or out of date,
   whether or not naula laid it out, asking no host and writing nothing (its JSON codes are `status_code_text`'s); `check` is the gate a repo passes before a push;
   `siblings` checks every dependency out at its commit; `new`, `adopt`, `add` and `retire` are the writing half,
@@ -342,6 +342,11 @@ A C library and command line that lays out, identifies and renames git repos fro
   1 refused (code, detail and fix on standard error), 2 usage; `resolve` and `check` take `--json`. An acceptance the
   resolver asks for is never remembered: each run names it and `--accept-rewrite` or `--accept-number` grants it for
   that run.
+- **Asking before the first write** (`src/cli/sync_ask.h`): `sync`, `hold`, `release` and `clone` run whole as a dry run
+  first, say what they would write to the hosts, `.naula.json` and the disk, how large all new clones are and which is
+  above 1 GB, and go on only on a yes (`not-confirmed` otherwise); with nothing to change they ask nothing. `--yes`
+  leaves the showing and the question out, and a run without a terminal needs it (`yes-needed`). The root's lock is held
+  from the showing to the end.
 - **What a refused layout command leaves:** `init`, `hold`, `release`, `sync` and `clone` read every home first, and
   a repo of a held account that gets no definite answer (unreachable, refused, without its branch,
   with an invalid `repo.json`, unconfirmed) refuses the whole run as `repos-unread`, naming each, before any link,

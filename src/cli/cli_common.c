@@ -12,10 +12,12 @@
 
 static const char usage_text[] =
     "usage: naula <command> [options]\n"
-    "  init <folder> <top org home>         make a root and lay its orgs out\n"
+    "  init <folder> <top org home>         make a root that holds an org; naula sync then lays it out\n"
     "  hold <org home>                      hold another org in this root, then sync\n"
     "  release <org>                        stop holding an org, then sync\n"
     "  sync [<org>] [--dry-run]             bring hosts to each repo.json, clone, relink; --dry-run only says it\n"
+    "                                       sync, hold, release and clone show what they change and ask first; --yes says\n"
+    "                                       yes beforehand, as a run without a terminal must\n"
     "  clone <home | id --at <place>...>    clone a repo into its repos/<12 hex> folder\n"
     "  resolve <id> --at <place>...         print the homes that speak for an id\n"
     "  check [--repo <dir>] [--home <place>] [--ref <ref>] [--previous <commit>]   the gate a change passes,\n"
@@ -185,6 +187,10 @@ static int take_word(const char *command, int count, char **values, int *index, 
     }
     if (strcmp(word, "--dry-run") == 0 && (allowed & CLI_ALLOW_DRY_RUN)) {
         arguments->dry_run = 1;
+        return 1;
+    }
+    if (strcmp(word, "--yes") == 0 && (allowed & CLI_ALLOW_YES)) {
+        arguments->yes = 1;
         return 1;
     }
     if (strcmp(word, "--all") == 0 && (allowed & CLI_ALLOW_ALL)) {

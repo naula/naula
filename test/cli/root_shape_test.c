@@ -384,7 +384,7 @@ static void make_the_root(void) {
 }
 
 static void expect_laid_out(const char *label) {
-    expect_path(root, "tools/tool", 1, label);
+    expect_path(root, "tool", 1, label);
     expect_path(root, "docs", 1, label);
     expect_path(root, "beta/app", 1, label);
     expect_path(root, "beta/docs", 1, label);
@@ -402,7 +402,7 @@ static void a_root_kept_by_hand_loses_nothing(void) {
     make_the_hosts();
     make_the_root();
     write_everything_down();
-    expect_exit(naula("init", root, "forge:101", NULL), 0, "init");
+    expect_exit(init_and_sync(root, "forge:101"), 0, "init");
     fputs(here.last.output, stdout);
     expect_everything_there("after init");
     expect_exit(naula("hold", "forge:201", "--root", root, NULL), 0, "hold beta");

@@ -832,3 +832,22 @@ if(WIN32)
             ENVIRONMENT_MODIFICATION "NAULA_TEST_PERSONS_GIT=set:${persons_folder}/git.exe;PATH=path_list_prepend:${persons_folder}")
     endif()
 endif()
+
+# What a command asks a person before it changes anything.
+add_executable(asking_test asking_test.c cli_fixture.c)
+add_dependencies(asking_test naula_cli_test)
+target_include_directories(asking_test PRIVATE ${PROJECT_SOURCE_DIR}/src ${PROJECT_SOURCE_DIR}/test)
+target_link_libraries(asking_test PRIVATE naula_git naula naula_allocator)
+target_compile_definitions(asking_test PRIVATE NAULA_PROGRAM="$<TARGET_FILE:naula_cli_test>"
+    NAULA_TEST_SCRATCH="${CMAKE_CURRENT_BINARY_DIR}/asking" NAULA_CMAKE="${CMAKE_COMMAND}")
+file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/asking")
+naula_strict_warnings(asking_test)
+if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
+    target_compile_options(asking_test PRIVATE -Wno-format-truncation -Wno-restrict)
+endif()
+foreach(name IN ITEMS init_lays_nothing_out sync_without_a_terminal_needs_yes a_no_changes_nothing
+        a_yes_carries_out_what_was_shown nothing_to_change_asks_nothing hold_release_and_clone_ask_too
+        the_size_of_the_clones_is_said_first)
+    add_test(NAME asking/${name} COMMAND asking_test ${name})
+    set_tests_properties(asking/${name} PROPERTIES TIMEOUT 300 ENVIRONMENT "${NAULA_CLI_ENVIRONMENT}")
+endforeach()

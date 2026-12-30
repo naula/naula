@@ -775,6 +775,7 @@ static naula_status move_org(cli_context *context, const sync_request *request, 
     report.size = sizeof report;
     naula_refusal refusal = cli_fresh_refusal();
     naula_status status = naula_reconcile_org(context->session, request->root, name, &options, &report, &refusal);
+    context->host_changes += report.changed;
     if (!options.dry_run) {
         cli_account_roles_forget(context);
     }

@@ -94,7 +94,10 @@ forge_repo *find_served(unsigned number);
 forge_repo *served(unsigned number);
 void read_forge(void);
 size_t log_holds(const char *entry);
+/** Runs the command, with `--yes` where it would ask, unless it is a dry run or the case sets NAULA_TEST_ANSWER. */
 int naula(const char *first, ...);
+/** `naula init`, then `naula sync` of the root it made, whose output `here.last` holds; init alone where that fails. */
+int init_and_sync(const char *root, const char *home);
 /** Runs `arguments[0]`, another program of naula's, with the case's forge and cache as naula() does. */
 int run_program(const char *const *arguments);
 void expect_exit(int code, int expected, const char *label);
