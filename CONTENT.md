@@ -250,6 +250,17 @@ A C library and command line that lays out, identifies and renames git repos fro
   fail or left out, and of each landed commit what its run on the working branch said by then. Exit 0 and `whole` only
   when everything was read and everything planned landed; `unread` says what was not. A reader of the output that goes
   away stops nothing and is answered `output-closed`.
+- **Running a project's jobs** (`ci`, `src/cli/ci_file.h`): `ci.json` beside repo.json names each job, what starts it,
+  its commands as lists of words no shell reads, the hosts it reads from and, in `writes`, the files it may leave behind;
+  `schema/ci.schema.json` describes it, and a member it does not know is refused. A `*` in `writes` stands for characters
+  of one name, never a `/`. No job may write what says what runs (ci.json, ci.lua, repo.json, `.gitlab-ci.yml`, and
+  anything below `.github`, `.forgejo`, `.gitea` or `.git`), and one with `writes` never runs on a pull request.
+  `ci run <job>` runs it here, its output shown as it comes, and ends with the exit code of the first command that
+  fails. For a job with `writes` it then compares the folder with how it stood before, in an index of its own below the
+  git folder, and refuses a changed file `writes` does not name, a named one that is missing, ignored by git, a link or
+  a folder. It commits nothing. `reads` is judged and not enforced: nothing here keeps a job from another host.
+  `ci write` and `ci check` judge the file, find the kinds of host the repo has a home on, and end with `ci-no-writer`,
+  since no host has a writer yet.
 - **What a person reads** (`cli_print_plain`): in text, `status`, `update --chain`, every refusal and what the layout
   commands say of a repo, a folder or a step print what came from a host, a repo, git or a path with `?` for each
   control character and change of direction. Other commands still hold lines that print a text as it is:

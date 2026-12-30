@@ -37,13 +37,17 @@ static const char usage_text[] =
     "  stamp [<checkout>] [--json]          print the coordinates a release is published under, as key=value lines\n"
     "  status [<folder>] [--all] [--json]   show every repo beneath the root with work only on this disk or out of\n"
     "                                       date; asks no host and changes nothing\n"
+    "  ci run <job> [--repo <dir>]          run a job of ci.json here as a git host would, and hold the files it made to\n"
+    "                                       its writes; ends with the exit code of the command that failed\n"
+    "  ci write | ci check [--repo <dir>]   write the file each git host needs from ci.json, or refuse one that is not\n"
+    "                                       what write would make; this naula has no host's writer yet\n"
     "A home is a place: github:<number>, gitea@<host>:<number>, web:<domain> or a git url.\n"
     "Options: --root <folder>, --json (resolve, check, repos, stamp, status, update --chain),\n"
     "  --offline, --accept-rewrite <commit>,\n"
     "  --accept-home <provider>[@<host>]:<account> (sync, new: write to a home in an account no held org owns),\n"
     "  --accept-org <org> (sync: apply an org change no listed key signed), --accept-number <number>,\n"
     "  --accept-account <provider>[@<host>]:<account> (sync: move an org into the account its new name gives).\n"
-    "  Exit 0 done, 1 refused, 2 usage.\n";
+    "  Exit 0 done, 1 refused, 2 usage; ci run also with the code of a command that failed.\n";
 
 void cli_usage(void) {
     fputs(usage_text, stdout);
