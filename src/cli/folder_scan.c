@@ -6,8 +6,12 @@
 #include "cli.h"
 #include "download/sha256.h"
 #include "naula/memory.h"
+#include "parallel.h"
+#include "windows_name.h"
 
 #define GIT_IGNORE_FILE ".gitignore"
+/** The walk calls itself once a level, so this bounds the stack it takes. */
+#define LEVEL_LIMIT 1000
 
 typedef struct folder_walk {
     const char *folder;
@@ -23,7 +27,20 @@ typedef struct walked_folder {
     const char *path;
     size_t list;
     int is_ignored;
+    size_t level;
 } walked_folder;
+
+/** What became of reading one file. */
+typedef struct reading {
+    naula_status status;
+    unsigned long error;
+} reading;
+
+typedef struct file_round {
+    const char *folder;
+    folder_scan *scan;
+    reading *readings;
+} file_round;
 
 static int folded(char character) {
     return (unsigned char)(character >= 'A' && character <= 'Z' ? character - 'A' + 'a' : character);
@@ -75,11 +92,40 @@ static int is_tracked(const folder_tracked *tracked, const char *path, size_t le
     return 0;
 }
 
-static naula_status refuse_unreadable(const folder_walk *walk, const char *path, unsigned long error) {
+static naula_status refuse_unreadable(const char *path, unsigned long error, naula_refusal *refusal) {
     char why[256];
     disk_error_text(error, why, sizeof why);
-    naula_refuse_on_one_line(walk->refusal, "ci-file-unreadable", "let naula read it, or let .gitignore name it",
+    naula_refuse_on_one_line(refusal, "ci-file-unreadable", "let naula read it, or let .gitignore name it",
                              "cannot read %.600s, so no change in it could be seen: %s", path[0] == '\0' ? "the repo" : path, why);
+    return NAULA_REFUSED;
+}
+
+/** Refuses a file the folder listed and nothing answers for. */
+static naula_status refuse_missing(const char *path, naula_refusal *refusal) {
+    naula_refuse_on_one_line(refusal, "ci-file-unreadable", "run it again once no other program changes the repo",
+                             "%.600s was listed and then not found, so no change in it could be seen", path);
+    return NAULA_REFUSED;
+}
+
+/** Refuses a name Windows would open another file by, or none; elsewhere every name stands for itself. */
+static naula_status refuse_strange_name(const char *name, const char *path, naula_refusal *refusal) {
+#if defined(_WIN32)
+    if (!windows_name_is_safe(name, strlen(name))) {
+        naula_refuse_on_one_line(refusal, "ci-name-unsafe", "rename or remove it by a path that starts with \\\\?\\",
+                                 "Windows opens no file by the name of %.600s, so no change in it could be seen", path);
+        return NAULA_REFUSED;
+    }
+#else
+    (void)name;
+    (void)path;
+    (void)refusal;
+#endif
+    return NAULA_OK;
+}
+
+static naula_status refuse_deep(const char *path, naula_refusal *refusal) {
+    naula_refuse_on_one_line(refusal, "ci-folder-too-deep", "remove it, or let .gitignore name a folder above it",
+                             "a folder lies more than %d levels down: %.200s...", LEVEL_LIMIT, path);
     return NAULA_REFUSED;
 }
 
@@ -111,27 +157,12 @@ static naula_status hash_link(const char *whole, uint8_t *digest, unsigned long 
     return status;
 }
 
-/** Adds what lies at `path`; a file that went away since it was listed is left out. */
-static naula_status add_file(const folder_walk *walk, const char *path, const char *whole, disk_kind kind) {
-    folder_file *file = append_file(walk->scan);
-    unsigned long error = 0;
-    naula_status status = NAULA_OK;
+static naula_status add_file(folder_scan *scan, const char *path, disk_kind kind) {
+    folder_file *file = append_file(scan);
     if (file == NULL) {
         return NAULA_OUT_OF_MEMORY;
     }
     file->kind = kind;
-    if (kind == DISK_FILE) {
-        status = disk_file_hash(whole, file->digest, &file->is_executable, &error);
-    } else if (kind == DISK_LINK) {
-        status = hash_link(whole, file->digest, &error);
-    }
-    if (status == NAULA_NOT_FOUND) {
-        walk->scan->count--;
-        return NAULA_OK;
-    }
-    if (status != NAULA_OK) {
-        return status == NAULA_REFUSED ? refuse_unreadable(walk, path, error) : status;
-    }
     file->path = naula_memory_duplicate_text(path);
     return file->path == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
 }
@@ -143,9 +174,11 @@ static naula_status walk_below(const folder_walk *walk, const walked_folder *out
     if (inner == NULL) {
         return NAULA_OUT_OF_MEMORY;
     }
-    const walked_folder folder = {inner, outer->list, is_ignored};
-    naula_status status =
-        is_ignored && !is_tracked(walk->tracked, inner, strlen(inner)) ? NAULA_OK : walk_folder(walk, &folder);
+    const walked_folder folder = {inner, outer->list, is_ignored, outer->level + 1};
+    naula_status status = NAULA_OK;
+    if (!is_ignored || is_tracked(walk->tracked, inner, strlen(inner))) {
+        status = folder.level > LEVEL_LIMIT ? refuse_deep(path, walk->refusal) : walk_folder(walk, &folder);
+    }
     naula_memory_release(inner);
     return status;
 }
@@ -158,12 +191,16 @@ static naula_status walk_entry(const folder_walk *walk, const walked_folder *fol
     if (is_git && folder->path[0] == '\0') {
         return NAULA_OK;
     }
-    naula_status status = disk_kind_of(whole, &kind, &error);
+    naula_status status = refuse_strange_name(name, path, walk->refusal);
     if (status != NAULA_OK) {
-        return status == NAULA_REFUSED ? refuse_unreadable(walk, path, error) : status;
+        return status;
+    }
+    status = disk_kind_of(whole, &kind, &error);
+    if (status != NAULA_OK) {
+        return status == NAULA_REFUSED ? refuse_unreadable(path, error, walk->refusal) : status;
     }
     if (kind == DISK_MISSING) {
-        return NAULA_OK;
+        return refuse_missing(path, walk->refusal);
     }
     int is_ignored =
         folder->is_ignored || ignore_rules_ignore(walk->rules, folder->list, path, kind == DISK_FOLDER);
@@ -171,7 +208,7 @@ static naula_status walk_entry(const folder_walk *walk, const walked_folder *fol
         return walk_below(walk, folder, path, is_ignored);
     }
     int counts = !is_ignored || is_tracked(walk->tracked, path, strlen(path) + 1);
-    return counts ? add_file(walk, path, whole, kind) : NAULA_OK;
+    return counts ? add_file(walk->scan, path, kind) : NAULA_OK;
 }
 
 /** The ignore list for what lies in `folder`; one that git would not read, a link among them, says nothing. */
@@ -220,7 +257,6 @@ static char *folder_of(const folder_walk *walk, const walked_folder *folder) {
     return whole;
 }
 
-/** @implNote It calls itself once a level, and no system opens a path of more than some thousand levels. */
 static naula_status walk_folder(const folder_walk *walk, const walked_folder *folder) {
     walked_folder inner = *folder;
     char **names = NULL;
@@ -230,7 +266,7 @@ static naula_status walk_folder(const folder_walk *walk, const walked_folder *fo
     naula_status status = whole == NULL ? NAULA_OUT_OF_MEMORY : disk_names(whole, &names, &count, &error);
     naula_memory_release(whole);
     if (status == NAULA_REFUSED) {
-        return refuse_unreadable(walk, folder->path, error);
+        return refuse_unreadable(folder->path, error, walk->refusal);
     }
     if (status == NAULA_OK) {
         status = find_list(walk, folder, &inner.list);
@@ -246,14 +282,58 @@ static int compare_files(const void *left, const void *right) {
     return strcmp(((const folder_file *)left)->path, ((const folder_file *)right)->path);
 }
 
+static void read_file(void *context, size_t index) {
+    file_round *round = context;
+    folder_file *file = &round->scan->files[index];
+    reading *became = &round->readings[index];
+    char *whole = cli_join(round->folder, file->path);
+    if (whole == NULL) {
+        became->status = NAULA_OUT_OF_MEMORY;
+    } else if (file->kind == DISK_FILE) {
+        became->status = disk_file_hash(whole, file->digest, &file->is_executable, &became->error);
+    } else if (file->kind == DISK_LINK) {
+        became->status = hash_link(whole, file->digest, &became->error);
+    }
+    naula_memory_release(whole);
+}
+
+static naula_status judge_reading(const char *path, const reading *became, naula_refusal *refusal) {
+    switch (became->status) {
+        case NAULA_REFUSED:
+            return refuse_unreadable(path, became->error, refusal);
+        case NAULA_NOT_FOUND:
+            return refuse_missing(path, refusal);
+        default:
+            return became->status;
+    }
+}
+
+static naula_status read_files(const char *folder, folder_scan *scan, size_t workers, naula_refusal *refusal) {
+    file_round round = {folder, scan, naula_memory_allocate((scan->count + 1) * sizeof *round.readings)};
+    naula_status status = NAULA_OK;
+    if (round.readings == NULL) {
+        return NAULA_OUT_OF_MEMORY;
+    }
+    memset(round.readings, 0, (scan->count + 1) * sizeof *round.readings);
+    cli_for_each(scan->count, workers, read_file, &round);
+    for (size_t index = 0; status == NAULA_OK && index < scan->count; index++) {
+        status = judge_reading(scan->files[index].path, &round.readings[index], refusal);
+    }
+    naula_memory_release(round.readings);
+    return status;
+}
+
 naula_status folder_scan_take(const char *folder, const folder_tracked *tracked, ignore_rules *rules, int learns,
-                              folder_scan *scan, naula_refusal *refusal) {
+                              size_t workers, folder_scan *scan, naula_refusal *refusal) {
     const folder_walk walk = {folder, tracked, rules, learns, scan, refusal};
-    const walked_folder top = {"", ignore_rules_list_of(rules, "", IGNORE_NO_LIST), 0};
+    const walked_folder top = {"", ignore_rules_list_of(rules, "", IGNORE_NO_LIST), 0, 0};
     memset(scan, 0, sizeof *scan);
     naula_status status = walk_folder(&walk, &top);
     if (status == NAULA_OK && scan->count > 1) {
         qsort(scan->files, scan->count, sizeof *scan->files, compare_files);
+    }
+    if (status == NAULA_OK) {
+        status = read_files(folder, scan, workers, refusal);
     }
     return status;
 }

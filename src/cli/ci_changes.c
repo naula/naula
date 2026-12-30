@@ -3,27 +3,20 @@
 #include <string.h>
 
 #include "chain_clone.h"
+#include "ci_git.h"
 #include "cli.h"
-#include "naula/git.h"
 #include "naula/memory.h"
+#include "parallel.h"
 
 #define LOCK_DIGITS 16
 #define LINK_LIMIT 8
+/** More threads than a disk serves at once gain nothing. */
+#define READER_LIMIT 4
 
-/**
- * What git answers to `arguments`, the line end after it taken off, and "" where it has no answer.
- *
- * @implNote An earlier job in this checkout may have named a program there, so none is asked.
- */
+/** What git answers to `arguments`, the line end after it taken off, and "" where it has no answer. */
 static naula_status ask_git(const char *repository, const char *const *arguments, naula_run_result *result,
                             naula_refusal *refusal) {
-    const char *command[16] = {"-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null"};
-    size_t count = 4;
-    for (size_t index = 0; arguments[index] != NULL && count < 15; index++) {
-        command[count++] = arguments[index];
-    }
-    command[count] = NULL;
-    naula_status status = naula_git_run(repository, command, NULL, 0, result, refusal);
+    naula_status status = ci_git_run(repository, arguments, result, refusal);
     if (status != NAULA_OK) {
         return status;
     }
@@ -209,7 +202,7 @@ static naula_status read_case(ci_changes *changes, naula_refusal *refusal) {
 static naula_status read_tracked(ci_changes *changes, naula_refusal *refusal) {
     const char *arguments[] = {"ls-files", "-z", "--cached", NULL};
     naula_run_result result;
-    naula_status status = naula_git_run(changes->repository, arguments, NULL, 0, &result, refusal);
+    naula_status status = ci_git_run(changes->repository, arguments, &result, refusal);
     if (status != NAULA_OK) {
         return status;
     }
@@ -238,6 +231,11 @@ static naula_status read_tracked(ci_changes *changes, naula_refusal *refusal) {
     return NAULA_OK;
 }
 
+static size_t reader_count(void) {
+    size_t workers = cli_worker_count();
+    return workers < READER_LIMIT ? workers : READER_LIMIT;
+}
+
 naula_status ci_changes_start(const char *repository, ci_changes *changes, naula_refusal *refusal) {
     memset(changes, 0, sizeof *changes);
     changes->repository = repository;
@@ -255,7 +253,7 @@ naula_status ci_changes_start(const char *repository, ci_changes *changes, naula
         status = read_tracked(changes, refusal);
     }
     return status == NAULA_OK
-               ? folder_scan_take(repository, &changes->tracked, &changes->rules, 1, &changes->before, refusal)
+               ? folder_scan_take(repository, &changes->tracked, &changes->rules, 1, reader_count(), &changes->before, refusal)
                : status;
 }
 
@@ -290,7 +288,7 @@ naula_status ci_changes_paths(ci_changes *changes, char **paths, size_t *length,
     *paths = NULL;
     *length = 0;
     naula_status status =
-        folder_scan_take(changes->repository, &changes->tracked, &changes->rules, 0, &changes->after, refusal);
+        folder_scan_take(changes->repository, &changes->tracked, &changes->rules, 0, reader_count(), &changes->after, refusal);
     if (status != NAULA_OK) {
         return status;
     }

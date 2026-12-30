@@ -608,7 +608,7 @@ set_tests_properties(ci_file_test PROPERTIES TIMEOUT 60)
 # naula's reading of ignore files, held against git's own.
 add_executable(folder_scan_test folder_scan_test.c)
 target_include_directories(folder_scan_test PRIVATE ${PROJECT_SOURCE_DIR}/test)
-target_link_libraries(folder_scan_test PRIVATE naula_cli_testing naula_allocator_counting)
+target_link_libraries(folder_scan_test PRIVATE naula_test_hooks naula_cli_testing naula_allocator_counting)
 target_compile_definitions(folder_scan_test PRIVATE
     NAULA_SCAN_SCRATCH="${CMAKE_CURRENT_BINARY_DIR}/folder_scan" NAULA_CMAKE="${CMAKE_COMMAND}")
 naula_strict_warnings(folder_scan_test)

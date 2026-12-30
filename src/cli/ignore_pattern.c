@@ -80,7 +80,7 @@ static const char *read_set(const char *at, const char *end, ignore_token *token
     token->is_negated = at < end && (*at == '!' || *at == '^');
     at += token->is_negated;
     for (int is_first = 1; at < end && (is_first || *at != ']'); is_first = 0) {
-        const char *behind = read_class(at, end, token->set);
+        const char *behind = read_class(at, end, token->ranges);
         if (behind != at) {
             if (behind == NULL) {
                 return NULL;
@@ -91,25 +91,29 @@ static const char *read_set(const char *at, const char *end, ignore_token *token
         unsigned char first = 0;
         at = read_member(at, end, &first);
         unsigned char last = first;
-        if (at != NULL && end - at >= 2 && at[0] == '-' && at[1] != ']') {
+        int is_range = at != NULL && end - at >= 2 && at[0] == '-' && at[1] != ']';
+        if (is_range) {
             at = read_member(at + 1, end, &last);
         }
         if (at == NULL) {
             return NULL;
         }
         add_range(token->set, first, first);
-        add_range(token->set, first, last);
+        if (is_range) {
+            add_range(token->ranges, first, last);
+        }
     }
     return at < end ? at + 1 : NULL;
 }
 
 /** Reads the stars at `at`: two or more between slashes stand for folders, any others for characters of one name. */
-static const char *read_stars(const char *text, const char *at, const char *end, ignore_pattern *pattern) {
+static const char *read_stars(const char *text, const char *at, const char *end, size_t cut, ignore_pattern *pattern) {
     const char *behind = at;
     while (behind < end && *behind == '*') {
         behind++;
     }
-    int is_between_slashes = behind - at > 1 && (at == text || at[-1] == '/') && (behind == end || *behind == '/');
+    int is_at_a_start = at == text || at == text + cut || at[-1] == '/';
+    int is_between_slashes = behind - at > 1 && is_at_a_start && (behind == end || *behind == '/');
     if (!is_between_slashes) {
         pattern->tokens[pattern->count++].kind = IGNORE_STAR;
         return behind;
@@ -124,9 +128,9 @@ static const char *read_stars(const char *text, const char *at, const char *end,
 }
 
 /** Reads the token at `at` and answers what follows it, NULL for a pattern git lets name nothing. */
-static const char *read_token(const char *text, const char *at, const char *end, ignore_pattern *pattern) {
+static const char *read_token(const char *text, const char *at, const char *end, size_t cut, ignore_pattern *pattern) {
     if (*at == '*') {
-        return read_stars(text, at, end, pattern);
+        return read_stars(text, at, end, cut, pattern);
     }
     ignore_token *token = &pattern->tokens[pattern->count++];
     if (*at == '?') {
@@ -138,10 +142,11 @@ static const char *read_token(const char *text, const char *at, const char *end,
         return read_set(at + 1, end, token);
     }
     token->kind = IGNORE_CHARACTER;
+    token->is_escaped = *at == '\\';
     return read_member(at, end, &token->character);
 }
 
-naula_status ignore_pattern_read(const char *text, size_t length, ignore_pattern *pattern) {
+naula_status ignore_pattern_read(const char *text, size_t length, size_t cut, ignore_pattern *pattern) {
     const char *end = text + length;
     memset(pattern, 0, sizeof *pattern);
     if (length == 0) {
@@ -153,7 +158,7 @@ naula_status ignore_pattern_read(const char *text, size_t length, ignore_pattern
     }
     memset(pattern->tokens, 0, length * sizeof *pattern->tokens);
     for (const char *at = text; at != NULL && at < end;) {
-        at = read_token(text, at, end, pattern);
+        at = read_token(text, at, end, cut, pattern);
         if (at == NULL) {
             pattern->count = 0;
         }
@@ -161,19 +166,25 @@ naula_status ignore_pattern_read(const char *text, size_t length, ignore_pattern
     return NAULA_OK;
 }
 
-static int is_in_either_case(const uint8_t *set, unsigned char character, int ignores_case) {
-    return is_in(set, character) ||
-           (ignores_case && (is_in(set, lowercase(character)) || is_in(set, uppercase(character))));
+static int is_named(const ignore_token *token, unsigned char character, int ignores_case) {
+    unsigned char held = ignores_case ? lowercase(character) : character;
+    return is_in(token->set, held) || is_in(token->ranges, held) ||
+           (ignores_case && is_in(token->ranges, uppercase(held)));
+}
+
+static int is_character(const ignore_token *token, unsigned char character, int ignores_case) {
+    if (!ignores_case) {
+        return token->character == character;
+    }
+    return (token->is_escaped ? token->character : lowercase(token->character)) == lowercase(character);
 }
 
 static int takes(const ignore_token *token, unsigned char character, int ignores_case) {
     switch (token->kind) {
         case IGNORE_CHARACTER:
-            return token->character == character ||
-                   (ignores_case && lowercase(token->character) == lowercase(character));
+            return is_character(token, character, ignores_case);
         case IGNORE_SET:
-            return character != '/' &&
-                   is_in_either_case(token->set, character, ignores_case) != token->is_negated;
+            return character != '/' && is_named(token, character, ignores_case) != token->is_negated;
         case IGNORE_REST:
         case IGNORE_FOLDERS_INSIDE:
             return 1;

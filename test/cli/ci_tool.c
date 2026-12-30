@@ -38,6 +38,20 @@ static int rewrite_file(const char *path, const char *text) {
 #endif
 }
 
+/** Writes `<number>.txt` in the folder for each number below `count`, three digits each. */
+static int write_many(const char *folder, int count) {
+    for (int index = 0; index < count; index++) {
+        char path[1024];
+        char text[16];
+        snprintf(path, sizeof path, "%s/%03d.txt", folder, index);
+        snprintf(text, sizeof text, "%d", index);
+        if (write_file(path, text)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 #if !defined(_WIN32)
 static volatile sig_atomic_t was_told;
 
@@ -53,6 +67,20 @@ static int run_in_own_group(char **values) {
     }
     execv(values[0], values);
     return 97;
+}
+
+/** Becomes the program `values` names with SIGHUP ignored, as nohup does. */
+static int run_without_hangup(char **values) {
+    signal(SIGHUP, SIG_IGN);
+    execv(values[0], values);
+    return 97;
+}
+
+static int hang_up_parent(void) {
+    struct timespec moment = {0, 200000000};
+    int failed = kill(getppid(), SIGHUP) != 0;
+    nanosleep(&moment, NULL);
+    return failed;
 }
 
 /** Interrupts everything in the process group it runs in and lives on. */
@@ -76,9 +104,9 @@ static int end_parent(const char *path) {
 #endif
 
 /**
- * What a job of a test runs: `say <text>`, `write <path> <text>`, `rewrite <path> <text>`, `remove <path>` or
- * `fail <exit code>`, and elsewhere than on Windows `executable <path>`, `interrupt-group`,
- * `end-parent <path>` or `own-group <program> <word>...`.
+ * What a job of a test runs: `say <text>`, `write <path> <text>`, `rewrite <path> <text>`, `remove <path>`,
+ * `write-many <folder> <count>` or `fail <exit code>`, and elsewhere than on Windows `executable <path>`, `interrupt-group`,
+ * `hang-up-parent`, `end-parent <path>`, `no-hangup <program> <word>...` or `own-group <program> <word>...`.
  */
 int main(int count, char **values) {
     const char *word = count > 1 ? values[1] : "";
@@ -94,7 +122,16 @@ int main(int count, char **values) {
     if (count == 3 && strcmp(word, "remove") == 0) {
         return remove(values[2]) != 0;
     }
+    if (count == 4 && strcmp(word, "write-many") == 0) {
+        return write_many(values[2], atoi(values[3]));
+    }
 #if !defined(_WIN32)
+    if (count > 2 && strcmp(word, "no-hangup") == 0) {
+        return run_without_hangup(values + 2);
+    }
+    if (count == 2 && strcmp(word, "hang-up-parent") == 0) {
+        return hang_up_parent();
+    }
     if (count == 3 && strcmp(word, "executable") == 0) {
         return chmod(values[2], 0755) != 0;
     }
