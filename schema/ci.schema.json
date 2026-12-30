@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "ci.json, format 1",
   "description": "Which commands of a repo run and when, the same on every git host and on a laptop. naula's parser reads exactly this; its suite holds the two to each other.",
-  "$comment": "A validator sees only the parsed value and no number inside a text, so some of the parser's rules are left unstated here: a member written twice is refused, each number of a schedule lies in its field's range and a range does not run backwards, the program of a command is not empty, and no entry of writes, a star in it included, can name ci.json, ci.resolved.json, repo.json, .gitlab-ci.yml or anything below .github, .forgejo, .gitea or .git, in any case of letters.",
+  "$comment": "A validator sees only the parsed value and no number inside a text, so some of the parser's rules are left unstated here: a member written twice is refused, each number of a schedule lies in its field's range and a range does not run backwards, the program of a command is not empty, two variables of one command do not differ in the case of letters alone, a job named like another with -commit behind it stands beside none that writes, and no entry of writes, a star in it included, can name ci.json, ci.resolved.json, repo.json, .gitlab-ci.yml or anything below .github, .forgejo, .gitea or .git, in any case of letters.",
   "type": "object",
   "additionalProperties": false,
   "required": ["format", "naula", "jobs"],
@@ -30,10 +30,10 @@
       "properties": {
         "on": { "$ref": "#/definitions/triggers" },
         "run": {
-          "description": "The commands in order, each a list of words. No shell reads them.",
+          "description": "The commands in order, each a list of words, or an object where it needs a variable or runs on some systems alone. No shell reads them.",
           "type": "array",
           "minItems": 1,
-          "items": { "type": "array", "minItems": 1, "items": { "type": "string" } }
+          "items": { "$ref": "#/definitions/command" }
         },
         "writes": {
           "description": "The files the job makes. A star stands for any characters of one name.",
@@ -49,6 +49,39 @@
         "required": ["writes", "on"],
         "properties": { "on": { "type": "object", "required": ["pull"] } }
       }
+    },
+    "command": {
+      "anyOf": [
+        { "$ref": "#/definitions/words" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["run"],
+          "properties": {
+            "run": { "$ref": "#/definitions/words" },
+            "env": {
+              "description": "Variables the command sees beside those every command does. PATH is not one of them.",
+              "type": "object",
+              "minProperties": 1,
+              "propertyNames": { "pattern": "^(?![Pp][Aa][Tt][Hh]$)[A-Za-z_][A-Za-z0-9_]*$" },
+              "additionalProperties": { "type": "string" }
+            },
+            "systems": {
+              "description": "The systems the command runs on; without it, every one of the job.",
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": { "enum": ["linux-x64", "linux-arm64", "windows-x64", "windows-arm64", "macos-x64", "macos-arm64"] }
+            }
+          }
+        }
+      ]
+    },
+    "words": {
+      "description": "A program and its arguments, each word as the program gets it.",
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "string" }
     },
     "triggers": {
       "description": "What starts the job: at least one.",

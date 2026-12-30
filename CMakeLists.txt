@@ -87,8 +87,9 @@ set(NAULA_CLI_SOURCES src/cli/cli_common.c src/cli/cli_text.c src/cli/cli_platfo
     src/cli/chain_print.c src/cli/command_chain.c src/cli/dependency_pin.c src/cli/repo_file_edit.c
     src/cli/chain_clone.c src/cli/chain_prepare.c src/cli/chain_decide.c
     src/cli/chain_ground.c src/cli/chain_land.c src/cli/chain_report.c
-    src/cli/ci_file.c src/cli/ci_schedule.c src/cli/ci_output.c src/cli/ci_environment.c src/cli/ci_changes.c
-    src/cli/folder_scan.c src/cli/ignore_pattern.c src/cli/ignore_rules.c src/cli/ci_run.c
+    src/cli/ci_file.c src/cli/ci_schedule.c src/cli/ci_output.c src/cli/ci_texts.c src/cli/ci_command.c
+    src/cli/ci_environment.c src/cli/ci_changes.c src/cli/folder_scan.c src/cli/ignore_pattern.c src/cli/ignore_rules.c
+    src/cli/ci_run.c
     src/cli/ci_hosts.c src/cli/command_ci.c)
 list(TRANSFORM NAULA_CLI_SOURCES PREPEND ${CMAKE_CURRENT_SOURCE_DIR}/)
 set(NAULA_HELPER_SOURCES src/helper/git_remote_naula.c src/helper/helper_protocol.c src/helper/helper_resolve.c

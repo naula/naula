@@ -555,6 +555,43 @@ static void a_command_sees_no_token_and_no_variable_of_naulas_own(void) {
     expect_kept_names_alone();
 }
 
+#if defined(_WIN32)
+#define ELSEWHERE "linux-x64"
+#define HERE_X64 "windows-x64"
+#define HERE_ARM64 "windows-arm64"
+#elif defined(__APPLE__)
+#define ELSEWHERE "windows-x64"
+#define HERE_X64 "macos-x64"
+#define HERE_ARM64 "macos-arm64"
+#else
+#define ELSEWHERE "windows-x64"
+#define HERE_X64 "linux-x64"
+#define HERE_ARM64 "linux-arm64"
+#endif
+
+static void a_command_sees_its_own_variables(void) {
+    make_site("\"run\":[{\"run\":" ENVIRONMENT ",\"env\":{\"MODE\":\"a b=c\",\"HOME\":\"/elsewhere\",\"EMPTY\":\"\"}},"
+              ENVIRONMENT "]");
+    here.environment[0] = "MODE=naulas";
+    expect_run(0);
+    expect_text(here.last.output, "\nMODE=a b=c", 1, "the command's variable");
+    expect_text(here.last.output, "\nHOME=/elsewhere", 1, "a variable every command sees, set by one");
+    expect_text(here.last.output, "\nEMPTY=", 1, "a variable without a text");
+    const char *second = strstr(here.last.output, "\nrun: " NAULA_CI_TOOL);
+    CHECK(second != NULL && strstr(second, "MODE=") == NULL && strstr(second, "HOME=/elsewhere") == NULL);
+}
+
+static void a_command_of_another_system_is_left_out(void) {
+    make_site("\"run\":[{\"run\":" SAY("elsewhere") ",\"systems\":[\"" ELSEWHERE "\"]},"
+              "{\"run\":" SAY("here") ",\"systems\":[\"" HERE_X64 "\",\"" HERE_ARM64 "\"]}]");
+    expect_run(0);
+    expect_text(here.last.output, "\nelsewhere", 0, "what a command of another system says");
+    expect_text(here.last.output, "\nhere", 1, "what a command of this system says");
+    expect_text(here.last.output, "say elsewhere, which runs only on " ELSEWHERE, 1, "the command left out");
+    make_site("\"run\":[{\"run\":" SAY("elsewhere") ",\"systems\":[\"" ELSEWHERE "\"]}]");
+    expect_refused("ci-nothing-runs-here", "page");
+}
+
 static void other_words_are_a_usage_error(void) {
     make_site("\"run\":[" SAY("x") "]");
     expect_exit(naula("ci", NULL), 2, "naula ci");
@@ -607,6 +644,8 @@ static const named_case tests[] = {
 #endif
     CASE(write_and_check_refuse_a_wrong_file_first),
     CASE(a_command_sees_no_token_and_no_variable_of_naulas_own),
+    CASE(a_command_sees_its_own_variables),
+    CASE(a_command_of_another_system_is_left_out),
     CASE(other_words_are_a_usage_error),
 };
 

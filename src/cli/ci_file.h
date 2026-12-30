@@ -9,16 +9,15 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "ci_command.h"
+#include "ci_texts.h"
 #include "naula/status.h"
 
 #define CI_FILE_NAME "ci.json"
 #define CI_JOB_NAME_LIMIT 64
 
-/** `items` ends with a NULL past `count`, so a command's words are naula_run's arguments as they stand. */
-typedef struct ci_texts {
-    char **items;
-    size_t count;
-} ci_texts;
+/** What a host adds to the name of a job with `writes` for the job that commits them. */
+#define CI_COMMIT_SUFFIX "-commit"
 
 /** A branch is named by its role alone; which branch that is on a host is not the file's to say. */
 typedef struct ci_triggers {
@@ -33,7 +32,7 @@ typedef struct ci_triggers {
 typedef struct ci_job {
     char *name;
     ci_triggers on;
-    ci_texts *commands;
+    ci_command *commands;
     size_t command_count;
     ci_texts writes;
 } ci_job;

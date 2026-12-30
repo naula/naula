@@ -17,12 +17,13 @@ static void print_words(FILE *file, const ci_texts *words) {
         int is_quoted = word[0] == '\0' || strpbrk(word, " \t\r\n\"") != NULL;
         cli_print_plain_format(file, is_quoted ? " \"%s\"" : " %s", word);
     }
-    fputs("\n", file);
 }
 
-static void print_command(const ci_texts *words) {
+static void print_command(const ci_command *command) {
     fputs("run:", stdout);
-    print_words(stdout, words);
+    print_words(stdout, &command->variables);
+    print_words(stdout, &command->words);
+    fputs("\n", stdout);
     fflush(stdout);
 }
 
@@ -31,6 +32,15 @@ static void print_failure(const ci_job *job, const ci_texts *words, int exit_cod
     fputs("naula: ", stderr);
     cli_print_plain_format(stderr, exit_code < 0 ? "%s ended with 0x%08X:" : "%s ended with %d:", job->name, exit_code);
     print_words(stderr, words);
+    fputs("\n", stderr);
+}
+
+static void print_skipped(const ci_command *command) {
+    fputs("skip:", stdout);
+    print_words(stdout, &command->words);
+    fputs(", which runs only on", stdout);
+    print_words(stdout, &command->systems);
+    fputs("\n", stdout);
 }
 
 static int is_path_from_the_repo(const char *program) {
@@ -59,25 +69,42 @@ static naula_status start_program(const char *repository, const ci_texts *words,
     return status;
 }
 
-static naula_status run_command(const char *repository, const ci_texts *words, int *exit_code, naula_refusal *refusal) {
-    const ci_texts no_additions = {NULL, 0};
+static naula_status run_command(const char *repository, const ci_command *command, int *exit_code,
+                                naula_refusal *refusal) {
     ci_texts environment;
-    naula_status status = ci_environment_build(&no_additions, &environment);
+    print_command(command);
+    naula_status status = ci_environment_build(&command->variables, &environment);
     if (status == NAULA_OK) {
-        status = start_program(repository, words, &environment, exit_code, refusal);
+        status = start_program(repository, &command->words, &environment, exit_code, refusal);
     }
-    ci_environment_release(&environment);
+    ci_texts_release(&environment);
     return status;
+}
+
+/** A job of which nothing runs here would end as one that went well. */
+static naula_status refuse_idle_job(const ci_job *job, naula_refusal *refusal) {
+    for (size_t index = 0; index < job->command_count; index++) {
+        if (ci_command_runs_on(&job->commands[index], ci_system_here())) {
+            return NAULA_OK;
+        }
+    }
+    naula_refuse_on_one_line(refusal, "ci-nothing-runs-here", "run it on one of the systems its commands name",
+                 "no command of %s runs on %s", job->name, ci_system_here());
+    return NAULA_REFUSED;
 }
 
 static naula_status run_commands(const char *repository, const ci_job *job, int *exit_code, naula_refusal *refusal) {
     naula_status status = NAULA_OK;
     *exit_code = 0;
     for (size_t index = 0; status == NAULA_OK && *exit_code == 0 && index < job->command_count; index++) {
-        print_command(&job->commands[index]);
-        status = run_command(repository, &job->commands[index], exit_code, refusal);
+        const ci_command *command = &job->commands[index];
+        if (ci_command_runs_on(command, ci_system_here())) {
+            status = run_command(repository, command, exit_code, refusal);
+        } else {
+            print_skipped(command);
+        }
         if (status == NAULA_OK && *exit_code != 0) {
-            print_failure(job, &job->commands[index], *exit_code);
+            print_failure(job, &command->words, *exit_code);
         }
     }
     return status;
@@ -195,10 +222,7 @@ static naula_status judge_outputs(ci_changes *changes, const ci_job *job, naula_
     return status;
 }
 
-naula_status ci_run_job(const char *repository, const ci_job *job, int *exit_code, naula_refusal *refusal) {
-    if (job->writes.count == 0) {
-        return run_commands(repository, job, exit_code, refusal);
-    }
+static naula_status run_and_judge(const char *repository, const ci_job *job, int *exit_code, naula_refusal *refusal) {
     ci_changes changes;
     naula_status status = ci_changes_start(repository, &changes, refusal);
     if (status == NAULA_OK) {
@@ -209,4 +233,13 @@ naula_status ci_run_job(const char *repository, const ci_job *job, int *exit_cod
     }
     ci_changes_end(&changes);
     return status;
+}
+
+naula_status ci_run_job(const char *repository, const ci_job *job, int *exit_code, naula_refusal *refusal) {
+    naula_status status = refuse_idle_job(job, refusal);
+    if (status != NAULA_OK) {
+        return status;
+    }
+    return job->writes.count == 0 ? run_commands(repository, job, exit_code, refusal)
+                                  : run_and_judge(repository, job, exit_code, refusal);
 }

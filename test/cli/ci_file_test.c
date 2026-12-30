@@ -19,7 +19,8 @@
 #define WHOLE_FILE                                                                                                \
     "{\"format\":1,\"naula\":\"" COMMIT "\",\"jobs\":{"                                                          \
     "\"page\":{\"on\":{\"push\":[\"default\"],\"schedule\":\"17 5 * * *\",\"manual\":true},"                      \
-    "\"run\":[[\"tool\",\"make\",\"a page\"],[\"other\"]],"                                                      \
+    "\"run\":[[\"tool\",\"make\",\"a page\"],{\"run\":[\"other\"],\"env\":{\"MODE\":\"fast=1\",\"X\":\"\"}," \
+    "\"systems\":[\"linux-x64\"]}],"                                                                           \
     "\"writes\":[\"PAGE.md\",\"page/*.svg\"]},"                                                                   \
     "\"test\":{\"on\":{\"push\":[\"development\"],\"pull\":true,\"tag\":true},\"run\":[[\"tool\",\"test\"]]}}}"
 
@@ -96,9 +97,15 @@ static void a_file_is_read_as_written(void) {
     CHECK(!test->on.push_default && test->on.push_development && test->on.pull && test->on.tag && !test->on.manual);
     check_text(page->on.schedule, "17 5 * * *", "schedule");
     CHECK(test->on.schedule == NULL && test->writes.count == 0);
-    CHECK(page->command_count == 2 && page->commands[0].count == 3 && page->commands[0].items[3] == NULL);
-    check_text(page->commands[0].items[2], "a page", "a word");
-    check_text(page->commands[1].items[0], "other", "the second command");
+    CHECK(page->command_count == 2 && page->commands[0].words.count == 3 && page->commands[0].words.items[3] == NULL);
+    check_text(page->commands[0].words.items[2], "a page", "a word");
+    check_text(page->commands[1].words.items[0], "other", "the second command");
+    CHECK(page->commands[0].variables.count == 0 && page->commands[0].systems.count == 0);
+    CHECK(page->commands[1].variables.count == 2 && page->commands[1].systems.count == 1);
+    check_text(page->commands[1].variables.items[0], "MODE=fast=1", "a variable");
+    check_text(page->commands[1].systems.items[0], "linux-x64", "a system");
+    CHECK(ci_command_runs_on(&page->commands[0], "macos-arm64") && ci_command_runs_on(&page->commands[1], "linux-x64") &&
+          !ci_command_runs_on(&page->commands[1], "macos-arm64"));
     CHECK(page->writes.count == 2);
     check_text(page->writes.items[1], "page/*.svg", "an output");
     ci_file_release(&file);

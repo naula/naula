@@ -2,6 +2,7 @@
 
 #include <string.h>
 
+#include "ci_command.h"
 #include "cli.h"
 #include "naula/memory.h"
 
@@ -20,19 +21,9 @@ static const char *const KEPT[] = {
 };
 #define KEPT_COUNT (sizeof KEPT / sizeof KEPT[0])
 
-/** Whether `entry`, as `NAME=value`, sets `name`; Windows takes a name in any case of letters. */
-static int sets(const char *entry, const char *name) {
-    size_t length = strlen(name);
-#if defined(_WIN32)
-    return _strnicmp(entry, name, length) == 0 && entry[length] == '=';
-#else
-    return strncmp(entry, name, length) == 0 && entry[length] == '=';
-#endif
-}
-
 static int is_added(const ci_texts *additions, const char *name) {
     for (size_t index = 0; index < additions->count; index++) {
-        if (sets(additions->items[index], name)) {
+        if (ci_variable_is(additions->items[index], name)) {
             return 1;
         }
     }
@@ -71,12 +62,4 @@ naula_status ci_environment_build(const ci_texts *additions, ci_texts *environme
         status = add(environment, naula_memory_duplicate_text(additions->items[index]));
     }
     return status;
-}
-
-void ci_environment_release(ci_texts *environment) {
-    for (size_t index = 0; index < environment->count; index++) {
-        naula_memory_release(environment->items[index]);
-    }
-    naula_memory_release(environment->items);
-    memset(environment, 0, sizeof *environment);
 }

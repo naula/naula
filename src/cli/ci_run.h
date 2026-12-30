@@ -6,7 +6,8 @@
 
 /**
  * Runs the job's commands in `repository` one after the other, their output shown, up to the first that ends with another
- * code than 0, which `exit_code` then holds. For a job with `writes` that went through, every file it changed must be named
+ * code than 0, which `exit_code` then holds. One for other systems alone is left out and said so, and a job of such alone
+ * is refused. For a job with `writes` that went through, every file it changed must be named
  * there, and every name without a star must be a plain file git does not ignore. A command sees
  * the variables of ci_environment_build alone. Commits nothing.
  */

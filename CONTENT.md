@@ -251,7 +251,9 @@ A C library and command line that lays out, identifies and renames git repos fro
   when everything was read and everything planned landed; `unread` says what was not. A reader of the output that goes
   away stops nothing and is answered `output-closed`.
 - **Running a project's jobs** (`ci`, `src/cli/ci_file.h`): `ci.json` beside repo.json names each job, what starts it,
-  its commands as lists of words no shell reads and, in `writes`, the files it may leave behind;
+  its commands as lists of words no shell reads and, in `writes`, the files it may leave behind; a command may also be an
+  object with `run`, the variables it sees in `env`, never PATH, and the `systems` it runs on. A job named as one with
+  `writes` and `-commit` behind is refused, since a host's commit job has that name.
   `schema/ci.schema.json` describes it, and a member it does not know is refused. A `*` in `writes` stands for characters
   of one name, never a `/`. No job may write what says what runs (ci.json, ci.resolved.json, repo.json,
   `.gitlab-ci.yml`, and anything below `.github`, `.forgejo`, `.gitea` or `.git`), and one with `writes` never runs on a
