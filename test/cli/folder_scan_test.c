@@ -1,6 +1,15 @@
+#if !defined(_WIN32)
+#define _POSIX_C_SOURCE 200809L
+#endif
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+#if !defined(_WIN32)
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 
 #include "check.h"
 #include "cli.h"
@@ -200,6 +209,50 @@ static void a_tracked_file_counts_in_an_ignored_folder(void) {
     folder_scan_release(&scan);
 }
 
+/** A repo inside this one is an entry of its own, whose git folder is read no further. */
+static void the_git_folder_of_an_inner_repo_is_one_entry(void) {
+    folder_tracked tracked = {NULL, 0, 0};
+    folder_scan scan;
+    naula_refusal refusal;
+    write_file(".gitignore", "");
+    CHECK(cli_make_folders_below(REPO, "a/.git", &refusal) == NAULA_OK);
+    write_file("a/.git/config", "");
+    CHECK(scan_repo(&tracked, &scan) == NAULA_OK);
+    CHECK(folder_scan_file(&scan, "a/.git") != NULL && folder_scan_file(&scan, "a/.git/config") == NULL);
+    CHECK(folder_scan_file(&scan, ".git") == NULL && folder_scan_file(&scan, "a/b/ab") != NULL);
+    folder_scan_release(&scan);
+}
+
+#if !defined(_WIN32)
+/** Scans before and after `path` becomes a link to `target`, or a file that may run where there is none. */
+static int is_same_once_replaced(const char *path, const char *target) {
+    folder_tracked tracked = {NULL, 0, 0};
+    folder_scan before;
+    folder_scan after;
+    char whole[512];
+    snprintf(whole, sizeof whole, REPO "/%s", path);
+    CHECK(scan_repo(&tracked, &before) == NAULA_OK);
+    CHECK(target == NULL ? chmod(whole, 0755) == 0 : unlink(whole) == 0 && symlink(target, whole) == 0);
+    CHECK(scan_repo(&tracked, &after) == NAULA_OK);
+    const folder_file *old = folder_scan_file(&before, path);
+    const folder_file *replaced = folder_scan_file(&after, path);
+    CHECK(old != NULL && replaced != NULL);
+    int is_same = old != NULL && replaced != NULL && folder_file_is_same(old, replaced);
+    folder_scan_release(&before);
+    folder_scan_release(&after);
+    return is_same;
+}
+
+static void a_link_and_a_right_to_run_are_changes(void) {
+    write_file(".gitignore", "");
+    write_file("a/ab", "b");
+    CHECK(!is_same_once_replaced("a/ab", NULL));
+    CHECK(!is_same_once_replaced("a/ab", "b"));
+    CHECK(is_same_once_replaced("a/ab", "b"));
+    CHECK(!is_same_once_replaced("a/ab", "abc"));
+}
+#endif
+
 static void every_failed_allocation_is_answered(void) {
     folder_tracked tracked = {NULL, 0, 0};
     folder_scan scan;
@@ -223,6 +276,10 @@ int main(void) {
     make_tree();
     naula_ignores_what_git_ignores();
     a_tracked_file_counts_in_an_ignored_folder();
+    the_git_folder_of_an_inner_repo_is_one_entry();
+#if !defined(_WIN32)
+    a_link_and_a_right_to_run_are_changes();
+#endif
     every_failed_allocation_is_answered();
     return check_summary("folder_scan_test");
 }

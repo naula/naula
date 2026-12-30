@@ -354,6 +354,25 @@ static void what_git_ignored_before_the_job_is_left_alone(void) {
     expect_refused("ci-output-unnamed", "changed below/kept.log, which");
 }
 
+static void the_persons_own_rules_and_reading_of_letters_count(void) {
+    static char settings[1100];
+    char path[1024];
+    make_site("\"run\":[" WRITE("OWN.tmp", "x") "," WRITE("far.txt", "x") "],\"writes\":[\"PAGE.*\"]");
+    git(repo, "config", "core.ignoreCase", "true", NULL);
+    configure_git("");
+    path_in(path, "home/.config/git/ignore");
+    write_text(path, "own.tmp\nfar.txt\n");
+    here.environment[2] = "XDG_CONFIG_HOME=";
+    expect_run(0);
+    path_in(path, "settings/git/ignore");
+    write_text(path, "own.tmp\n");
+    path_in(path, "settings");
+    snprintf(settings, sizeof settings, "XDG_CONFIG_HOME=%s", path);
+    here.environment[2] = settings;
+    write_site("far.txt", "y");
+    expect_refused("ci-output-unnamed", "changed far.txt, which");
+}
+
 static void a_second_run_in_the_same_checkout_is_refused(void) {
     char text[TEXT_SIZE];
     make_site("\"run\":[" SAY("x") "]");
@@ -511,6 +530,7 @@ static const named_case tests[] = {
     CASE(nothing_a_job_names_in_git_runs_after_it),
     CASE(a_change_is_seen_whatever_the_job_tells_git),
     CASE(what_git_ignored_before_the_job_is_left_alone),
+    CASE(the_persons_own_rules_and_reading_of_letters_count),
     CASE(a_second_run_in_the_same_checkout_is_refused),
     CASE(text_of_the_repo_reaches_the_terminal_plain),
     CASE(text_of_the_repo_forges_no_line_in_a_refusal),
