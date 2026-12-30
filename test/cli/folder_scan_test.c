@@ -176,7 +176,7 @@ static void compare_with_git(const char *what, int ignores_case) {
 
 static void naula_ignores_what_git_ignores(void) {
     static const char *const written[] = {
-        "a/**/a\n", "**/b\n", "/a/**\n!/a/b\n", "a b\n", "a b   \n", "a\\ \n", "\\!a\n\\#a\n", "\xEF\xBB\xBF" "abc\n", "a/\n",
+        "a/**/a\n", "**/b\n", "/a/**\n!/a/b\n", "a b\n", "a b   \n", "a\\ \n", "\\!a\n\\#a\n", "\xEF\xBB\xBF*bc\n", "a/\n",
         "/*\n!/a\n", "b/a\n", "A\n", "[A-B]\n", "[[:upper:]]\n", "a//b\n", "/\n", "a**b\n", "***/a\n", "**\n!a\n", "a*b*c*\n",
         "[a\n", "a[/]b\n", "a/**b\n", "*.log\n!b.log\n", "\\[a\\]\n"};
     for (size_t index = 0; index < sizeof written / sizeof written[0]; index++) {
