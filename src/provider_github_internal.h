@@ -65,4 +65,9 @@ naula_status naula_github_read_checks(void *context, const char *host, uint64_t 
 naula_status naula_github_rerun(void *context, const char *host, uint64_t number, uint64_t check, const char *token,
                                 naula_refusal *refusal);
 
+naula_status naula_github_ci_files(const naula_ci_graph *graph, naula_ci_file **out, size_t *count,
+                                   naula_refusal *refusal);
+extern const char naula_github_ci_made[];
+extern const char *const naula_github_ci_protected[];
+
 #endif

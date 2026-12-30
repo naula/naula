@@ -147,7 +147,8 @@ static void every_failed_allocation_is_answered(void) {
 static void a_star_stays_inside_one_name(void) {
     CHECK(ci_output_names("page/*.svg", "page/a.svg"));
     CHECK(ci_output_names("page/*.svg", "page/.svg"));
-    CHECK(ci_output_names("page/*.svg", "page/a b.svg.svg"));
+    CHECK(ci_output_names("page/*.svg", "page/a-b.svg.svg"));
+    CHECK(!ci_output_names("page/*.svg", "page/a b.svg"));
     CHECK(ci_output_names("*/a*c/*", "x/abcabc/y"));
     CHECK(ci_output_names("PAGE.md", "PAGE.md"));
     CHECK(!ci_output_names("PAGE.md", "page.md"));

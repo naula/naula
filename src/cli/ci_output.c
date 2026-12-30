@@ -3,11 +3,12 @@
 #include <stddef.h>
 #include <string.h>
 
+#include "naula/provider.h"
 #include "repo_file_internal.h"
 #include "repo_file_rules.h"
 
-static const char *const PROTECTED_FILES[] = {"ci.json", "repo.json", ".gitlab-ci.yml", NULL};
-static const char *const PROTECTED_FOLDERS[] = {".github", ".forgejo", ".gitea", ".git", NULL};
+/** GitLab's file stands here as long as no provider of its own names it. */
+static const char *const PROTECTED[] = {"ci.json", "ci.resolved.json", "repo.json", ".git", ".gitlab-ci.yml", NULL};
 
 static char lowercase(char character) {
     return character >= 'A' && character <= 'Z' ? (char)(character - 'A' + 'a') : character;
@@ -62,20 +63,28 @@ int ci_output_has_star(const char *entry) {
     return strchr(entry, '*') != NULL;
 }
 
-int ci_output_reaches_protected(const char *entry) {
-    for (size_t index = 0; PROTECTED_FILES[index] != NULL; index++) {
-        if (matches(entry, strlen(entry), PROTECTED_FILES[index], 1)) {
-            return 1;
-        }
-    }
-    for (size_t index = 0; PROTECTED_FOLDERS[index] != NULL; index++) {
-        if (matches(entry, strcspn(entry, "/"), PROTECTED_FOLDERS[index], 1)) {
+/** Whether `entry` could name one of `names` at the top of the repo, or anything below one. */
+static int reaches_one_of(const char *entry, const char *const *names) {
+    for (size_t index = 0; names[index] != NULL; index++) {
+        if (matches(entry, strcspn(entry, "/"), names[index], 1)) {
             return 1;
         }
     }
     return 0;
 }
 
+int ci_output_reaches_protected(const char *entry) {
+    int reaches = reaches_one_of(entry, PROTECTED);
+    for (size_t index = 0; !reaches && naula_provider_built_in(index) != NULL; index++) {
+        reaches = reaches_one_of(entry, naula_provider_ci_protected(naula_provider_built_in(index)));
+    }
+    return reaches;
+}
+
+int ci_output_is_plain_path(const char *path) {
+    return strchr(path, '*') == NULL && ci_output_is_valid(path);
+}
+
 int ci_output_names(const char *entry, const char *path) {
-    return matches(entry, strlen(entry), path, 0);
+    return ci_output_is_plain_path(path) && matches(entry, strlen(entry), path, 0);
 }

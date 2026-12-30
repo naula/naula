@@ -318,7 +318,8 @@ static const naula_provider web_provider = {sizeof(naula_provider), "web",      
                                             web_rename,             web_transfer,    web_archive,
                                             web_read_metadata,      web_write_metadata, web_account_role,
                                             web_create_account,     web_rename_account, web_read_checks,
-                                            web_rerun,              NULL};
+                                            web_rerun,              NULL,            NULL,
+                                            NULL,                   NULL};
 
 const naula_provider *naula_provider_web(void) {
     return &web_provider;

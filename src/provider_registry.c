@@ -36,6 +36,25 @@ int naula_provider_tells_hiding(const naula_provider *provider) {
            provider->listing_may_hide != NULL;
 }
 
+int naula_provider_writes_ci(const naula_provider *provider) {
+    return provider->size >= offsetof(naula_provider, ci_made) + sizeof provider->ci_made && provider->ci_files != NULL &&
+           provider->ci_made != NULL;
+}
+
+const char *const *naula_provider_ci_protected(const naula_provider *provider) {
+    static const char *const none[] = {NULL};
+    int is_covered = provider->size >= offsetof(naula_provider, ci_protected) + sizeof provider->ci_protected;
+    return is_covered && provider->ci_protected != NULL ? provider->ci_protected : none;
+}
+
+void naula_ci_file_list_release(naula_ci_file *files, size_t count) {
+    for (size_t index = 0; index < count; index++) {
+        naula_memory_release(files[index].path);
+        naula_memory_release(files[index].bytes);
+    }
+    naula_memory_release(files);
+}
+
 static int has_every_account_call(const naula_provider *provider) {
     return provider->account_role != NULL && provider->create_account != NULL && provider->rename_account != NULL;
 }
@@ -144,16 +163,20 @@ naula_status naula_providers_register(naula_providers *providers, const naula_pr
     return NAULA_OK;
 }
 
+const naula_provider *naula_provider_built_in(size_t index) {
+    const naula_provider *const built_in[] = {naula_provider_github(), naula_provider_gitea(), naula_provider_forgejo(),
+                                              naula_provider_web()};
+    return index < sizeof built_in / sizeof built_in[0] ? built_in[index] : NULL;
+}
+
 naula_status naula_providers_open(naula_providers **providers) {
     naula_providers *opened = naula_memory_allocate(sizeof *opened);
     if (opened == NULL) {
         return NAULA_OUT_OF_MEMORY;
     }
     memset(opened, 0, sizeof *opened);
-    const naula_provider *built_in[] = {naula_provider_github(), naula_provider_gitea(), naula_provider_forgejo(),
-                                        naula_provider_web()};
-    for (size_t index = 0; index < sizeof built_in / sizeof built_in[0]; index++) {
-        naula_status status = naula_providers_register(opened, built_in[index], NULL);
+    for (size_t index = 0; naula_provider_built_in(index) != NULL; index++) {
+        naula_status status = naula_providers_register(opened, naula_provider_built_in(index), NULL);
         if (status != NAULA_OK) {
             naula_providers_close(opened);
             return status;
