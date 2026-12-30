@@ -47,9 +47,17 @@ typedef enum naula_account_role {
     NAULA_ACCOUNT_OWNER = 3
 } naula_account_role;
 
+/** Who may read a repo, as its provider says; UNKNOWN for one that did not say, which is never taken for public. */
+typedef enum naula_visibility {
+    NAULA_VISIBILITY_UNKNOWN = 0,
+    NAULA_VISIBILITY_PUBLIC = 1,
+    NAULA_VISIBILITY_PRIVATE = 2
+} naula_visibility;
+
 /**
  * What a provider knows of one repo. `fork_parent` is 0 for a repo that is no fork, `etag` NULL when the answer
- * carried none (kept for the cache). Release with naula_repository_release. First shape ends at `etag`.
+ * carried none (kept for the cache). Release with naula_repository_release. First shape ends at `etag`;
+ * `visibility`, a naula_visibility, is appended after it.
  */
 typedef struct naula_repository {
     uint32_t size;
@@ -61,6 +69,7 @@ typedef struct naula_repository {
     char *clone_url;
     uint64_t fork_parent;
     char *etag;
+    uint32_t visibility;
 } naula_repository;
 
 void naula_repository_release(naula_repository *repository);

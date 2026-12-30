@@ -667,6 +667,14 @@ naula_status naula_forge_keep_release_index(const forge_flavor *flavor, forge_re
     return NAULA_OK;
 }
 
+/** GitHub and Gitea both write `private`, and GitHub writes it for an internal repo too. */
+static uint32_t visibility_of(const cJSON *json) {
+    const cJSON *is_private = cJSON_GetObjectItemCaseSensitive(json, "private");
+    return !cJSON_IsBool(is_private) ? NAULA_VISIBILITY_UNKNOWN
+           : cJSON_IsTrue(is_private) ? NAULA_VISIBILITY_PRIVATE
+                                      : NAULA_VISIBILITY_PUBLIC;
+}
+
 naula_status naula_forge_fill_repository(const forge_flavor *flavor, const cJSON *json, naula_repository *out,
                                          naula_refusal *refusal) {
     const cJSON *owner = cJSON_GetObjectItemCaseSensitive(json, "owner");
@@ -683,6 +691,9 @@ naula_status naula_forge_fill_repository(const forge_flavor *flavor, const cJSON
         return naula_forge_refuse_malformed(flavor, refusal, "a fork whose parent has no readable number");
     }
     out->archived = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(json, "archived")) ? 1 : 0;
+    if (out->size >= offsetof(naula_repository, visibility) + sizeof out->visibility) {
+        out->visibility = visibility_of(json);
+    }
     out->account = copy_text(account);
     out->name = copy_text(name);
     out->default_branch = copy_text(default_branch);

@@ -158,6 +158,7 @@ static naula_status copy_repository(const naula_repository *from, naula_reposito
     to->number = from->number;
     to->archived = from->archived;
     to->fork_parent = from->fork_parent;
+    to->visibility = from->visibility;
     if (!duplicate(from->account, &to->account) || !duplicate(from->name, &to->name) ||
         !duplicate(from->default_branch, &to->default_branch) || !duplicate(from->clone_url, &to->clone_url) ||
         !duplicate(from->etag, &to->etag)) {
