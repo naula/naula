@@ -78,14 +78,10 @@ static naula_status read_base(const char *repository, char base[65], naula_refus
     return status;
 }
 
-naula_status ci_before_read(const char *repository, const ci_job *job, ci_before *before, naula_refusal *refusal) {
+static naula_status read_files(const char *repository, const ci_job *job, ci_before *before, naula_refusal *refusal) {
     const char *list[] = {"ls-tree", "-r", "-z", "--name-only", "--full-tree", before->base, NULL};
     naula_run_result listed;
-    memset(before, 0, sizeof *before);
-    naula_status status = read_base(repository, before->base, refusal);
-    if (status == NAULA_OK) {
-        status = cli_git(repository, list, &listed, refusal);
-    }
+    naula_status status = cli_git(repository, list, &listed, refusal);
     if (status != NAULA_OK) {
         return status;
     }
@@ -96,6 +92,12 @@ naula_status ci_before_read(const char *repository, const ci_job *job, ci_before
     }
     naula_run_result_release(&listed);
     return status;
+}
+
+naula_status ci_before_read(const char *repository, const ci_job *job, ci_before *before, naula_refusal *refusal) {
+    memset(before, 0, sizeof *before);
+    naula_status status = read_base(repository, before->base, refusal);
+    return status == NAULA_OK ? read_files(repository, job, before, refusal) : status;
 }
 
 int ci_before_held(const ci_before *before, const char *path, const uint8_t *bytes, size_t length) {
