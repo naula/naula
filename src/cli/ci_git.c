@@ -30,8 +30,7 @@ naula_status ci_git_set(ci_git *git, char *variable) {
  * logins of ~/.netrc.
  */
 static naula_status shut_out_configuration(ci_git *git) {
-    static const char *const fixed[] = {"GIT_CONFIG_NOSYSTEM=1", "GIT_ATTR_NOSYSTEM=1", "GIT_TRACE_REDACT=1",
-                                        TOKEN_VARIABLE};
+    static const char *const fixed[] = {"GIT_CONFIG_NOSYSTEM=1", "GIT_ATTR_NOSYSTEM=1", "GIT_TRACE_REDACT=1"};
     static const char *const homes[] = {"HOME", "XDG_CONFIG_HOME", "USERPROFILE"};
     naula_status status = ci_git_set(git, cli_format("GIT_CONFIG_GLOBAL=%s/no-configuration", git->folder));
     for (size_t index = 0; status == NAULA_OK && index < sizeof fixed / sizeof fixed[0]; index++) {

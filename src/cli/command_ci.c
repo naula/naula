@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "ci_before.h"
 #include "ci_commit.h"
 #include "ci_file.h"
 #include "ci_host_files.h"
@@ -25,15 +26,19 @@ static naula_status refuse_unknown_job(const ci_file *file, const char *name, na
 
 static naula_status run_and_hand_over(const char *repository, const ci_job *job, const char *folder, int *exit_code,
                                       naula_refusal *refusal) {
-    char base[65];
+    ci_before before;
     if (folder == NULL || job->writes.count == 0) {
         return ci_run_job(repository, job, exit_code, refusal);
     }
-    naula_status status = ci_made_read_base(repository, base, refusal);
+    naula_status status = ci_before_read(repository, job, &before, refusal);
     if (status == NAULA_OK) {
         status = ci_run_job(repository, job, exit_code, refusal);
     }
-    return status == NAULA_OK && *exit_code == 0 ? ci_made_hand_over(repository, job, base, folder, refusal) : status;
+    if (status == NAULA_OK && *exit_code == 0) {
+        status = ci_made_hand_over(repository, job, &before, folder, refusal);
+    }
+    ci_before_release(&before);
+    return status;
 }
 
 static naula_status act_on_job(const char *repository, ci_action action, const cli_arguments *arguments, int *exit_code,

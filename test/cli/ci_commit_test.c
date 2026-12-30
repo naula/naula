@@ -69,6 +69,7 @@ static void hand_over_page(void) {
     char text[128];
     snprintf(text, sizeof text, "%s\n", start);
     put(files, "base", text);
+    put(files, "unchanged", "");
     put(files, "files/PAGE.md", "new");
     put(files, "files/charts/a.svg", "a");
     put(files, "files/charts/b.svg", "b");
@@ -633,26 +634,64 @@ static void a_git_folder_in_the_handed_files_is_refused(void) {
 }
 
 /** With `ident` a checkout holds other bytes than git does, and a job that leaves the file alone hands those on. */
-static void a_file_left_as_a_checkout_lays_it_down_is_unchanged(void) {
-    char url[1100];
+static void a_file_the_job_left_alone_is_unchanged(void) {
     char path[1100];
     char text[256];
     make_home("[\"PAGE.md\",\"charts/*.svg\"]");
     push_from_first(".gitattributes", "*.md ident\n");
     push_from_first("PAGE.md", "$Id$\n");
-    forge_url("origin", url);
-    path_in(runner, "fresh");
-    git(NULL, "clone", "--quiet", "--depth", "1", url, runner, NULL);
-    in_folder(path, runner, "PAGE.md");
+    run_as_page("[\"" NAULA_CI_TOOL "\",\"say\",\"done\"]");
+    in_folder(path, site, "PAGE.md");
     read_text(path, text, sizeof text);
     CHECK(strncmp(text, "$Id: ", 5) == 0);
-    hand_over_page();
-    put(files, "files/PAGE.md", text);
+    expect_exit(hand_over(), 0, "naula ci run page --files");
     expect_exit(commit_handed(), 0, "naula ci commit page --files");
     expect_text(here.last.output, "nothing differs", 1, "what it says");
     expect_untouched("the default branch");
     push_from_first("PAGE.md", "by hand $Id$\n");
     expect_refused(commit_handed(), "ci-changed-meanwhile", "PAGE.md");
+}
+
+/** Where one machine does both, the checkout holds what the job made and says nothing of what it was before. */
+static void every_change_is_committed_from_the_checkout_the_job_ran_in(void) {
+    make_home("[\"PAGE.md\",\"charts/*.svg\"]");
+    run_as_page("[\"" NAULA_CI_TOOL "\",\"write\",\"PAGE.md\",\"new\"],[\"" NAULA_CI_TOOL
+                "\",\"write\",\"charts/c.svg\",\"c\"]");
+    expect_exit(hand_over(), 0, "naula ci run page --files");
+    expect_exit(naula("ci", "commit", "page", "--repo", site, "--files", files, NULL), 0, "naula ci commit page --files");
+    expect_paths("M\tPAGE.md\nA\tcharts/c.svg\n");
+    expect_home("main:PAGE.md", "new", "the file");
+}
+
+static void a_list_of_unchanged_files_that_contradicts_them_is_refused(void) {
+    static const char *const lists[] = {"notes.txt\n", "charts/gone.svg\n", "PAGE.md", "PAGE.md\nPAGE.md\n", "\n",
+                                        "../PAGE.md\n", "charts/new.svg\n"};
+    char path[1100];
+    for (size_t index = 0; index < sizeof lists / sizeof lists[0]; index++) {
+        make_home("[\"PAGE.md\",\"charts/*.svg\"]");
+        hand_over_page();
+        put(files, "files/charts/new.svg", "new");
+        put(files, "unchanged", lists[index]);
+        expect_refused(commit_handed(), "ci-files-contradict", "unchanged");
+    }
+    in_folder(path, files, "unchanged");
+    CHECK(remove(path) == 0);
+    expect_refused(commit_handed(), "ci-files-not-handed-over", "page");
+}
+
+static void a_checkout_without_a_file_a_star_names_hands_nothing_over(void) {
+    char path[1100];
+    make_home("[\"PAGE.md\",\"charts/*.svg\"]");
+    run_as_page("[\"" NAULA_CI_TOOL "\",\"write\",\"PAGE.md\",\"new\"]");
+    git(site, "sparse-checkout", "set", "--no-cone", "/*", "!/charts/b.svg", NULL);
+    in_folder(path, site, "charts/b.svg");
+    CHECK(!exists(path));
+    expect_exit(hand_over(), 1, "naula ci run page --files");
+    expect_text(here.last.error, "ci-file-not-checked-out", 1, "the refusal's code");
+    expect_text(here.last.error, "charts/b.svg", 1, "the refusal's detail");
+    CHECK(!exists(files));
+    git(site, "sparse-checkout", "set", "--no-cone", "/*", "!/PAGE.md", NULL);
+    expect_exit(hand_over(), 0, "a file the job itself has to make");
 }
 
 static void what_the_machine_sets_up_runs_nothing(void) {
@@ -871,37 +910,49 @@ static void a_password_of_an_address_is_never_shown(void) {
     }
 }
 
-/** A git in front of the real one writes down which of its calls were given the token. */
+static void read_calls(const char *name, char *text, size_t capacity) {
+    char path[1100];
+    in_folder(path, here.folder, name);
+    read_text(path, text, capacity);
+}
+
+/** A git in front of the real one writes down which calls were given the token and leads them to the home on the disk. */
 static void only_a_git_that_talks_to_the_home_is_given_the_token(void) {
 #if !defined(_WIN32)
+    static const char address[] = "http://127.0.0.1:1/site.git";
+    static const char *const talks[] = {" ls-remote ", " fetch ", " push "};
     char script[TEXT_SIZE];
-    char url[80];
-    char path[1100];
-    char text[TEXT_SIZE];
+    char url[1100];
+    static char text[1 << 16];
     static char search[4096];
     make_home("[\"PAGE.md\",\"charts/*.svg\"]");
     hand_over_page();
+    forge_url("origin", url);
     snprintf(script, sizeof script,
-             "#!/bin/sh\nPATH=${PATH#*:}\n[ -z \"$NAULA_CI_TOKEN\" ] || echo \"$*\" >> '%.900s/given'\n"
-             "echo \"$*\" >> '%.900s/all'\nexec git \"$@\"\n", here.folder, here.folder);
+             "#!/bin/sh\nPATH=${PATH#*:}\nprintf '%%s\\n' \" $* \" >> '%.900s/all'\n[ -z \"$NAULA_CI_TOKEN\" ] && exec git \"$@\"\n"
+             "printf '%%s\\n' \" $* \" >> '%.900s/given'\nexec git -c 'url.%.900s.insteadOf=%s' \"$@\"\n",
+             here.folder, here.folder, url, address);
     put(here.folder, "front/git", script);
     allow_to_run(here.folder, "front/git");
-    http_fixture *server = start_guarded_home(url);
-    git(runner, "remote", "set-url", "origin", url, NULL);
+    git(runner, "remote", "set-url", "origin", address, NULL);
     snprintf(search, sizeof search, "PATH=%.900s/front:%.3000s", here.folder, getenv("PATH"));
     here.environment[4] = "NAULA_CI_TOKEN=" TOKEN;
     here.environment[5] = search;
-    expect_exit(commit_handed(), 1, "naula ci commit page --files");
-    naula_memory_release(server == NULL ? NULL : http_fixture_stop(server));
-    in_folder(path, here.folder, "all");
-    read_text(path, text, sizeof text);
-    expect_text(text, "hash-object", 1, "the calls");
-    in_folder(path, here.folder, "given");
-    read_text(path, text, sizeof text);
-    expect_text(text, "ls-remote", 1, "the calls with the token");
-    expect_text(text, "hash-object", 0, "the calls with the token");
-    expect_text(text, "init", 0, "the calls with the token");
-    expect_text(text, "remote.origin.url", 0, "the calls with the token");
+    expect_exit(commit_handed(), 0, "naula ci commit page --files");
+    expect_home("main:PAGE.md", "new", "the file");
+    read_calls("all", text, sizeof text);
+    expect_text(text, " --version ", 1, "the calls");
+    expect_text(text, " commit-tree ", 1, "the calls");
+    read_calls("given", text, sizeof text);
+    for (size_t index = 0; index < sizeof talks / sizeof talks[0]; index++) {
+        expect_text(text, talks[index], 1, "the calls with the token");
+    }
+    for (char *line = strtok(text, "\n"); line != NULL; line = strtok(NULL, "\n")) {
+        if (strstr(line, talks[0]) == NULL && strstr(line, talks[1]) == NULL && strstr(line, talks[2]) == NULL) {
+            fprintf(stderr, "given the token: git%s\n", line);
+            check_failures++;
+        }
+    }
 #endif
 }
 
@@ -944,7 +995,10 @@ static const named_case tests[] = {
     CASE(what_the_machine_sets_up_runs_nothing),
     CASE(only_the_checkout_itself_names_the_home),
     CASE(a_git_folder_in_the_handed_files_is_refused),
-    CASE(a_file_left_as_a_checkout_lays_it_down_is_unchanged),
+    CASE(a_file_the_job_left_alone_is_unchanged),
+    CASE(every_change_is_committed_from_the_checkout_the_job_ran_in),
+    CASE(a_list_of_unchanged_files_that_contradicts_them_is_refused),
+    CASE(a_checkout_without_a_file_a_star_names_hands_nothing_over),
     CASE(the_checkout_and_the_handed_files_stay_as_they_are),
     CASE(words_of_the_home_stay_on_one_line),
     CASE(a_job_without_writes_and_a_repo_without_a_remote_are_refused),

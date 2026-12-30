@@ -7,7 +7,6 @@
 #include "ci_made.h"
 #include "ci_remote.h"
 #include "cli.h"
-#include "disk.h"
 #include "naula/memory.h"
 
 #define ATTEMPT_LIMIT 5
@@ -112,54 +111,21 @@ static int is_same_blob(const char *left, const char *right) {
     return left == right || (left != NULL && right != NULL && strcmp(left, right) == 0);
 }
 
-/** What a job made and where: the checkout it is compared with, and the folder its files lie in. */
-typedef struct made_work {
-    const char *repository;
-    const char *folder;
-    const ci_job *job;
-    const ci_made *made;
-} made_work;
-
-static naula_status read_plain(const char *path, uint8_t **bytes, size_t *length) {
-    unsigned long error = 0;
-    naula_status status = path == NULL ? NAULA_OUT_OF_MEMORY : disk_file_read(path, bytes, length, &error);
-    return status == NAULA_OUT_OF_MEMORY ? status : NAULA_OK;
-}
-
-/**
- * Whether the job left the file as a checkout lays it down, which the repo's attributes let differ from what git holds
- * (`ident`, `eol`): committing those bytes would change the file anew after every run.
- */
-static naula_status is_as_checked_out(const made_work *work, const char *path, int *is_same) {
-    uint8_t *made = NULL;
-    uint8_t *laid = NULL;
-    size_t made_length = 0;
-    size_t laid_length = 0;
-    char *made_path = ci_made_place(work->folder, path);
-    char *laid_path = cli_join(work->repository, path);
-    naula_status status = read_plain(made_path, &made, &made_length);
-    if (status == NAULA_OK) {
-        status = read_plain(laid_path, &laid, &laid_length);
-    }
-    *is_same = made != NULL && laid != NULL && made_length == laid_length && memcmp(made, laid, made_length) == 0;
-    naula_memory_release(made);
-    naula_memory_release(laid);
-    naula_memory_release(made_path);
-    naula_memory_release(laid_path);
-    return status;
-}
-
 /** Adds the change that turns the file at the tip into the one made, NULL for none, unless they are the same. */
-static naula_status add_change(const made_work *work, const char *path, const char *blob, const tree_entry *tip,
-                               const tree_entry *base, change_list *changes, naula_refusal *refusal) {
+static naula_status add_change(const char *path, const ci_made_file *made, const tree_entry *tip, const tree_entry *base,
+                               change_list *changes, naula_refusal *refusal) {
     const char *tip_blob = tip == NULL ? NULL : tip->blob;
-    int is_same = is_same_blob(blob, tip_blob);
+    const char *blob = made == NULL ? NULL : made->blob;
+    int is_unchanged = made != NULL && made->is_unchanged;
+    if (is_unchanged && base == NULL) {
+        return ci_made_refuse_contradiction(path, refusal);
+    }
     if (tip != NULL && strcmp(tip->mode, PLAIN_MODE) != 0 && strcmp(tip->mode, PROGRAM_MODE) != 0) {
         naula_refuse(refusal, "ci-file-not-plain", "take it out of writes, or make it a plain file by hand",
                      "%.600s is a link or a submodule in the default branch", path);
         return NAULA_REFUSED;
     }
-    if (is_same) {
+    if (is_same_blob(blob, tip_blob)) {
         return NAULA_OK;
     }
     if (!is_same_blob(tip_blob, base == NULL ? NULL : base->blob)) {
@@ -167,17 +133,15 @@ static naula_status add_change(const made_work *work, const char *path, const ch
                      "somebody changed %.600s in the default branch after the job started", path);
         return NAULA_REFUSED;
     }
-    naula_status status = blob == NULL || tip == NULL ? NAULA_OK : is_as_checked_out(work, path, &is_same);
-    if (status != NAULA_OK || is_same) {
-        return status;
+    if (is_unchanged) {
+        return NAULA_OK;
     }
     changes->items[changes->count++] = (tree_entry){tip == NULL ? PLAIN_MODE : tip->mode, blob, path};
     return NAULA_OK;
 }
 
-static naula_status compare(const made_work *work, const tree_files *tip, const tree_files *base, change_list *changes,
+static naula_status compare(const ci_made *made, const tree_files *tip, const tree_files *base, change_list *changes,
                             naula_refusal *refusal) {
-    const ci_made *made = work->made;
     naula_status status = NAULA_OK;
     changes->items = naula_memory_allocate((made->count + tip->count + 1) * sizeof *changes->items);
     if (changes->items == NULL) {
@@ -185,13 +149,12 @@ static naula_status compare(const made_work *work, const tree_files *tip, const 
     }
     for (size_t index = 0; status == NAULA_OK && index < made->count; index++) {
         const char *path = made->files[index].path;
-        status = add_change(work, path, made->files[index].blob, find_entry(tip, path), find_entry(base, path), changes,
-                            refusal);
+        status = add_change(path, &made->files[index], find_entry(tip, path), find_entry(base, path), changes, refusal);
     }
     for (size_t index = 0; status == NAULA_OK && index < tip->count; index++) {
         const char *path = tip->entries[index].path;
         if (!is_made(made, path)) {
-            status = add_change(work, path, NULL, &tip->entries[index], find_entry(base, path), changes, refusal);
+            status = add_change(path, NULL, &tip->entries[index], find_entry(base, path), changes, refusal);
         }
     }
     return status;
@@ -275,21 +238,21 @@ static void print_commit(const ci_remote *remote, const char *commit, const chan
 }
 
 /** One commit on `tip`, with `commit` left empty where nothing differs. */
-static naula_status commit_on(const ci_remote *remote, const made_work *work,
+static naula_status commit_on(const ci_remote *remote, const ci_job *job, const ci_made *made,
                               const char *tip, change_list *changes, char commit[65],
                               naula_refusal *refusal) {
     tree_files now = {NULL, NULL, 0};
     tree_files before = {NULL, NULL, 0};
     commit[0] = '\0';
-    naula_status status = read_tree(remote->git, tip, work->job, &now, refusal);
+    naula_status status = read_tree(remote->git, tip, job, &now, refusal);
     if (status == NAULA_OK) {
-        status = read_tree(remote->git, work->made->base, work->job, &before, refusal);
+        status = read_tree(remote->git, made->base, job, &before, refusal);
     }
     if (status == NAULA_OK) {
-        status = compare(work, &now, &before, changes, refusal);
+        status = compare(made, &now, &before, changes, refusal);
     }
     if (status == NAULA_OK && changes->count > 0) {
-        status = make_commit(remote->git, work->job, tip, changes, commit, refusal);
+        status = make_commit(remote->git, job, tip, changes, commit, refusal);
     }
     if (status == NAULA_OK && changes->count == 0) {
         fputs("nothing differs from the default branch, so nothing is committed\n", stdout);
@@ -305,7 +268,7 @@ static naula_status commit_on(const ci_remote *remote, const made_work *work,
 }
 
 /** Commits again as long as the push was refused because the default branch moved, which a new tip shows. */
-static naula_status commit_on_newest(const ci_remote *remote, const made_work *work,
+static naula_status commit_on_newest(const ci_remote *remote, const ci_job *job, const ci_made *made,
                                      naula_refusal *refusal) {
     char tip[65];
     char moved[65];
@@ -314,7 +277,7 @@ static naula_status commit_on_newest(const ci_remote *remote, const made_work *w
     for (int attempt = 1; status == NAULA_OK; attempt++) {
         change_list changes = {NULL, 0};
         naula_refusal ignored = cli_fresh_refusal();
-        status = commit_on(remote, work, tip, &changes, commit, refusal);
+        status = commit_on(remote, job, made, tip, &changes, commit, refusal);
         naula_memory_release(changes.items);
         int is_push_refused = status == NAULA_REFUSED && commit[0] != '\0';
         if (!is_push_refused || attempt == ATTEMPT_LIMIT || ci_remote_fetch_tip(remote, moved, &ignored) != NAULA_OK ||
@@ -329,7 +292,6 @@ static naula_status commit_on_newest(const ci_remote *remote, const made_work *w
 
 static naula_status commit_with(ci_git *git, const char *repository, const ci_job *job, const char *folder,
                                 ci_made *made, naula_refusal *refusal) {
-    const made_work work = {repository, folder, job, made};
     ci_remote remote;
     memset(&remote, 0, sizeof remote);
     naula_status status = ci_git_open(folder, made->base, git, refusal);
@@ -349,7 +311,7 @@ static naula_status commit_with(ci_git *git, const char *repository, const ci_jo
         status = ci_remote_fetch_commit(&remote, made->base, refusal);
     }
     if (status == NAULA_OK) {
-        status = commit_on_newest(&remote, &work, refusal);
+        status = commit_on_newest(&remote, job, made, refusal);
     }
     ci_remote_close(&remote);
     return status;

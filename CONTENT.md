@@ -260,14 +260,15 @@ A C library and command line that lays out, identifies and renames git repos fro
   fails. For a job with `writes` it then compares the folder with how it stood before, in an index of its own below the
   git folder, and refuses a changed file `writes` does not name, a named one that is missing, ignored by git, a link or
   a folder. It commits nothing. `--files <new folder>` also copies the files `writes` names there, with the commit the
-  job started from.
+  job started from and the list of those it left as they were. It refuses to start where a committed file a `*` names is
+  not checked out (`ci-file-not-checked-out`), as in a sparse checkout, since that would look like one the job removed.
 - **Committing what a job made** (`ci commit <job> --files <folder>`, `src/cli/ci_commit.h`): takes that folder, which another
   machine may have made and nothing in is believed, and pushes one commit of the job's files to the default branch of
   `origin`. git works in a bare folder naula makes beside the files and removes (`ci_git.h`), without the configuration,
-  hooks, attributes and logins of the repo, the person and the machine; the checkout is asked only for ci.json, the
-  address of its origin and how it lays a file down. Bytes are stored as they are, so a file the repo's attributes would
-  convert (LFS, `ident`) is committed unconverted, and one the job left as the checkout laid it down is unchanged. It
-  serves a git host's job alone: `NAULA_CI_AUTHOR` and `NAULA_CI_COMMITTER` (`name <mail>`) are needed, and
+  hooks, attributes and logins of the repo, the person and the machine; the checkout is asked only for ci.json and the
+  address of its origin. Bytes are stored as they are, so a file the repo's attributes would convert (LFS, `ident`) is
+  committed unconverted, and one the list says the job left alone is not committed; a list that contradicts the files is
+  refused. It serves a git host's job alone: `NAULA_CI_AUTHOR` and `NAULA_CI_COMMITTER` (`name <mail>`) are needed, and
   `NAULA_CI_TOKEN`, with `NAULA_CI_USER`, is the login, sent to the host of an https origin alone and given only to a git
   that talks to it.
 - **The files of a git host** (`ci write`, `ci check`): `ci write` makes what each kind of host the repo has a home on needs
