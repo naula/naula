@@ -1,5 +1,6 @@
 #include "ci_disk.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 #include "cli.h"
@@ -34,6 +35,10 @@ naula_status ci_disk_write(const char *root, const char *below, const char *byte
     return status == NAULA_REFUSED ? ci_disk_refuse(below, error, refusal) : status;
 }
 
+static int compare_names(const void *left, const void *right) {
+    return strcmp(*(char *const *)left, *(char *const *)right);
+}
+
 /** @implNote Windows lists nothing for a path that ends with a slash, so the folder is asked for itself. */
 naula_status ci_disk_names(const char *folder, char ***names, size_t *count, naula_refusal *refusal) {
     disk_kind kind = DISK_MISSING;
@@ -44,6 +49,9 @@ naula_status ci_disk_names(const char *folder, char ***names, size_t *count, nau
     *count = 0;
     if (status == NAULA_OK && kind == DISK_FOLDER) {
         status = disk_names(itself, names, count, &error);
+    }
+    if (*count > 1) {
+        qsort(*names, *count, sizeof **names, compare_names);
     }
     naula_memory_release(itself);
     return status == NAULA_OK || status == NAULA_OUT_OF_MEMORY ? status : ci_disk_refuse(folder, error, refusal);

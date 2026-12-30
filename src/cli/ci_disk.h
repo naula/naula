@@ -11,7 +11,7 @@ naula_status ci_disk_refuse(const char *path, unsigned long error, naula_refusal
 /** Gives `below` under `root` exactly `bytes`, making the folders on the way and following no link. */
 naula_status ci_disk_write(const char *root, const char *below, const char *bytes, size_t length, naula_refusal *refusal);
 
-/** The names in `folder`, none where no folder is; one that is there and cannot be read is refused, never taken for empty. */
+/** The names in `folder`, sorted, none where no folder is; one that cannot be read is refused, never taken for empty. */
 naula_status ci_disk_names(const char *folder, char ***names, size_t *count, naula_refusal *refusal);
 
 #endif
