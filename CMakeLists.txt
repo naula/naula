@@ -58,7 +58,7 @@ naula_strict_warnings(naula)
 
 # The git-driving half: linked by the command line and the helper, never by naula.
 if(WIN32)
-    set(naula_run_platform_source src/run_windows.c)
+    set(naula_run_platform_source src/run_windows.c src/run_batch_windows.c)
 else()
     set(naula_run_platform_source src/run_posix.c)
 endif()

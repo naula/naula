@@ -269,6 +269,10 @@ A C library and command line that lays out, identifies and renames git repos fro
   what a program the job left running does later, an empty folder, and of a repo or submodule inside this one anything but
   its files. A file nobody can read is refused as `ci-file-unreadable` before the job. The two readings took about 3
   seconds for 3,200 files of 6 MB and 20 for 30,000 files of 590 MB, on Windows.
+  On Windows a program is found as a person's shell finds it, so `npm` is
+  npm.cmd and `./gradlew` the gradlew.bat beside it. Windows runs a batch file by its shell alone
+  (`src/run_batch_windows.h`), so a word for one that holds any of `" % ! ^ & | < >` or a control character is refused with
+  `run-batch-word`: no quoting holds for every batch file (CVE-2024-24576).
   A command sees no variable of the process that runs naula but PATH, the home, the temporary folder, the language, the time zone and, on Windows, those the
   system starts programs by, with `CI=true` beside them (`src/cli/ci_environment.h`), so a host's token reaches none. What
   a person's login lets a program do on a laptop it can do there. A command that ends with 1 or 2 gives the same exit code

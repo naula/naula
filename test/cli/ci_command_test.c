@@ -86,7 +86,7 @@ static void the_first_failure_ends_the_job_with_its_exit_code(void) {
 static void a_program_of_the_repo_is_found_from_any_folder(void) {
     char from[1100];
     char to[1100];
-    make_site("\"run\":[[\"./tools/helper" NAULA_PROGRAM_SUFFIX "\",\"write\",\"notes.txt\",\"by the helper\"]]");
+    make_site("\"run\":[[\"./tools/helper\",\"write\",\"notes.txt\",\"by the helper\"]]");
     snprintf(from, sizeof from, "%s/tools", repo);
     make_folder(from);
     snprintf(to, sizeof to, "%s/tools/helper" NAULA_PROGRAM_SUFFIX, repo);
@@ -98,6 +98,25 @@ static void a_program_of_the_repo_is_found_from_any_folder(void) {
     snprintf(from, sizeof from, "%s/notes.txt", repo);
     read_text(from, to, sizeof to);
     check_text(to, "by the helper", "the file the repo's own program wrote");
+}
+
+/** The one name both systems start the repo's wrapper by: the script itself, and on Windows the batch file beside it. */
+static void a_wrapper_script_is_started_by_one_name(void) {
+    char path[1100];
+    make_site("\"run\":[[\"./wrapper\",\"build\",\"-x\",\"a b\"]]");
+    write_site("wrapper", "#!/bin/sh\necho \"wrapped $# $3\"\nexit 5\n");
+    write_site("wrapper.bat", "@echo off\r\necho wrapped 3 %~3\r\nexit /b 5\r\n");
+    snprintf(path, sizeof path, "%s/wrapper", repo);
+#if !defined(_WIN32)
+    CHECK(chmod(path, 0755) == 0);
+#endif
+    expect_run(5);
+    expect_text(here.last.output, "\nwrapped 3 a b", 1, "what the wrapper says");
+#if defined(_WIN32)
+    make_site("\"run\":[[\"./wrapper\",\"a&b\"]]");
+    write_site("wrapper.bat", "@echo %1\r\n");
+    expect_refused("run-batch-word", "could run & in \"a&b\"");
+#endif
 }
 
 static void a_missing_program_and_an_unknown_job_are_refused(void) {
@@ -611,6 +630,7 @@ static const named_case tests[] = {
     CASE(commands_run_in_order_and_show_what_they_say),
     CASE(the_first_failure_ends_the_job_with_its_exit_code),
     CASE(a_program_of_the_repo_is_found_from_any_folder),
+    CASE(a_wrapper_script_is_started_by_one_name),
     CASE(a_missing_program_and_an_unknown_job_are_refused),
     CASE(a_wrong_file_is_refused_before_anything_runs),
     CASE(named_files_pass_and_nothing_of_git_changes),
