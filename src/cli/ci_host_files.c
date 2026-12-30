@@ -57,16 +57,24 @@ static naula_status refuse_left(const char *path, naula_refusal *refusal) {
     return NAULA_REFUSED;
 }
 
-/** Looks in the folder of the pattern `made` for a file no job makes any more, which the host would still run. */
+/** Every name in the folder of the pattern `made`, whose length with its last slash is `length`. */
+static naula_status read_folder_of(const char *repository, const char *made, int *length, char ***names, size_t *count,
+                                   naula_refusal *refusal) {
+    const char *slash = strrchr(made, '/');
+    *length = slash == NULL ? 0 : (int)(slash + 1 - made);
+    char *folder = cli_format("%s/%.*s", repository, *length, made);
+    naula_status status = folder == NULL ? NAULA_OUT_OF_MEMORY : ci_disk_names(folder, names, count, refusal);
+    naula_memory_release(folder);
+    return status;
+}
+
+/** Looks for a file no job makes any more, which the host would still run. */
 static naula_status check_none_left(const char *repository, const char *made, const naula_ci_file *files, size_t count,
                                     naula_refusal *refusal) {
     char **names = NULL;
     size_t name_count = 0;
-    const char *slash = strrchr(made, '/');
-    int length = slash == NULL ? 0 : (int)(slash + 1 - made);
-    char *folder = cli_format("%s/%.*s", repository, length, made);
-    naula_status status = folder == NULL ? NAULA_OUT_OF_MEMORY : ci_disk_names(folder, &names, &name_count, refusal);
-    naula_memory_release(folder);
+    int length = 0;
+    naula_status status = read_folder_of(repository, made, &length, &names, &name_count, refusal);
     for (size_t index = 0; status == NAULA_OK && index < name_count; index++) {
         char *path = cli_format("%.*s%s", length, made, names[index]);
         if (path == NULL) {
@@ -80,6 +88,24 @@ static naula_status check_none_left(const char *repository, const char *made, co
     return status;
 }
 
+/** Says in one line which files beside its own the host reads too, whose rights ci.json says nothing of. */
+static naula_status print_not_judged(const char *repository, const char *made, naula_refusal *refusal) {
+    char **names = NULL;
+    size_t count = 0;
+    size_t shown = 0;
+    int length = 0;
+    naula_status status = read_folder_of(repository, made, &length, &names, &count, refusal);
+    for (size_t index = 0; status == NAULA_OK && index < count; index++) {
+        if (!ci_output_names(made + length, names[index])) {
+            cli_print_plain_format(stdout, "%s%s", shown++ == 0 ? "not judged, since ci.json does not make them: " : ", ",
+                                   names[index]);
+        }
+    }
+    fputs(shown == 0 ? "" : "\n", stdout);
+    disk_names_release(names, count);
+    return status;
+}
+
 static naula_status write_file(const char *repository, const naula_ci_file *file, naula_refusal *refusal) {
     naula_status status = ci_disk_write(repository, file->path, file->bytes, file->length, refusal);
     if (status == NAULA_OK) {
@@ -89,13 +115,25 @@ static naula_status write_file(const char *repository, const naula_ci_file *file
     return status;
 }
 
+/** A checkout of Windows may have put a carriage return before every line feed; a made file holds none. */
+static int is_made_text(const naula_ci_file *file, const uint8_t *bytes, size_t length) {
+    size_t made = 0;
+    for (size_t at = 0; at < length; at++) {
+        int is_line_end = bytes[at] == '\r' && at + 1 < length && bytes[at + 1] == '\n';
+        if (!is_line_end && (made == file->length || (uint8_t)file->bytes[made++] != bytes[at])) {
+            return 0;
+        }
+    }
+    return made == file->length;
+}
+
 static naula_status check_file(const char *repository, const naula_ci_file *file, naula_refusal *refusal) {
     uint8_t *bytes = NULL;
     size_t length = 0;
     unsigned long error = 0;
     char *path = cli_join(repository, file->path);
     naula_status status = path == NULL ? NAULA_OUT_OF_MEMORY : disk_file_read(path, &bytes, &length, &error);
-    int is_same = status == NAULA_OK && length == file->length && memcmp(bytes, file->bytes, length) == 0;
+    int is_same = status == NAULA_OK && is_made_text(file, bytes, length);
     naula_memory_release(bytes);
     naula_memory_release(path);
     if (is_same || status == NAULA_OUT_OF_MEMORY) {
@@ -119,11 +157,14 @@ static naula_status visit_host(const char *repository, const naula_ci_graph *gra
         return NAULA_REFUSED;
     }
     naula_status status = writer->ci_files(graph, &files, &count, refusal);
-    if (status == NAULA_OK) {
+    if (status == NAULA_OK && act == NULL) {
         status = check_none_left(repository, writer->ci_made, files, count, refusal);
     }
     for (size_t index = 0; act != NULL && status == NAULA_OK && index < count; index++) {
         status = act(repository, &files[index], refusal);
+    }
+    if (status == NAULA_OK && act == check_file) {
+        status = print_not_judged(repository, writer->ci_made, refusal);
     }
     naula_ci_file_list_release(files, count);
     return status;

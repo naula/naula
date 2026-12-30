@@ -42,14 +42,18 @@ without a writer states too. GitHub has a writer; Gitea and Forgejo have none ye
 `.github`, which they read as well.
 
 - **The job that runs the repo's programs may only read**, and holds no login by the time one starts: the checkout keeps
-  none, and only the step that asks for naula is given the token. The runner's own memory still holds it, so its rights
+  none, and only the step that asks for naula is given the token, which it hands to `gh` alone. The runner's own memory still holds it, so its rights
   are the limit.
 - **Only a second job may write**, and it runs `naula ci commit` alone. It builds naula itself and takes nothing from the
   first but the files.
 - **No command and no path of ci.json stands in the file.** The job's name, naula's commit and the schedule do, each held
   to a few characters (`ci-text-unsafe`) and quoted, so none can become YAML, an expression or shell.
-- **Each action is pinned by its commit**, with the version beside it, and naula is asked for by its number.
-- **GitHub**: one file `naula-<job>.yml` for each job. A push to the default branch is asked for with a condition, since a
+- **Each action is pinned by its commit**, with the version beside it, and naula is asked for by its number. A
+  host serves the commit of a stranger's pull request from the repo's own address, so both jobs also ask that naula's
+  commit stands on its `development` branch, and end where the answer is anything else.
+- **GitHub**: one file `naula-<job>.yml` for each job. Runs of a job with `writes` wait for each other on one branch, and a
+  newer one replaces one that still waits; other jobs run at once, since each of their runs says something of its own
+  commit. A push to the default branch is asked for with a condition, since a
   trigger takes no expression, so a push to another branch shows the job as skipped. `development` is that name.
 
 ## Writes, on every provider

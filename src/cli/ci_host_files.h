@@ -13,7 +13,10 @@
 naula_status ci_host_files_write(const char *repository, const ci_file *file, const ci_hosts *hosts,
                                  naula_refusal *refusal);
 
-/** Refuses what ci_host_files_write would, and a file that is not byte for byte what it would write (`ci-file-stale`). */
+/**
+ * Refuses what ci_host_files_write would, and a file that is not what it would write (`ci-file-stale`), but for carriage
+ * returns a checkout put before line feeds. Names the other files there, which it does not judge.
+ */
 naula_status ci_host_files_check(const char *repository, const ci_file *file, const ci_hosts *hosts,
                                  naula_refusal *refusal);
 

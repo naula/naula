@@ -173,12 +173,53 @@ static void a_job_that_writes_never_runs_on_a_pull_request(void) {
     expect_refused("check", "ci-file-invalid", "pull request");
 }
 
-static void a_job_named_like_the_commit_of_another_is_refused(void) {
-    make_site(NUMBERS ",\"numbers-commit\":{\"on\":{\"manual\":true},\"run\":[[\"tool\"]]}");
-    expect_refused("write", "ci-job-name-taken", "numbers-commit");
-    CHECK(!holds(".github"));
-    put_jobs(TEST ",\"test-commit\":{\"on\":{\"manual\":true},\"run\":[[\"tool\"]]}");
+/** Each event starts what `on` names and nothing else, which `on` alone cannot say of a default branch. */
+static void a_job_runs_where_its_triggers_say(void) {
+    static const char *const triggers[] = {"\"push\":[\"default\",\"development\"],\"tag\":true", "\"push\":[\"development\"]",
+                                           "\"push\":[\"default\"]", "\"tag\":true"};
+    static const char *const wanted[] = {
+        "on:\n  push:\n    branches: ['**']\n    tags: ['**']\n", "on:\n  push:\n    branches: [development]\npermissions",
+        "on:\n  push:\n    branches: ['**']\npermissions", "on:\n  push:\n    tags: ['**']\npermissions"};
+    static const char *const conditions[] = {
+        "    if: >-\n      github.event_name != 'push' ||\n      github.ref == 'refs/heads/development' ||\n"
+        "      github.ref_type == 'tag' ||\n"
+        "      github.ref == format('refs/heads/{0}', github.event.repository.default_branch)\n",
+        "", "    if: >-\n      github.event_name != 'push' ||\n"
+            "      github.ref == format('refs/heads/{0}', github.event.repository.default_branch)\n", ""};
+    for (size_t index = 0; index < sizeof triggers / sizeof triggers[0]; index++) {
+        char job[256];
+        snprintf(job, sizeof job, "\"test\":{\"on\":{%s},\"run\":[[\"tool\"]]}", triggers[index]);
+        make_site(job);
+        expect_done("write");
+        expect_text(read(TEST_FILE), wanted[index], 1, "its triggers");
+        expect_text(text, conditions[index], 1, "its condition");
+        expect_text(text, "    if:", conditions[index][0] != '\0', "whether it has a condition");
+    }
+}
+
+/** A pull request's own files are what its job has to test. */
+static void only_a_job_that_writes_checks_out_the_default_branch(void) {
+    make_site(TEST "," NUMBERS);
     expect_done("write");
+    expect_text(read(TEST_FILE), "          ref:", 0, "what the job tests");
+    expect_text(text, "concurrency:", 0, "a job whose every run counts");
+    expect_text(read(NUMBERS_FILE), "          ref: ${{ github.event.repository.default_branch || github.ref }}\n", 1,
+                "what the job starts from");
+    expect_text(text, "concurrency:\n  group: naula-numbers-${{ github.ref }}\n  cancel-in-progress: false\n", 1,
+                "how its runs wait");
+}
+
+static void every_job_holds_naula_to_its_development_branch(void) {
+    size_t held = 0;
+    make_site(NUMBERS);
+    expect_done("write");
+    read(NUMBERS_FILE);
+    for (const char *at = text; (at = strstr(at, "/compare/$NAULA_COMMIT...development\" .behind_by)")) != NULL; at++) {
+        held++;
+    }
+    CHECK(held == 2);
+    expect_text(text, "\n          GH_TOKEN:", 0, "a token every program of the step could read");
+    expect_text(text, "GH_TOKEN=$token gh api", 1, "the one program that gets it");
 }
 
 static void a_file_that_is_missing_or_changed_by_a_byte_fails_the_check(void) {
@@ -194,6 +235,39 @@ static void a_file_that_is_missing_or_changed_by_a_byte_fails_the_check(void) {
     expect_refused("check", "ci-file-stale", TEST_FILE);
     expect_done("write");
     expect_done("check");
+}
+
+static void line_ends_of_a_checkout_pass_the_check(void) {
+    static char laid[1 << 17];
+    size_t length = 0;
+    make_site(TEST);
+    expect_done("write");
+    for (const char *at = read(TEST_FILE); *at != '\0'; at++) {
+        if (*at == '\n') {
+            laid[length++] = '\r';
+        }
+        laid[length++] = *at;
+    }
+    put(TEST_FILE, laid);
+    expect_done("check");
+    laid[length] = '\r';
+    put(TEST_FILE, laid);
+    expect_refused("check", "ci-file-stale", TEST_FILE);
+    snprintf(laid, sizeof laid, "\r%s", read(TEST_FILE));
+    laid[length] = '\0';
+    put(TEST_FILE, laid);
+    expect_refused("check", "ci-file-stale", TEST_FILE);
+}
+
+static void other_files_of_the_host_are_named_as_not_judged(void) {
+    make_site(TEST);
+    expect_done("write");
+    expect_done("check");
+    expect_text(here.last.output, "not judged", 0, "what it says of none");
+    put(".github/workflows/build.yml", "on: push\n");
+    put(".github/workflows/release.yaml", "on: push\n");
+    expect_done("check");
+    expect_text(here.last.output, "not judged, since ci.json does not make them: build.yml, release.yaml", 1, "what it says");
 }
 
 static void a_changed_job_fails_the_check_until_it_is_written(void) {
@@ -239,8 +313,12 @@ static const named_case tests[] = {
     CASE(no_command_or_path_of_the_file_stands_in_it),
     CASE(no_text_of_the_file_becomes_yaml_or_shell),
     CASE(a_job_that_writes_never_runs_on_a_pull_request),
-    CASE(a_job_named_like_the_commit_of_another_is_refused),
+    CASE(a_job_runs_where_its_triggers_say),
+    CASE(only_a_job_that_writes_checks_out_the_default_branch),
+    CASE(every_job_holds_naula_to_its_development_branch),
     CASE(a_file_that_is_missing_or_changed_by_a_byte_fails_the_check),
+    CASE(line_ends_of_a_checkout_pass_the_check),
+    CASE(other_files_of_the_host_are_named_as_not_judged),
     CASE(a_changed_job_fails_the_check_until_it_is_written),
     CASE(a_file_no_job_makes_any_more_is_refused_and_kept),
     CASE(nothing_is_written_where_one_host_has_no_writer),

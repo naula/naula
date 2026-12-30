@@ -6,6 +6,9 @@ on:
   schedule:
     - cron: '17 5 * * *'
   workflow_dispatch:
+concurrency:
+  group: naula-numbers-${{ github.ref }}
+  cancel-in-progress: false
 permissions: {}
 defaults:
   run:
@@ -25,21 +28,27 @@ jobs:
           persist-credentials: false
       - name: Fetch naula
         env:
-          GH_TOKEN: ${{ github.token }}
+          TOKEN: ${{ github.token }}
           NAULA_COMMIT: '27f206b27f206b27f206b27f206b27f206b27f20'
         run: |
+          token=$TOKEN
+          unset TOKEN
+          ask() { GH_TOKEN=$token gh api "repositories/1472199689$1" --jq "$2"; }
           fetch() {
-            url=$(gh api "repositories/$2" --jq .clone_url)
             git init -q "$1"
-            git -C "$1" fetch -q --depth 1 --end-of-options "$url" "$3"
+            git -C "$1" fetch -q --depth 1 --end-of-options "$2" "$3"
             git -C "$1" checkout -q --detach FETCH_HEAD
             [ "$(git -C "$1" rev-parse HEAD)" = "$3" ]
           }
           naula="$RUNNER_TEMP/naula"
-          fetch "$naula" 1472199689 "$NAULA_COMMIT"
+          url=$(ask '' .clone_url)
+          fetch "$naula" "$url" "$NAULA_COMMIT"
+          missing=$(ask "/compare/$NAULA_COMMIT...development" .behind_by)
+          [ "$missing" = 0 ] || { echo "$NAULA_COMMIT is not on naula's development branch"; exit 1; }
           pin=$(jq -ce '.dependencies[] | select(.path == "siblings/download")' "$naula/repo.json")
-          number=$(jq -er '.at[] | select(startswith("github:")) | ltrimstr("github:")' <<< "$pin")
-          fetch "$naula/siblings/download" "$number" "$(jq -er .commit <<< "$pin")"
+          url=$(jq -er 'first(.at[].url | select(startswith("https://")))' <<< "$pin")
+          commit=$(jq -er .commit <<< "$pin")
+          fetch "$naula/siblings/download" "$url" "$commit"
       - name: Build naula
         run: |
           cmake -S "$RUNNER_TEMP/naula" -B "$RUNNER_TEMP/naula/build" -DCMAKE_BUILD_TYPE=Release -DNAULA_TESTS=OFF
@@ -66,21 +75,27 @@ jobs:
           persist-credentials: false
       - name: Fetch naula
         env:
-          GH_TOKEN: ${{ github.token }}
+          TOKEN: ${{ github.token }}
           NAULA_COMMIT: '27f206b27f206b27f206b27f206b27f206b27f20'
         run: |
+          token=$TOKEN
+          unset TOKEN
+          ask() { GH_TOKEN=$token gh api "repositories/1472199689$1" --jq "$2"; }
           fetch() {
-            url=$(gh api "repositories/$2" --jq .clone_url)
             git init -q "$1"
-            git -C "$1" fetch -q --depth 1 --end-of-options "$url" "$3"
+            git -C "$1" fetch -q --depth 1 --end-of-options "$2" "$3"
             git -C "$1" checkout -q --detach FETCH_HEAD
             [ "$(git -C "$1" rev-parse HEAD)" = "$3" ]
           }
           naula="$RUNNER_TEMP/naula"
-          fetch "$naula" 1472199689 "$NAULA_COMMIT"
+          url=$(ask '' .clone_url)
+          fetch "$naula" "$url" "$NAULA_COMMIT"
+          missing=$(ask "/compare/$NAULA_COMMIT...development" .behind_by)
+          [ "$missing" = 0 ] || { echo "$NAULA_COMMIT is not on naula's development branch"; exit 1; }
           pin=$(jq -ce '.dependencies[] | select(.path == "siblings/download")' "$naula/repo.json")
-          number=$(jq -er '.at[] | select(startswith("github:")) | ltrimstr("github:")' <<< "$pin")
-          fetch "$naula/siblings/download" "$number" "$(jq -er .commit <<< "$pin")"
+          url=$(jq -er 'first(.at[].url | select(startswith("https://")))' <<< "$pin")
+          commit=$(jq -er .commit <<< "$pin")
+          fetch "$naula/siblings/download" "$url" "$commit"
       - name: Build naula
         run: |
           cmake -S "$RUNNER_TEMP/naula" -B "$RUNNER_TEMP/naula/build" -DCMAKE_BUILD_TYPE=Release -DNAULA_TESTS=OFF

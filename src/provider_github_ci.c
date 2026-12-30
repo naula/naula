@@ -78,27 +78,6 @@ static naula_status check_texts(const naula_ci_graph *graph, const naula_ci_job 
     return NAULA_OK;
 }
 
-static int is_commit_job_of(const char *name, const naula_ci_job *job) {
-    size_t length = strlen(job->name);
-    return job->writes && strncmp(name, job->name, length) == 0 && strcmp(name + length, COMMIT_ENDING) == 0;
-}
-
-static naula_status check_job(const naula_ci_graph *graph, const naula_ci_job *job, naula_refusal *refusal) {
-    naula_status status = check_texts(graph, job, refusal);
-    if (status != NAULA_OK) {
-        return status;
-    }
-    for (size_t index = 0; index < graph->job_count; index++) {
-        if (is_commit_job_of(graph->jobs[index].name, job)) {
-            naula_refuse(refusal, "ci-job-name-taken", "give one of the two another name",
-                         "the job that commits what %s writes is named %s, as another job of ci.json is", job->name,
-                         graph->jobs[index].name);
-            return NAULA_REFUSED;
-        }
-    }
-    return NAULA_OK;
-}
-
 static void append_push(growing_text *text, const naula_ci_job *job) {
     if (!job->push_default && !job->push_development && !job->tag) {
         return;
@@ -153,25 +132,32 @@ static void append_checkout(growing_text *text, int is_default_branch) {
 }
 
 /**
- * naula and download are asked for by their numbers, which stay when a repo moves, and held to their commits. Only the first
- * step is given the job's token, to ask, and it ends before anything is built or run.
+ * naula is asked for by its number, which stays when it moves, and its commit has to stand on its development branch: GitHub
+ * serves the commit of a stranger's pull request from the same address. Only gh is given the job's token, in the first step,
+ * which ends before anything is built or run.
  */
 static void append_naula(growing_text *text, const char *commit) {
-    append(text, "      - name: Fetch naula\n        env:\n          GH_TOKEN: ${{ github.token }}\n"
+    append(text, "      - name: Fetch naula\n        env:\n          TOKEN: ${{ github.token }}\n"
                  "          NAULA_COMMIT: '%s'\n", commit);
     append(text, "        run: |\n"
+                 "          token=$TOKEN\n"
+                 "          unset TOKEN\n"
+                 "          ask() { GH_TOKEN=$token gh api \"repositories/" NAULA_NUMBER "$1\" --jq \"$2\"; }\n"
                  "          fetch() {\n"
-                 "            url=$(gh api \"repositories/$2\" --jq .clone_url)\n"
                  "            git init -q \"$1\"\n"
-                 "            git -C \"$1\" fetch -q --depth 1 --end-of-options \"$url\" \"$3\"\n"
+                 "            git -C \"$1\" fetch -q --depth 1 --end-of-options \"$2\" \"$3\"\n"
                  "            git -C \"$1\" checkout -q --detach FETCH_HEAD\n"
                  "            [ \"$(git -C \"$1\" rev-parse HEAD)\" = \"$3\" ]\n"
                  "          }\n"
                  "          naula=\"$RUNNER_TEMP/naula\"\n"
-                 "          fetch \"$naula\" " NAULA_NUMBER " \"$NAULA_COMMIT\"\n"
+                 "          url=$(ask '' .clone_url)\n"
+                 "          fetch \"$naula\" \"$url\" \"$NAULA_COMMIT\"\n"
+                 "          missing=$(ask \"/compare/$NAULA_COMMIT...development\" .behind_by)\n"
+                 "          [ \"$missing\" = 0 ] || { echo \"$NAULA_COMMIT is not on naula's development branch\"; exit 1; }\n"
                  "          pin=$(jq -ce '.dependencies[] | select(.path == \"siblings/download\")' \"$naula/repo.json\")\n"
-                 "          number=$(jq -er '.at[] | select(startswith(\"github:\")) | ltrimstr(\"github:\")' <<< \"$pin\")\n"
-                 "          fetch \"$naula/siblings/download\" \"$number\" \"$(jq -er .commit <<< \"$pin\")\"\n");
+                 "          url=$(jq -er 'first(.at[].url | select(startswith(\"https://\")))' <<< \"$pin\")\n"
+                 "          commit=$(jq -er .commit <<< \"$pin\")\n"
+                 "          fetch \"$naula/siblings/download\" \"$url\" \"$commit\"\n");
     append(text, "      - name: Build naula\n        run: |\n"
                  "          cmake -S \"$RUNNER_TEMP/naula\" -B \"$RUNNER_TEMP/naula/build\" -DCMAKE_BUILD_TYPE=Release -DNAULA_TESTS=OFF\n"
                  "          cmake --build \"$RUNNER_TEMP/naula/build\" -j \"$(nproc)\"\n");
@@ -218,6 +204,9 @@ static naula_status write_file(const naula_ci_graph *graph, const naula_ci_job *
     append(&path, FOLDER "naula-%s.yml", job->name);
     append(&text, "# Written by naula ci write from ci.json. Change that file, not this one.\nname: '%s'\n", job->name);
     append_triggers(&text, job);
+    if (job->writes) {
+        append(&text, "concurrency:\n  group: naula-%s-${{ github.ref }}\n  cancel-in-progress: false\n", job->name);
+    }
     append(&text, "permissions: {}\ndefaults:\n  run:\n    shell: bash\njobs:\n");
     append_job(&text, graph, job);
     if (job->writes) {
@@ -240,7 +229,7 @@ naula_status naula_github_ci_files(const naula_ci_graph *graph, naula_ci_file **
     memset(files, 0, (graph->job_count + 1) * sizeof *files);
     naula_status status = NAULA_OK;
     for (size_t index = 0; status == NAULA_OK && index < graph->job_count; index++) {
-        status = check_job(graph, &graph->jobs[index], refusal);
+        status = check_texts(graph, &graph->jobs[index], refusal);
         if (status == NAULA_OK) {
             status = write_file(graph, &graph->jobs[index], &files[index]);
         }

@@ -264,13 +264,15 @@ A C library and command line that lays out, identifies and renames git repos fro
 - **Committing what a job made** (`ci commit <job> --files <folder>`, `src/cli/ci_commit.h`): takes that folder, which another
   machine may have made and nothing in is believed, and pushes one commit of the job's files to the default branch of
   `origin`. git works in a bare folder naula makes beside the files and removes (`ci_git.h`), without the configuration,
-  hooks, attributes and logins of the repo, the person and the machine; the checkout is asked only for ci.json and the
-  address of its origin. Bytes are stored as they are, so a file the repo's attributes would convert (LFS, `ident`) is
-  committed unconverted, and one that differs in its line ends alone counts as the same. `NAULA_CI_AUTHOR` and
-  `NAULA_CI_COMMITTER` (`name <mail>`) are needed; `NAULA_CI_TOKEN`, with `NAULA_CI_USER`, is the login, sent to the
-  host of an https origin alone. A host file written by hand sets the same four.
+  hooks, attributes and logins of the repo, the person and the machine; the checkout is asked only for ci.json, the
+  address of its origin and how it lays a file down. Bytes are stored as they are, so a file the repo's attributes would
+  convert (LFS, `ident`) is committed unconverted, and one the job left as the checkout laid it down is unchanged. It
+  serves a git host's job alone: `NAULA_CI_AUTHOR` and `NAULA_CI_COMMITTER` (`name <mail>`) are needed, and
+  `NAULA_CI_TOKEN`, with `NAULA_CI_USER`, is the login, sent to the host of an https origin alone and given only to a git
+  that talks to it.
 - **The files of a git host** (`ci write`, `ci check`): `ci write` makes what each kind of host the repo has a home on needs
-  to run ci.json's jobs, `ci check` refuses a file that is not that byte for byte. A host whose provider has no
+  to run ci.json's jobs, `ci check` refuses a file that is not that byte for byte, but for the carriage returns of a
+  Windows checkout, and names in one line the other files of that folder, which it does not judge. A host whose provider has no
   `ci_files` ends both with `ci-no-writer` before anything is written, and a file named like a written one that no job
   makes is refused, never removed. `docs/providers.md` says what a writer owes; `test/live/ci.md` lists what only the
   host itself can show.
