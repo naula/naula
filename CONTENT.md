@@ -294,8 +294,8 @@ A C library and command line that lays out, identifies and renames git repos fro
   the jobs with `use` and nothing else: when they run, which commit is fetched and every other job `ci run` takes from
   ci.json, and it refuses a resolved form that says more or was made from another ci.json. Commands changed in it by hand
   only `ci check` sees, since `ci run` asks no other repo unless a command names a `source`: that is checked out fresh in
-  naula's cache before the first command, since git may do afterwards what a command set up, and removed at the end. It
-  has the files as a clone has them, so the `.gitattributes` of that repo still turns line ends and fills in `$Id$`.
+  naula's cache before the first command, since git may do afterwards what a command set up, and removed at the end.
+  Every file in it arrives as committed, whatever its repo's `.gitattributes` says, so a `.bat` needs its CRLF in the commit.
   Everything that runs jobs reads them by `ci_graph_read` (`src/cli/ci_graph.h`).
 - **What a person reads** (`cli_print_plain`): in text, `status`, `update --chain`, every refusal and what the layout
   commands say of a repo, a folder or a step print what came from a host, a repo, git or a path with `?` for each

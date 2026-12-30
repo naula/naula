@@ -729,6 +729,18 @@ static void a_command_sees_no_token_and_no_variable_of_naulas_own(void) {
 #define HERE_ARM64 "linux-arm64"
 #endif
 
+static void a_command_sees_nothing_that_changes_how_programs_start(void) {
+    static const char *const loaders[] = {"LD_PRELOAD=/invented/none.so", "LD_LIBRARY_PATH=/invented", "BASH_ENV=/invented/none",
+                                          "NODE_OPTIONS=--invented", "GIT_SSH_COMMAND=invented", "PERL5LIB=/invented"};
+    make_site("\"run\":[" ENVIRONMENT "]");
+    for (size_t index = 0; index < sizeof loaders / sizeof loaders[0]; index++) {
+        here.environment[index] = loaders[index];
+    }
+    expect_run(0);
+    expect_text(here.last.output, "invented", 0, "what a command sees");
+    expect_kept_names_alone();
+}
+
 static void a_command_sees_its_own_variables(void) {
     make_site("\"run\":[{\"run\":" ENVIRONMENT ",\"env\":{\"MODE\":\"a b=c\",\"HOME\":\"/elsewhere\",\"EMPTY\":\"\"}},"
               ENVIRONMENT "]");
@@ -910,8 +922,78 @@ static void a_source_is_the_pinned_commit(void) {
     expect_run(0);
     expect_text(here.last.output, "\nhello from the pin", 1, "a file of the pinned commit");
     lose_the_forge();
-    expect_run(1);
+    expect_refused("true-tip-unreadable", "flow");
     expect_text(here.last.output, "\nstarted", 0, "a command before the one that needs the source");
+}
+
+/** Pins the site to what `flows` holds now. */
+static void pin_the_tip(void) {
+    char path[1024];
+    path_in(path, "flows");
+    revision(path, "HEAD", flow_commit);
+    write_site_file(flow_commit, "flow.json", "");
+}
+
+#define HASH(file) GIT("\"hash-object\",\"--no-filters\",{\"source\":\"" file "\"}")
+
+/** Neither the attributes of the shared repo nor a filter this machine has changes a byte or starts a program. */
+static void a_source_arrives_as_it_was_committed(void) {
+    static const char *const files[] = {"eol.txt", "id.txt", "wide.txt", "filtered.txt"};
+    char config[TEXT_SIZE];
+    char mark[1024];
+    char flows[1024];
+    make_shared("", "\"run\":[" HASH("eol.txt") "," HASH("id.txt") "," HASH("wide.txt") "," HASH("filtered.txt") "]", "");
+    commit_file("flows", "eol.txt", "one\ntwo\n");
+    commit_file("flows", "id.txt", "$Id$\n");
+    commit_file("flows", "wide.txt", "ab");
+    commit_file("flows", "filtered.txt", "plain\n");
+    commit_file("flows", ".gitattributes",
+                "eol.txt text eol=crlf\nid.txt ident\nwide.txt text working-tree-encoding=UTF-16LE\nfiltered.txt filter=mark\n");
+    pin_the_tip();
+    write_resolved();
+    path_in(mark, "mark");
+    snprintf(config, sizeof config, "[filter \"mark\"]\n\tsmudge = \\\"%s\\\" write \\\"%s\\\" started\n", NAULA_CI_TOOL, mark);
+    configure_git(config);
+    expect_run(0);
+    path_in(flows, "flows");
+    for (size_t index = 0; index < sizeof files / sizeof files[0]; index++) {
+        char object[128];
+        char name[65];
+        snprintf(object, sizeof object, "HEAD:%s", files[index]);
+        revision(flows, object, name);
+        expect_text(here.last.output, name, 1, files[index]);
+    }
+    CHECK(!exists(mark));
+}
+
+/** A home may hold a branch of another line of history, which is not the repo the id names. */
+static void a_commit_of_another_history_is_refused(void) {
+    char flows[1024];
+    make_shared("", "\"run\":[" SAY("shared") "]", "");
+    path_in(flows, "flows");
+    git(flows, "checkout", "--quiet", "--orphan", "other", NULL);
+    git(flows, "commit", "--quiet", "-m", "another start", NULL);
+    revision(flows, "HEAD", flow_commit);
+    git(flows, "checkout", "--quiet", "main", NULL);
+    write_site_file(flow_commit, "flow.json", "");
+    expect_exit(naula("ci", "write", "--repo", repo, NULL), 1, "a commit of another history");
+    expect_text(here.last.error, "commit-not-in-id", 1, "the refusal's code");
+    CHECK(!site_has(RESOLVED));
+}
+
+static void a_value_of_the_wrong_kind_reaches_no_run(void) {
+    static const char *const wrong[] = {"[\"a\"]", "5"};
+    for (size_t index = 0; index < sizeof wrong / sizeof wrong[0]; index++) {
+        char with[128];
+        make_shared("\"inputs\":{\"text\":{\"kind\":\"word\"}},",
+                    "\"run\":[[\"" NAULA_CI_TOOL "\",\"say\",\"always\"]]", ",\"with\":{\"text\":\"one\"}");
+        write_resolved();
+        snprintf(with, sizeof with, ",\"with\":{\"text\":%s}", wrong[index]);
+        write_site_file(flow_commit, "flow.json", with);
+        expect_exit(naula("ci", "write", "--repo", repo, NULL), 1, "a value of the wrong kind");
+        expect_text(here.last.error, "jobs.page.with.text", 1, "the refusal's detail");
+        expect_refused("ci-resolved-stale", "ci.json");
+    }
 }
 
 /** A workflow builds its own program in its checkout and runs it, as one written in C does; nothing of it stays behind. */
@@ -1006,6 +1088,7 @@ static const named_case tests[] = {
 #endif
     CASE(write_and_check_refuse_a_wrong_file_first),
     CASE(a_command_sees_no_token_and_no_variable_of_naulas_own),
+    CASE(a_command_sees_nothing_that_changes_how_programs_start),
     CASE(a_command_sees_its_own_variables),
     CASE(a_command_of_another_system_is_left_out),
     CASE(a_shared_workflow_runs_from_its_resolved_form_alone),
@@ -1014,6 +1097,9 @@ static const named_case tests[] = {
     CASE(check_compares_the_resolved_form),
     CASE(a_resolved_form_nothing_needs_is_removed),
     CASE(a_source_is_the_pinned_commit),
+    CASE(a_source_arrives_as_it_was_committed),
+    CASE(a_commit_of_another_history_is_refused),
+    CASE(a_value_of_the_wrong_kind_reaches_no_run),
     CASE(a_workflow_brings_its_own_program),
     CASE(a_shared_workflow_is_read_from_its_own_repo_alone),
     CASE(other_words_are_a_usage_error),

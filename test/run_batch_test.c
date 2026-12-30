@@ -99,6 +99,29 @@ static void every_character_arrives_or_is_refused(void) {
     }
 }
 
+static void write_telling_batch(const char *path) {
+    write_file(path, "@echo off\r\necho %CMDCMDLINE%\r\necho [!OS!]\r\necho [%~1][%~2]\r\n");
+}
+
+/** Without /d a command the registry names would run first, and with /v:ON a batch file would read `!` as it never does. */
+static void the_shell_starts_with_nothing_of_the_machines_own(void) {
+    static const char *const words[] = {"a,b", "a;b", "a=b", ",", ";", "="};
+    write_telling_batch(NAULA_TEST_SCRATCH "/tell.bat");
+    for (size_t index = 0; index < sizeof words / sizeof words[0]; index++) {
+        const char *arguments[] = {NAULA_TEST_SCRATCH "/tell.bat", words[index], "last", NULL};
+        char wanted[64];
+        naula_run_result result;
+        naula_refusal refusal;
+        snprintf(wanted, sizeof wanted, "\r\n[!OS!]\r\n[%s][last]\r\n", words[index]);
+        CHECK(naula_run(arguments, NULL, NULL, &result, &refusal) == NAULA_OK);
+        if (strstr(result.output, wanted) == NULL || strstr(result.output, "cmd.exe\" /d ") == NULL) {
+            fprintf(stderr, "wanted /d and %s, got\n%s\n", wanted, result.output);
+            check_failures++;
+        }
+        naula_run_result_release(&result);
+    }
+}
+
 static void expect_refused(const char *program, const char *word, const char *directory, const char *code) {
     const char *arguments[] = {program, word, NULL};
     naula_run_result result;
@@ -218,6 +241,7 @@ int main(int count, char **values) {
     harmless_words_arrive_as_written();
     hostile_words_are_refused();
     every_character_arrives_or_is_refused();
+    the_shell_starts_with_nothing_of_the_machines_own();
     a_name_windows_takes_for_a_batch_file_is_one();
     what_the_shell_cannot_be_given_is_refused();
     a_folder_with_special_characters_is_only_a_name();

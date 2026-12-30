@@ -8,6 +8,8 @@
 #include "naula/memory.h"
 
 #define FOLDER_DIGITS 32
+#define ATTRIBUTES_FILE "info/attributes"
+#define NO_ATTRIBUTES "* -text -eol -ident -filter -working-tree-encoding\n"
 
 /** A checkout at `<cache>/ci/<name>`, locked by the file beside it. */
 struct ci_checkout {
@@ -35,7 +37,7 @@ static naula_status open_context(ci_source *source, naula_refusal *refusal) {
 static naula_status check_serving(cli_context *context, const ci_shared *shared, const naula_resolution *resolution,
                                   naula_refusal *refusal) {
     const naula_repository *serving = cli_serving_repository(resolution);
-    if (resolution->state != NAULA_CURRENT || serving == NULL || !cli_clone_url_is_allowed(serving->clone_url)) {
+    if (serving == NULL || !cli_clone_url_is_allowed(serving->clone_url)) {
         naula_refuse_on_one_line(refusal, "true-tip-unreadable", "run again once a home serving the true tip answers",
                                  "the repo of the shared workflow %s has no home serving its true tip naula can read from in this run",
                                  shared->name);
@@ -158,7 +160,43 @@ static naula_status run_git(const char *bare, const char *const *arguments, cons
     return status;
 }
 
-/** The files as a clone has them, whatever this machine sets for line ends; the repo's own .gitattributes still changes some. */
+static int has_attributes_off(const char *bare) {
+    uint8_t *bytes = NULL;
+    size_t length = 0;
+    naula_refusal unsaid = cli_fresh_refusal();
+    char *path = cli_join(bare, ATTRIBUTES_FILE);
+    int is_off = path != NULL && cli_read_file(path, &bytes, &length, &unsaid) == NAULA_OK && bytes != NULL &&
+                 length == strlen(NO_ATTRIBUTES) && memcmp(bytes, NO_ATTRIBUTES, length) == 0;
+    naula_memory_release(bytes);
+    naula_memory_release(path);
+    return is_off;
+}
+
+/**
+ * Has git write every file as the commit holds it: this file goes before the .gitattributes of the repo, which would turn
+ * line ends and start a filter this machine has. Two runs may write it at once, so what counts is what stands there after.
+ */
+static naula_status switch_attributes_off(const char *bare, naula_refusal *refusal) {
+    unsigned long error = 0;
+    if (has_attributes_off(bare)) {
+        return NAULA_OK;
+    }
+    naula_status status = cli_make_folders_below(bare, "info", refusal);
+    if (status != NAULA_OK) {
+        return status;
+    }
+    status = disk_file_replace(bare, ATTRIBUTES_FILE, (const uint8_t *)NO_ATTRIBUTES, strlen(NO_ATTRIBUTES),
+                               DISK_FOR_NAULA_FILE, &error);
+    if (status == NAULA_REFUSED && !has_attributes_off(bare)) {
+        char why[256];
+        disk_error_text(error, why, sizeof why);
+        naula_refuse_on_one_line(refusal, "ci-no-source-folder", "check the cache folder can be written",
+                                 "cannot write %s/%s: %s", bare, ATTRIBUTES_FILE, why);
+        return NAULA_REFUSED;
+    }
+    return status == NAULA_REFUSED ? NAULA_OK : status;
+}
+
 static naula_status fill_folder(const char *bare, const ci_checkout *checkout, naula_refusal *refusal) {
     char *index = cli_format("GIT_INDEX_FILE=%s.index", checkout->folder);
     char *tree = cli_format("--work-tree=%s", checkout->folder);
@@ -166,7 +204,10 @@ static naula_status fill_folder(const char *bare, const ci_checkout *checkout, n
     const char *write[] = {"-c", "core.bare=false", "-c", "core.autocrlf=false", "-c", "core.longpaths=true", "--git-dir=.",
                            tree, "checkout-index", "--all", NULL};
     naula_status status =
-        index == NULL || tree == NULL ? NAULA_OUT_OF_MEMORY : run_git(bare, read, index, refusal);
+        index == NULL || tree == NULL ? NAULA_OUT_OF_MEMORY : switch_attributes_off(bare, refusal);
+    if (status == NAULA_OK) {
+        status = run_git(bare, read, index, refusal);
+    }
     if (status == NAULA_OK) {
         status = run_git(bare, write, index, refusal);
     }
