@@ -605,6 +605,16 @@ naula_strict_warnings(ci_file_test)
 add_test(NAME ci_file_test COMMAND ci_file_test)
 set_tests_properties(ci_file_test PROPERTIES TIMEOUT 60)
 
+# naula's reading of ignore files, held against git's own.
+add_executable(folder_scan_test folder_scan_test.c)
+target_include_directories(folder_scan_test PRIVATE ${PROJECT_SOURCE_DIR}/test)
+target_link_libraries(folder_scan_test PRIVATE naula_cli_testing naula_allocator_counting)
+target_compile_definitions(folder_scan_test PRIVATE
+    NAULA_SCAN_SCRATCH="${CMAKE_CURRENT_BINARY_DIR}/folder_scan" NAULA_CMAKE="${CMAKE_COMMAND}")
+naula_strict_warnings(folder_scan_test)
+add_test(NAME folder_scan_test COMMAND folder_scan_test)
+set_tests_properties(folder_scan_test PROPERTIES TIMEOUT 300)
+
 # naula ci as the program, in case folders of its own.
 set(NAULA_CI_SCRATCH "${CMAKE_CURRENT_BINARY_DIR}/ci")
 file(MAKE_DIRECTORY "${NAULA_CI_SCRATCH}")
@@ -625,6 +635,9 @@ file(STRINGS ci_command_test.c ci_cases REGEX "^    CASE\\(")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ci_command_test.c)
 foreach(line IN LISTS ci_cases)
     string(REGEX REPLACE "^    CASE\\((.*)\\).*$" "\\1" name "${line}")
+    if((WIN32 AND name MATCHES "^posix_") OR (NOT WIN32 AND name MATCHES "^windows_"))
+        continue()
+    endif()
     add_test(NAME ci/${name} COMMAND ci_command_test ${name})
     set_tests_properties(ci/${name} PROPERTIES TIMEOUT 120 ENVIRONMENT "${NAULA_CLI_ENVIRONMENT}")
 endforeach()

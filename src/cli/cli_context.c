@@ -17,7 +17,7 @@
 #include "naula/memory.h"
 
 /** The cache place: `NAULA_CACHE`, else the system's per-user cache folder with `naula` below it. */
-static char *cache_directory(void) {
+char *cli_cache_directory(void) {
     char *named = cli_environment("NAULA_CACHE");
     if (named != NULL) {
         char *absolute = cli_absolute_path(named);
@@ -408,7 +408,7 @@ const char *cli_identity_cache(const cli_context *context) {
 naula_status cli_context_open(const cli_arguments *arguments, cli_context *context, naula_refusal *refusal) {
     memset(context, 0, sizeof *context);
     context->arguments = arguments;
-    context->cache_directory = cache_directory();
+    context->cache_directory = cli_cache_directory();
     if (context->cache_directory == NULL) {
         naula_refuse(refusal, "no-cache-folder", "set NAULA_CACHE to a folder naula may keep its cache in",
                      "no cache folder could be found for this user");
