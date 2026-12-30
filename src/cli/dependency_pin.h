@@ -18,7 +18,7 @@ int pin_needs_a_look(naula_status status, const naula_refusal *why);
 naula_status pin_resolve(cli_context *context, const naula_dependency *dependency, naula_resolution *resolution,
                          naula_refusal *refusal);
 
-/** Adds every admitted home `at` lacks. None is taken out: one that did not answer now may be only down. */
+/** Adds every admitted home `at` lacks that cli_is_named_unasked. None is taken out: one that did not answer now may be only down. */
 naula_status pin_widen(naula_dependency *dependency, const naula_resolution *resolution, int *is_wider);
 
 /**

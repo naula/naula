@@ -21,8 +21,13 @@
 #define FIXTURE_CREDENTIAL "NAULA_TEST_FORGE_TOKEN=fixture"
 #define NO_CREDENTIAL "NAULA_TEST_FORGE_TOKEN="
 
+/** A place of the forge's repo `number` as a compact file writes it, and as naula writes it on a line. */
+#define AT(number) "{\"url\":\"https://forge.invalid/n/" number "\",\"number\":\"forge:" number "\"}"
+#define AT_LINE(number) "{ \"url\": \"https://forge.invalid/n/" number "\", \"number\": \"forge:" number "\" }"
+
 #define TEXT_SIZE 4096
 #define FORGE_LIMIT 32
+#define ADDRESS_LIMIT 4
 #define CHECKS_SIZE 2048
 #define CASE_VARIABLES 8
 
@@ -46,7 +51,15 @@ typedef struct forge_repo {
     char checks[CHECKS_SIZE];
     int checks_forbidden;
     int refuse_rerun;
+    /** The address the forge answers for the repo, empty for `https://forge.invalid/n/<number>`. */
+    char address[128];
 } forge_repo;
+
+/** A repository of the case that answers at an address no number of the forge has now. */
+typedef struct forge_address {
+    char address[128];
+    char path[1024];
+} forge_address;
 
 /** What the forge answers `account_role` for an account: owner, member, none, absent, timed_out, rate_limited or forbidden. */
 typedef struct forge_role {
@@ -58,6 +71,8 @@ typedef struct forge_role {
 typedef struct test_case {
     char folder[1024];
     forge_repo repos[FORGE_LIMIT];
+    forge_address addresses[ADDRESS_LIMIT];
+    size_t address_count;
     size_t repo_count;
     forge_role roles[8];
     size_t role_count;

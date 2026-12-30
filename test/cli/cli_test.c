@@ -68,7 +68,7 @@ static void check_refuses_a_rebased_root(void) {
 static void check_warns_on_a_narrow_at_and_prints_the_line(void) {
     start_case();
     const char *library[] = {"repo.json",
-                             "{\"format\":2,\"name\":\"lib\",\"importName\":\"lib\",\"homes\":[{\"provider\":\"forge\","
+                             "{\"format\":4,\"name\":\"lib\",\"importName\":\"lib\",\"homes\":[{\"provider\":\"forge\","
                              "\"account\":\"alpha\"},{\"provider\":\"forge\",\"account\":\"beta\"}]}\n",
                              NULL};
     make_repo("lib", library);
@@ -83,7 +83,7 @@ static void check_warns_on_a_narrow_at_and_prints_the_line(void) {
     char dependency[512];
     char file[TEXT_SIZE];
     snprintf(dependency, sizeof dependency,
-             ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[\"forge:201\"],\"commit\":\"%s\"}]",
+             ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[" AT("201") "],\"commit\":\"%s\"}]",
              root, head);
     app_file(file, "app", "alpha", dependency);
     const char *files[] = {"repo.json", file, NULL};
@@ -93,7 +93,7 @@ static void check_warns_on_a_narrow_at_and_prints_the_line(void) {
     path_in(repo, "app");
     expect_exit(naula("check", "--repo", repo, NULL), 0, "a narrow at is a warning");
     expect_output("warning at-narrow", 1, "a narrow at");
-    expect_output("\"at\": [\"forge:201\", \"forge:202\"]", 1, "the line to commit");
+    expect_output("\"at\": [" AT_LINE("201") ", " AT_LINE("202") "]", 1, "the line to commit");
 }
 
 static void check_warns_on_a_url_dependency(void) {
@@ -157,7 +157,7 @@ static void implementing_file(char *out, const char *root, const char *version, 
         snprintf(pin, sizeof pin, ",\"pinned\":\"%s\"", pinned);
     }
     snprintf(extra, sizeof extra,
-             ",\"implements\":[{\"id\":\"git:%s\",\"at\":[\"forge:201\"],"
+             ",\"implements\":[{\"id\":\"git:%s\",\"at\":[" AT("201") "],"
              "\"standards\":[{\"name\":\"kit\",\"version\":%s%s}]}]",
              root, version, pin);
     app_file(out, "app", "alpha", extra);
@@ -245,7 +245,7 @@ static void a_dependency_pinned_behind_its_standard_is_behind(void) {
     char dependency[512];
     char file[TEXT_SIZE];
     snprintf(dependency, sizeof dependency,
-             ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[\"forge:201\"],\"commit\":\"%s\"}]", root, tip);
+             ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[" AT("201") "],\"commit\":\"%s\"}]", root, tip);
     app_file(file, "app", "alpha", dependency);
     const char *files[] = {"repo.json", file, NULL};
     make_repo("app", files);
@@ -253,7 +253,7 @@ static void a_dependency_pinned_behind_its_standard_is_behind(void) {
     expect_exit(check_app_at(DEVELOPMENT_REF), 0, "a pin at the standard's tip passes");
     expect_output("standard-", 0, "a current pin is not reported");
     snprintf(dependency, sizeof dependency,
-             ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[\"forge:201\"],\"commit\":\"%s\"}]", root, first);
+             ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[" AT("201") "],\"commit\":\"%s\"}]", root, first);
     app_file(file, "app", "alpha", dependency);
     commit_file("app", "repo.json", file);
     expect_exit(check_app_at(FEATURE_REF), 0, "a pin behind on a feature branch passes");
@@ -262,7 +262,7 @@ static void a_dependency_pinned_behind_its_standard_is_behind(void) {
     expect_exit(check_app_at(DEVELOPMENT_REF), 1, "a pin behind on development fails");
     expect_output("error standard-behind", 1, "a pin behind is an error on development");
     snprintf(dependency, sizeof dependency,
-             ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[\"forge:201\"],\"commit\":\"%s\",\"pinned\":\"S-2\"}]",
+             ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[" AT("201") "],\"commit\":\"%s\",\"pinned\":\"S-2\"}]",
              root, first);
     app_file(file, "app", "alpha", dependency);
     commit_file("app", "repo.json", file);
@@ -307,7 +307,7 @@ static void pin_app_at(const char *root, const char *commit, const char *pinned,
         snprintf(pin, sizeof pin, ",\"pinned\":\"%s\"", pinned);
     }
     snprintf(dependency, sizeof dependency,
-             ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[\"forge:201\"],\"commit\":\"%s\"%s}]", root, commit, pin);
+             ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[" AT("201") "],\"commit\":\"%s\"%s}]", root, commit, pin);
     char file[TEXT_SIZE];
     app_file(file, "app", "alpha", dependency);
     if (first) {
@@ -408,7 +408,7 @@ static void an_implementation_whose_standard_is_half_heard_is_unverifiable(void)
     make_mirrored_standard(root, old_tip);
     char extra[512];
     snprintf(extra, sizeof extra,
-             ",\"implements\":[{\"id\":\"git:%s\",\"at\":[\"forge:201\",\"forge:202\"],\"standards\":[{\"name\":\"kit\",\"version\":2}]}]", root);
+             ",\"implements\":[{\"id\":\"git:%s\",\"at\":[" AT("201") "," AT("202") "],\"standards\":[{\"name\":\"kit\",\"version\":2}]}]", root);
     make_gamma_app(extra);
     served(201)->timed_out = 1;
     expect_exit(check_app_at(DEVELOPMENT_REF), 1,
@@ -425,7 +425,7 @@ static void a_pin_whose_standard_is_half_heard_is_unverifiable(void) {
     make_mirrored_standard(root, old_tip);
     char extra[512];
     snprintf(extra, sizeof extra,
-             ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[\"forge:201\",\"forge:202\"],\"commit\":\"%s\"}]", root,
+             ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[" AT("201") "," AT("202") "],\"commit\":\"%s\"}]", root,
              old_tip);
     make_gamma_app(extra);
     served(201)->timed_out = 1;
@@ -466,11 +466,11 @@ static void an_implementation_naming_part_of_its_homes_is_narrow(void) {
     path_in(standard, "std");
     root_commit(standard, root);
     char extra[512];
-    snprintf(extra, sizeof extra, ",\"implements\":[{\"id\":\"git:%s\",\"at\":[\"forge:201\"],\"standards\":[{\"name\":\"kit\",\"version\":1}]}]", root);
+    snprintf(extra, sizeof extra, ",\"implements\":[{\"id\":\"git:%s\",\"at\":[" AT("201") "],\"standards\":[{\"name\":\"kit\",\"version\":1}]}]", root);
     make_gamma_app(extra);
     expect_exit(check_app_at(FEATURE_REF), 0, "a narrow at is a warning");
     expect_output("warning at-narrow", 1, "an implementation's narrow at is warned");
-    expect_output("\"at\": [\"forge:201\", \"forge:202\"]", 1, "with the line to commit");
+    expect_output("\"at\": [" AT_LINE("201") ", " AT_LINE("202") "]", 1, "with the line to commit");
 }
 
 static void a_force_push_lowering_the_standard_is_judged_against_the_replaced_tip(void) {
@@ -695,13 +695,14 @@ static void siblings_clones_nested_paths(void) {
             snprintf(member, sizeof member, ",\"path\":\"%s\"", entries[index].path);
         }
         length += (size_t)snprintf(dependencies + length, sizeof dependencies - length,
-                                   "%s{\"id\":\"git:%s\",\"at\":[\"forge:%u\"],\"commit\":\"%s\"%s}",
-                                   index == 0 ? "" : ",", roots[which], 400 + (unsigned)which, commits[index], member);
+                                   "%s{\"id\":\"git:%s\",\"at\":[" AT("%u") "],\"commit\":\"%s\"%s}",
+                                   index == 0 ? "" : ",", roots[which],
+                                   400 + (unsigned)which, 400 + (unsigned)which, commits[index], member);
     }
     snprintf(dependencies + length, sizeof dependencies - length, "]");
     static char file[TEXT_SIZE * 2];
     snprintf(file, sizeof file,
-             "{\"format\":2,\"name\":\"claude-code-proxy\",\"importName\":\"claude-code-proxy\",\"homes\":[{\"provider\":"
+             "{\"format\":4,\"name\":\"claude-code-proxy\",\"importName\":\"claude-code-proxy\",\"homes\":[{\"provider\":"
              "\"forge\",\"account\":\"alpha\"}]%s}\n",
              dependencies);
     const char *files[] = {"repo.json", file, NULL};
@@ -789,17 +790,17 @@ static void make_app_with_nested(const char *nested, char *app, char core_first[
         dependencies[0] = '\0';
         if (index == 2) {
             snprintf(dependencies, sizeof dependencies,
-                     ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[\"forge:410\"],\"commit\":\"%s\"}]", roots[0], heads[0]);
+                     ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[" AT("410") "],\"commit\":\"%s\"}]", roots[0], heads[0]);
         } else if (index == 3) {
             snprintf(dependencies, sizeof dependencies,
-                     ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[\"forge:410\"],\"commit\":\"%s\",\"path\":\"siblings/core\"},"
-                     "{\"id\":\"git:%s\",\"at\":[\"forge:411\"],\"commit\":\"%s\"},"
-                     "{\"id\":\"git:%s\",\"at\":[\"forge:412\"],\"commit\":\"%s\"}]",
+                     ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[" AT("410") "],\"commit\":\"%s\",\"path\":\"siblings/core\"},"
+                     "{\"id\":\"git:%s\",\"at\":[" AT("411") "],\"commit\":\"%s\"},"
+                     "{\"id\":\"git:%s\",\"at\":[" AT("412") "],\"commit\":\"%s\"}]",
                      roots[0], core_first, roots[1], heads[1], roots[2], heads[2]);
         }
         static char large[TEXT_SIZE * 3];
         snprintf(large, sizeof large,
-                 "{\"format\":3,\"name\":\"%s\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"}]%s}\n", names[index],
+                 "{\"format\":4,\"name\":\"%s\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"}]%s}\n", names[index],
                  dependencies);
         const char *files[] = {"repo.json", large, NULL};
         make_repo(names[index], files);
@@ -814,7 +815,7 @@ static void make_app_with_nested(const char *nested, char *app, char core_first[
     }
     char entry[1024];
     snprintf(entry, sizeof entry,
-             ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[\"forge:413\"],\"commit\":\"%s\",\"nested\":%s}]", roots[3], heads[3],
+             ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[" AT("413") "],\"commit\":\"%s\",\"nested\":%s}]", roots[3], heads[3],
              nested);
     app_file(file, "app", "gamma", entry);
     const char *files[] = {"repo.json", file, NULL};
@@ -895,7 +896,7 @@ static void make_app_over(const char *format, const char *nested, char *app) {
     revision(path, "HEAD~1", first);
     snprintf(entries, sizeof entries, format, ids[1], heads[1], ids[0], first, ids[0], heads[0]);
     snprintf(file, sizeof file,
-             "{\"format\":3,\"name\":\"lib\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"}],\"dependencies\":[%s]}\n",
+             "{\"format\":4,\"name\":\"lib\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"}],\"dependencies\":[%s]}\n",
              entries);
     const char *lib_files[] = {"repo.json", file, NULL};
     make_repo("lib", lib_files);
@@ -904,7 +905,7 @@ static void make_app_over(const char *format, const char *nested, char *app) {
     root_commit(path, ids[2]);
     revision(path, "HEAD", heads[2]);
     snprintf(entries, sizeof entries,
-             ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[\"forge:413\"],\"commit\":\"%s\",\"nested\":%s}]", ids[2], heads[2],
+             ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[" AT("413") "],\"commit\":\"%s\",\"nested\":%s}]", ids[2], heads[2],
              nested);
     app_file(file, "app", "gamma", entries);
     const char *files[] = {"repo.json", file, NULL};
@@ -912,10 +913,10 @@ static void make_app_over(const char *format, const char *nested, char *app) {
     path_in(app, "app");
 }
 
-#define CORE_FIRST_AT(path) "{\"id\":\"git:%s\",\"at\":[\"forge:410\"],\"commit\":\"%s\",\"path\":\"" path "\"}"
+#define CORE_FIRST_AT(path) "{\"id\":\"git:%s\",\"at\":[" AT("410") "],\"commit\":\"%s\",\"path\":\"" path "\"}"
 #define CORE_AT(path) CORE_FIRST_AT(path)
-#define CORE_WITHOUT_PATH "{\"id\":\"git:%s\",\"at\":[\"forge:410\"],\"commit\":\"%s\"}"
-#define KIT_WITHOUT_PATH "{\"id\":\"git:%s\",\"at\":[\"forge:411\"],\"commit\":\"%s\"}"
+#define CORE_WITHOUT_PATH "{\"id\":\"git:%s\",\"at\":[" AT("410") "],\"commit\":\"%s\"}"
+#define KIT_WITHOUT_PATH "{\"id\":\"git:%s\",\"at\":[" AT("411") "],\"commit\":\"%s\"}"
 
 static void a_nested_name_never_means_a_copied_entry(void) {
     start_case();
@@ -1013,9 +1014,9 @@ static void a_dead_home_of_one_dependency_blocks_no_other(void) {
     revision(path, "HEAD", kit);
     for (size_t index = 0; index < 2; index++) {
         snprintf(entries, sizeof entries,
-                 ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[\"forge:%d\"],\"commit\":\"%s\"},{\"id\":\"git:%s\",\"at\":"
-                 "[\"forge:411\"],\"commit\":\"%s\",\"path\":\"siblings/other\"}]",
-                 kit_root, index == 0 ? 499 : 411, kit, kit_root, kit);
+                 ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[" AT("%d") "],\"commit\":\"%s\"},{\"id\":\"git:%s\",\"at\":"
+                 "[" AT("411") "],\"commit\":\"%s\",\"path\":\"siblings/other\"}]",
+                 kit_root, index == 0 ? 499 : 411, index == 0 ? 499 : 411, kit, kit_root, kit);
         app_file(file, names[index], "alpha", entries);
         const char *files[] = {"repo.json", file, NULL};
         make_repo(names[index], files);
@@ -1025,8 +1026,8 @@ static void a_dead_home_of_one_dependency_blocks_no_other(void) {
         revision(path, "HEAD", heads[index]);
     }
     snprintf(entries, sizeof entries,
-             ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[\"forge:420\"],\"commit\":\"%s\",\"nested\":[\"nothing\"]},"
-             "{\"id\":\"git:%s\",\"at\":[\"forge:421\"],\"commit\":\"%s\",\"nested\":[\"kit\"]}]",
+             ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[" AT("420") "],\"commit\":\"%s\",\"nested\":[\"nothing\"]},"
+             "{\"id\":\"git:%s\",\"at\":[" AT("421") "],\"commit\":\"%s\",\"nested\":[\"kit\"]}]",
              roots[0], heads[0], roots[1], heads[1]);
     app_file(file, "app", "gamma", entries);
     const char *files[] = {"repo.json", file, NULL};
@@ -1050,7 +1051,7 @@ static void nested_is_read_from_the_commit_and_never_from_the_hosts_word(void) {
     path_in(core, "core");
     revision(core, "HEAD", head);
     path_in(forged, "forged.json");
-    write_text(forged, "{\"format\":3,\"name\":\"lib\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"}]}\n");
+    write_text(forged, "{\"format\":4,\"name\":\"lib\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"}]}\n");
     snprintf(variable, sizeof variable, "NAULA_TEST_FORGED_FILE=413=%s", forged);
     here.environment[0] = variable;
     expect_exit(naula("siblings", "--repo", app, NULL), 0, "a host that lies about the file");
@@ -1157,7 +1158,7 @@ static void update_moves_a_repo_not_on_naula_only_when_named(void) {
     root_commit(outside, root);
     commit_file("outside", "more.c", "int b;\n");
     snprintf(dependency, sizeof dependency,
-             ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[\"forge:430\"],\"commit\":\"%s\",\"path\":\"siblings/outside\"}]", root,
+             ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[" AT("430") "],\"commit\":\"%s\",\"path\":\"siblings/outside\"}]", root,
              root);
     app_file(file, "app", "gamma", dependency);
     const char *files[] = {"repo.json", file, NULL};
@@ -1190,8 +1191,8 @@ static void update_turns_copied_entries_into_nested(void) {
     }
     *end = '\0';
     snprintf(larger, sizeof larger,
-             "%s]},{\"id\":\"git:%s\",\"at\":[\"forge:410\"],\"commit\":\"%s\",\"path\":\"siblings/lib/siblings/core\"},"
-             "{\"id\":\"git:%s\",\"at\":[\"forge:410\"],\"commit\":\"%s\",\"path\":\"siblings/lib/siblings/stranger\"}]}\n",
+             "%s]},{\"id\":\"git:%s\",\"at\":[" AT("410") "],\"commit\":\"%s\",\"path\":\"siblings/lib/siblings/core\"},"
+             "{\"id\":\"git:%s\",\"at\":[" AT("410") "],\"commit\":\"%s\",\"path\":\"siblings/lib/siblings/stranger\"}]}\n",
              text, root, core_first, root, core_first);
     commit_file("app", "repo.json", larger);
     expect_exit(naula("update", "--repo", app, NULL), 0, "a copied entry");
@@ -1243,7 +1244,7 @@ static void update_folds_no_copy_that_says_more_than_its_place(void) {
         revision(core, "HEAD", head);
         start_case();
         snprintf(copy, sizeof copy,
-                 "{\"id\":\"git:%%s\",\"at\":[\"forge:410\"],\"commit\":\"%s\",\"path\":\"siblings/lib/siblings/core\"%s}", head,
+                 "{\"id\":\"git:%%s\",\"at\":[" AT("410") "],\"commit\":\"%s\",\"path\":\"siblings/lib/siblings/core\"%s}", head,
                  more[index]);
         make_app_with_copy("[\"kit\"]", copy, app, first, head);
         expect_exit(naula("update", "--repo", app, NULL), 0, why[index]);
@@ -1259,7 +1260,7 @@ static void update_says_why_a_copy_stays(void) {
     char first[65];
     char head[65];
     make_app_with_copy("[\"kit\"]",
-                       "{\"id\":\"git:%s\",\"at\":[\"forge:410\"],\"commit\":\"1111111111111111111111111111111111111111\","
+                       "{\"id\":\"git:%s\",\"at\":[" AT("410") "],\"commit\":\"1111111111111111111111111111111111111111\","
                        "\"path\":\"siblings/gone/siblings/core\"}",
                        app, first, head);
     expect_exit(naula("update", "--repo", app, NULL), 0, "a copy in no dependency listed");
@@ -1276,7 +1277,7 @@ static void update_keeps_a_home_that_is_only_down(void) {
     char dependency[512];
     char text[TEXT_SIZE];
     const char *lib_files[] = {"repo.json",
-                               "{\"format\":3,\"name\":\"lib\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"},"
+                               "{\"format\":4,\"name\":\"lib\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"},"
                                "{\"provider\":\"forge\",\"account\":\"second\"},{\"provider\":\"forge\",\"account\":\"third\"}]}\n",
                                NULL};
     make_repo("lib", lib_files);
@@ -1290,7 +1291,7 @@ static void update_keeps_a_home_that_is_only_down(void) {
     serve(503, "third", "lib", "lib-three.git", NULL);
     served(502)->timed_out = 1;
     snprintf(dependency, sizeof dependency,
-             ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[\"forge:501\",\"forge:502\"],\"commit\":\"%s\"}]", root, head);
+             ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[" AT("501") "," AT("502") "],\"commit\":\"%s\"}]", root, head);
     app_file(file, "app", "gamma", dependency);
     const char *files[] = {"repo.json", file, NULL};
     make_repo("app", files);
@@ -1309,7 +1310,7 @@ static void update_leaves_a_pin_whose_new_commit_drops_a_nested_name(void) {
     char after[TEXT_SIZE];
     make_app_with_nested("[\"core\"]", app, first);
     commit_file("lib", "repo.json",
-                "{\"format\":3,\"name\":\"lib\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"}]}\n");
+                "{\"format\":4,\"name\":\"lib\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"}]}\n");
     read_app_file(app, before, sizeof before);
     expect_exit(naula("update", "--repo", app, NULL), 0, "a new commit that lists core no more");
     expect_output("left lib: ", 1, "the dependency is left");
@@ -1346,7 +1347,7 @@ static void update_goes_on_past_a_home_that_is_down(void) {
     }
     list += strlen("\"dependencies\":[");
     snprintf(entry, sizeof entry,
-             "{\"id\":\"git:%s\",\"at\":[\"forge:402\"],\"commit\":\"%s\",\"path\":\"siblings/other\"},", root, commit);
+             "{\"id\":\"git:%s\",\"at\":[" AT("402") "],\"commit\":\"%s\",\"path\":\"siblings/other\"},", root, commit);
     static char larger[TEXT_SIZE * 2];
     snprintf(larger, sizeof larger, "%.*s%s%s", (int)(list - text), text, entry, list);
     commit_file("app", "repo.json", larger);
@@ -1366,7 +1367,7 @@ static void update_keeps_the_folder_of_a_dependency_that_changed_its_name(void) 
     char text[TEXT_SIZE];
     make_app_with_lib(401, "", app);
     commit_file("lib", "repo.json",
-                "{\"format\":3,\"name\":\"lib\",\"importName\":\"renamed\",\"homes\":[{\"provider\":\"forge\",\"account\":"
+                "{\"format\":4,\"name\":\"lib\",\"importName\":\"renamed\",\"homes\":[{\"provider\":\"forge\",\"account\":"
                 "\"alpha\"}]}\n");
     expect_exit(naula("update", "--repo", app, NULL), 0, "a dependency that changed its import name");
     expect_output("keep lib at siblings/lib: its import name is renamed now", 1, "the folder is said to stay");
@@ -1391,8 +1392,8 @@ static void update_keeps_a_copy_inside_a_copy_that_stays(void) {
     revision(tool, "HEAD", tool_head);
     start_case();
     snprintf(copy, sizeof copy,
-             "{\"id\":\"git:%%s\",\"at\":[\"forge:410\"],\"commit\":\"%s\",\"path\":\"siblings/lib/siblings/tool/siblings/core\"},"
-             "{\"id\":\"git:%s\",\"at\":[\"forge:412\"],\"commit\":\"%s\",\"path\":\"siblings/lib/siblings/tool\",\"pinned\":\"S-9\"}",
+             "{\"id\":\"git:%%s\",\"at\":[" AT("410") "],\"commit\":\"%s\",\"path\":\"siblings/lib/siblings/tool/siblings/core\"},"
+             "{\"id\":\"git:%s\",\"at\":[" AT("412") "],\"commit\":\"%s\",\"path\":\"siblings/lib/siblings/tool\",\"pinned\":\"S-9\"}",
              first, tool_root, tool_head);
     make_app_with_copy("[\"kit\"]", copy, app, first, head);
     expect_exit(naula("update", "--repo", app, NULL), 0, "a copy inside a copy that stays");
@@ -1428,7 +1429,7 @@ static void update_names_homes_that_diverged(void) {
     git(lib, "branch", "--quiet", "-D", "aside", NULL);
     commit_file("lib", "ours.txt", "ours");
     snprintf(dependency, sizeof dependency,
-             ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[\"forge:501\",\"forge:502\"],\"commit\":\"%s\"}]", root, root);
+             ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[" AT("501") "," AT("502") "],\"commit\":\"%s\"}]", root, root);
     app_file(file, "app", "gamma", dependency);
     const char *files[] = {"repo.json", file, NULL};
     make_repo("app", files);
@@ -1450,12 +1451,12 @@ static void update_ends_red_on_a_rewritten_history_of_a_nested_repo(void) {
     revision(core, "HEAD", head);
     start_case();
     snprintf(copy, sizeof copy,
-             "{\"id\":\"git:%%s\",\"at\":[\"forge:410\"],\"commit\":\"%s\",\"path\":\"siblings/lib/siblings/core\"}", head);
+             "{\"id\":\"git:%%s\",\"at\":[" AT("410") "],\"commit\":\"%s\",\"path\":\"siblings/lib/siblings/core\"}", head);
     make_app_with_copy("[\"kit\"]", copy, app, first, head);
     expect_exit(naula("update", "--repo", app, NULL), 0, "a run that remembers core's tip");
     git(core, "checkout", "--quiet", "--orphan", "other", NULL);
     commit_file("core", "repo.json",
-                "{\"format\":3,\"name\":\"core\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"}]}\n");
+                "{\"format\":4,\"name\":\"core\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"}]}\n");
     git(core, "branch", "--quiet", "-M", "main", NULL);
     expect_exit(naula("update", "--repo", app, NULL), 1, "a history that was rewritten");
     expect_output("left siblings/lib/siblings/core", 1, "the copy stays");
@@ -1467,7 +1468,7 @@ static void update_says_a_folder_is_unknown_where_a_home_is_down(void) {
     char first[65];
     char head[65];
     make_app_with_copy("[\"kit\"]",
-                       "{\"id\":\"git:%s\",\"at\":[\"forge:410\"],\"commit\":\"1111111111111111111111111111111111111111\","
+                       "{\"id\":\"git:%s\",\"at\":[" AT("410") "],\"commit\":\"1111111111111111111111111111111111111111\","
                        "\"path\":\"siblings/lib/siblings/core\"}",
                        app, first, head);
     served(413)->timed_out = 1;
@@ -1494,7 +1495,7 @@ static void update_names_every_home_in_at(void) {
     serve(501, "alpha", "lib", "lib", NULL);
     bare_clone("lib", "lib-mirror.git");
     serve(502, "mirror", "lib", "lib-mirror.git", NULL);
-    snprintf(dependency, sizeof dependency, ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[\"forge:501\"],\"commit\":\"%s\"}]", root,
+    snprintf(dependency, sizeof dependency, ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[" AT("501") "],\"commit\":\"%s\"}]", root,
              head);
     app_file(file, "app", "gamma", dependency);
     const char *files[] = {"repo.json", file, NULL};
@@ -1544,7 +1545,7 @@ static void siblings_refuses_a_copy(void) {
     char dependency[512];
     char file[TEXT_SIZE];
     snprintf(dependency, sizeof dependency,
-             ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[\"forge:302\"],\"commit\":\"%s\"}]",
+             ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[" AT("302") "],\"commit\":\"%s\"}]",
              root, head);
     app_file(file, "app", "gamma", dependency);
     const char *files[] = {"repo.json", file, NULL};
@@ -1554,7 +1555,7 @@ static void siblings_refuses_a_copy(void) {
     path_in(app, "app");
     snprintf(siblings, sizeof siblings, "%s/siblings", app);
     expect_exit(naula("siblings", "--repo", app, NULL), 1, "a copy at another root");
-    expect_output("not-in-history", 1, "why the copy was refused");
+    expect_output("commit-not-in-id", 1, "why the copy was refused");
     CHECK(!exists(siblings));
 }
 
@@ -1772,8 +1773,8 @@ static void make_app_with_lib_holding(unsigned number, const char *dependency_ex
     revision(lib, "HEAD", head);
     char dependency[1024];
     snprintf(dependency, sizeof dependency,
-             ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[\"forge:%u\"],\"commit\":\"%s\"%s}]",
-             root, number, head, dependency_extra == NULL ? "" : dependency_extra);
+             ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[" AT("%u") "],\"commit\":\"%s\"%s}]",
+             root, number, number, head, dependency_extra == NULL ? "" : dependency_extra);
     char file[TEXT_SIZE];
     app_file(file, "app", "gamma", dependency);
     const char *files[] = {"repo.json", file, NULL};
@@ -1797,7 +1798,7 @@ static void a_first_check_never_starts_git_for_each_commit(void) {
     char variable[1100];
     make_app_with_lib(1, "", app);
     path_in(lib, "lib");
-    commit_file("lib", "repo.json", "{\"format\":3,\"name\":\"lib\",\"importName\":\"lib\"}\n");
+    commit_file("lib", "repo.json", "{\"format\":4,\"name\":\"lib\",\"importName\":\"lib\"}\n");
     for (unsigned index = 0; index < 150; index++) {
         git(lib, "commit", "--quiet", "--allow-empty", "-m", "another commit", NULL);
     }
@@ -1864,8 +1865,8 @@ static void siblings_refuses_a_link_a_dependency_tracks(void) {
     revision(lib, "HEAD", lib_head);
     char dependencies[2048];
     snprintf(dependencies, sizeof dependencies,
-             ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[\"forge:701\"],\"commit\":\"%s\"},"
-             "{\"id\":\"git:%s\",\"at\":[\"forge:702\"],\"commit\":\"%s\","
+             ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[" AT("701") "],\"commit\":\"%s\"},"
+             "{\"id\":\"git:%s\",\"at\":[" AT("702") "],\"commit\":\"%s\","
              "\"path\":\"siblings/outer/inner/x\"}]",
              outer_root, outer_head, lib_root, lib_head);
     char file[TEXT_SIZE];
@@ -1901,8 +1902,8 @@ static void siblings_compares_paths_ignoring_case(void) {
     revision(lib, "HEAD", head);
     char dependencies[1024];
     snprintf(dependencies, sizeof dependencies,
-             ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[\"forge:721\"],\"commit\":\"%s\","
-             "\"path\":\"siblings/Lib\"},{\"id\":\"git:%s\",\"at\":[\"forge:721\"],"
+             ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[" AT("721") "],\"commit\":\"%s\","
+             "\"path\":\"siblings/Lib\"},{\"id\":\"git:%s\",\"at\":[" AT("721") "],"
              "\"commit\":\"%s\",\"path\":\"siblings/lib\"}]",
              root, head, root, head);
     char file[TEXT_SIZE];
@@ -1949,8 +1950,8 @@ static void siblings_checks_every_commit_on_its_own_home_before_cloning(void) {
     serve(732, "beta", "fork", "fork", NULL);
     char dependencies[1024];
     snprintf(dependencies, sizeof dependencies,
-             ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[\"forge:732\"],\"commit\":\"%s\","
-             "\"path\":\"siblings/a-fork\"},{\"id\":\"git:%s\",\"at\":[\"forge:731\"],"
+             ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[" AT("732") "],\"commit\":\"%s\","
+             "\"path\":\"siblings/a-fork\"},{\"id\":\"git:%s\",\"at\":[" AT("731") "],"
              "\"commit\":\"%s\"}]",
              own, fork_head, lib_root, own);
     char file[TEXT_SIZE];
@@ -2319,7 +2320,7 @@ static void clone_of_a_refused_repo_writes_nothing(void) {
     make_orgs(alpha, beta_app, gamma);
     char copy_file[TEXT_SIZE];
     snprintf(copy_file, sizeof copy_file,
-             "{\"format\":2,\"name\":\"thing\",\"importName\":\"thing\",\"homes\":[{\"provider\":\"forge\",\"account\":"
+             "{\"format\":4,\"name\":\"thing\",\"importName\":\"thing\",\"homes\":[{\"provider\":\"forge\",\"account\":"
              "\"delta\"},{\"provider\":\"forge\",\"account\":\"gamma\"}]}\n");
     char thing[1024];
     char copy[1024];
@@ -2396,7 +2397,7 @@ static void check_fails_closed_past_its_finding_limit(void) {
     snprintf(dependencies + length, sizeof dependencies - length, "]");
     static char file[TEXT_SIZE * 16];
     snprintf(file, sizeof file,
-             "{\"format\":2,\"name\":\"app\",\"importName\":\"app\",\"homes\":[{\"provider\":\"forge\",\"account\":"
+             "{\"format\":4,\"name\":\"app\",\"importName\":\"app\",\"homes\":[{\"provider\":\"forge\",\"account\":"
              "\"alpha\"}]%s}\n",
              dependencies);
     const char *files[] = {"repo.json", file, "build.sh", "git clone alpha/other-tool\n", NULL};
@@ -2823,8 +2824,8 @@ static void the_org_folder_moves_journalled_with_its_memory_banks(void) {
     names_in(root, ".naula-journal", journals_before, sizeof journals_before);
     char renamed[TEXT_SIZE];
     snprintf(renamed, sizeof renamed,
-             "{\"format\":2,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
-             "\"beta\"}],\"org\":{\"name\":\"delta\",\"parent\":{\"id\":\"git:%s\",\"at\":[\"forge:101\"]},"
+             "{\"format\":4,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
+             "\"beta\"}],\"org\":{\"name\":\"delta\",\"parent\":{\"id\":\"git:%s\",\"at\":[" AT("101") "]},"
              "\"accounts\":[{\"provider\":\"forge\",\"account\":\"beta\"}],\"rules\":\"RULES.md\"}}\n",
              alpha);
     commit_file("beta-docs", "repo.json", renamed);
@@ -2877,7 +2878,7 @@ static void sync_skips_a_fork_whose_parent_serves_its_id(void) {
     snprintf(url, sizeof url, "file://%s", thing);
     git(NULL, "clone", "--quiet", url, copy, NULL);
     char file[TEXT_SIZE];
-    snprintf(file, sizeof file, "{\"format\":2,\"name\":\"%s\",\"importName\":\"%s\",\"homes\":["
+    snprintf(file, sizeof file, "{\"format\":4,\"name\":\"%s\",\"importName\":\"%s\",\"homes\":["
              "{\"provider\":\"forge\",\"account\":\"alpha\"},{\"provider\":\"forge\",\"account\":\"beta\"}]}\n",
              "app", "app");
     commit_file("alpha-copy", "repo.json", file);
@@ -2903,7 +2904,7 @@ static void sync_keeps_our_repo_when_a_stated_home_holds_another_repo(void) {
     make_orgs(alpha, beta_app, gamma);
     init_root(root);
     char file[TEXT_SIZE];
-    snprintf(file, sizeof file, "{\"format\":2,\"name\":\"%s\",\"importName\":\"%s\",\"homes\":["
+    snprintf(file, sizeof file, "{\"format\":4,\"name\":\"%s\",\"importName\":\"%s\",\"homes\":["
              "{\"provider\":\"forge\",\"account\":\"alpha\"},{\"provider\":\"forge\",\"account\":\"beta\"}],"
              "\"topics\":[\"tools\"]}\n",
              "tool", "tool");
@@ -3019,7 +3020,7 @@ static void make_tool_disowned_by_zeta(const char *tool_name) {
     serve(901, "zeta", tool_name, "zeta-tool", NULL);
     char tool_file[TEXT_SIZE];
     snprintf(tool_file, sizeof tool_file,
-             "{\"format\":2,\"name\":\"%s\",\"importName\":\"%s\",\"topics\":[\"tools\"],\"homes\":[{\"provider\":"
+             "{\"format\":4,\"name\":\"%s\",\"importName\":\"%s\",\"topics\":[\"tools\"],\"homes\":[{\"provider\":"
              "\"forge\",\"account\":\"alpha\"},{\"provider\":\"forge\",\"account\":\"zeta\"}]}\n",
              tool_name, tool_name);
     commit_file("alpha-tool", "repo.json", tool_file);
@@ -3391,7 +3392,7 @@ static void sync_finds_the_serving_home_of_a_pre_naula_checkout_whose_file_state
  * repos state no homes, so the first placement, alpha, is where they live. The tool is served at forge:102 in alpha.
  */
 static void make_alpha_in_two_accounts(char *root) {
-    const char *docs = "{\"format\":2,\"name\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha2\"},"
+    const char *docs = "{\"format\":4,\"name\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha2\"},"
                        "{\"provider\":\"forge\",\"account\":\"alpha\"}],\"org\":{\"name\":\"alpha\",\"accounts\":["
                        "{\"provider\":\"forge\",\"account\":\"alpha\"},{\"provider\":\"forge\",\"account\":\"alpha2\"}]}}\n";
     const char *docs_files[] = {"repo.json", docs, NULL};
@@ -3399,7 +3400,7 @@ static void make_alpha_in_two_accounts(char *root) {
     serve(101, "alpha2", "docs", "alpha-docs", NULL);
     bare_clone("alpha-docs", "alpha-docs-one.git");
     serve(100, "alpha", "docs", "alpha-docs-one.git", NULL);
-    const char *tool_files[] = {"repo.json", "{\"format\":2,\"name\":\"tool\"}\n", NULL};
+    const char *tool_files[] = {"repo.json", "{\"format\":4,\"name\":\"tool\"}\n", NULL};
     make_repo("alpha-tool", tool_files);
     serve(102, "alpha", "tool", "alpha-tool", NULL);
     init_root(root);
@@ -3466,7 +3467,7 @@ static void sync_finds_a_pre_naula_checkout_only_once_every_account_answers(void
 static void make_beta_tool(char *root) {
     char alpha[65];
     make_alpha_and_beta(alpha);
-    const char *tool_files[] = {"repo.json", "{\"format\":2,\"name\":\"tool\",\"topics\":[\"tools\"]}\n", NULL};
+    const char *tool_files[] = {"repo.json", "{\"format\":4,\"name\":\"tool\",\"topics\":[\"tools\"]}\n", NULL};
     make_repo("beta-tool", tool_files);
     serve(202, "beta", "tool", "beta-tool", NULL);
     init_root(root);
@@ -4063,7 +4064,7 @@ static void retire_refuses_while_a_dependent_lacks_the_new_home(void) {
     char dependency[512];
     char file[TEXT_SIZE];
     snprintf(dependency, sizeof dependency,
-             ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[\"forge:601\"],\"commit\":\"%s\"}]",
+             ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[" AT("601") "],\"commit\":\"%s\"}]",
              lib_root, head);
     app_file(file, "app", "alpha", dependency);
     const char *files[] = {"repo.json", file, NULL};
@@ -4082,7 +4083,7 @@ static void retire_refuses_while_a_dependent_lacks_the_new_home(void) {
     checkout_of(app_root, checkout, NULL);
     snprintf(dependent, sizeof dependent, "%s/%s/repo.json", root, checkout);
     snprintf(dependency, sizeof dependency,
-             ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[\"forge:601\",\"forge:602\"],"
+             ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[" AT("601") "," AT("602") "],"
              "\"commit\":\"%s\"}]",
              lib_root, head);
     app_file(file, "app", "alpha", dependency);
@@ -4174,7 +4175,7 @@ static void adopt_keeps_paths_and_repeats(void) {
     char wanted[200];
     snprintf(path, sizeof path, "%s/repo.json", local);
     read_text(path, text, sizeof text);
-    expect_text(text, "\"format\": 3", 1, "format 3");
+    expect_text(text, "\"format\": 4", 1, "format 3");
     expect_text(text, "\"name\": \"app\"", 1, "the name from the host");
     expect_text(text, "\"provider\": \"forge\"", 1, "the home");
     snprintf(wanted, sizeof wanted, "\"id\": \"git:%s\"", lib_root);
@@ -4256,7 +4257,7 @@ static void adopt_takes_the_home_and_the_name_from_the_remote(void) {
     char text[TEXT_SIZE];
     snprintf(path, sizeof path, "%s/repo.json", local);
     read_text(path, text, sizeof text);
-    expect_text(text, "\"format\": 3", 1, "format 3");
+    expect_text(text, "\"format\": 4", 1, "format 3");
     expect_text(text, "\"name\": \"solo\"", 1, "the name from the host");
     expect_text(text, "\"account\": \"alpha\"", 1, "the home from the remote");
 }
@@ -4363,7 +4364,7 @@ static void adopt_drops_claims_and_place(void) {
     char text[TEXT_SIZE * 2];
     snprintf(path, sizeof path, "%s/repo.json", local);
     read_text(path, text, sizeof text);
-    expect_text(text, "\"format\": 3", 1, "format 3");
+    expect_text(text, "\"format\": 4", 1, "format 3");
     expect_text(text, "claims", 0, "claims are dropped");
     expect_text(text, "place", 0, "place is dropped");
 }
@@ -4509,7 +4510,7 @@ static void reconcile_refuses_a_home_no_held_org_owns(void) {
     serve(501, "alpha", "app", "app", NULL);
     init_root(root);
     snprintf(file, sizeof file,
-             "{\"format\":2,\"name\":\"app\",\"importName\":\"app\",\"homes\":[{\"provider\":\"forge\",\"account\":"
+             "{\"format\":4,\"name\":\"app\",\"importName\":\"app\",\"homes\":[{\"provider\":\"forge\",\"account\":"
              "\"alpha\"},{\"provider\":\"forge\",\"host\":\"elsewhere.example\",\"account\":\"outsider\"}]}\n");
     commit_file("app", "repo.json", file);
     expect_exit(naula("sync", "--root", root, NULL), 1, "a home in an account no held org owns");
@@ -4807,7 +4808,7 @@ static void make_declaring(const char *folder, unsigned number, const char *acco
                            char root[65]) {
     char file[TEXT_SIZE];
     snprintf(file, sizeof file,
-             "{\"format\":2,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
+             "{\"format\":4,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
              "\"%s\"}],\"org\":{\"name\":\"%s\",\"accounts\":[{\"provider\":\"forge\",\"account\":\"%s\"}]%s}}\n",
              account, account, account, org_extra == NULL ? "" : org_extra);
     const char *files[] = {"repo.json", file, NULL};
@@ -4823,10 +4824,10 @@ static void member_file(char *out, const char *name, const char *import_name, co
                         const char *org_root, unsigned org_number, const char *extra) {
     char member_of[256] = "";
     if (org_root != NULL) {
-        snprintf(member_of, sizeof member_of, ",\"org\":{\"memberOf\":{\"id\":\"git:%s\",\"at\":[\"forge:%u\"]}}",
-                 org_root, org_number);
+        snprintf(member_of, sizeof member_of, ",\"org\":{\"memberOf\":{\"id\":\"git:%s\",\"at\":[" AT("%u") "]}}",
+                 org_root, org_number, org_number);
     }
-    snprintf(out, TEXT_SIZE, "{\"format\":2,\"name\":\"%s\",\"importName\":\"%s\",\"homes\":[%s]%s%s}\n", name,
+    snprintf(out, TEXT_SIZE, "{\"format\":4,\"name\":\"%s\",\"importName\":\"%s\",\"homes\":[%s]%s%s}\n", name,
              import_name, homes, extra == NULL ? "" : extra, member_of);
 }
 
@@ -4860,7 +4861,7 @@ static void clone_and_change(const char *folder, const char *local, const char *
 /** The org alpha, placing its repos in account alpha alone and holding alpha-extra as a second account. */
 static void make_alpha_with_extra_account(char alpha[65]) {
     const char *files[] = {"repo.json",
-                           "{\"format\":2,\"name\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"}],"
+                           "{\"format\":4,\"name\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"}],"
                            "\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\"},{\"provider\":\"forge\","
                            "\"account\":\"alpha-extra\"}]}}\n",
                            NULL};
@@ -4885,9 +4886,9 @@ static void confirms_a_home_derived_from_its_org(void) {
     make_alpha_with_extra_account(alpha);
     char repo[1024];
     served_file("hub", 102, "alpha", "hub",
-                "{\"format\":2,\"name\":\"hub\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"}]}\n", repo);
+                "{\"format\":4,\"name\":\"hub\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"}]}\n", repo);
     char local[1024];
-    clone_and_change("hub", "local", "{\"format\":2,\"name\":\"hub\"}\n", local);
+    clone_and_change("hub", "local", "{\"format\":4,\"name\":\"hub\"}\n", local);
     expect_exit(naula("check", "--home", "forge:102", "--repo", local, NULL), 0, "homes left to the org");
     expect_output("home-not-placed", 0, "the org found from the host places it there");
     expect_output("homes-underivable", 0, "the homes are derived");
@@ -4901,19 +4902,19 @@ static void refuses_a_derived_home_whose_account_org_does_not_place_it(void) {
     char text[TEXT_SIZE];
     char repo[1024];
     snprintf(text, sizeof text,
-             "{\"format\":2,\"name\":\"spare\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha-extra\"}],"
-             "\"org\":{\"memberOf\":{\"id\":\"git:%s\",\"at\":[\"forge:101\"]}}}\n",
+             "{\"format\":4,\"name\":\"spare\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha-extra\"}],"
+             "\"org\":{\"memberOf\":{\"id\":\"git:%s\",\"at\":[" AT("101") "]}}}\n",
              alpha);
     served_file("spare", 201, "alpha-extra", "spare", text, repo);
-    snprintf(text, sizeof text, "{\"format\":2,\"name\":\"spare\",\"org\":{\"memberOf\":{\"id\":\"git:%s\",\"at\":["
-             "\"forge:101\"]}}}\n", alpha);
+    snprintf(text, sizeof text, "{\"format\":4,\"name\":\"spare\",\"org\":{\"memberOf\":{\"id\":\"git:%s\",\"at\":["
+             "" AT("101") "]}}}\n", alpha);
     char local[1024];
     clone_and_change("spare", "local", text, local);
     expect_exit(naula("check", "--home", "forge:201", "--repo", local, NULL), 1, "an account the org holds and places nothing in");
     expect_output("error home-not-placed", 1, "the org's placement is account alpha");
     served_file("loose", 301, "zeta", "loose",
-                "{\"format\":2,\"name\":\"loose\",\"homes\":[{\"provider\":\"forge\",\"account\":\"zeta\"}]}\n", repo);
-    clone_and_change("loose", "loose-local", "{\"format\":2,\"name\":\"loose\"}\n", local);
+                "{\"format\":4,\"name\":\"loose\",\"homes\":[{\"provider\":\"forge\",\"account\":\"zeta\"}]}\n", repo);
+    clone_and_change("loose", "loose-local", "{\"format\":4,\"name\":\"loose\"}\n", local);
     expect_exit(naula("check", "--home", "forge:301", "--repo", local, NULL), 1, "an account no org holds");
     expect_output("error homes-underivable", 1, "nothing derives its homes");
 }
@@ -4924,16 +4925,16 @@ static void rename_with_a_defaulted_import_name_is_refused_with_the_line(void) {
     make_declaring("alpha-docs", 101, "alpha", NULL, alpha);
     char repo[1024];
     served_file("hub", 102, "alpha", "hub",
-                "{\"format\":2,\"name\":\"hub\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"}]}\n", repo);
+                "{\"format\":4,\"name\":\"hub\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"}]}\n", repo);
     char local[1024];
     clone_and_change("hub", "renamed",
-                     "{\"format\":2,\"name\":\"hub-two\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"}]}\n",
+                     "{\"format\":4,\"name\":\"hub-two\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"}]}\n",
                      local);
     expect_exit(naula("check", "--home", "forge:102", "--repo", local, NULL), 1, "a rename losing its import name");
     expect_output("error import-name-would-change", 1, "the rename is refused");
     expect_output("\"importName\": \"hub\"", 1, "with the line that keeps it");
     clone_and_change("hub", "kept",
-                     "{\"format\":2,\"name\":\"hub-two\",\"importName\":\"hub\",\"homes\":[{\"provider\":\"forge\","
+                     "{\"format\":4,\"name\":\"hub-two\",\"importName\":\"hub\",\"homes\":[{\"provider\":\"forge\","
                      "\"account\":\"alpha\"}]}\n",
                      local);
     expect_exit(naula("check", "--home", "forge:102", "--repo", local, NULL), 0, "a rename writing the old name");
@@ -4946,7 +4947,7 @@ static void check_notes_derivable_homes(void) {
     make_declaring("alpha-docs", 101, "alpha", NULL, alpha);
     char repo[1024];
     served_file("hub", 102, "alpha", "hub",
-                "{\"format\":2,\"name\":\"hub\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"}]}\n", repo);
+                "{\"format\":4,\"name\":\"hub\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"}]}\n", repo);
     expect_exit(naula("check", "--home", "forge:102", "--repo", repo, NULL), 0, "homes the org derives");
     expect_output("note homes-derivable", 1, "the homes are noted");
     expect_output("\"homes\": [{\"provider\": \"forge\", \"account\": \"alpha\"}]", 1, "with the lines to delete");
@@ -4958,11 +4959,11 @@ static void homes_derivable_is_never_noted_on_a_list_that_drops_a_home(void) {
     make_declaring("alpha-docs", 101, "alpha", NULL, alpha);
     char repo[1024];
     served_file("hub", 102, "alpha", "hub",
-                "{\"format\":2,\"name\":\"hub\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"},{\"provider\":"
+                "{\"format\":4,\"name\":\"hub\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"},{\"provider\":"
                 "\"forge\",\"account\":\"beta\"}]}\n",
                 repo);
     commit_file("hub", "repo.json",
-                "{\"format\":2,\"name\":\"hub\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"}]}\n");
+                "{\"format\":4,\"name\":\"hub\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"}]}\n");
     expect_exit(naula("check", "--home", "forge:102", "--repo", repo, NULL), 0, "a list that dropped beta");
     expect_output("homes-derivable", 0, "the drop is kept for good");
 }
@@ -4971,13 +4972,13 @@ static void homes_derivable_is_never_noted_on_a_list_that_drops_a_home(void) {
 static void make_renamed_import_lib(char root[65], char first[65]) {
     char lib[1024];
     served_file("lib", 401, "alpha", "lib",
-                "{\"format\":2,\"name\":\"lib\",\"importName\":\"kit\",\"homes\":[{\"provider\":\"forge\",\"account\":"
+                "{\"format\":4,\"name\":\"lib\",\"importName\":\"kit\",\"homes\":[{\"provider\":\"forge\",\"account\":"
                 "\"alpha\"}]}\n",
                 lib);
     revision(lib, "HEAD", first);
     root_commit(lib, root);
     commit_file("lib", "repo.json",
-                "{\"format\":2,\"name\":\"lib\",\"importName\":\"kit-two\",\"homes\":[{\"provider\":\"forge\","
+                "{\"format\":4,\"name\":\"lib\",\"importName\":\"kit-two\",\"homes\":[{\"provider\":\"forge\","
                 "\"account\":\"alpha\"}]}\n");
 }
 
@@ -4990,13 +4991,13 @@ static void siblings_reads_import_name_from_the_dependency_at_its_commit(void) {
     char tool_root[65];
     char tool_head[65];
     served_file("tool", 402, "alpha", "tool",
-                "{\"format\":2,\"name\":\"tool\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"}]}\n", tool);
+                "{\"format\":4,\"name\":\"tool\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"}]}\n", tool);
     root_commit(tool, tool_root);
     revision(tool, "HEAD", tool_head);
     char dependencies[1024];
     snprintf(dependencies, sizeof dependencies,
-             ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[\"forge:401\"],\"commit\":\"%s\"},{\"id\":\"git:%s\","
-             "\"at\":[\"forge:402\"],\"commit\":\"%s\"}]",
+             ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[" AT("401") "],\"commit\":\"%s\"},{\"id\":\"git:%s\","
+             "\"at\":[" AT("402") "],\"commit\":\"%s\"}]",
              lib_root, first, tool_root, tool_head);
     char file[TEXT_SIZE];
     app_file(file, "app", "gamma", dependencies);
@@ -5023,10 +5024,10 @@ static void an_entry_without_path_for_such_a_pin_is_refused(void) {
     root_commit(lib, lib_root);
     revision(lib, "HEAD", first);
     commit_file("lib", "repo.json",
-                "{\"format\":2,\"name\":\"lib\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"}]}\n");
+                "{\"format\":4,\"name\":\"lib\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"}]}\n");
     char dependencies[1024];
     snprintf(dependencies, sizeof dependencies,
-             ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[\"forge:401\"],\"commit\":\"%s\"}]", lib_root, first);
+             ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[" AT("401") "],\"commit\":\"%s\"}]", lib_root, first);
     char file[TEXT_SIZE];
     app_file(file, "app", "gamma", dependencies);
     const char *files[] = {"repo.json", file, NULL};
@@ -5039,7 +5040,7 @@ static void an_entry_without_path_for_such_a_pin_is_refused(void) {
     expect_output("import-name-unknown", 1, "no import name at that commit");
     CHECK(!exists(siblings));
     snprintf(dependencies, sizeof dependencies,
-             ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[\"forge:401\"],\"commit\":\"%s\","
+             ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[" AT("401") "],\"commit\":\"%s\","
              "\"path\":\"siblings/lib\"}]",
              lib_root, first);
     app_file(file, "app", "gamma", dependencies);
@@ -5123,7 +5124,7 @@ static void naming_applies_downward_to_a_suborg(void) {
                    "\"provider\":\"forge\",\"account\":\"gamma\"}]}}",
                    alpha);
     char parent[256];
-    snprintf(parent, sizeof parent, ",\"parent\":{\"id\":\"git:%s\",\"at\":[\"forge:101\"]}", alpha);
+    snprintf(parent, sizeof parent, ",\"parent\":{\"id\":\"git:%s\",\"at\":[" AT("101") "]}", alpha);
     make_declaring("gamma-docs", 301, "gamma", parent, gamma);
     char repo[1024];
     make_member("beta-hub", 201, "hub-libs", "hub-libs", "beta", alpha, 101, NULL, repo);
@@ -5143,7 +5144,7 @@ static void a_parent_that_does_not_list_the_org_imposes_nothing(void) {
     char gamma[65];
     make_declaring("alpha-docs", 101, "alpha", ",\"naming\":{\"retired\":[\"hub\"]}", alpha);
     char parent[256];
-    snprintf(parent, sizeof parent, ",\"parent\":{\"id\":\"git:%s\",\"at\":[\"forge:101\"]}", alpha);
+    snprintf(parent, sizeof parent, ",\"parent\":{\"id\":\"git:%s\",\"at\":[" AT("101") "]}", alpha);
     make_declaring("gamma-docs", 301, "gamma", parent, gamma);
     char repo[1024];
     make_member("gamma-hub", 302, "hub-thing", "hub-thing", "gamma", NULL, 0, NULL, repo);
@@ -5255,7 +5256,7 @@ static void shared_repo_depending_on_an_application_repo_is_refused(void) {
     revision(path, "HEAD", client_head);
     char extra[TEXT_SIZE];
     snprintf(extra, sizeof extra,
-             ",\"topics\":[\"shared\"],\"dependencies\":[{\"id\":\"git:%s\",\"at\":[\"forge:104\"],"
+             ",\"topics\":[\"shared\"],\"dependencies\":[{\"id\":\"git:%s\",\"at\":[" AT("104") "],"
              "\"commit\":\"%s\"}]",
              base_root, base_head);
     char repo[1024];
@@ -5263,8 +5264,8 @@ static void shared_repo_depending_on_an_application_repo_is_refused(void) {
     expect_exit(naula("check", "--repo", repo, NULL), 0, "a shared repo depending on a shared one");
     expect_output("shared-depends-on-application", 0, "nothing refused");
     snprintf(extra, sizeof extra,
-             ",\"topics\":[\"shared\"],\"dependencies\":[{\"id\":\"git:%s\",\"at\":[\"forge:103\"],"
-             "\"commit\":\"%s\"},{\"id\":\"git:%s\",\"at\":[\"forge:201\"],"
+             ",\"topics\":[\"shared\"],\"dependencies\":[{\"id\":\"git:%s\",\"at\":[" AT("103") "],"
+             "\"commit\":\"%s\"},{\"id\":\"git:%s\",\"at\":[" AT("201") "],"
              "\"commit\":\"%s\"}]",
              engine_root, engine_head, client_root, client_head);
     make_member("toolkit", 106, "toolkit", "toolkit", "alpha", NULL, 0, extra, repo);
@@ -5285,7 +5286,7 @@ static void an_org_without_naming_gets_the_shape_only(void) {
     expect_exit(naula("check", "--repo", repo, NULL), 0, "an org that states no naming");
     expect_output("error ", 0, "nothing beyond the shape");
     commit_file("hub", "repo.json",
-                "{\"format\":2,\"name\":\"a b\",\"importName\":\"a\",\"homes\":[{\"provider\":\"forge\",\"account\":"
+                "{\"format\":4,\"name\":\"a b\",\"importName\":\"a\",\"homes\":[{\"provider\":\"forge\",\"account\":"
                 "\"alpha\"}]}\n");
     expect_exit(naula("check", "--repo", repo, NULL), 1, "a name out of shape");
     expect_output("repo-file-invalid", 1, "the shape is the format's");
@@ -5321,7 +5322,7 @@ static void the_working_tree_cannot_take_a_repo_out_of_its_org(void) {
     make_member("hub", 102, "hub-thing", "hub-thing", "alpha", NULL, 0, NULL, repo);
     char local[1024];
     clone_and_change("hub", "fake-org",
-                     "{\"format\":2,\"name\":\"hub-thing\",\"importName\":\"hub-thing\",\"homes\":[{\"provider\":"
+                     "{\"format\":4,\"name\":\"hub-thing\",\"importName\":\"hub-thing\",\"homes\":[{\"provider\":"
                      "\"forge\",\"account\":\"alpha\"}],\"org\":{\"name\":\"fake\",\"accounts\":[{\"provider\":"
                      "\"forge\",\"account\":\"alpha\"}]}}\n",
                      local);
@@ -5363,14 +5364,14 @@ static void a_declarer_in_an_account_others_confirm_is_contested(void) {
     make_declaring("alpha-docs", 101, "alpha",
                    ",\"naming\":{\"retired\":[\"hub\"]},\"suborgs\":{}", alpha);
     commit_file("alpha-docs", "repo.json",
-                "{\"format\":2,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\","
+                "{\"format\":4,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\","
                 "\"account\":\"alpha\"}],\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\","
                 "\"account\":\"alpha\"},{\"provider\":\"forge\",\"account\":\"extra\"}],\"naming\":{\"retired\":["
                 "\"hub\"]}}}\n");
     char repo[1024];
     make_member("member", 302, "hub-member", "hub-member", "extra", alpha, 101, NULL, repo);
     const char *files[] = {"repo.json",
-                           "{\"format\":2,\"name\":\"hub-rogue\",\"importName\":\"hub-rogue\",\"homes\":[{\"provider\":"
+                           "{\"format\":4,\"name\":\"hub-rogue\",\"importName\":\"hub-rogue\",\"homes\":[{\"provider\":"
                            "\"forge\",\"account\":\"extra\"}],\"org\":{\"name\":\"rogue\",\"accounts\":[{\"provider\":"
                            "\"forge\",\"account\":\"extra\"}]}}\n",
                            NULL};
@@ -5401,8 +5402,8 @@ static void naming_refuses_an_org_nested_past_its_depth(void) {
                      level + 1, level + 1);
         }
         if (level > 0) {
-            snprintf(parent, sizeof parent, ",\"parent\":{\"id\":\"git:%s\",\"at\":[\"forge:%u\"]}", roots[level - 1],
-                     600 + level - 1);
+            snprintf(parent, sizeof parent, ",\"parent\":{\"id\":\"git:%s\",\"at\":[" AT("%u") "]}", roots[level - 1],
+                     600 + level - 1, 600 + level - 1);
         }
         snprintf(extra, sizeof extra, "%s%s%s", level == 0 ? ",\"naming\":{\"retired\":[\"hub\"]}" : "", suborg,
                  parent);
@@ -5425,13 +5426,13 @@ static void naming_refuses_orgs_that_name_each_other_as_parents(void) {
     char extra[1024];
     snprintf(extra, sizeof extra,
              ",\"suborgs\":{\"alpha\":{\"accounts\":[{\"provider\":\"forge\",\"account\":\"alpha\"}]}},"
-             "\"parent\":{\"id\":\"git:%s\",\"at\":[\"forge:101\"]}",
+             "\"parent\":{\"id\":\"git:%s\",\"at\":[" AT("101") "]}",
              alpha);
     make_declaring("beta-docs", 201, "beta", extra, beta);
     char file[TEXT_SIZE];
     snprintf(file, sizeof file,
-             "{\"format\":2,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
-             "\"alpha\"}],\"org\":{\"name\":\"alpha\",\"parent\":{\"id\":\"git:%s\",\"at\":[\"forge:201\"]},"
+             "{\"format\":4,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
+             "\"alpha\"}],\"org\":{\"name\":\"alpha\",\"parent\":{\"id\":\"git:%s\",\"at\":[" AT("201") "]},"
              "\"accounts\":[{\"provider\":\"forge\",\"account\":\"alpha\"}],\"naming\":{\"retired\":[\"hub\"]},"
              "\"suborgs\":{\"beta\":{\"accounts\":[{\"provider\":\"forge\",\"account\":\"beta\"}]}}}}\n",
              beta);
@@ -5449,13 +5450,13 @@ static void an_unreadable_repo_file_in_the_account_fails_closed(void) {
     char repo[1024];
     make_member("hub", 102, "hub-thing", "hub-thing", "alpha", NULL, 0, NULL, repo);
     commit_file("alpha-docs", "repo.json",
-                "{\"format\":2,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\","
+                "{\"format\":4,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\","
                 "\"account\":\"alpha\"}],\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\","
                 "\"account\":\"alpha\"}],\"naming\":{\"retired\":[\"hub\"]},\"futureMember\":1}}\n");
     expect_exit(naula("check", "--repo", repo, NULL), 1, "a declaring repo whose repo.json does not parse");
     expect_output("error naming-unverifiable: the repo.json of docs", 1, "the unreadable repo is named");
     commit_file("alpha-docs", "repo.json",
-                "{\"format\":2,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\","
+                "{\"format\":4,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\","
                 "\"account\":\"alpha\"}],\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\","
                 "\"account\":\"alpha\"}],\"naming\":{\"retired\":[\"hub\"]}}}\n");
     served(101)->contents_forbidden = 1;
@@ -5482,7 +5483,7 @@ static void a_second_declaring_repo_in_the_account_is_refused(void) {
     char alpha[65];
     make_declaring("alpha-docs", 101, "alpha", ",\"naming\":{\"retired\":[\"hub\"]}", alpha);
     const char *files[] = {"repo.json",
-                           "{\"format\":2,\"name\":\"rogue\",\"importName\":\"rogue\",\"homes\":[{\"provider\":"
+                           "{\"format\":4,\"name\":\"rogue\",\"importName\":\"rogue\",\"homes\":[{\"provider\":"
                            "\"forge\",\"account\":\"alpha\"}],\"org\":{\"name\":\"rogue\",\"accounts\":[{\"provider\":"
                            "\"forge\",\"account\":\"alpha\"}]}}\n",
                            NULL};
@@ -5518,7 +5519,7 @@ static void a_dependency_outside_the_orgs_is_never_scanned(void) {
     revision(path, "HEAD", lib_head);
     char extra[TEXT_SIZE];
     snprintf(extra, sizeof extra,
-             ",\"topics\":[\"shared\"],\"dependencies\":[{\"id\":\"git:%s\",\"at\":[\"forge:801\"],"
+             ",\"topics\":[\"shared\"],\"dependencies\":[{\"id\":\"git:%s\",\"at\":[" AT("801") "],"
              "\"commit\":\"%s\"}]",
              lib_root, lib_head);
     char repo[1024];
@@ -5864,7 +5865,7 @@ static void with_no_witness_a_stated_id_on_a_new_branch_is_the_single_home_resid
     start_case();
     char alpha[65];
     make_declaring("alpha-docs", 101, "alpha", NULL, alpha);
-    const char *files[] = {"repo.json", "{\"format\":2,\"name\":\"hub-thing\",\"importName\":\"hub-thing\"}\n", NULL};
+    const char *files[] = {"repo.json", "{\"format\":4,\"name\":\"hub-thing\",\"importName\":\"hub-thing\"}\n", NULL};
     make_repo("hub", files);
     serve(102, "alpha", "hub-thing", "hub", NULL);
     char local[1024];
@@ -5875,7 +5876,7 @@ static void with_no_witness_a_stated_id_on_a_new_branch_is_the_single_home_resid
     revision(local, "HEAD", own);
     char text[TEXT_SIZE];
     snprintf(text, sizeof text,
-             "{\"format\":2,\"name\":\"hub-thing\",\"importName\":\"hub-thing\",\"id\":\"git:%s\"}\n", own);
+             "{\"format\":4,\"name\":\"hub-thing\",\"importName\":\"hub-thing\",\"id\":\"git:%s\"}\n", own);
     commit_file("local", "repo.json", text);
     git(local, "push", "--quiet", "origin", "own", NULL);
     expect_exit(naula("check", "--home", "forge:102", "--ref", "refs/heads/own", "--previous", ZEROS,
@@ -5904,7 +5905,7 @@ static void a_home_outside_the_tree_needs_incoming(void) {
     root_commit(local, root);
     char consent[TEXT_SIZE];
     snprintf(consent, sizeof consent,
-             "{\"format\":2,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
+             "{\"format\":4,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
              "\"beta\"}],\"org\":{\"name\":\"beta\",\"accounts\":[{\"provider\":\"forge\",\"account\":\"beta\"}],"
              "\"incoming\":[\"git:%s\"]}}\n",
              root);
@@ -5949,7 +5950,7 @@ static void a_home_in_an_account_no_org_holds_needs_incoming(void) {
     expect_output("error home-outside-orgs: the change proposes forge account delta", 1, "refused without consent");
     expect_output("--accept-home", 1, "the write still needs the person's acceptance");
     commit_file("alpha-docs", "repo.json",
-                "{\"format\":2,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\","
+                "{\"format\":4,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\","
                 "\"account\":\"alpha\"}],\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\","
                 "\"account\":\"alpha\"}],\"incoming\":[{\"provider\":\"forge\",\"account\":\"delta\"}]}}\n");
     expect_exit(naula("check", "--home", "forge:102", "--previous", base, "--repo", local, NULL),
@@ -6047,7 +6048,7 @@ static void make_shared_kit(char *dependency, size_t capacity) {
     char repo[1024];
     make_mirrored_member("kit", 105, "kit", "alpha", ",\"topics\":[\"shared\"]", repo);
     snprintf(dependency, capacity,
-             ",\"topics\":[\"game\"],\"dependencies\":[{\"id\":\"git:%s\",\"at\":[\"forge:103\"],"
+             ",\"topics\":[\"game\"],\"dependencies\":[{\"id\":\"git:%s\",\"at\":[" AT("103") "],"
              "\"commit\":\"%s\"}]",
              engine_root, engine_head);
 }
@@ -6056,15 +6057,15 @@ static void a_derived_home_matches_its_account_ignoring_case(void) {
     start_case();
     char repo[1024];
     served_file("alpha-docs", 101, "Alpha", "docs",
-                "{\"format\":2,\"name\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":\"Alpha\"}],"
+                "{\"format\":4,\"name\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":\"Alpha\"}],"
                 "\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\"}]}}\n",
                 repo);
     served_file("hub", 102, "Alpha", "hub",
-                "{\"format\":2,\"name\":\"hub\",\"homes\":[{\"provider\":\"forge\",\"account\":\"Alpha\"}]}\n", repo);
+                "{\"format\":4,\"name\":\"hub\",\"homes\":[{\"provider\":\"forge\",\"account\":\"Alpha\"}]}\n", repo);
     expect_exit(naula("check", "--home", "forge:102", "--repo", repo, NULL), 0, "a home whose account differs in case");
     expect_output("note homes-derivable", 1, "the stated home is the derived one, case aside");
     char local[1024];
-    clone_and_change("hub", "local", "{\"format\":2,\"name\":\"hub\"}\n", local);
+    clone_and_change("hub", "local", "{\"format\":4,\"name\":\"hub\"}\n", local);
     expect_exit(naula("check", "--home", "forge:102", "--repo", local, NULL), 0, "homes left to the org");
     expect_output("home-not-placed", 0, "the host's Alpha is the org's alpha");
 }
@@ -6075,19 +6076,19 @@ static void deleting_homes_the_org_does_not_derive_is_refused(void) {
     make_declaring("alpha-docs", 101, "alpha", NULL, alpha);
     char repo[1024];
     served_file("hub", 102, "alpha", "hub",
-                "{\"format\":2,\"name\":\"hub\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"},{\"provider\":"
+                "{\"format\":4,\"name\":\"hub\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"},{\"provider\":"
                 "\"forge\",\"account\":\"beta\"}]}\n",
                 repo);
     char local[1024];
-    clone_and_change("hub", "local", "{\"format\":2,\"name\":\"hub\"}\n", local);
+    clone_and_change("hub", "local", "{\"format\":4,\"name\":\"hub\"}\n", local);
     expect_exit(naula("check", "--home", "forge:102", "--repo", local, NULL), 1, "deleting homes the org does not give");
     expect_output("error homes-not-derivable", 1, "the deletion is refused");
     expect_output("\"homes\": [{\"provider\": \"forge\", \"account\": \"alpha\"}, {\"provider\": \"forge\", \"account\": "
                   "\"beta\"}]",
                   1, "with the line to keep");
     served_file("tool", 103, "alpha", "tool",
-                "{\"format\":2,\"name\":\"tool\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"}]}\n", repo);
-    clone_and_change("tool", "tool-local", "{\"format\":2,\"name\":\"tool\"}\n", local);
+                "{\"format\":4,\"name\":\"tool\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"}]}\n", repo);
+    clone_and_change("tool", "tool-local", "{\"format\":4,\"name\":\"tool\"}\n", local);
     expect_exit(naula("check", "--home", "forge:103", "--repo", local, NULL), 0, "deleting homes the org gives");
     expect_output("homes-not-derivable", 0, "a derivable list may go");
 }
@@ -6107,7 +6108,7 @@ static void add_refuses_a_repo_already_listed_with_a_path(void) {
     revision(lib, "HEAD", head);
     char dependencies[512];
     snprintf(dependencies, sizeof dependencies,
-             ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[\"forge:401\"],\"commit\":\"%s\",\"path\":\"vendor/lib\"}]",
+             ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[" AT("401") "],\"commit\":\"%s\",\"path\":\"vendor/lib\"}]",
              lib_root, head);
     char file[TEXT_SIZE];
     app_file(file, "app", "gamma", dependencies);
@@ -6144,7 +6145,7 @@ static void a_change_is_never_name_taken_at_the_place_it_was_pushed_to(void) {
     make_declaring("alpha-docs", 101, "alpha", NULL, alpha);
     char repo[1024];
     served_file("hub", 102, "alpha", "hub",
-                "{\"format\":2,\"name\":\"hub\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"}]}\n", repo);
+                "{\"format\":4,\"name\":\"hub\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"}]}\n", repo);
     char local[1024];
     clone_of("hub", "local", local);
     git(local, "checkout", "--quiet", "-b", "own", NULL);
@@ -6153,7 +6154,7 @@ static void a_change_is_never_name_taken_at_the_place_it_was_pushed_to(void) {
     revision(local, "HEAD", own);
     char text[TEXT_SIZE];
     snprintf(text, sizeof text,
-             "{\"format\":2,\"name\":\"hub\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"}],\"id\":\"git:%s\"}\n",
+             "{\"format\":4,\"name\":\"hub\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"}],\"id\":\"git:%s\"}\n",
              own);
     commit_file("local", "repo.json", text);
     git(local, "push", "--quiet", "origin", "own", NULL);
@@ -6171,7 +6172,7 @@ static void siblings_finds_a_checked_out_dependency_offline(void) {
     make_renamed_import_lib(lib_root, first);
     char dependencies[1024];
     snprintf(dependencies, sizeof dependencies,
-             ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[\"forge:401\"],\"commit\":\"%s\"}]", lib_root, first);
+             ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[" AT("401") "],\"commit\":\"%s\"}]", lib_root, first);
     char file[TEXT_SIZE];
     app_file(file, "app", "gamma", dependencies);
     const char *files[] = {"repo.json", file, NULL};
@@ -6191,7 +6192,7 @@ static void siblings_never_reads_a_replaced_commit_under_siblings(void) {
     make_renamed_import_lib(lib_root, first);
     char dependencies[1024];
     snprintf(dependencies, sizeof dependencies,
-             ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[\"forge:401\"],\"commit\":\"%s\"}]", lib_root, first);
+             ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[" AT("401") "],\"commit\":\"%s\"}]", lib_root, first);
     char file[TEXT_SIZE];
     app_file(file, "app", "gamma", dependencies);
     const char *files[] = {"repo.json", file, NULL};
@@ -6204,7 +6205,7 @@ static void siblings_never_reads_a_replaced_commit_under_siblings(void) {
     snprintf(planted, sizeof planted, "%s/siblings/evil", app);
     git(NULL, "clone", "--quiet", url, planted, NULL);
     git(planted, "checkout", "--quiet", "-b", "fake", first, NULL);
-    commit_file("app/siblings/evil", "repo.json", "{\"format\":2,\"name\":\"evil\"}\n");
+    commit_file("app/siblings/evil", "repo.json", "{\"format\":4,\"name\":\"evil\"}\n");
     char fake[65];
     revision(planted, "HEAD", fake);
     git(planted, "checkout", "--quiet", "--detach", first, NULL);
@@ -6243,7 +6244,7 @@ static void home_is_matched_by_lookup_to_account_and_id(void) {
     make_member("hub", 102, "hub-thing", "hub-thing", "alpha", NULL, 0, NULL, repo);
     snprintf(served(102)->name, sizeof served(102)->name, "%s", "old-name");
     char local[1024];
-    clone_and_change("hub", "local", "{\"format\":2,\"name\":\"hub-thing\",\"importName\":\"hub-thing\"}\n", local);
+    clone_and_change("hub", "local", "{\"format\":4,\"name\":\"hub-thing\",\"importName\":\"hub-thing\"}\n", local);
     expect_exit(naula("check", "--home", "forge:999", "--repo", local, NULL), 1, "a number no repository answers");
     expect_output("error home-mismatch", 1, "the place serves nothing");
     expect_exit(naula("check", "--home", "forge:101", "--repo", local, NULL), 1, "the number of another repository");
@@ -6356,7 +6357,7 @@ static void make_adopted_hub(const char *homes, char root[65], char adopted[65])
     revision(repo, "HEAD", root);
     char file[TEXT_SIZE];
     if (homes == NULL) {
-        snprintf(file, sizeof file, "%s", "{\"format\":2,\"name\":\"hub-thing\",\"importName\":\"hub-thing\"}\n");
+        snprintf(file, sizeof file, "%s", "{\"format\":4,\"name\":\"hub-thing\",\"importName\":\"hub-thing\"}\n");
     } else {
         member_file(file, "hub-thing", "hub-thing", homes, NULL, 0, NULL);
     }
@@ -6597,7 +6598,7 @@ static void a_web_home_is_warned(void) {
     char repo[1024];
     make_member("tool", 701, "tool", "tool", "delta", NULL, 0, NULL, repo);
     commit_file("tool", "repo.json",
-                "{\"format\":2,\"name\":\"tool\",\"importName\":\"tool\",\"homes\":[{\"provider\":\"forge\","
+                "{\"format\":4,\"name\":\"tool\",\"importName\":\"tool\",\"homes\":[{\"provider\":\"forge\","
                 "\"account\":\"delta\"},{\"provider\":\"web\",\"domain\":\"tool.example.org\"}]}\n");
     naula("check", "--offline", "--repo", repo, NULL);
     expect_output("warning web-home", 1, "a domain home is warned");
@@ -6664,7 +6665,7 @@ static size_t output_count(const char *text) {
 static void make_delta(char tool_root[65]) {
     const char *docs[] = {
         "repo.json",
-        "{\"format\":2,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":\"delta\"}],"
+        "{\"format\":4,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":\"delta\"}],"
         "\"org\":{\"name\":\"delta\",\"accounts\":[{\"provider\":\"forge\",\"account\":\"delta\"},"
         "{\"provider\":\"forge\",\"account\":\"delta-mirror\"},{\"provider\":\"forge\",\"account\":\"gamma\"}]}}\n",
         NULL};
@@ -6681,8 +6682,8 @@ static void make_delta(char tool_root[65]) {
     root_commit(path, tool_root);
     char extra[TEXT_SIZE];
     snprintf(extra, sizeof extra,
-             "{\"format\":2,\"name\":\"extra\",\"importName\":\"extra\",\"homes\":[{\"provider\":\"forge\",\"account\":"
-             "\"delta-mirror\"}],\"org\":{\"memberOf\":{\"id\":\"git:%s\",\"at\":[\"forge:401\"]}}}\n",
+             "{\"format\":4,\"name\":\"extra\",\"importName\":\"extra\",\"homes\":[{\"provider\":\"forge\",\"account\":"
+             "\"delta-mirror\"}],\"org\":{\"memberOf\":{\"id\":\"git:%s\",\"at\":[" AT("401") "]}}}\n",
              docs_root);
     const char *extra_files[] = {"repo.json", extra, NULL};
     make_repo("delta-extra", extra_files);
@@ -6705,7 +6706,7 @@ static void repos_merges_an_orgs_repos_by_id_across_its_accounts(void) {
     make_delta(tool);
     set_role("gamma", "owner");
     commit_file("delta-tool", "repo.json",
-                "{\"format\":2,\"name\":\"tool\",\"importName\":\"tool\",\"homes\":[{\"provider\":\"forge\","
+                "{\"format\":4,\"name\":\"tool\",\"importName\":\"tool\",\"homes\":[{\"provider\":\"forge\","
                 "\"account\":\"delta\"},{\"provider\":\"forge\",\"account\":\"delta-mirror\"}]}\n");
     expect_exit(naula("repos", "forge:401", "--json", NULL), 0, "repos of delta");
     char wanted[512];
@@ -6771,7 +6772,7 @@ static void init_refuses_a_fork_of_its_id_in_a_second_account_of_its_org(void) {
     snprintf(url, sizeof url, "file://%s", source);
     git(NULL, "clone", "--quiet", url, fork, NULL);
     commit_file("delta-fork", "repo.json",
-                "{\"format\":2,\"name\":\"tool\",\"importName\":\"tool\",\"homes\":[{\"provider\":\"forge\","
+                "{\"format\":4,\"name\":\"tool\",\"importName\":\"tool\",\"homes\":[{\"provider\":\"forge\","
                 "\"account\":\"delta\"},{\"provider\":\"forge\",\"account\":\"delta-mirror\"}]}\n");
     path_in(served(403)->path, "delta-fork");
     char root[1024];
@@ -6811,7 +6812,7 @@ static void make_unadopted_fork(int archived, int mirror_first) {
     served(403)->archived = archived;
     if (mirror_first) {
         commit_file("delta-docs", "repo.json",
-                    "{\"format\":2,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\","
+                    "{\"format\":4,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\","
                     "\"account\":\"delta\"}],\"org\":{\"name\":\"delta\",\"accounts\":[{\"provider\":\"forge\","
                     "\"account\":\"delta-mirror\"},{\"provider\":\"forge\",\"account\":\"delta\"},{\"provider\":"
                     "\"forge\",\"account\":\"gamma\"}]}}\n");
@@ -7301,7 +7302,7 @@ static void an_org_also_served_by_a_stranger_captures_no_owned_account(void) {
     char tool[65];
     make_delta(tool);
     commit_file("delta-docs", "repo.json",
-                "{\"format\":2,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
+                "{\"format\":4,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
                 "\"delta\"},{\"provider\":\"forge\",\"account\":\"stranger\"}],\"org\":{\"name\":\"delta\",\"accounts\":["
                 "{\"provider\":\"forge\",\"account\":\"delta\"},{\"provider\":\"forge\",\"account\":\"gamma\"}]}}\n");
     serve(406, "stranger", "docs", "delta-docs", NULL);
@@ -7317,10 +7318,10 @@ static void an_org_also_served_by_a_stranger_captures_no_owned_account(void) {
 /** A repo of the owned account that declares another org, or names one with memberOf, wins over owning it. */
 static void a_repo_naming_another_org_wins_over_owning_its_account(void) {
     static const char *const named[] = {
-        "{\"format\":2,\"name\":\"thing\",\"importName\":\"thing\",\"homes\":[{\"provider\":\"forge\",\"account\":"
+        "{\"format\":4,\"name\":\"thing\",\"importName\":\"thing\",\"homes\":[{\"provider\":\"forge\",\"account\":"
         "\"gamma\"}],\"org\":{\"memberOf\":{\"id\":\"git:6666666666666666666666666666666666666666\",\"at\":["
-        "\"forge:999\"]}}}\n",
-        "{\"format\":2,\"name\":\"thing\",\"importName\":\"thing\",\"homes\":[{\"provider\":\"forge\",\"account\":"
+        "" AT("999") "]}}}\n",
+        "{\"format\":4,\"name\":\"thing\",\"importName\":\"thing\",\"homes\":[{\"provider\":\"forge\",\"account\":"
         "\"gamma\"}],\"org\":{\"name\":\"other\",\"accounts\":[{\"provider\":\"forge\",\"account\":\"other\"}]}}\n"};
     for (size_t index = 0; index < 2; index++) {
         start_case();
@@ -7359,11 +7360,11 @@ static void two_held_orgs_listing_one_owned_account_hold_neither(void) {
     char root[1024];
     make_orgs(alpha, beta_app, gamma);
     commit_file("alpha-docs", "repo.json",
-                "{\"format\":2,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
+                "{\"format\":4,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
                 "\"alpha\"}],\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\",\"account\":\"alpha\"},"
                 "{\"provider\":\"forge\",\"account\":\"gamma\"}]}}\n");
     commit_file("beta-docs", "repo.json",
-                "{\"format\":2,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
+                "{\"format\":4,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
                 "\"beta\"}],\"org\":{\"name\":\"beta\",\"accounts\":[{\"provider\":\"forge\",\"account\":\"beta\"},"
                 "{\"provider\":\"forge\",\"account\":\"gamma\"}]}}\n");
     init_root(root);
@@ -7397,7 +7398,7 @@ static void check_never_counts_an_owner_as_a_confirmation(void) {
 }
 
 #define ORG_LISTING(name, other)                                                                                       \
-    "{\"format\":2,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":\"" name       \
+    "{\"format\":4,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":\"" name       \
     "\"}],\"org\":{\"name\":\"" name "\",\"accounts\":[{\"provider\":\"forge\",\"account\":\"" name                        \
     "\"},{\"provider\":\"forge\",\"account\":\"" other "\"}]}}\n"
 
@@ -7463,7 +7464,7 @@ static void an_account_a_repo_confirms_waits_for_no_owner(void) {
     char text[TEXT_SIZE];
     path_in(path, "alpha-docs");
     root_commit(path, alpha);
-    snprintf(extra, sizeof extra, ",\"org\":{\"memberOf\":{\"id\":\"git:%s\",\"at\":[\"forge:101\"]}}", alpha);
+    snprintf(extra, sizeof extra, ",\"org\":{\"memberOf\":{\"id\":\"git:%s\",\"at\":[" AT("101") "]}}", alpha);
     app_file(text, "thing", "gamma", extra);
     commit_file("gamma-thing", "repo.json", text);
     expect_exit(naula("sync", "--root", root, NULL), 0, "a sync with gamma confirmed");
@@ -7490,9 +7491,9 @@ static void a_released_orgs_extra_account_waits_for_no_owner(void) {
     path_in(path, "beta-docs");
     root_commit(path, beta);
     snprintf(docs, sizeof docs,
-             "{\"format\":2,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
+             "{\"format\":4,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
              "\"alpha\"}],\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\",\"account\":\"alpha\"}],"
-             "\"hold\":[{\"id\":\"git:%s\",\"at\":[\"forge:201\"]}]}}\n",
+             "\"hold\":[{\"id\":\"git:%s\",\"at\":[" AT("201") "]}]}}\n",
              beta);
     commit_file("alpha-docs", "repo.json", docs);
     init_root(root);
@@ -7593,7 +7594,7 @@ static void a_file_that_lists_an_account_no_more_lets_go(void) {
     char root[1024];
     init_root_owning_gamma(root);
     commit_file("alpha-docs", "repo.json",
-                "{\"format\":2,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
+                "{\"format\":4,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
                 "\"alpha\"}],\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\",\"account\":\"alpha\"}]}}\n");
     set_role("alpha", "forbidden");
     expect_exit(naula("sync", "--root", root, "--accept-org", "alpha", NULL), 0, "a file that lists gamma no more");
@@ -7607,7 +7608,7 @@ static void a_run_asks_each_accounts_role_once(void) {
     char root[1024];
     init_root_owning_gamma(root);
     commit_file("gamma-thing", "repo.json",
-                "{\"format\":3,\"name\":\"thing\",\"importName\":\"thing\",\"topics\":[\"x\"]}\n");
+                "{\"format\":4,\"name\":\"thing\",\"importName\":\"thing\",\"topics\":[\"x\"]}\n");
     char reads[1100];
     char reads_variable[1200];
     path_in(reads, "reads.txt");
@@ -7633,7 +7634,7 @@ static void make_delta_beside_a_stranger(void) {
     char tool[65];
     make_delta(tool);
     commit_file("delta-docs", "repo.json",
-                "{\"format\":2,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
+                "{\"format\":4,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
                 "\"delta\"},{\"provider\":\"forge\",\"account\":\"stranger\"}],\"org\":{\"name\":\"delta\",\"accounts\":["
                 "{\"provider\":\"forge\",\"account\":\"delta\"},{\"provider\":\"forge\",\"account\":\"gamma\"}]}}\n");
     serve(406, "stranger", "docs", "delta-docs", NULL);
@@ -7882,7 +7883,7 @@ static void a_copy_in_an_owned_account_names_no_org(void) {
     served(407)->fork_parent = 401;
     char text[TEXT_SIZE];
     app_file(text, "foreign", "elsewhere",
-             ",\"org\":{\"memberOf\":{\"id\":\"git:6666666666666666666666666666666666666666\",\"at\":[\"forge:999\"]}}");
+             ",\"org\":{\"memberOf\":{\"id\":\"git:6666666666666666666666666666666666666666\",\"at\":[" AT("999") "]}}");
     const char *files[] = {"repo.json", text, NULL};
     make_repo("foreign", files);
     path_in(from, "foreign");
@@ -7905,7 +7906,7 @@ static void repos_finds_its_accounts_whatever_their_case(void) {
     char tool[65];
     make_delta(tool);
     commit_file("delta-docs", "repo.json",
-                "{\"format\":2,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
+                "{\"format\":4,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
                 "\"delta\"}],\"org\":{\"name\":\"delta\",\"accounts\":[{\"provider\":\"forge\","
                 "\"account\":\"Delta\"}]}}\n");
     set_role("delta", "none");
@@ -7922,7 +7923,7 @@ static void owning_an_account_a_suborg_entry_lists_holds_it_for_nobody(void) {
     char root[1024];
     make_orgs(alpha, beta_app, gamma);
     commit_file("alpha-docs", "repo.json",
-                "{\"format\":2,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
+                "{\"format\":4,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
                 "\"alpha\"}],\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\",\"account\":\"alpha\"},"
                 "{\"provider\":\"forge\",\"account\":\"gamma\"}],\"suborgs\":{\"sub\":{\"accounts\":[{\"provider\":"
                 "\"forge\",\"account\":\"gamma\"}]}}}}\n");
@@ -7939,7 +7940,7 @@ static void an_account_held_for_the_layout_alone_is_said_once(void) {
     char root[1024];
     init_root_owning_gamma(root);
     commit_file("gamma-thing", "repo.json",
-                "{\"format\":3,\"name\":\"thing\",\"importName\":\"thing\",\"topics\":[\"x\"]}\n");
+                "{\"format\":4,\"name\":\"thing\",\"importName\":\"thing\",\"topics\":[\"x\"]}\n");
     char text[TEXT_SIZE];
     app_file(text, "other", "gamma", ",\"topics\":[\"x\"]");
     const char *files[] = {"repo.json", text, NULL};
@@ -7977,7 +7978,7 @@ static void a_home_asked_for_in_an_owned_account_is_named_with_its_repo(void) {
     app_file(text, "thing", "gamma", ",\"topics\":[\"x\"]");
     commit_file("gamma-thing", "repo.json", text);
     commit_file("alpha-tool", "repo.json",
-                "{\"format\":3,\"name\":\"tool\",\"importName\":\"tool\",\"homes\":[{\"provider\":\"forge\",\"account\":"
+                "{\"format\":4,\"name\":\"tool\",\"importName\":\"tool\",\"homes\":[{\"provider\":\"forge\",\"account\":"
                 "\"alpha\"},{\"provider\":\"forge\",\"account\":\"gamma\"}],\"topics\":[\"tools\"]}\n");
     expect_exit(naula("sync", "--root", root, NULL), 1, "a home nobody allowed");
     char line[256];
@@ -8054,11 +8055,11 @@ static void stamp_prints_the_coordinates_a_release_takes(void) {
     char hub_root[65];
     char url[1100];
     served_file("hub", 102, "alpha", "hub",
-                "{\"format\":2,\"name\":\"hub\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"}]}\n", repo);
+                "{\"format\":4,\"name\":\"hub\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"}]}\n", repo);
     root_commit(repo, hub_root);
     forge_url("hub", url);
     char local[1024];
-    clone_and_change("hub", "local", "{\"format\":2,\"name\":\"hub\"}\n", local);
+    clone_and_change("hub", "local", "{\"format\":4,\"name\":\"hub\"}\n", local);
     expect_exit(naula("stamp", local, NULL), 0, "a repo stating no registries");
     char id[80];
     snprintf(id, sizeof id, "git:%s", hub_root);
@@ -8079,7 +8080,7 @@ static void stamp_prints_the_coordinates_a_release_takes(void) {
     expect_output(json, 1, "one object, its members in order");
 
     served_file("kit", 103, "alpha", "kit",
-                "{\"format\":2,\"name\":\"kit\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"}],"
+                "{\"format\":4,\"name\":\"kit\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"}],"
                 "\"registries\":{\"npm\":\"kit\"}}\n",
                 repo);
     expect_exit(naula("stamp", repo, NULL), 0, "a repo stating its own npm scope");
@@ -8087,7 +8088,7 @@ static void stamp_prints_the_coordinates_a_release_takes(void) {
     expect_stamp_line("maven_group", "com.alpha", "the member it leaves out is still its org's");
 
     served_file("lib", 104, "alpha", "lib",
-                "{\"format\":2,\"name\":\"lib\",\"importName\":\"lib-core\",\"homes\":[{\"provider\":\"forge\","
+                "{\"format\":4,\"name\":\"lib\",\"importName\":\"lib-core\",\"homes\":[{\"provider\":\"forge\","
                 "\"account\":\"alpha\"}]}\n",
                 repo);
     expect_exit(naula("stamp", repo, NULL), 0, "a repo stating its import name");
@@ -8097,7 +8098,7 @@ static void stamp_prints_the_coordinates_a_release_takes(void) {
     expect_stamp_line("artifact_id", "lib-core", "the artifact follows the import name");
 
     served_file("loose", 301, "zeta", "loose",
-                "{\"format\":2,\"name\":\"loose\",\"homes\":[{\"provider\":\"forge\",\"account\":\"zeta\"}]}\n", repo);
+                "{\"format\":4,\"name\":\"loose\",\"homes\":[{\"provider\":\"forge\",\"account\":\"zeta\"}]}\n", repo);
     expect_exit(naula("stamp", repo, "--json", NULL), 0, "a repo no org holds");
     expect_output("\"npm_scope\":\"\"", 1, "no npm scope from anywhere");
     expect_output("\"maven_group\":\"\"", 1, "no maven group from anywhere");
@@ -8106,7 +8107,7 @@ static void stamp_prints_the_coordinates_a_release_takes(void) {
 /** The file leaves its home to its org, so the remote alone says where the clone is from; the url stamped is the home's. */
 static void stamp_finds_the_home_of_an_ssh_clone(void) {
     start_case();
-    const char *files[] = {"repo.json", "{\"format\":3,\"name\":\"hub\"}\n", NULL};
+    const char *files[] = {"repo.json", "{\"format\":4,\"name\":\"hub\"}\n", NULL};
     char local[1024];
     char url[1100];
     make_repo("hub", files);
@@ -8133,13 +8134,13 @@ static void stamp_refuses_an_unadopted_checkout_and_an_unresolvable_home(void) {
     expect_exit(naula("stamp", path, NULL), 1, "a checkout of format 1");
     expect_output("unadopted", 1, "format 1 is unadopted");
     served_file("fine", 102, "alpha", "fine",
-                "{\"format\":2,\"name\":\"fine\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"}]}\n", path);
+                "{\"format\":4,\"name\":\"fine\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"}]}\n", path);
     expect_exit(naula("stamp", path, "--offline", NULL), 1, "offline, with nothing resolved before");
     expect_output("repository-unresolved", 1, "the url is unknown");
     expect_output("fix:", 1, "with the fix");
     expect_output("repository_url=", 0, "no url is guessed");
     served_file("gone", 103, "alpha", "gone",
-                "{\"format\":2,\"name\":\"gone\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"}]}\n", path);
+                "{\"format\":4,\"name\":\"gone\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"}]}\n", path);
     served(103)->timed_out = 1;
     expect_exit(naula("stamp", path, NULL), 1, "a home that does not answer");
     expect_output("repository-unresolved", 1, "the url is unknown");
@@ -8195,7 +8196,7 @@ static void an_ordinary_push_with_a_home_in_another_org_passes(void) {
     root_commit(repo, root);
     revision(repo, "HEAD", base);
     snprintf(incoming, sizeof incoming,
-             "{\"format\":2,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
+             "{\"format\":4,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
              "\"beta\"}],\"org\":{\"name\":\"beta\",\"accounts\":[{\"provider\":\"forge\",\"account\":\"beta\"}],"
              "\"incoming\":[\"git:%s\"]}}\n",
              root);
@@ -8477,7 +8478,7 @@ static void only_naula_org_commit_writes_the_trailer(void) {
     char text[TEXT_SIZE];
     snprintf(file, sizeof file, "%s/repo.json", checkout);
     snprintf(text, sizeof text,
-             "{\"format\":2,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
+             "{\"format\":4,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
              "\"alpha\"}],\"description\":\"changed by hand\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":"
              "\"forge\",\"account\":\"alpha\"}]" KIT_SUBORG "}}\n");
     write_text(file, text);
@@ -8488,7 +8489,7 @@ static void only_naula_org_commit_writes_the_trailer(void) {
     CHECK(strcmp(before, after) == 0);
     git(checkout, "checkout", "--quiet", "--", "repo.json", NULL);
     snprintf(text, sizeof text,
-             "{\"format\":2,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
+             "{\"format\":4,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
              "\"alpha\"}],\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\",\"account\":\"alpha\"}],"
              "\"projects\":{\"tools\":\"Programs.\"}" KIT_SUBORG "}}\n");
     write_text(file, text);
@@ -8834,7 +8835,7 @@ static void update_judges_a_repo_not_on_naula_by_the_same_rule(void) {
     commit_tested("outside", 430, TEST_WORKFLOW, "on: push\n", "passed", passed);
     commit_tested("outside", 430, "more.c", "int b;\n", "failed", failed);
     snprintf(dependency, sizeof dependency,
-             ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[\"forge:430\"],\"commit\":\"%s\","
+             ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[" AT("430") "],\"commit\":\"%s\","
              "\"path\":\"siblings/outside\"}]",
              root, root);
     app_file(file, "app", "gamma", dependency);
@@ -8859,14 +8860,14 @@ static void update_goes_by_the_file_of_the_commit_it_takes(void) {
     make_app_with_nested("[\"kit\"]", app, first);
     start_case();
     snprintf(copy, sizeof copy,
-             "{\"id\":\"git:%%s\",\"at\":[\"forge:410\"],\"commit\":\"%s\","
+             "{\"id\":\"git:%%s\",\"at\":[" AT("410") "],\"commit\":\"%s\","
              "\"path\":\"siblings/lib/siblings/core\"}",
              first);
     make_app_with_copy("[\"kit\"]", copy, app, first, head);
     path_in(lib, "lib");
     commit_tested("lib", 413, TEST_WORKFLOW, "on: push\n", "passed", passed);
     commit_tested("lib", 413, "repo.json",
-                  "{\"format\":3,\"name\":\"lib\",\"importName\":\"renamed\","
+                  "{\"format\":4,\"name\":\"lib\",\"importName\":\"renamed\","
                   "\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"}]}\n",
                   "failed", tip);
     expect_exit(naula("update", "--repo", app, NULL), 0, "a failed tip that drops a name and takes another");
@@ -8885,7 +8886,7 @@ static void update_keeps_the_folder_by_the_name_of_the_commit_it_takes(void) {
     char lib_file[TEXT_SIZE];
     make_app_with_tested_lib("passed", app, pinned, commit);
     commit_tested("lib", 401, "repo.json",
-                  "{\"format\":3,\"name\":\"lib\",\"importName\":\"renamed\","
+                  "{\"format\":4,\"name\":\"lib\",\"importName\":\"renamed\","
                   "\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"}]}\n",
                   "passed", commit);
     app_file(lib_file, "lib", "alpha", NULL);
@@ -8954,7 +8955,7 @@ static void update_asks_a_spent_host_once_and_leaves_the_rest(void) {
     }
     *end = '\0';
     snprintf(entry, sizeof entry,
-             "{\"id\":\"git:%s\",\"at\":[\"forge:402\"],\"commit\":\"%s\",\"path\":\"siblings/other\"}", root, root);
+             "{\"id\":\"git:%s\",\"at\":[" AT("402") "],\"commit\":\"%s\",\"path\":\"siblings/other\"}", root, root);
     snprintf(larger, sizeof larger, "%s,%s]}\n", text, entry);
     commit_file("app", "repo.json", larger);
     count_reads(NULL, reads, sizeof reads, "update", "--dry-run", "--repo", app, NULL);
@@ -9012,7 +9013,7 @@ static void make_app_with_lib_at_two_homes(const char *workflow, char *app, char
     serve(501, "alpha", "lib", "lib", NULL);
     serve(502, "mirror", "lib", "lib-mirror.git", NULL);
     snprintf(dependency, sizeof dependency,
-             ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[\"forge:501\",\"forge:502\"],\"commit\":\"%s\"}]", root, root);
+             ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[" AT("501") "," AT("502") "],\"commit\":\"%s\"}]", root, root);
     app_file(file, "app", "gamma", dependency);
     const char *files[] = {"repo.json", file, NULL};
     make_repo("app", files);
@@ -9137,7 +9138,7 @@ static void make_app_with_lib_at_two_hosts(const char *workflow, char *app, char
     char dependency[512];
     char file[TEXT_SIZE];
     const char *lib_files[] = {"repo.json",
-                               "{\"format\":3,\"name\":\"lib\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"},"
+                               "{\"format\":4,\"name\":\"lib\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"},"
                                "{\"provider\":\"forge\",\"host\":\"mirror.example\",\"account\":\"mirror\"}]}\n",
                                NULL};
     make_repo("lib", lib_files);
@@ -9149,7 +9150,8 @@ static void make_app_with_lib_at_two_hosts(const char *workflow, char *app, char
     serve(501, "alpha", "lib", "lib", NULL);
     serve(502, "mirror", "lib", "lib-mirror.git", NULL);
     snprintf(dependency, sizeof dependency,
-             ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[\"forge:501\",\"forge@mirror.example:502\"],"
+             ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[" AT("501") ","
+             "{\"url\":\"https://mirror.example/n/502\",\"number\":\"forge@mirror.example:502\"}],"
              "\"commit\":\"%s\"}]",
              root, root);
     app_file(file, "app", "gamma", dependency);
@@ -9184,8 +9186,8 @@ static void update_leaves_a_pin_where_a_spent_host_may_know_more(void) {
     expect_app_holds(app, tip, 0, "the pin stays");
 }
 
-/** The file of a dependency with a `path` is first read once its checks passed, and the budget may end just there. */
-static void update_names_a_host_that_is_spent_after_the_checks(void) {
+/** The file of a dependency is read by its address once its checks passed, so the budget may end just there. */
+static void update_needs_no_host_after_the_checks(void) {
     start_case();
     char app[1024];
     char tip[65];
@@ -9207,10 +9209,9 @@ static void update_names_a_host_that_is_spent_after_the_checks(void) {
     for (size_t spent = first; spent < all; spent++) {
         snprintf(budget, sizeof budget, "NAULA_TEST_FORGE_RATE_LIMITED=%zu", spent);
         here.environment[0] = budget;
-        expect_exit(naula("update", "--dry-run", "--repo", app, NULL), 1, budget);
+        expect_exit(naula("update", "--dry-run", "--repo", app, NULL), 0, budget);
         here.environment[0] = NULL;
-        expect_output("passed CI, but ", 1, "the commit that passed is named");
-        expect_output("resets at 2026-12-05T13:00:00Z", 1, "with the host's own reason");
+        expect_output(", 1 commit", 1, "the commit that passed is taken");
     }
 }
 
@@ -9254,7 +9255,7 @@ static void update_names_the_commit_whose_nested_names_fail(void) {
     path_in(lib, "lib");
     commit_file("lib", TEST_WORKFLOW, "on: push\n");
     commit_tested("lib", 413, "repo.json",
-                  "{\"format\":3,\"name\":\"lib\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"}]}\n", "passed",
+                  "{\"format\":4,\"name\":\"lib\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"}]}\n", "passed",
                   passed);
     commit_tested("lib", 413, "a.txt", "a", "failed", tip);
     expect_exit(naula("update", "--repo", app, NULL), 0, "a passing commit that lists core no more");
@@ -9332,7 +9333,7 @@ static void update_moves_a_repo_whose_file_was_never_naulas(void) {
     root_commit(outside, root);
     commit_tested("outside", 430, "more.c", "int b;\n", NULL, tip);
     snprintf(dependency, sizeof dependency,
-             ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[\"forge:430\"],\"commit\":\"%s\","
+             ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[" AT("430") "],\"commit\":\"%s\","
              "\"path\":\"siblings/outside\"}]",
              root, root);
     app_file(file, "app", "gamma", dependency);
@@ -9608,7 +9609,7 @@ static void check_takes_a_members_suborg_naming_and_its_shared_names(void) {
     start_case();
     char tool_path[1024];
     served_file("hub-tool", 102, "alpha", "hub-tool",
-                "{\"format\":2,\"name\":\"hub-tool\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"}]}\n",
+                "{\"format\":4,\"name\":\"hub-tool\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"}]}\n",
                 tool_path);
     char tool[65];
     root_commit(tool_path, tool);
@@ -9618,21 +9619,21 @@ static void check_takes_a_members_suborg_naming_and_its_shared_names(void) {
     make_kit_with_members(members, alpha);
     char local[1024];
     clone_and_change("hub-tool", "local",
-                     "{\"format\":2,\"name\":\"hub-tool\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"}],"
+                     "{\"format\":4,\"name\":\"hub-tool\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"}],"
                      "\"description\":\"a change\"}\n",
                      local);
     expect_exit(naula("check", "--home", "forge:102", "--repo", local, NULL), 1, "kit's naming over a listed repo");
     expect_output("error name-retired: the naming of kit", 1, "kit's retired word");
     char gear_path[1024];
     served_file("kit-gear", 601, "kit", "gear",
-                "{\"format\":2,\"name\":\"gear\",\"homes\":[{\"provider\":\"forge\",\"account\":\"kit\"}]}\n",
+                "{\"format\":4,\"name\":\"gear\",\"homes\":[{\"provider\":\"forge\",\"account\":\"kit\"}]}\n",
                 gear_path);
     served_file("alpha-gear", 103, "alpha", "gear",
-                "{\"format\":2,\"name\":\"gear\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"}]}\n",
+                "{\"format\":4,\"name\":\"gear\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"}]}\n",
                 gear_path);
     char alpha_gear[1024];
     clone_and_change("alpha-gear", "alpha-gear-local",
-                     "{\"format\":2,\"name\":\"gear\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"}],"
+                     "{\"format\":4,\"name\":\"gear\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"}],"
                      "\"description\":\"a change\"}\n",
                      alpha_gear);
     expect_exit(naula("check", "--home", "forge:103", "--repo", alpha_gear, NULL), 1, "one name in alpha and in kit");
@@ -9659,7 +9660,7 @@ static void a_rules_change_is_gated_and_local(void) {
     expect_text(rules, "RULES.md", 1, "the applied rules file");
     char file[TEXT_SIZE];
     snprintf(file, sizeof file,
-             "{\"format\":2,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
+             "{\"format\":4,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
              "\"alpha\"}],\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\",\"account\":\"alpha\"}],"
              "\"rules\":\"records/RULES.md\"}}\n");
     commit_file("alpha-docs", "repo.json", file);
@@ -9678,8 +9679,8 @@ static void make_alpha_and_beta(char alpha[65]) {
                    ",\"suborgs\":{\"beta\":{\"accounts\":[{\"provider\":\"forge\",\"account\":\"beta\"}]}}", alpha);
     char beta[TEXT_SIZE];
     snprintf(beta, sizeof beta,
-             "{\"format\":2,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
-             "\"beta\"}],\"org\":{\"name\":\"beta\",\"parent\":{\"id\":\"git:%s\",\"at\":[\"forge:101\"]},"
+             "{\"format\":4,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
+             "\"beta\"}],\"org\":{\"name\":\"beta\",\"parent\":{\"id\":\"git:%s\",\"at\":[" AT("101") "]},"
              "\"accounts\":[{\"provider\":\"forge\",\"account\":\"beta\"}],\"rules\":\"RULES.md\"}}\n",
              alpha);
     const char *files[] = {"repo.json", beta, "RULES.md", "beta rules\n", NULL};
@@ -9696,8 +9697,8 @@ static void the_gate_judges_a_suborg_declared_by_its_own_repo(void) {
     expect_output("trust on first use: org beta", 1, "init trusts beta's own declaring repo too");
     char file[TEXT_SIZE];
     snprintf(file, sizeof file,
-             "{\"format\":2,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
-             "\"beta\"}],\"org\":{\"name\":\"beta\",\"parent\":{\"id\":\"git:%s\",\"at\":[\"forge:101\"]},"
+             "{\"format\":4,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
+             "\"beta\"}],\"org\":{\"name\":\"beta\",\"parent\":{\"id\":\"git:%s\",\"at\":[" AT("101") "]},"
              "\"accounts\":[{\"provider\":\"forge\",\"account\":\"beta\"}],\"rules\":\"records/RULES.md\"}}\n",
              alpha);
     commit_file("beta-docs", "repo.json", file);
@@ -9724,7 +9725,7 @@ static void a_declaring_repo_without_a_checkout_is_still_judged(void) {
     }
     char file[TEXT_SIZE];
     snprintf(file, sizeof file,
-             "{\"format\":2,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
+             "{\"format\":4,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
              "\"alpha\"}],\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\",\"account\":\"alpha\"}],"
              "\"rules\":\"records/RULES.md\"}}\n");
     commit_file("alpha-docs", "repo.json", file);
@@ -9815,8 +9816,8 @@ static void two_homes_of_one_true_version_in_a_shared_account_are_one_repo_never
                    alpha);
     char widget[TEXT_SIZE];
     snprintf(widget, sizeof widget,
-             "{\"format\":2,\"name\":\"widget\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"},{\"provider\":"
-             "\"forge\",\"account\":\"kit\"}],\"org\":{\"memberOf\":{\"id\":\"git:%s\",\"at\":[\"forge:101\"]}}}\n",
+             "{\"format\":4,\"name\":\"widget\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"},{\"provider\":"
+             "\"forge\",\"account\":\"kit\"}],\"org\":{\"memberOf\":{\"id\":\"git:%s\",\"at\":[" AT("101") "]}}}\n",
              alpha);
     char path[1024];
     served_file("alpha-widget", 102, "alpha", "widget", widget, path);
@@ -9836,7 +9837,7 @@ static void a_member_of_a_parent_placed_suborg_is_laid_out_in_its_folder(void) {
     start_case();
     char tool_path[1024];
     served_file("alpha-gear", 102, "alpha", "gear",
-                "{\"format\":2,\"name\":\"gear\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"}]}\n",
+                "{\"format\":4,\"name\":\"gear\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"}]}\n",
                 tool_path);
     char gear[65];
     root_commit(tool_path, gear);
@@ -9858,7 +9859,7 @@ static void a_member_of_a_parent_placed_suborg_is_laid_out_in_its_folder(void) {
 static void commit_rules_change(const char *extra) {
     char file[TEXT_SIZE];
     snprintf(file, sizeof file,
-             "{\"format\":2,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
+             "{\"format\":4,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
              "\"alpha\"}],\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\",\"account\":\"alpha\"}],"
              "\"rules\":\"records/RULES.md\"%s}}\n",
              extra == NULL ? "" : extra);
@@ -9901,10 +9902,10 @@ static void an_unsigned_hold_never_widens_the_push_half(void) {
     commit_file("alpha-tool", "repo.json", tool);
     char file[TEXT_SIZE];
     snprintf(file, sizeof file,
-             "{\"format\":2,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
+             "{\"format\":4,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
              "\"alpha\"}],\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\",\"account\":\"alpha\"}],"
              "\"rules\":\"RULES.md\",\"projects\":{\"tools\":\"Programs.\"},\"hold\":[{\"id\":\"git:%s\",\"at\":["
-             "\"forge:201\"]}]}}\n",
+             "" AT("201") "]}]}}\n",
              beta);
     commit_file("alpha-docs", "repo.json", file);
     naula("sync", "--root", root, NULL);
@@ -9925,7 +9926,7 @@ static void new_refuses_while_its_org_change_waits(void) {
     sign_with_a_throwaway_key(checkout);
     char file[TEXT_SIZE];
     snprintf(file, sizeof file,
-             "{\"format\":2,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
+             "{\"format\":4,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
              "\"alpha\"}],\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\",\"account\":\"alpha\"}],"
              "\"suborgs\":{\"kit\":{\"accounts\":[{\"provider\":\"forge\",\"in\":\"parent\"}]}}}}\n");
     commit_file("alpha-docs", "repo.json", file);
@@ -9939,7 +9940,7 @@ static void new_refuses_while_its_org_change_waits(void) {
 static void a_members_change_never_moves_a_served_repo(void) {
     start_case();
     char tool_path[1024];
-    served_file("alpha-tool", 102, "alpha", "tool", "{\"format\":2,\"name\":\"tool\"}\n", tool_path);
+    served_file("alpha-tool", 102, "alpha", "tool", "{\"format\":4,\"name\":\"tool\"}\n", tool_path);
     char tool[65];
     root_commit(tool_path, tool);
     char alpha[65];
@@ -9949,7 +9950,7 @@ static void a_members_change_never_moves_a_served_repo(void) {
     init_root(root);
     char file[TEXT_SIZE];
     snprintf(file, sizeof file,
-             "{\"format\":2,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
+             "{\"format\":4,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
              "\"alpha\"}],\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\",\"account\":\"alpha\"}],"
              "\"suborgs\":{\"kit\":{\"accounts\":[{\"provider\":\"forge\",\"account\":\"kit\"}],\"members\":["
              "\"git:%s\"]}}}}\n",
@@ -10041,7 +10042,7 @@ static void a_members_commit_signs_only_the_id(void) {
     char text[TEXT_SIZE];
     snprintf(file, sizeof file, "%s/repo.json", checkout);
     snprintf(text, sizeof text,
-             "{\"format\":2,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
+             "{\"format\":4,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
              "\"alpha\"}],\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\",\"account\":\"alpha\"},"
              "{\"provider\":\"forge\",\"account\":\"evilacct\"}]" KIT_SUBORG "}}\n");
     write_text(file, text);
@@ -10085,7 +10086,7 @@ static void a_tip_moving_after_the_gate_is_never_applied_unjudged(void) {
 static void a_members_id_two_repos_share_is_contested_in_check(void) {
     start_case();
     char one_path[1024];
-    served_file("alpha-one", 102, "alpha", "one", "{\"format\":2,\"name\":\"one\",\"homes\":[{\"provider\":\"forge\","
+    served_file("alpha-one", 102, "alpha", "one", "{\"format\":4,\"name\":\"one\",\"homes\":[{\"provider\":\"forge\","
                                                     "\"account\":\"alpha\"}]}\n",
                 one_path);
     char shared[65];
@@ -10098,7 +10099,7 @@ static void a_members_id_two_repos_share_is_contested_in_check(void) {
     make_kit_with_members(members, alpha);
     char local[1024];
     clone_and_change("alpha-one", "local",
-                     "{\"format\":2,\"name\":\"one\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"}],"
+                     "{\"format\":4,\"name\":\"one\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"}],"
                      "\"description\":\"a change\"}\n",
                      local);
     naula("check", "--home", "forge:102", "--repo", local, NULL);
@@ -10125,7 +10126,7 @@ static void accept_org_names_the_applied_org(void) {
     init_root(root);
     char file[TEXT_SIZE];
     snprintf(file, sizeof file,
-             "{\"format\":2,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
+             "{\"format\":4,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
              "\"alpha\"}],\"org\":{\"name\":\"omega\",\"accounts\":[{\"provider\":\"forge\",\"account\":\"alpha\"}],"
              "\"rules\":\"records/RULES.md\"}}\n");
     commit_file("alpha-docs", "repo.json", file);
@@ -10181,7 +10182,7 @@ static void hold_trusts_only_the_org_it_adds(void) {
     }
     char file[TEXT_SIZE];
     snprintf(file, sizeof file,
-             "{\"format\":2,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
+             "{\"format\":4,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
              "\"alpha\"}],\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\",\"account\":\"alpha\"}],"
              "\"rules\":\"records/RULES.md\",\"projects\":{\"tools\":\"Programs.\"}}}\n");
     commit_file("alpha-docs", "repo.json", file);
@@ -10316,12 +10317,12 @@ static void a_rewritten_declaring_history_is_named_rewritten(void) {
 
 /** alpha's repos state no homes, so they follow its one placement on forge, which moves by transfer. */
 static void make_alpha_placed_by_transfer(char *root) {
-    const char *docs = "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":"
+    const char *docs = "{\"format\":4,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":"
                        "\"forge\",\"rename\":\"transfer\"}]}}\n";
     const char *docs_files[] = {"repo.json", docs, NULL};
     make_repo("alpha-docs", docs_files);
     serve(101, "alpha", "docs", "alpha-docs", NULL);
-    const char *tool_files[] = {"repo.json", "{\"format\":2,\"name\":\"tool\"}\n", NULL};
+    const char *tool_files[] = {"repo.json", "{\"format\":4,\"name\":\"tool\"}\n", NULL};
     make_repo("alpha-tool", tool_files);
     serve(102, "alpha", "tool", "alpha-tool", NULL);
     init_root(root);
@@ -10348,7 +10349,7 @@ static void a_change_merged_on_the_website_waits_for_acceptance(void) {
     char root[1024];
     make_alpha_placed_by_transfer(root);
     commit_file("alpha-docs", "repo.json",
-                "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"omega\",\"accounts\":[{\"provider\":\"forge\","
+                "{\"format\":4,\"name\":\"docs\",\"org\":{\"name\":\"omega\",\"accounts\":[{\"provider\":\"forge\","
                 "\"rename\":\"transfer\"}]}}\n");
     expect_exit(naula("sync", "--root", root, NULL), 0, "a sync while the rename is unsigned, nothing frozen");
     expect_output("org-change-pending", 1, "the rename waits");
@@ -10387,7 +10388,7 @@ static void a_sync_by_the_old_name_follows_the_rename_it_carries(void) {
     char root[1024];
     make_alpha_placed_by_transfer(root);
     commit_file("alpha-docs", "repo.json",
-                "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"omega\",\"accounts\":[{\"provider\":\"forge\","
+                "{\"format\":4,\"name\":\"docs\",\"org\":{\"name\":\"omega\",\"accounts\":[{\"provider\":\"forge\","
                 "\"rename\":\"transfer\"}]}}\n");
     expect_exit(naula("sync", "alpha", "--root", root, "--accept-account", "forge:omega", NULL), 0,
                 "a sync named by the applied name, accepting the rename");
@@ -10412,7 +10413,7 @@ static void ci_and_check_name_what_a_waiting_org_move_would_move(void) {
     path_in(docs, "alpha-docs");
     revision(docs, "HEAD", base);
     commit_file("alpha-docs", "repo.json",
-                "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"omega\",\"accounts\":[{\"provider\":\"forge\","
+                "{\"format\":4,\"name\":\"docs\",\"org\":{\"name\":\"omega\",\"accounts\":[{\"provider\":\"forge\","
                 "\"rename\":\"transfer\"}]}}\n");
     const char *moved = "transfer forge:alpha to omega (docs, tool)";
     const char *partial = "transfer forge:alpha to omega (docs, tool, and any repo its listing may hide)";
@@ -10437,7 +10438,7 @@ static void ci_and_check_name_what_a_waiting_org_move_would_move(void) {
 }
 
 #define PLACED_ORG(name, account)                                                                                      \
-    "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"" name "\",\"accounts\":[{\"provider\":\"forge\",\"account\":\"" account \
+    "{\"format\":4,\"name\":\"docs\",\"org\":{\"name\":\"" name "\",\"accounts\":[{\"provider\":\"forge\",\"account\":\"" account \
     "\",\"rename\":\"transfer\"}]}}\n"
 
 /** A root holding alpha and, beside it, kit, an org of somebody else; kit's repos state no homes. */
@@ -10449,7 +10450,7 @@ static void hold_kit(char *root, const char *role) {
     const char *docs[] = {"repo.json", PLACED_ORG("kit", "kit"), NULL};
     make_repo("kit-docs", docs);
     serve(501, "kit", "docs", "kit-docs", NULL);
-    const char *files[] = {"repo.json", "{\"format\":2,\"name\":\"gear\"}\n", NULL};
+    const char *files[] = {"repo.json", "{\"format\":4,\"name\":\"gear\"}\n", NULL};
     make_repo("kit-gear", files);
     serve(502, "kit", "gear", "kit-gear", NULL);
     init_root(root);
@@ -10586,7 +10587,7 @@ static void a_repo_stating_no_homes_moved_by_hand_is_laid_out_in_its_new_org(voi
     make_orgs(alpha, beta_app, gamma);
     commit_file("alpha-docs", "repo.json", PLACED_ORG("alpha", "alpha"));
     commit_file("beta-docs", "repo.json", PLACED_ORG("beta", "beta"));
-    const char *files[] = {"repo.json", "{\"format\":2,\"name\":\"gadget\"}\n", NULL};
+    const char *files[] = {"repo.json", "{\"format\":4,\"name\":\"gadget\"}\n", NULL};
     make_repo("alpha-gadget", files);
     serve(104, "alpha", "gadget", "alpha-gadget", NULL);
     init_root(root);
@@ -10722,10 +10723,10 @@ static void an_unheard_repo_that_confirms_an_account_lets_go_of_nothing(void) {
     commit_file("alpha-docs", "repo.json", ORG_LISTING("alpha", "gamma"));
     path_in(path, "alpha-docs");
     root_commit(path, alpha);
-    snprintf(extra, sizeof extra, ",\"org\":{\"memberOf\":{\"id\":\"git:%s\",\"at\":[\"forge:101\"]}}", alpha);
+    snprintf(extra, sizeof extra, ",\"org\":{\"memberOf\":{\"id\":\"git:%s\",\"at\":[" AT("101") "]}}", alpha);
     app_file(text, "thing", "gamma", extra);
     commit_file("gamma-thing", "repo.json", text);
-    const char *files[] = {"repo.json", "{\"format\":2,\"name\":\"more\"}\n", NULL};
+    const char *files[] = {"repo.json", "{\"format\":4,\"name\":\"more\"}\n", NULL};
     make_repo("gamma-more", files);
     serve(302, "gamma", "more", "gamma-more", NULL);
     set_role("gamma", "none");
@@ -11104,7 +11105,7 @@ static void a_fork_in_the_same_org_never_takes_the_checkout_of_a_repo_that_left(
 
 /** The late repo states no homes, so custody settles it where it went: it lives, and is still no fork's. */
 static void a_fork_never_takes_the_checkout_of_a_repo_settled_elsewhere(void) {
-    expect_a_fork_to_take_nothing("beta", FORK_UNADOPTED, "{\"format\":2,\"name\":\"late\"}\n");
+    expect_a_fork_to_take_nothing("beta", FORK_UNADOPTED, "{\"format\":4,\"name\":\"late\"}\n");
 }
 
 /** The clone he made by hand keeps no naula-at, and its remote is none naula knows: its file and history say it. */
@@ -11211,8 +11212,8 @@ static void an_unsettled_repo_keeps_its_link_while_its_org_is_renamed(void) {
     checkout_of_served(202, "beta", app);
     move_by_hand(202, "gamma");
     snprintf(renamed, sizeof renamed,
-             "{\"format\":2,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
-             "\"beta\"}],\"org\":{\"name\":\"delta\",\"parent\":{\"id\":\"git:%s\",\"at\":[\"forge:101\"]},"
+             "{\"format\":4,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
+             "\"beta\"}],\"org\":{\"name\":\"delta\",\"parent\":{\"id\":\"git:%s\",\"at\":[" AT("101") "]},"
              "\"accounts\":[{\"provider\":\"forge\",\"account\":\"beta\"}],\"rules\":\"RULES.md\"}}\n",
              alpha);
     commit_file("beta-docs", "repo.json", renamed);
@@ -12502,7 +12503,7 @@ static void expect_his_clone_kept(lost_origin origin, int fork_is_archived) {
     make_orgs(alpha, beta_app, gamma);
     const char *first[] = {"README", "first", NULL};
     make_repo("delta-late", first);
-    serve_a_fork_of("delta-late", 210, "beta", "late-fork", "{\"format\":2,\"name\":\"late-fork\"}\n");
+    serve_a_fork_of("delta-late", 210, "beta", "late-fork", "{\"format\":4,\"name\":\"late-fork\"}\n");
     served(210)->archived = fork_is_archived;
     commit_file("delta-late", "secret.txt", "secret\n");
     serve(110, "delta", "late", "delta-late", NULL);
@@ -12551,7 +12552,7 @@ static void a_stray_clone_keeps_no_repo_from_its_own(void) {
     char gamma[65];
     char clone[1300];
     make_orgs(alpha, beta_app, gamma);
-    const char *files[] = {"repo.json", "{\"format\":2,\"name\":\"late\"}\n", NULL};
+    const char *files[] = {"repo.json", "{\"format\":4,\"name\":\"late\"}\n", NULL};
     make_repo("beta-late", files);
     serve(210, "beta", "late", "beta-late", NULL);
     init_root(root);
@@ -12826,7 +12827,7 @@ static void what_a_clone_of_no_known_host_is_told_is_true(void) {
     char checkout[128];
     char url[1100];
     start_case();
-    clone_with_origin(cases[0].url, "{\"format\":2,\"name\":\"late\"}\n", root, clone, checkout);
+    clone_with_origin(cases[0].url, "{\"format\":4,\"name\":\"late\"}\n", root, clone, checkout);
     for (size_t index = 0; index < sizeof cases / sizeof cases[0]; index++) {
         git(clone, "remote", "set-url", "origin", cases[index].url, NULL);
         expect_exit(index == 0 ? naula("init", root, "forge:101", NULL) : naula("sync", "--root", root, NULL), 0, "a run");
@@ -13031,10 +13032,10 @@ static void a_repo_hidden_in_an_extra_account_is_never_called_deleted(void) {
     commit_file("alpha-docs", "repo.json", ORG_LISTING("alpha", "gamma"));
     path_in(path, "alpha-docs");
     root_commit(path, alpha);
-    snprintf(extra, sizeof extra, ",\"org\":{\"memberOf\":{\"id\":\"git:%s\",\"at\":[\"forge:101\"]}}", alpha);
+    snprintf(extra, sizeof extra, ",\"org\":{\"memberOf\":{\"id\":\"git:%s\",\"at\":[" AT("101") "]}}", alpha);
     app_file(text, "thing", "gamma", extra);
     commit_file("gamma-thing", "repo.json", text);
-    const char *files[] = {"repo.json", "{\"format\":2,\"name\":\"more\"}\n", NULL};
+    const char *files[] = {"repo.json", "{\"format\":4,\"name\":\"more\"}\n", NULL};
     make_repo("gamma-more", files);
     serve(302, "gamma", "more", "gamma-more", NULL);
     set_role("gamma", "member");
@@ -13084,12 +13085,12 @@ static void expect_gamma_let_go(const char *thing, const char *beta_docs) {
 }
 
 static void an_account_its_org_no_longer_lists_is_let_go_beside_a_hiding_one(void) {
-    expect_gamma_let_go("{\"format\":2,\"name\":\"thing\"}\n", PLACED_ORG("beta", "beta"));
+    expect_gamma_let_go("{\"format\":4,\"name\":\"thing\"}\n", PLACED_ORG("beta", "beta"));
 }
 
 /** Its repo states gamma itself, and is alpha's no longer all the same. */
 static void an_account_its_repo_states_is_let_go_beside_a_hiding_one(void) {
-    expect_gamma_let_go("{\"format\":2,\"name\":\"thing\",\"importName\":\"thing\",\"homes\":[{\"provider\":\"forge\","
+    expect_gamma_let_go("{\"format\":4,\"name\":\"thing\",\"importName\":\"thing\",\"homes\":[{\"provider\":\"forge\","
                         "\"account\":\"gamma\"}]}\n",
                         NULL);
 }
@@ -13106,7 +13107,7 @@ static void a_release_leaves_a_project_of_the_same_name_alone(void) {
     init_root(root);
     const char *docs[] = {
         "repo.json",
-        "{\"format\":2,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":\"kit\"}],"
+        "{\"format\":4,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":\"kit\"}],"
         "\"org\":{\"name\":\"kit\",\"accounts\":[{\"provider\":\"forge\",\"account\":\"kit\"}],\"projects\":{\"beta\":"
         "\"Things in beta.\"}}}\n",
         NULL};
@@ -13138,14 +13139,14 @@ static void a_repo_naming_another_org_lets_go_of_its_account(void) {
     init_root_owning_gamma(root);
     path_in(path, "alpha-docs");
     root_commit(path, alpha);
-    snprintf(extra, sizeof extra, ",\"org\":{\"memberOf\":{\"id\":\"git:%s\",\"at\":[\"forge:101\"]}}", alpha);
+    snprintf(extra, sizeof extra, ",\"org\":{\"memberOf\":{\"id\":\"git:%s\",\"at\":[" AT("101") "]}}", alpha);
     app_file(text, "thing", "gamma", extra);
     commit_file("gamma-thing", "repo.json", text);
     set_role("gamma", "member");
     expect_exit(naula("sync", "--root", root, NULL), 0, "gamma confirmed");
     expect_path(root, "thing", 1, "thing is linked");
     app_file(text, "thing", "gamma",
-             ",\"org\":{\"memberOf\":{\"id\":\"git:6666666666666666666666666666666666666666\",\"at\":[\"forge:999\"]}}");
+             ",\"org\":{\"memberOf\":{\"id\":\"git:6666666666666666666666666666666666666666\",\"at\":[" AT("999") "]}}");
     commit_file("gamma-thing", "repo.json", text);
     expect_exit(naula("sync", "--root", root, NULL), 0, "thing names another org");
     expect_absent(root, "thing", "alpha lets go of it");
@@ -13174,7 +13175,7 @@ static void a_silence_about_the_credential_is_heard_once(void) {
 /** alpha's docs, with its sub-org kit placed inside alpha or, taken out of it, in an account of kit's own. */
 static void toggle_file(char *out, const char *gear, int in_parent) {
     snprintf(out, TEXT_SIZE,
-             "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\"}],"
+             "{\"format\":4,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\"}],"
              "\"suborgs\":{\"kit\":{\"accounts\":[{\"provider\":\"forge\"%s}],\"members\":[\"git:%s\"]}}}}\n",
              in_parent ? ",\"in\":\"parent\"" : "", gear);
 }
@@ -13184,7 +13185,7 @@ static void init_before_a_toggle(char *root) {
     char gear_path[1024];
     char gear[65];
     char docs[TEXT_SIZE];
-    const char *gear_files[] = {"repo.json", "{\"format\":2,\"name\":\"gear\"}\n", NULL};
+    const char *gear_files[] = {"repo.json", "{\"format\":4,\"name\":\"gear\"}\n", NULL};
     make_repo("alpha-gear", gear_files);
     serve(103, "alpha", "gear", "alpha-gear", NULL);
     path_in(gear_path, "alpha-gear");
@@ -13193,7 +13194,7 @@ static void init_before_a_toggle(char *root) {
     const char *docs_files[] = {"repo.json", docs, NULL};
     make_repo("alpha-docs", docs_files);
     serve(101, "alpha", "docs", "alpha-docs", NULL);
-    const char *tool_files[] = {"repo.json", "{\"format\":2,\"name\":\"tool\"}\n", NULL};
+    const char *tool_files[] = {"repo.json", "{\"format\":4,\"name\":\"tool\"}\n", NULL};
     make_repo("alpha-tool", tool_files);
     serve(102, "alpha", "tool", "alpha-tool", NULL);
     init_root(root);
@@ -13294,7 +13295,7 @@ static void an_org_move_is_never_carried_from_a_listing_that_may_hide_repos(void
     char root[1024];
     make_alpha_placed_by_transfer(root);
     commit_file("alpha-docs", "repo.json",
-                "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"omega\",\"accounts\":[{\"provider\":\"forge\","
+                "{\"format\":4,\"name\":\"docs\",\"org\":{\"name\":\"omega\",\"accounts\":[{\"provider\":\"forge\","
                 "\"rename\":\"transfer\"}]}}\n");
     set_role("alpha", "none");
     expect_exit(naula("sync", "--root", root, "--accept-org", "alpha", "--accept-account", "forge:omega", NULL), 1,
@@ -13310,7 +13311,7 @@ static void an_org_move_is_never_carried_from_a_listing_that_may_hide_repos(void
  */
 static void a_toggle_moves_only_the_suborgs_members_out_of_the_parent(void) {
     start_case();
-    const char *gear_files[] = {"repo.json", "{\"format\":2,\"name\":\"gear\"}\n", NULL};
+    const char *gear_files[] = {"repo.json", "{\"format\":4,\"name\":\"gear\"}\n", NULL};
     make_repo("alpha-gear", gear_files);
     serve(103, "alpha", "gear", "alpha-gear", NULL);
     char gear_path[1024];
@@ -13319,20 +13320,20 @@ static void a_toggle_moves_only_the_suborgs_members_out_of_the_parent(void) {
     root_commit(gear_path, gear);
     char docs[TEXT_SIZE];
     snprintf(docs, sizeof docs,
-             "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\"}],"
+             "{\"format\":4,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\"}],"
              "\"suborgs\":{\"kit\":{\"accounts\":[{\"provider\":\"forge\",\"in\":\"parent\"}],\"members\":["
              "\"git:%s\"]}}}}\n",
              gear);
     const char *docs_files[] = {"repo.json", docs, NULL};
     make_repo("alpha-docs", docs_files);
     serve(101, "alpha", "docs", "alpha-docs", NULL);
-    const char *tool_files[] = {"repo.json", "{\"format\":2,\"name\":\"tool\"}\n", NULL};
+    const char *tool_files[] = {"repo.json", "{\"format\":4,\"name\":\"tool\"}\n", NULL};
     make_repo("alpha-tool", tool_files);
     serve(102, "alpha", "tool", "alpha-tool", NULL);
     char root[1024];
     init_root(root);
     snprintf(docs, sizeof docs,
-             "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\"}],"
+             "{\"format\":4,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\"}],"
              "\"suborgs\":{\"kit\":{\"accounts\":[{\"provider\":\"forge\"}],\"members\":[\"git:%s\"]}}}}\n",
              gear);
     commit_file("alpha-docs", "repo.json", docs);
@@ -13368,7 +13369,7 @@ static void accepted_record(const char *hex, char *out, size_t capacity) {
  * gear there. `alpha` is alpha's declaring repo's root.
  */
 static void make_accepted_toggle(char *root, char alpha[65]) {
-    const char *gear_files[] = {"repo.json", "{\"format\":2,\"name\":\"gear\"}\n", NULL};
+    const char *gear_files[] = {"repo.json", "{\"format\":4,\"name\":\"gear\"}\n", NULL};
     make_repo("alpha-gear", gear_files);
     serve(103, "alpha", "gear", "alpha-gear", NULL);
     char gear_path[1024];
@@ -13377,7 +13378,7 @@ static void make_accepted_toggle(char *root, char alpha[65]) {
     root_commit(gear_path, gear);
     char docs[TEXT_SIZE];
     snprintf(docs, sizeof docs,
-             "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\"}],"
+             "{\"format\":4,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\"}],"
              "\"suborgs\":{\"kit\":{\"accounts\":[{\"provider\":\"forge\",\"in\":\"parent\"}],\"members\":["
              "\"git:%s\"]}}}}\n",
              gear);
@@ -13390,7 +13391,7 @@ static void make_accepted_toggle(char *root, char alpha[65]) {
     init_root(root);
     expect_path(root, "kit/gear", 1, "gear is laid out in kit's folder inside alpha");
     snprintf(docs, sizeof docs,
-             "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\"}],"
+             "{\"format\":4,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\"}],"
              "\"suborgs\":{\"kit\":{\"accounts\":[{\"provider\":\"forge\"}],\"members\":[\"git:%s\"]}}}}\n",
              gear);
     commit_file("alpha-docs", "repo.json", docs);
@@ -13436,7 +13437,7 @@ static void an_accepted_account_holds_only_its_own_suborg(void) {
     make_accepted_toggle(root, alpha);
     const char *beta_files[] = {
         "repo.json",
-        "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"beta\",\"accounts\":[{\"provider\":\"forge\"}],"
+        "{\"format\":4,\"name\":\"docs\",\"org\":{\"name\":\"beta\",\"accounts\":[{\"provider\":\"forge\"}],"
         "\"suborgs\":{\"tools\":{\"accounts\":[{\"provider\":\"forge\",\"account\":\"kit\"}]}}}}\n",
         NULL};
     make_repo("beta-docs", beta_files);
@@ -13452,7 +13453,7 @@ static void a_dropped_suborg_drops_its_accepted_account(void) {
     start_case();
     const char *docs_files[] = {
         "repo.json",
-        "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\"}],"
+        "{\"format\":4,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\"}],"
         "\"suborgs\":{\"kit\":{\"accounts\":[{\"provider\":\"forge\",\"in\":\"parent\"}]}}}}\n",
         NULL};
     make_repo("alpha-docs", docs_files);
@@ -13464,14 +13465,14 @@ static void a_dropped_suborg_drops_its_accepted_account(void) {
     char root[1024];
     init_root(root);
     commit_file("alpha-docs", "repo.json",
-                "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":"
+                "{\"format\":4,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":"
                 "\"forge\"}],\"suborgs\":{\"kit\":{\"accounts\":[{\"provider\":\"forge\"}]}}}}\n");
     expect_exit(naula("sync", "--root", root, "--accept-account", "forge:kit", NULL), 0, "kit's own account accepted");
     char record[TEXT_SIZE];
     accepted_record(alpha, record, sizeof record);
     expect_text(record, "kit\tforge:kit", 1, "kit's account is recorded");
     commit_file("alpha-docs", "repo.json",
-                "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":"
+                "{\"format\":4,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":"
                 "\"forge\"}]}}\n");
     expect_exit(naula("sync", "--root", root, "--accept-org", "alpha", NULL), 0, "the change dropping kit accepted");
     accepted_record(alpha, record, sizeof record);
@@ -13480,7 +13481,7 @@ static void a_dropped_suborg_drops_its_accepted_account(void) {
 
 /** `secret` in the account `personal`, which holds only it and which the person owns. */
 static void make_personal_secret(void) {
-    const char *secret_files[] = {"repo.json", "{\"format\":2,\"name\":\"secret\"}\n", NULL};
+    const char *secret_files[] = {"repo.json", "{\"format\":4,\"name\":\"secret\"}\n", NULL};
     make_repo("personal-secret", secret_files);
     serve(301, "personal", "secret", "personal-secret", NULL);
 }
@@ -13493,7 +13494,7 @@ static void an_unsigned_change_of_a_suborg_account_waits(void) {
     start_case();
     make_personal_secret();
     const char *before =
-        "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\","
+        "{\"format\":4,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\","
         "\"account\":\"alpha\"}],\"suborgs\":{\"kit\":{\"accounts\":[{\"provider\":\"forge\",\"account\":\"kit\"}]}}}}\n";
     const char *docs_files[] = {"repo.json", before, NULL};
     make_repo("alpha-docs", docs_files);
@@ -13501,7 +13502,7 @@ static void an_unsigned_change_of_a_suborg_account_waits(void) {
     char root[1024];
     init_root(root);
     const char *after =
-        "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\","
+        "{\"format\":4,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\","
         "\"account\":\"alpha\"}],\"suborgs\":{\"kit\":{\"accounts\":[{\"provider\":\"forge\",\"account\":"
         "\"personal\"}]}}}}\n";
     commit_file("alpha-docs", "repo.json", after);
@@ -13524,7 +13525,7 @@ static void owning_a_suborg_account_alone_never_holds_it(void) {
     start_case();
     make_personal_secret();
     const char *docs =
-        "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\","
+        "{\"format\":4,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\","
         "\"account\":\"alpha\"}],\"suborgs\":{\"kit\":{\"accounts\":[{\"provider\":\"forge\",\"account\":"
         "\"personal\"}]}}}}\n";
     const char *docs_files[] = {"repo.json", docs, NULL};
@@ -13545,7 +13546,7 @@ static void accepting_an_unrelated_change_holds_no_suborg_account(void) {
     start_case();
     make_personal_secret();
     const char *before =
-        "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\","
+        "{\"format\":4,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\","
         "\"account\":\"alpha\"}],\"rules\":\"RULES.md\",\"suborgs\":{\"kit\":{\"accounts\":[{\"provider\":"
         "\"forge\",\"account\":\"personal\"}]}}}}\n";
     const char *docs_files[] = {"repo.json", before, "RULES.md", "r\n", "OTHER.md", "o\n", NULL};
@@ -13555,7 +13556,7 @@ static void accepting_an_unrelated_change_holds_no_suborg_account(void) {
     init_root(root);
     expect_absent(root, "kit/secret", "trust on first use holds no sub-org account");
     const char *after =
-        "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\","
+        "{\"format\":4,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\","
         "\"account\":\"alpha\"}],\"rules\":\"OTHER.md\",\"suborgs\":{\"kit\":{\"accounts\":[{\"provider\":"
         "\"forge\",\"account\":\"personal\"}]}}}}\n";
     commit_file("alpha-docs", "repo.json", after);
@@ -13575,7 +13576,7 @@ static void the_wait_names_every_suborg_account_a_change_adds(void) {
     start_case();
     make_personal_secret();
     const char *before =
-        "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\","
+        "{\"format\":4,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\","
         "\"account\":\"alpha\"}]}}\n";
     const char *docs_files[] = {"repo.json", before, NULL};
     make_repo("alpha-docs", docs_files);
@@ -13584,7 +13585,7 @@ static void the_wait_names_every_suborg_account_a_change_adds(void) {
     init_root(root);
     static char after[TEXT_SIZE];
     size_t used = (size_t)snprintf(after, sizeof after,
-                                   "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{"
+                                   "{\"format\":4,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{"
                                    "\"provider\":\"forge\",\"account\":\"alpha\"}],\"suborgs\":{");
     for (int index = 0; index < 30; index++) {
         used += (size_t)snprintf(after + used, sizeof after - used,
@@ -13603,19 +13604,19 @@ static void the_wait_names_every_suborg_account_a_change_adds(void) {
 }
 
 static const char *const OMEGA_DOCS =
-    "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"omega\",\"accounts\":[{\"provider\":\"forge\",\"rename\":"
+    "{\"format\":4,\"name\":\"docs\",\"org\":{\"name\":\"omega\",\"accounts\":[{\"provider\":\"forge\",\"rename\":"
     "\"transfer\"}]}}\n";
 
 /** tool holds a reusable workflow, which callers name by owner and name: moving it is refused before any write. */
 static void an_org_move_refuses_while_a_moving_repo_is_reached_by_a_literal(void) {
     start_case();
     const char *docs_files[] = {"repo.json",
-                                "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":"
+                                "{\"format\":4,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":"
                                 "\"forge\",\"rename\":\"transfer\"}]}}\n",
                                 NULL};
     make_repo("alpha-docs", docs_files);
     serve(101, "alpha", "docs", "alpha-docs", NULL);
-    const char *tool_files[] = {"repo.json", "{\"format\":2,\"name\":\"tool\"}\n", ".github/workflows/call.yml",
+    const char *tool_files[] = {"repo.json", "{\"format\":4,\"name\":\"tool\"}\n", ".github/workflows/call.yml",
                                 "on:\n  workflow_call:\njobs: {}\n", NULL};
     make_repo("alpha-tool", tool_files);
     serve(102, "alpha", "tool", "alpha-tool", NULL);
@@ -13635,7 +13636,7 @@ static void an_unaccepted_rename_keeps_defaulted_accounts_where_they_are_served(
     char root[1024];
     make_alpha_placed_by_transfer(root);
     commit_file("alpha-docs", "repo.json", OMEGA_DOCS);
-    commit_file("alpha-tool", "repo.json", "{\"format\":2,\"name\":\"tool\",\"topics\":[\"tools\"]}\n");
+    commit_file("alpha-tool", "repo.json", "{\"format\":4,\"name\":\"tool\",\"topics\":[\"tools\"]}\n");
     expect_exit(naula("sync", "--root", root, NULL), 0, "a sync while the rename waits");
     expect_output("org-change-pending", 1, "the rename waits");
     read_forge();
@@ -13654,7 +13655,7 @@ static void a_recorded_acceptance_never_covers_an_account_change(void) {
     read_forge();
     CHECK(served_as("omega", "tool") != NULL);
     commit_file("alpha-docs", "repo.json",
-                "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"delta\",\"accounts\":[{\"provider\":\"forge\","
+                "{\"format\":4,\"name\":\"docs\",\"org\":{\"name\":\"delta\",\"accounts\":[{\"provider\":\"forge\","
                 "\"rename\":\"transfer\"}]}}\n");
     naula("sync", "--root", root, NULL);
     expect_output("org-change-pending", 1, "the second rename waits");
@@ -13668,18 +13669,18 @@ static void a_recorded_acceptance_never_covers_an_account_change(void) {
 static void a_stated_account_does_not_follow_the_org_name(void) {
     start_case();
     const char *docs_files[] = {"repo.json",
-                                "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":"
+                                "{\"format\":4,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":"
                                 "\"forge\",\"account\":\"alpha\",\"rename\":\"transfer\"}]}}\n",
                                 NULL};
     make_repo("alpha-docs", docs_files);
     serve(101, "alpha", "docs", "alpha-docs", NULL);
-    const char *tool_files[] = {"repo.json", "{\"format\":2,\"name\":\"tool\"}\n", NULL};
+    const char *tool_files[] = {"repo.json", "{\"format\":4,\"name\":\"tool\"}\n", NULL};
     make_repo("alpha-tool", tool_files);
     serve(102, "alpha", "tool", "alpha-tool", NULL);
     char root[1024];
     init_root(root);
     commit_file("alpha-docs", "repo.json",
-                "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"omega\",\"accounts\":[{\"provider\":\"forge\","
+                "{\"format\":4,\"name\":\"docs\",\"org\":{\"name\":\"omega\",\"accounts\":[{\"provider\":\"forge\","
                 "\"account\":\"alpha\",\"rename\":\"transfer\"}]}}\n");
     expect_exit(naula("sync", "--root", root, "--accept-org", "alpha", NULL), 0, "the rename accepted");
     expect_output("org-move-pending", 0, "no account moves");
@@ -13695,7 +13696,7 @@ static void a_stated_account_does_not_follow_the_org_name(void) {
 static void an_org_change_moves_the_repos_of_its_second_account_on_one_host(void) {
     start_case();
     const char *docs_files[] = {"repo.json",
-                                "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":"
+                                "{\"format\":4,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":"
                                 "\"forge\"},{\"provider\":\"forge\",\"account\":\"alpha-archive\",\"rename\":"
                                 "\"transfer\"}]}}\n",
                                 NULL};
@@ -13707,8 +13708,8 @@ static void an_org_change_moves_the_repos_of_its_second_account_on_one_host(void
     root_commit(path, alpha);
     char old[TEXT_SIZE];
     snprintf(old, sizeof old,
-             "{\"format\":2,\"name\":\"old\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha-archive\"}],"
-             "\"org\":{\"memberOf\":{\"id\":\"git:%s\",\"at\":[\"forge:101\"]}}}\n",
+             "{\"format\":4,\"name\":\"old\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha-archive\"}],"
+             "\"org\":{\"memberOf\":{\"id\":\"git:%s\",\"at\":[" AT("101") "]}}}\n",
              alpha);
     const char *old_files[] = {"repo.json", old, NULL};
     make_repo("alpha-old", old_files);
@@ -13716,7 +13717,7 @@ static void an_org_change_moves_the_repos_of_its_second_account_on_one_host(void
     char root[1024];
     init_root(root);
     commit_file("alpha-docs", "repo.json",
-                "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\"},"
+                "{\"format\":4,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\"},"
                 "{\"provider\":\"forge\",\"account\":\"alpha-attic\",\"rename\":\"transfer\"}]}}\n");
     naula("sync", "--root", root, "--accept-account", "forge:alpha-attic", NULL);
     read_forge();
@@ -13796,17 +13797,17 @@ static void an_account_acceptance_opens_only_a_change_naming_every_account_it_mo
     start_case();
     char root[1024];
     const char *docs_files[] = {"repo.json",
-                                "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":"
+                                "{\"format\":4,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":"
                                 "\"forge\"}]}}\n",
                                 NULL};
     make_repo("alpha-docs", docs_files);
     serve(101, "alpha", "docs", "alpha-docs", NULL);
-    const char *tool_files[] = {"repo.json", "{\"format\":2,\"name\":\"tool\"}\n", NULL};
+    const char *tool_files[] = {"repo.json", "{\"format\":4,\"name\":\"tool\"}\n", NULL};
     make_repo("alpha-tool", tool_files);
     serve(102, "alpha", "tool", "alpha-tool", NULL);
     init_root(root);
     commit_file("alpha-docs", "repo.json",
-                "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\"},"
+                "{\"format\":4,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\"},"
                 "{\"provider\":\"forge\",\"host\":\"mirror.example\"},{\"provider\":\"forge\",\"host\":"
                 "\"another.example\",\"account\":\"extra\"}]}}\n");
     naula("sync", "--root", root, "--accept-account", "forge:unrelated", NULL);
@@ -13857,7 +13858,7 @@ static void a_journalled_move_stops_when_the_true_tip_no_longer_asks_for_it(void
     read_text(journal, text, sizeof text);
     expect_text(text, "omega", 1, "the halfway move is journalled");
     commit_file("alpha-docs", "repo.json",
-                "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":"
+                "{\"format\":4,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":"
                 "\"forge\",\"rename\":\"transfer\"}]}}\n");
     naula("sync", "--root", root, NULL);
     expect_output("ended", 1, "the move the tip no longer asks for ends");
@@ -13873,7 +13874,7 @@ static void an_org_change_beyond_the_move_limit_refuses_before_any_write(void) {
     char before[TEXT_SIZE];
     char after[TEXT_SIZE];
     size_t before_length = (size_t)snprintf(before, sizeof before,
-                                            "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{"
+                                            "{\"format\":4,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{"
                                             "\"provider\":\"forge\"}],\"suborgs\":{");
     size_t after_length = (size_t)snprintf(after, sizeof after, "%s", before);
     for (int index = 0; index < 33; index++) {
@@ -13921,8 +13922,8 @@ static void an_org_rename_removes_the_old_folders_generated_rules(void) {
     write_text(notes, "mine\n");
     char renamed[TEXT_SIZE];
     snprintf(renamed, sizeof renamed,
-             "{\"format\":2,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
-             "\"beta\"}],\"org\":{\"name\":\"delta\",\"parent\":{\"id\":\"git:%s\",\"at\":[\"forge:101\"]},"
+             "{\"format\":4,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
+             "\"beta\"}],\"org\":{\"name\":\"delta\",\"parent\":{\"id\":\"git:%s\",\"at\":[" AT("101") "]},"
              "\"accounts\":[{\"provider\":\"forge\",\"account\":\"beta\"}],\"rules\":\"RULES.md\"}}\n",
              alpha);
     commit_file("beta-docs", "repo.json", renamed);
@@ -14013,11 +14014,11 @@ static void make_requiring_org(const char *folder, unsigned number, const char *
 }
 
 static void requiring(char *out, size_t capacity, const char *root, unsigned number) {
-    snprintf(out, capacity, ",\"standards\":[{\"id\":\"git:%s\",\"at\":[\"forge:%u\"]}]", root, number);
+    snprintf(out, capacity, ",\"standards\":[{\"id\":\"git:%s\",\"at\":[" AT("%u") "]}]", root, number, number);
 }
 
 static void implements_entry(char *out, size_t capacity, const char *root, unsigned number, const char *items) {
-    snprintf(out, capacity, "{\"id\":\"git:%s\",\"at\":[\"forge:%u\"],\"standards\":[%s]}", root, number, items);
+    snprintf(out, capacity, "{\"id\":\"git:%s\",\"at\":[" AT("%u") "],\"standards\":[%s]}", root, number, number, items);
 }
 
 /** `app` of alpha at forge:701 implementing `items` of the standards repo `root` at forge:201; NULL for none. */
@@ -14170,7 +14171,7 @@ static void an_org_below_inherits_the_required_standards_repos(void) {
     char alpha[65];
     make_requiring_org("alpha-docs", 101, "alpha", extra, alpha);
     char gamma_extra[512];
-    snprintf(gamma_extra, sizeof gamma_extra, ",\"parent\":{\"id\":\"git:%s\",\"at\":[\"forge:101\"]}", alpha);
+    snprintf(gamma_extra, sizeof gamma_extra, ",\"parent\":{\"id\":\"git:%s\",\"at\":[" AT("101") "]}", alpha);
     length = strlen(gamma_extra);
     requiring(gamma_extra + length, sizeof gamma_extra - length, base_root, 202);
     char gamma[65];
@@ -14346,7 +14347,7 @@ static void a_registry_dropping_an_unretired_standard_with_its_own_item_is_refus
 static int check_copy(const char *declaration, const char *previous) {
     char file[TEXT_SIZE];
     snprintf(file, sizeof file,
-             "{\"format\":3,\"name\":\"std-fork\",\"importName\":\"std\",\"homes\":[{\"provider\":\"forge\","
+             "{\"format\":4,\"name\":\"std-fork\",\"importName\":\"std\",\"homes\":[{\"provider\":\"forge\","
              "\"account\":\"alpha\"}]%s}\n",
              declaration);
     commit_file("std-fork", "repo.json", file);
@@ -14749,8 +14750,7 @@ static const test_entry tests[] = {
      update_moves_by_another_host_where_one_is_spent},
     {"update_leaves_a_pin_where_a_spent_host_may_know_more",
      update_leaves_a_pin_where_a_spent_host_may_know_more},
-    {"update_names_a_host_that_is_spent_after_the_checks",
-     update_names_a_host_that_is_spent_after_the_checks},
+    {"update_needs_no_host_after_the_checks", update_needs_no_host_after_the_checks},
     {"update_moves_a_repo_whose_file_was_never_naulas",
      update_moves_a_repo_whose_file_was_never_naulas},
     {"update_counts_the_commits_of_the_branchs_own_line",

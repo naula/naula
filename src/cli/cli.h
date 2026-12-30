@@ -37,6 +37,8 @@
 #define CLI_ALLOW_PRIVATE (1u << 12)
 #define CLI_ALLOW_ALL (1u << 13)
 #define CLI_ALLOW_CHAIN (1u << 14)
+#define CLI_ALLOW_ADDRESSES (1u << 15)
+#define CLI_ALLOW_ACCEPT_COMMIT (1u << 16)
 
 /** A command's words after its name. Every option value points into the process's own arguments. */
 typedef struct cli_arguments {
@@ -61,6 +63,8 @@ typedef struct cli_arguments {
     size_t accept_account_count;
     uint64_t accept_number[CLI_LIST_LIMIT];
     size_t accept_number_count;
+    const char *accept_commit[CLI_LIST_LIMIT];
+    size_t accept_commit_count;
     int json;
     int offline;
     int dry_run;
@@ -68,6 +72,7 @@ typedef struct cli_arguments {
     int all;
     int chain;
     int land;
+    int addresses;
 } cli_arguments;
 
 /** 0 after printing why the words are not a use of the command; `allowed` holds the CLI_ALLOW_ options it takes. */
@@ -252,6 +257,20 @@ naula_status cli_history_id(cli_history *history, const char *url, const char *d
 naula_status cli_history_check_commit(cli_history *history, const char *url, const char *commit, const char *id_text,
                                       naula_refusal *refusal);
 
+/**
+ * The repo.json of the whole commit id `commit`, which a branch of `url` must hold; `missing_file_or_ref` where it has
+ * none. Only git's objects tie the bytes to the commit. Release with naula_memory_release.
+ */
+naula_status cli_history_file_at(cli_history *history, const char *url, const char *commit, uint8_t **bytes,
+                                 size_t *length, naula_refusal *refusal);
+
+/** The commit the development branch of `url` stands at, or its HEAD where it has none. It proves nothing of its owner. */
+naula_status cli_history_newest(cli_history *history, const char *url, char tip[65], naula_refusal *refusal);
+
+/** cli_history_count at an address: a branch of `url` must hold `to`. */
+naula_status cli_history_ahead(cli_history *history, const char *url, const char *from, const char *to,
+                               int *holds_from, size_t *count, naula_refusal *refusal);
+
 /** What the provider answers for `place`, its clone url checked. Release with naula_repository_release. */
 naula_status cli_history_lookup(cli_history *history, const naula_place *place, naula_repository *repository,
                                 naula_refusal *refusal);
@@ -307,7 +326,10 @@ naula_status cli_reference_copy(const naula_reference *from, naula_reference *to
 naula_status cli_resolve(cli_context *context, const naula_reference *reference, naula_resolution *resolution,
                          naula_refusal *refusal);
 
-/** cli_resolve starting from `trusted`, a commit the caller already holds, where the cache keeps no true tip. */
+/**
+ * cli_resolve starting from `trusted`, a commit the caller already holds, where the cache keeps no true tip. Each
+ * home's `url` is the address its provider answered, and where that is no plain one the address `reference` gave, or NULL.
+ */
 naula_status cli_resolve_trusting(cli_context *context, const naula_reference *reference, const char *trusted,
                                   naula_resolution *resolution, naula_refusal *refusal);
 
@@ -316,6 +338,12 @@ int cli_serves_true_tip(const naula_resolution *resolution, size_t home);
 
 /** The index of an admitted home serving the true tip with a clone url, `home_count` for none. */
 size_t cli_serving_home(const naula_resolution *resolution);
+
+/**
+ * Whether naula writes the admitted home into an `at` nobody asked it to: one with a plain address whose repo its provider
+ * does not call private, since a file may be public or become so.
+ */
+int cli_is_named_unasked(const naula_resolution *resolution, size_t home);
 
 /** What the provider answered for an admitted home serving the true tip with a clone url, NULL for none. */
 const naula_repository *cli_serving_repository(const naula_resolution *resolution);
@@ -437,14 +465,26 @@ char *cli_repository(const cli_arguments *arguments);
 /** The local branch work happens on: `development` where it exists, else the one checked out. */
 naula_status cli_working_branch(const char *repository, char **branch, naula_refusal *refusal);
 
-/** Writes `file` canonically as `<repository>/repo.json`, through a temporary beside it; `changed` 0 for same bytes. */
+/** Writes `file` canonically as `<repository>/repo.json`, through a temporary beside it; `changed` 0 for same bytes. A place without an address is refused. */
 naula_status cli_write_repo_file(const char *repository, const naula_repo_file *file, int *changed,
                                  naula_refusal *refusal);
+
+/** The bytes of a repo.json as they stood when a command read them, `bytes` released with naula_memory_release. */
+typedef struct cli_repo_bytes {
+    uint8_t *bytes;
+    size_t length;
+} cli_repo_bytes;
+
+naula_status cli_read_repo_bytes(const char *repository, cli_repo_bytes *read, naula_refusal *refusal);
+
+/** cli_write_repo_file unless the file is no longer `read`, as an editor beside a run of a minute may make it. */
+naula_status cli_write_repo_file_over(const char *repository, const naula_repo_file *file, const cli_repo_bytes *read,
+                                      int *changed, naula_refusal *refusal);
 
 /** What names a dependency in a message: its id, else its url. */
 const char *cli_dependency_label(const naula_dependency *dependency);
 
-/** The repo.json in the working tree of `repository`, format 2 or 3; NAULA_NOT_FOUND when there is none. */
+/** The repo.json in the working tree of `repository`, in the present format; NAULA_NOT_FOUND when there is none. */
 naula_status cli_read_repo_file(const char *repository, naula_repo_file *file, naula_refusal *refusal);
 
 /**
@@ -518,6 +558,12 @@ const char *cli_test_forge_token(void);
 
 /** The forge account and name whose repo the clone `url` reaches, 0 when none does. */
 int cli_test_forge_repo_for_url(const char *url, char **account, char **name);
+
+/** The plain address of the forge's repo `number`, whose own url is a local file. */
+char *cli_test_forge_address(uint64_t number);
+
+/** The local repository a plain address stands for, one that does not exist for an address the forge does not know. */
+char *cli_test_forge_fetch_url(const char *address);
 #endif
 
 int cli_command_resolve(int count, char **values);

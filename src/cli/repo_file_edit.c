@@ -105,16 +105,27 @@ static char *extend(char *text, const char *more, size_t length) {
     return longer;
 }
 
+static char *extend_member(char *text, const char *opening, const char *value) {
+    text = extend(text, opening, strlen(opening));
+    text = extend(text, value, strlen(value));
+    return extend(text, "\"", 1);
+}
+
+/** Adds `{ "url": ..., "number": ... }`; the caller has refused a place without an address. */
 static char *add_place(char *text, const char *separator, size_t separator_length, const naula_place *place) {
-    char *written = naula_place_text(place);
+    char *written = place->url == NULL ? NULL : naula_place_text(place);
     if (written == NULL) {
         naula_memory_release(text);
         return NULL;
     }
     text = extend(text, separator, separator_length);
-    text = extend(text, "\"", 1);
-    text = extend(text, written, strlen(written));
-    text = extend(text, "\"", 1);
+    text = extend_member(text, "{ \"url\": \"", place->url);
+    if (place->kind == NAULA_HOME_PROVIDER) {
+        text = extend_member(text, ", \"number\": \"", written);
+    } else if (place->kind == NAULA_HOME_WEB) {
+        text = extend_member(text, ", \"domain\": \"", place->domain);
+    }
+    text = extend(text, " }", 2);
     naula_memory_release(written);
     return text;
 }
@@ -129,6 +140,11 @@ static naula_status add_homes(splices *made, const char *list, const naula_refer
     }
     if (last == NULL) {
         return NAULA_REFUSED;
+    }
+    for (size_t index = written; index < wanted->at_count; index++) {
+        if (wanted->at[index].url == NULL) {
+            return NAULA_REFUSED;
+        }
     }
     const char *gap = before == NULL ? list + 1 : skip_value(before);
     size_t gap_length = (size_t)(last - gap);

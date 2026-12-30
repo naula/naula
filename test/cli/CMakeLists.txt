@@ -83,7 +83,7 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         update_judges_each_home_on_its_own_development_branch
         update_moves_by_another_host_where_one_is_spent
         update_leaves_a_pin_where_a_spent_host_may_know_more
-        update_names_a_host_that_is_spent_after_the_checks
+        update_needs_no_host_after_the_checks
         update_moves_a_repo_whose_file_was_never_naulas
         update_counts_the_commits_of_the_branchs_own_line
         update_names_the_commit_whose_nested_names_fail
@@ -538,6 +538,33 @@ endif()
 file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/shape")
 add_test(NAME root_shape_test COMMAND root_shape_test)
 set_tests_properties(root_shape_test PROPERTIES TIMEOUT 1800 ENVIRONMENT "${NAULA_CLI_ENVIRONMENT}")
+
+# What an address may be believed for, one case to a test, in case folders of their own.
+set(NAULA_ADDRESS_SCRATCH "${CMAKE_CURRENT_BINARY_DIR}/address")
+file(MAKE_DIRECTORY "${NAULA_ADDRESS_SCRATCH}")
+add_executable(address_test address_test.c cli_fixture.c)
+add_dependencies(address_test naula_cli_test)
+target_include_directories(address_test PRIVATE ${PROJECT_SOURCE_DIR}/src ${PROJECT_SOURCE_DIR}/test)
+target_link_libraries(address_test PRIVATE naula_git naula naula_allocator)
+target_compile_definitions(address_test PRIVATE NAULA_PROGRAM="$<TARGET_FILE:naula_cli_test>"
+    NAULA_TEST_SCRATCH="${NAULA_ADDRESS_SCRATCH}" NAULA_CMAKE="${CMAKE_COMMAND}")
+naula_strict_warnings(address_test)
+if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
+    target_compile_options(address_test PRIVATE -Wno-format-truncation -Wno-restrict)
+endif()
+foreach(name IN ITEMS a_pin_comes_from_an_address_and_no_host_is_asked a_mirror_that_lacks_the_pin_is_passed_over
+        a_pin_no_address_has_is_refused a_pin_of_a_renamed_repo_is_found_by_its_number
+        a_new_owner_of_a_deleted_name_is_never_followed two_addresses_that_agree_are_no_proof
+        an_address_without_a_number_waits_for_a_yes a_yes_covers_one_commit_and_no_other
+        a_number_that_answers_another_address_is_followed another_repo_at_the_written_address_is_an_error
+        a_private_repos_address_never_enters_a_public_file a_public_repo_of_an_unknown_home_is_only_warned
+        the_old_form_is_refused_in_a_repos_own_file the_old_form_is_read_in_a_past_commit
+        an_address_that_hides_something_never_reaches_git every_number_is_asked_for_its_address
+        a_number_that_is_silent_leaves_the_old_form_whole addresses_alone_pass_the_check_while_one_serves_the_pin
+        a_private_home_is_never_offered add_and_adopt_write_and_read_the_present_form_only)
+    add_test(NAME address/${name} COMMAND address_test ${name})
+    set_tests_properties(address/${name} PROPERTIES TIMEOUT 300 ENVIRONMENT "${NAULA_CLI_ENVIRONMENT}")
+endforeach()
 
 # naula status, by its functions and as the program, in case folders of its own.
 set(NAULA_STATUS_SCRATCH "${CMAKE_CURRENT_BINARY_DIR}/status")

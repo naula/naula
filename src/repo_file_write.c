@@ -6,6 +6,7 @@
 #include "naula/memory.h"
 #include "repo_file_internal.h"
 #include "repo_file_naming.h"
+#include "repo_file_references.h"
 #include "repo_file_rules.h"
 
 #define INITIAL_CAPACITY 1024u
@@ -15,6 +16,7 @@ typedef struct text_builder {
     size_t length;
     size_t capacity;
     int out_of_memory;
+    int is_past_form;
 } text_builder;
 
 /** A JSON object or array being written: its entries sit one level deeper than `level`. */
@@ -205,6 +207,23 @@ static void place_text(const naula_place *place, char *text, size_t capacity) {
     }
 }
 
+static void write_place(text_builder *builder, int level, const naula_place *place) {
+    char text[2400];
+    if (builder->is_past_form) {
+        place_text(place, text, sizeof text);
+        append_string(builder, text);
+        return;
+    }
+    container object = open_container(builder, level, '{');
+    write_text_member(&object, REPO_FILE_HOME_URL, place->url);
+    if (place->kind == NAULA_HOME_PROVIDER) {
+        place_text(place, text, sizeof text);
+        write_text_member(&object, REPO_FILE_PLACE_NUMBER, text);
+    }
+    write_text_member(&object, REPO_FILE_HOME_DOMAIN, place->domain);
+    close_container(&object);
+}
+
 static void write_reference_members(container *into, const naula_reference *reference) {
     write_text_member(into, "id", reference->id);
     write_text_member(into, "url", reference->url);
@@ -214,10 +233,8 @@ static void write_reference_members(container *into, const naula_reference *refe
     next_key(into, "at");
     container list = open_container(into->builder, into->level + 1, '[');
     for (size_t index = 0; index < reference->at_count; index++) {
-        char text[2400];
-        place_text(&reference->at[index], text, sizeof text);
         next_entry(&list);
-        append_string(into->builder, text);
+        write_place(into->builder, into->level + 2, &reference->at[index]);
     }
     close_container(&list);
 }
@@ -565,7 +582,7 @@ static void write_membership(text_builder *builder, int level, const naula_refer
 
 static void write_file(text_builder *builder, const naula_repo_file *file) {
     container object = open_container(builder, 0, '{');
-    write_whole_number(&object, "format", REPO_FILE_FORMAT);
+    write_whole_number(&object, "format", builder->is_past_form ? REPO_FILE_PAST_FORMAT : REPO_FILE_FORMAT);
     write_text_member(&object, "name", file->name);
     write_text_member(&object, "importName", file->import_name);
     write_homes(&object, "homes", file->homes, file->home_count);
@@ -599,7 +616,7 @@ static naula_status check_written(const text_builder *builder) {
     naula_refusal refusal;
     memset(&refusal, 0, sizeof refusal);
     refusal.size = sizeof refusal;
-    naula_status status = naula_repo_file_parse((const uint8_t *)builder->text, builder->length, &reread, &refusal);
+    naula_status status = naula_repo_file_parse_past((const uint8_t *)builder->text, builder->length, &reread, &refusal);
     naula_repo_file_release(&reread);
     if (status == NAULA_OK || status == NAULA_OUT_OF_MEMORY) {
         return status;
@@ -634,13 +651,26 @@ static int is_writable(const naula_repo_file *file) {
     return 1;
 }
 
+/** A visitor that ends its walk at a reference with a place no address is known of. */
+static naula_status find_no_address(void *context, const char *member, naula_reference *reference) {
+    (void)context;
+    (void)member;
+    for (size_t index = 0; index < reference->at_count; index++) {
+        if (reference->at[index].url == NULL) {
+            return NAULA_NOT_FOUND;
+        }
+    }
+    return NAULA_OK;
+}
+
 naula_status naula_repo_file_write(const naula_repo_file *file, char **json, size_t *length) {
     *json = NULL;
     *length = 0;
     if (!is_writable(file)) {
         return NAULA_REFUSED;
     }
-    text_builder builder = {NULL, 0, 0, 0};
+    int is_past_form = repo_file_each_reference(file, find_no_address, NULL) == NAULA_NOT_FOUND;
+    text_builder builder = {NULL, 0, 0, 0, is_past_form};
     write_file(&builder, file);
     naula_status status = builder.out_of_memory ? NAULA_OUT_OF_MEMORY : check_written(&builder);
     if (status != NAULA_OK) {

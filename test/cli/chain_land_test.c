@@ -765,14 +765,14 @@ static void publish_those_left_out(void) {
     folder_of("base", path);
     revision(path, "HEAD~1", old);
     root_commit(path, root);
-    snprintf(entry, sizeof entry, "{\"id\":\"git:%s\",\"at\":[\"forge:401\"],\"commit\":\"%s\"}", root, old);
+    snprintf(entry, sizeof entry, "{\"id\":\"git:%s\",\"at\":[" AT("401") "],\"commit\":\"%s\"}", root, old);
     depend(list, sizeof list, entry, NULL);
     publish_with(409, "untested", list, NULL, NULL);
     git(path, "checkout", "--quiet", "-b", "aside", old, NULL);
     commit_file("forge/base", "aside.txt", "aside\n");
     revision(path, "HEAD", aside);
     git(path, "checkout", "--quiet", "main", NULL);
-    snprintf(entry, sizeof entry, "{\"id\":\"git:%s\",\"at\":[\"forge:401\"],\"commit\":\"%s\"}", root, aside);
+    snprintf(entry, sizeof entry, "{\"id\":\"git:%s\",\"at\":[" AT("401") "],\"commit\":\"%s\"}", root, aside);
     depend(list, sizeof list, entry, NULL);
     publish(408, "aside", list);
 }
@@ -870,7 +870,7 @@ static void what_would_fail_is_not_started_and_stops_no_other(void) {
     root_commit(path, root);
     pin(base, sizeof base, "base", 401, NULL);
     snprintf(list, sizeof list,
-             ",\"implements\":[{\"id\":\"git:%s\",\"at\":[\"forge:406\"],"
+             ",\"implements\":[{\"id\":\"git:%s\",\"at\":[" AT("406") "],"
              "\"standards\":[{\"name\":\"kit\",\"version\":1}]}],\"dependencies\":[%s]",
              root, base);
     publish_on(402, "left", 401, "base", 0, NULL);

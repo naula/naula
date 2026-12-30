@@ -2,12 +2,15 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "address_update.h"
 #include "chain.h"
 #include "cli.h"
+#include "command_addresses.h"
 #include "dependency_pin.h"
 #include "naula/memory.h"
 #include "nested.h"
 #include "passed_commit.h"
+#include "private_address.h"
 
 /** One dependency the file lists, with where it is checked out and what the run does with it. */
 typedef struct update_item {
@@ -24,6 +27,7 @@ typedef struct update_run {
     naula_repo_file file;
     update_item *items;
     nested_files nested;
+    accepted_commits accepted;
     int is_changed;
     int is_incomplete;
 } update_run;
@@ -247,6 +251,9 @@ static naula_status move(update_run *run, size_t index, const naula_resolution *
     size_t count = 0;
     size_t home = 0;
     naula_status status = count_ahead(run, dependency, resolution, &home, &is_ahead, &count, refusal);
+    if (status == NAULA_OK) {
+        status = address_update_follow(dependency, resolution, title(run, index), &run->is_changed);
+    }
     if (status != NAULA_OK) {
         return status;
     }
@@ -270,6 +277,23 @@ static naula_status move(update_run *run, size_t index, const naula_resolution *
     return status == NAULA_OK && count > 0 ? take_passed(run, index, resolution, home) : status;
 }
 
+/** A dependency no provider confirms: only a commit a person accepted is taken, and no host is asked for its CI. */
+static naula_status update_by_address(update_run *run, size_t index) {
+    address_advance found;
+    naula_status status =
+        address_update_find(&run->context, &run->file.dependencies[index], title(run, index), &run->accepted, &found);
+    run->is_incomplete |= found.is_left;
+    if (status != NAULA_OK || found.commit[0] == '\0') {
+        return status;
+    }
+    passed_commit taken;
+    memset(&taken, 0, sizeof taken);
+    snprintf(taken.id, sizeof taken.id, "%s", found.commit);
+    taken.count = found.count;
+    taken.is_unheard_of = 1;
+    return repin(run, index, &taken);
+}
+
 static naula_status update_one(update_run *run, size_t index, naula_refusal *refusal) {
     const naula_dependency *dependency = &run->file.dependencies[index];
     const char *task = naula_dependency_pinned(dependency);
@@ -280,6 +304,9 @@ static naula_status update_one(update_run *run, size_t index, naula_refusal *ref
     if (task != NULL) {
         printf("left %s: pinned by %s\n", title(run, index), task);
         return NAULA_OK;
+    }
+    if (!address_update_is_confirmable(&run->context, &dependency->reference)) {
+        return update_by_address(run, index);
     }
     naula_resolution resolution;
     naula_status status = pin_resolve(&run->context, dependency, &resolution, refusal);
@@ -299,7 +326,7 @@ static naula_status update_one(update_run *run, size_t index, naula_refusal *ref
         leave(run, index, refusal->detail);
         run->items[index].is_unread = 1;
         run->is_incomplete = 1;
-        status = NAULA_OK;
+        status = pin_is_spent(status, refusal) ? NAULA_OK : address_update_warn_of_a_new_owner(&run->context, dependency);
     } else if (status != NAULA_OK && status != NAULA_OUT_OF_MEMORY) {
         cli_print_verdicts(&resolution);
     }
@@ -546,48 +573,29 @@ static naula_status update_all(update_run *run, naula_refusal *refusal) {
     return status;
 }
 
-/** Writes the file unless it is no longer the one the run read, as an editor beside a run of a minute may make it. */
-static naula_status write_unless_changed(const char *repository, const naula_repo_file *file, const uint8_t *read,
-                                         size_t read_length, naula_refusal *refusal) {
-    char *path = cli_join(repository, "repo.json");
-    uint8_t *bytes = NULL;
-    size_t length = 0;
-    int changed = 0;
-    naula_status status = path == NULL ? NAULA_OUT_OF_MEMORY : cli_read_file(path, &bytes, &length, refusal);
-    if (status == NAULA_OK && (length != read_length || memcmp(bytes, read, length) != 0)) {
-        naula_refuse(refusal, "repo-file-changed", "run it again", "repo.json was changed while naula worked on it");
-        status = NAULA_REFUSED;
-    }
-    naula_memory_release(bytes);
-    naula_memory_release(path);
-    return status == NAULA_OK ? cli_write_repo_file(repository, file, &changed, refusal) : status;
-}
-
-static naula_status read_bytes(const char *repository, uint8_t **bytes, size_t *length, naula_refusal *refusal) {
-    char *path = cli_join(repository, "repo.json");
-    naula_status status = path == NULL ? NAULA_OUT_OF_MEMORY : cli_read_file(path, bytes, length, refusal);
-    naula_memory_release(path);
-    return status;
-}
-
 int cli_command_update(int count, char **values) {
     if (chain_is_asked(count, values)) {
         return chain_command(count, values);
     }
     cli_arguments arguments;
-    if (!cli_parse_arguments("update", count, values, CLI_ALLOW_REPO | CLI_ALLOW_DRY_RUN | CLI_ALLOW_ACCEPT, 0,
+    if (!cli_parse_arguments("update", count, values, CLI_ALLOW_REPO | CLI_ALLOW_DRY_RUN | CLI_ALLOW_ACCEPT |
+                             CLI_ALLOW_ACCEPT_COMMIT | CLI_ALLOW_ADDRESSES, 0,
                              CLI_LIST_LIMIT, &arguments)) {
         return CLI_USAGE;
+    }
+    if (arguments.addresses) {
+        return command_addresses(&arguments);
     }
     char *repository = cli_repository(&arguments);
     naula_refusal refusal = cli_fresh_refusal();
     update_run run;
     memset(&run, 0, sizeof run);
     run.arguments = &arguments;
+    run.accepted.arguments = &arguments;
     run.file.size = sizeof run.file;
-    uint8_t *read = NULL;
-    size_t read_length = 0;
-    naula_status status = repository == NULL ? NAULA_OUT_OF_MEMORY : read_bytes(repository, &read, &read_length, &refusal);
+    cli_repo_bytes read = {NULL, 0};
+    int is_written = 0;
+    naula_status status = repository == NULL ? NAULA_OUT_OF_MEMORY : cli_read_repo_bytes(repository, &read, &refusal);
     if (status == NAULA_OK) {
         status = cli_read_repo_file(repository, &run.file, &refusal);
     }
@@ -603,14 +611,20 @@ int cli_command_update(int count, char **values) {
     if (status == NAULA_OK) {
         status = update_all(&run, &refusal);
     }
+    if (status == NAULA_OK) {
+        status = address_update_check_used(&run.accepted, &refusal);
+    }
+    if (status == NAULA_OK && run.is_changed) {
+        status = private_address_refuse(&run.context, repository, &run.file, &refusal);
+    }
     if (status == NAULA_OK && run.is_changed && !arguments.dry_run) {
-        status = write_unless_changed(repository, &run.file, read, read_length, &refusal);
+        status = cli_write_repo_file_over(repository, &run.file, &read, &is_written, &refusal);
     }
     puts(status != NAULA_OK     ? "nothing written"
          : arguments.dry_run    ? "nothing written: a dry run"
-         : run.is_changed       ? "wrote repo.json, in format 3"
+         : run.is_changed       ? "wrote repo.json, in format 4"
                                 : "repo.json is as it was");
-    naula_memory_release(read);
+    naula_memory_release(read.bytes);
     nested_files_release(&run.nested);
     if (is_open) {
         cli_print_questions(&run.context);

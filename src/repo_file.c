@@ -14,6 +14,7 @@ static const char *const IMPORT_NAME_FIX =
 static const char *const DEFAULTED_IMPORT_NAME_FIX =
     "write the line \"importName\": \"<lowercase words joined by single hyphens or dots>\", or rename the repo to such "
     "a name";
+static const char *const ADDRESSES_FIX = "run naula update --addresses in the repo, then commit its repo.json";
 static const char *const HOMES_FIX =
     "list where the repo lives, every home equal, as { \"provider\", \"account\" }, { \"provider\": \"web\", "
     "\"domain\" } or { \"url\" }; a local: repo has none";
@@ -650,7 +651,47 @@ static const char *format_three_member(const cJSON *object) {
     return org_names_standards(cJSON_GetObjectItemCaseSensitive(object, "org")) ? "\"standards\" in an org" : NULL;
 }
 
-static naula_status check_format(const cJSON *object, naula_repo_file *file, naula_refusal *refusal) {
+/** How the text and the object form of a place are kept apart: a file holds the one its format has, and no other. */
+static naula_status check_place_forms(const cJSON *value, const member_path *path, int is_past, naula_refusal *refusal) {
+    int is_at = cJSON_IsArray(value) && value->string != NULL && strcmp(value->string, "at") == 0;
+    naula_status status = NAULA_OK;
+    size_t index = 0;
+    for (const cJSON *child = value->child; status == NAULA_OK && child != NULL; child = child->next, index++) {
+        member_path child_path =
+            cJSON_IsArray(value) ? member_path_index(path, index) : member_path_child(path, child->string);
+        if (is_at && cJSON_IsString(child) != is_past) {
+            return repo_file_refuse(refusal, &child_path, ADDRESSES_FIX, "is %s, and a place of this format is %s",
+                                    is_past ? "no text" : "text", is_past ? "text" : "an object with its url");
+        }
+        status = is_at ? NAULA_OK : check_place_forms(child, &child_path, is_past, refusal);
+    }
+    return status;
+}
+
+static naula_status check_places(const cJSON *object, int is_past, naula_refusal *refusal) {
+    static const char *const holders[] = {"dependencies", "implements", "org"};
+    member_path root = member_path_root();
+    naula_status status = NAULA_OK;
+    for (size_t index = 0; status == NAULA_OK && index < sizeof holders / sizeof holders[0]; index++) {
+        const cJSON *holder = cJSON_GetObjectItemCaseSensitive(object, holders[index]);
+        member_path path = member_path_child(&root, holders[index]);
+        status = holder == NULL ? NAULA_OK : check_place_forms(holder, &path, is_past, refusal);
+    }
+    return status;
+}
+
+static naula_status refuse_format(double value, naula_refusal *refusal) {
+    if (value == REPO_FILE_OLDEST_FORMAT || value == REPO_FILE_PAST_FORMAT) {
+        naula_refuse(refusal, "repo-file-format-past", ADDRESSES_FIX,
+                     "repo.json is format %d, whose places have no address git can fetch", (int)value);
+        return NAULA_REFUSED;
+    }
+    naula_refuse(refusal, "repo-file-format", "set \"format\" to " REPO_FILE_TEXT_OF(REPO_FILE_FORMAT),
+                 "repo.json does not say \"format\": " REPO_FILE_TEXT_OF(REPO_FILE_FORMAT));
+    return NAULA_REFUSED;
+}
+
+static naula_status check_format(const cJSON *object, int takes_past, naula_repo_file *file, naula_refusal *refusal) {
     member_path root = member_path_root();
     if (!cJSON_IsObject(object)) {
         return repo_file_refuse(refusal, &root, "write repo.json as one JSON object", "is not an object");
@@ -662,10 +703,9 @@ static naula_status check_format(const cJSON *object, naula_repo_file *file, nau
                      "repo.json is format 1, which naula no longer reads");
         return NAULA_REFUSED;
     }
-    if (value != REPO_FILE_OLDEST_FORMAT && value != REPO_FILE_FORMAT) {
-        naula_refuse(refusal, "repo-file-format", "set \"format\" to 3",
-                     "repo.json says neither \"format\": 2 nor \"format\": 3");
-        return NAULA_REFUSED;
+    int is_past = value == REPO_FILE_OLDEST_FORMAT || value == REPO_FILE_PAST_FORMAT;
+    if (value != REPO_FILE_FORMAT && !(is_past && takes_past)) {
+        return refuse_format(value, refusal);
     }
     const char *member = value == REPO_FILE_OLDEST_FORMAT ? format_three_member(object) : NULL;
     if (member != NULL) {
@@ -673,12 +713,12 @@ static naula_status check_format(const cJSON *object, naula_repo_file *file, nau
         return NAULA_REFUSED;
     }
     file->format = (int)value;
-    return NAULA_OK;
+    return check_places(object, is_past, refusal);
 }
 
-static naula_status read_file(const cJSON *object, naula_repo_file *file, naula_refusal *refusal) {
+static naula_status read_file(const cJSON *object, int takes_past, naula_repo_file *file, naula_refusal *refusal) {
     member_path root = member_path_root();
-    naula_status status = check_format(object, file, refusal);
+    naula_status status = check_format(object, takes_past, file, refusal);
     if (status == NAULA_OK) {
         status = repo_file_check_schema_members(object, &root, REPO_FILE_TOP, refusal);
     }
@@ -709,8 +749,8 @@ static naula_status read_file(const cJSON *object, naula_repo_file *file, naula_
     return status == NAULA_OK ? read_access(object, file, refusal) : status;
 }
 
-naula_status naula_repo_file_parse(const uint8_t *bytes, size_t length, naula_repo_file *file,
-                                   naula_refusal *refusal) {
+static naula_status parse_file(const uint8_t *bytes, size_t length, int takes_past, naula_repo_file *file,
+                               naula_refusal *refusal) {
     if (!repo_file_size_holds_first_shape(file)) {
         naula_refuse(refusal, "repo-file-invalid", "set size to sizeof(naula_repo_file)",
                      "the repo file struct is smaller than its first shape");
@@ -722,12 +762,22 @@ naula_status naula_repo_file_parse(const uint8_t *bytes, size_t length, naula_re
     if (parsed != NAULA_OK) {
         return parsed;
     }
-    naula_status status = read_file(json, file, refusal);
+    naula_status status = read_file(json, takes_past, file, refusal);
     cJSON_Delete(json);
     if (status != NAULA_OK) {
         naula_repo_file_release(file);
     }
     return status;
+}
+
+naula_status naula_repo_file_parse(const uint8_t *bytes, size_t length, naula_repo_file *file,
+                                   naula_refusal *refusal) {
+    return parse_file(bytes, length, 0, file, refusal);
+}
+
+naula_status naula_repo_file_parse_past(const uint8_t *bytes, size_t length, naula_repo_file *file,
+                                        naula_refusal *refusal) {
+    return parse_file(bytes, length, 1, file, refusal);
 }
 
 const char *naula_repo_file_import_name(const naula_repo_file *file) {

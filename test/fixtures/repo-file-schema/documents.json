@@ -3,7 +3,7 @@
     "name": "the smallest file",
     "accepted": true,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -33,7 +33,7 @@
     "name": "format as text",
     "accepted": false,
     "document": {
-      "format": "2",
+      "format": "4",
       "name": "a",
       "importName": "a",
       "homes": [
@@ -46,7 +46,7 @@
   },
   {
     "name": "format 3",
-    "accepted": true,
+    "accepted": false,
     "document": {
       "format": 3,
       "name": "a",
@@ -77,7 +77,7 @@
     "name": "no name",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "importName": "a",
       "homes": [
         {
@@ -91,7 +91,7 @@
     "name": "no importName, which means the name",
     "accepted": true,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "homes": [
         {
@@ -105,7 +105,7 @@
     "name": "a $schema member",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -121,7 +121,7 @@
     "name": "a claims member",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -139,7 +139,7 @@
     "name": "a hosts member",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -165,7 +165,7 @@
     "name": "no home",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": []
@@ -175,7 +175,7 @@
     "name": "homes as an object",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": {
@@ -188,7 +188,7 @@
     "name": "a local id with no homes",
     "accepted": true,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "id": "local:a"
@@ -198,7 +198,7 @@
     "name": "a local id with homes",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -214,7 +214,7 @@
     "name": "a git id with homes",
     "accepted": true,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -230,7 +230,7 @@
     "name": "a git id with no homes",
     "accepted": true,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd"
@@ -240,7 +240,7 @@
     "name": "an own id with a path",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -256,7 +256,7 @@
     "name": "a local own id with a path",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "id": "local:a/x"
@@ -266,7 +266,7 @@
     "name": "a web home",
     "accepted": true,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -281,7 +281,7 @@
     "name": "a web home with an account",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -296,7 +296,7 @@
     "name": "a web home with a domain and a host",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -312,7 +312,7 @@
     "name": "a provider home with a domain",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -328,7 +328,7 @@
     "name": "a url home with a provider",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -343,7 +343,7 @@
     "name": "a home with no account",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -357,7 +357,7 @@
     "name": "a home with no provider",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -371,7 +371,7 @@
     "name": "a home with a host and a port",
     "accepted": true,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -387,7 +387,7 @@
     "name": "a home with an unknown member",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -403,7 +403,7 @@
     "name": "a plain http url home",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -417,7 +417,7 @@
     "name": "an ssh url home",
     "accepted": true,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -431,7 +431,7 @@
     "name": "twenty topics",
     "accepted": true,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -468,7 +468,7 @@
     "name": "twenty-one topics",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -506,7 +506,7 @@
     "name": "a repeated topic",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -525,7 +525,7 @@
     "name": "topics as text",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -541,7 +541,7 @@
     "name": "a secret visibility",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -559,7 +559,7 @@
     "name": "an internal visibility",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -577,7 +577,7 @@
     "name": "a private visibility",
     "accepted": true,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -595,7 +595,7 @@
     "name": "an empty default branch",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -613,7 +613,7 @@
     "name": "issues as text",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -631,7 +631,7 @@
     "name": "an unknown setting",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -649,7 +649,7 @@
     "name": "no settings at all",
     "accepted": true,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -665,7 +665,7 @@
     "name": "a registry with a space",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -683,7 +683,7 @@
     "name": "an npm scope with its at sign",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -701,7 +701,7 @@
     "name": "an org npm scope with its at sign",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "org": {
         "name": "x",
@@ -715,7 +715,7 @@
     "name": "an unknown registry",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -733,7 +733,7 @@
     "name": "a description that is a number",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -749,7 +749,7 @@
     "name": "a homepage that is a list",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -767,7 +767,7 @@
     "name": "a dependency",
     "accepted": true,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -780,7 +780,10 @@
         {
           "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
           "at": [
-            "github:1"
+            {
+              "url": "https://github.com/x/r1",
+              "number": "github:1"
+            }
           ],
           "commit": "dd92836cca7c292258635112ecfe1acb7b4f6ecd"
         }
@@ -791,7 +794,7 @@
     "name": "no dependencies",
     "accepted": true,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -807,7 +810,7 @@
     "name": "a dependency with an id and a url",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -820,7 +823,10 @@
         {
           "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
           "at": [
-            "github:1"
+            {
+              "url": "https://github.com/x/r1",
+              "number": "github:1"
+            }
           ],
           "commit": "dd92836cca7c292258635112ecfe1acb7b4f6ecd",
           "url": "https://x/y"
@@ -832,7 +838,7 @@
     "name": "a dependency with neither id nor url",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -852,7 +858,7 @@
     "name": "a git dependency with no at",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -873,7 +879,7 @@
     "name": "a url dependency with at",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -885,7 +891,10 @@
       "dependencies": [
         {
           "at": [
-            "github:1"
+            {
+              "url": "https://github.com/x/r1",
+              "number": "github:1"
+            }
           ],
           "commit": "dd92836cca7c292258635112ecfe1acb7b4f6ecd",
           "url": "https://x/y"
@@ -897,7 +906,7 @@
     "name": "a url dependency",
     "accepted": true,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -918,7 +927,7 @@
     "name": "a local dependency with at",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -931,7 +940,10 @@
         {
           "id": "local:x",
           "at": [
-            "github:1"
+            {
+              "url": "https://github.com/x/r1",
+              "number": "github:1"
+            }
           ],
           "commit": "dd92836cca7c292258635112ecfe1acb7b4f6ecd"
         }
@@ -942,7 +954,7 @@
     "name": "a local dependency",
     "accepted": true,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -963,7 +975,7 @@
     "name": "an empty at",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -985,7 +997,7 @@
     "name": "a place of zero",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -998,7 +1010,10 @@
         {
           "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
           "at": [
-            "github:0"
+            {
+              "url": "https://github.com/x/r0",
+              "number": "github:0"
+            }
           ],
           "commit": "dd92836cca7c292258635112ecfe1acb7b4f6ecd"
         }
@@ -1009,7 +1024,7 @@
     "name": "every kind of place",
     "accepted": true,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -1022,10 +1037,21 @@
         {
           "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
           "at": [
-            "github:1",
-            "gitea@h:22:3",
-            "web:naula.dev",
-            "https://x/y"
+            {
+              "url": "https://github.com/x/r1",
+              "number": "github:1"
+            },
+            {
+              "url": "https://h:22/x/r3",
+              "number": "gitea@h:22:3"
+            },
+            {
+              "url": "https://naula.dev/repo.git",
+              "domain": "naula.dev"
+            },
+            {
+              "url": "https://x/y"
+            }
           ],
           "commit": "dd92836cca7c292258635112ecfe1acb7b4f6ecd"
         }
@@ -1036,7 +1062,7 @@
     "name": "a dependency with no commit",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -1049,7 +1075,10 @@
         {
           "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
           "at": [
-            "github:1"
+            {
+              "url": "https://github.com/x/r1",
+              "number": "github:1"
+            }
           ]
         }
       ]
@@ -1059,7 +1088,7 @@
     "name": "a dependency naming no importName, read from its own file",
     "accepted": true,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -1072,7 +1101,10 @@
         {
           "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
           "at": [
-            "github:1"
+            {
+              "url": "https://github.com/x/r1",
+              "number": "github:1"
+            }
           ],
           "commit": "dd92836cca7c292258635112ecfe1acb7b4f6ecd"
         }
@@ -1083,7 +1115,7 @@
     "name": "a short commit",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -1096,7 +1128,10 @@
         {
           "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
           "at": [
-            "github:1"
+            {
+              "url": "https://github.com/x/r1",
+              "number": "github:1"
+            }
           ],
           "commit": "dd92836cca7c"
         }
@@ -1107,7 +1142,7 @@
     "name": "a path that climbs",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -1120,7 +1155,10 @@
         {
           "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
           "at": [
-            "github:1"
+            {
+              "url": "https://github.com/x/r1",
+              "number": "github:1"
+            }
           ],
           "commit": "dd92836cca7c292258635112ecfe1acb7b4f6ecd",
           "path": "../x"
@@ -1132,7 +1170,7 @@
     "name": "a path into .git",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -1145,7 +1183,10 @@
         {
           "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
           "at": [
-            "github:1"
+            {
+              "url": "https://github.com/x/r1",
+              "number": "github:1"
+            }
           ],
           "commit": "dd92836cca7c292258635112ecfe1acb7b4f6ecd",
           "path": "a/.GIT/x"
@@ -1157,7 +1198,7 @@
     "name": "a path to a device",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -1170,7 +1211,10 @@
         {
           "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
           "at": [
-            "github:1"
+            {
+              "url": "https://github.com/x/r1",
+              "number": "github:1"
+            }
           ],
           "commit": "dd92836cca7c292258635112ecfe1acb7b4f6ecd",
           "path": "a/nul.txt"
@@ -1182,7 +1226,7 @@
     "name": "a dotted path",
     "accepted": true,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -1195,7 +1239,10 @@
         {
           "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
           "at": [
-            "github:1"
+            {
+              "url": "https://github.com/x/r1",
+              "number": "github:1"
+            }
           ],
           "commit": "dd92836cca7c292258635112ecfe1acb7b4f6ecd",
           "path": ".daukle"
@@ -1207,7 +1254,7 @@
     "name": "a dependency with an unknown member",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -1220,7 +1267,10 @@
         {
           "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
           "at": [
-            "github:1"
+            {
+              "url": "https://github.com/x/r1",
+              "number": "github:1"
+            }
           ],
           "commit": "dd92836cca7c292258635112ecfe1acb7b4f6ecd",
           "sha256": "x"
@@ -1232,7 +1282,7 @@
     "name": "a dependency on a path in a repo",
     "accepted": true,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -1245,7 +1295,10 @@
         {
           "id": "git:a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1/plugins/x",
           "at": [
-            "github:1"
+            {
+              "url": "https://github.com/x/r1",
+              "number": "github:1"
+            }
           ],
           "commit": "dd92836cca7c292258635112ecfe1acb7b4f6ecd"
         }
@@ -1256,7 +1309,7 @@
     "name": "a forge number as an id",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -1269,7 +1322,10 @@
         {
           "id": "github:1",
           "at": [
-            "github:1"
+            {
+              "url": "https://github.com/x/r1",
+              "number": "github:1"
+            }
           ],
           "commit": "dd92836cca7c292258635112ecfe1acb7b4f6ecd"
         }
@@ -1280,7 +1336,7 @@
     "name": "an org",
     "accepted": true,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -1294,7 +1350,10 @@
         "parent": {
           "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
           "at": [
-            "github:1"
+            {
+              "url": "https://github.com/x/r1",
+              "number": "github:1"
+            }
           ]
         },
         "accounts": [
@@ -1311,7 +1370,7 @@
     "name": "an org with no name",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -1334,7 +1393,7 @@
     "name": "an org with a device name",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -1352,7 +1411,7 @@
     "name": "an org with a local parent",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -1373,7 +1432,7 @@
     "name": "an org with a parent part",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -1387,7 +1446,10 @@
         "parent": {
           "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd/x",
           "at": [
-            "github:1"
+            {
+              "url": "https://github.com/x/r1",
+              "number": "github:1"
+            }
           ]
         }
       }
@@ -1397,7 +1459,7 @@
     "name": "an org with a url parent",
     "accepted": true,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -1418,7 +1480,7 @@
     "name": "an org with a parent and hold",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -1432,14 +1494,20 @@
         "parent": {
           "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
           "at": [
-            "github:1"
+            {
+              "url": "https://github.com/x/r1",
+              "number": "github:1"
+            }
           ]
         },
         "hold": [
           {
             "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
             "at": [
-              "github:1"
+              {
+                "url": "https://github.com/x/r1",
+                "number": "github:1"
+              }
             ]
           }
         ]
@@ -1450,7 +1518,7 @@
     "name": "an org with a parent and an empty hold",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -1464,7 +1532,10 @@
         "parent": {
           "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
           "at": [
-            "github:1"
+            {
+              "url": "https://github.com/x/r1",
+              "number": "github:1"
+            }
           ]
         },
         "hold": []
@@ -1475,7 +1546,7 @@
     "name": "a top org holding a url",
     "accepted": true,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -1490,7 +1561,10 @@
           {
             "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
             "at": [
-              "github:1"
+              {
+                "url": "https://github.com/x/r1",
+                "number": "github:1"
+              }
             ]
           },
           {
@@ -1504,7 +1578,7 @@
     "name": "a top org holding a local repo",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -1527,7 +1601,7 @@
     "name": "a hold that is not a list",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -1541,7 +1615,10 @@
         "hold": {
           "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
           "at": [
-            "github:1"
+            {
+              "url": "https://github.com/x/r1",
+              "number": "github:1"
+            }
           ]
         }
       }
@@ -1551,7 +1628,7 @@
     "name": "a parent with no at",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -1572,7 +1649,7 @@
     "name": "a suborg with hold",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -1595,7 +1672,7 @@
     "name": "a suborg with a name",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -1618,7 +1695,7 @@
     "name": "a suborg with a parent",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -1634,7 +1711,10 @@
             "parent": {
               "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
               "at": [
-                "github:1"
+                {
+                  "url": "https://github.com/x/r1",
+                  "number": "github:1"
+                }
               ]
             }
           }
@@ -1646,7 +1726,7 @@
     "name": "a suborg keyed in capitals",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -1667,7 +1747,7 @@
     "name": "nested suborgs",
     "accepted": true,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -1695,7 +1775,7 @@
     "name": "a project named for a device",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -1716,7 +1796,7 @@
     "name": "a project with no description",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -1737,7 +1817,7 @@
     "name": "a project described on two lines",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -1758,7 +1838,7 @@
     "name": "a project described as a number",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -1779,7 +1859,7 @@
     "name": "an account on the web",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -1803,7 +1883,7 @@
     "name": "an account by url",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -1826,7 +1906,7 @@
     "name": "no accounts",
     "accepted": true,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -1845,7 +1925,7 @@
     "name": "rules inside .git",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -1864,7 +1944,7 @@
     "name": "rules ending in a dot",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -1883,7 +1963,7 @@
     "name": "an org with an unknown member",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -1904,7 +1984,7 @@
     "name": "access of any shape",
     "accepted": true,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -1926,7 +2006,7 @@
     "name": "access as text",
     "accepted": true,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -1942,7 +2022,7 @@
     "name": "a description in any script",
     "accepted": true,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -1957,38 +2037,38 @@
   {
     "name": "a NUL in the description",
     "accepted": false,
-    "text": "{\"format\": 2, \"name\": \"a\", \"importName\": \"a\", \"homes\": [{\"provider\": \"github\", \"account\": \"x\"}], \"description\": \"a\\u0000b\"}"
+    "text": "{\"format\": 4, \"name\": \"a\", \"importName\": \"a\", \"homes\": [{\"provider\": \"github\", \"account\": \"x\"}], \"description\": \"a\\u0000b\"}"
   },
   {
     "name": "a NUL in the homepage",
     "accepted": false,
-    "text": "{\"format\": 2, \"name\": \"a\", \"importName\": \"a\", \"homes\": [{\"provider\": \"github\", \"account\": \"x\"}], \"homepage\": \"https://a\\u0000b\"}"
+    "text": "{\"format\": 4, \"name\": \"a\", \"importName\": \"a\", \"homes\": [{\"provider\": \"github\", \"account\": \"x\"}], \"homepage\": \"https://a\\u0000b\"}"
   },
   {
     "name": "a NUL in the default branch",
     "accepted": false,
-    "text": "{\"format\": 2, \"name\": \"a\", \"importName\": \"a\", \"homes\": [{\"provider\": \"github\", \"account\": \"x\"}], \"settings\": {\"defaultBranch\": \"ma\\u0000in\"}}"
+    "text": "{\"format\": 4, \"name\": \"a\", \"importName\": \"a\", \"homes\": [{\"provider\": \"github\", \"account\": \"x\"}], \"settings\": {\"defaultBranch\": \"ma\\u0000in\"}}"
   },
   {
     "name": "a NUL in a project description",
     "accepted": false,
-    "text": "{\"format\": 2, \"name\": \"a\", \"importName\": \"a\", \"homes\": [{\"provider\": \"github\", \"account\": \"x\"}], \"org\": {\"name\": \"spisor\", \"projects\": {\"shared\": \"a\\u0000b\"}}}"
+    "text": "{\"format\": 4, \"name\": \"a\", \"importName\": \"a\", \"homes\": [{\"provider\": \"github\", \"account\": \"x\"}], \"org\": {\"name\": \"spisor\", \"projects\": {\"shared\": \"a\\u0000b\"}}}"
   },
   {
     "name": "a NUL in a registry",
     "accepted": false,
-    "text": "{\"format\": 2, \"name\": \"a\", \"importName\": \"a\", \"homes\": [{\"provider\": \"github\", \"account\": \"x\"}], \"registries\": {\"npm\": \"@a\\u0000b\"}}"
+    "text": "{\"format\": 4, \"name\": \"a\", \"importName\": \"a\", \"homes\": [{\"provider\": \"github\", \"account\": \"x\"}], \"registries\": {\"npm\": \"@a\\u0000b\"}}"
   },
   {
     "name": "a NUL in a local id",
     "accepted": false,
-    "text": "{\"format\": 2, \"name\": \"a\", \"importName\": \"a\", \"id\": \"local:a\\u0000b\"}"
+    "text": "{\"format\": 4, \"name\": \"a\", \"importName\": \"a\", \"id\": \"local:a\\u0000b\"}"
   },
   {
     "name": "an org confirmed by memberOf",
     "accepted": true,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -2001,7 +2081,10 @@
         "memberOf": {
           "id": "git:32866ac44fbf250f2509e42687d61db489e9da8e",
           "at": [
-            "github:1"
+            {
+              "url": "https://github.com/x/r1",
+              "number": "github:1"
+            }
           ]
         }
       }
@@ -2011,7 +2094,7 @@
     "name": "a memberOf by url",
     "accepted": true,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -2031,7 +2114,7 @@
     "name": "a memberOf beside a name",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -2044,7 +2127,10 @@
         "memberOf": {
           "id": "git:32866ac44fbf250f2509e42687d61db489e9da8e",
           "at": [
-            "github:1"
+            {
+              "url": "https://github.com/x/r1",
+              "number": "github:1"
+            }
           ]
         },
         "name": "intisy"
@@ -2055,7 +2141,7 @@
     "name": "a memberOf beside accounts",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -2068,7 +2154,10 @@
         "memberOf": {
           "id": "git:32866ac44fbf250f2509e42687d61db489e9da8e",
           "at": [
-            "github:1"
+            {
+              "url": "https://github.com/x/r1",
+              "number": "github:1"
+            }
           ]
         },
         "accounts": []
@@ -2079,7 +2168,7 @@
     "name": "a local memberOf",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -2099,7 +2188,7 @@
     "name": "a memberOf naming a part",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -2112,7 +2201,10 @@
         "memberOf": {
           "id": "git:32866ac44fbf250f2509e42687d61db489e9da8e/docs",
           "at": [
-            "github:1"
+            {
+              "url": "https://github.com/x/r1",
+              "number": "github:1"
+            }
           ]
         }
       }
@@ -2122,7 +2214,7 @@
     "name": "a memberOf with no at",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -2142,7 +2234,7 @@
     "name": "a memberOf naming neither id nor url",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -2160,7 +2252,7 @@
     "name": "a memberOf as text",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -2178,7 +2270,7 @@
     "name": "an empty org",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -2194,7 +2286,7 @@
     "name": "an org's naming, every member",
     "accepted": true,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "docs",
       "importName": "docs",
       "homes": [
@@ -2246,7 +2338,7 @@
     "name": "an empty naming",
     "accepted": true,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "docs",
       "importName": "docs",
       "homes": [
@@ -2271,7 +2363,7 @@
     "name": "a sub-org's naming",
     "accepted": true,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "docs",
       "importName": "docs",
       "homes": [
@@ -2302,7 +2394,7 @@
     "name": "naming with a member it does not know",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "docs",
       "importName": "docs",
       "homes": [
@@ -2331,7 +2423,7 @@
     "name": "lowercaseWords as text",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "docs",
       "importName": "docs",
       "homes": [
@@ -2358,7 +2450,7 @@
     "name": "unique as a number",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "docs",
       "importName": "docs",
       "homes": [
@@ -2385,7 +2477,7 @@
     "name": "an abbreviation listed twice",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "docs",
       "importName": "docs",
       "homes": [
@@ -2415,7 +2507,7 @@
     "name": "an abbreviation with a hyphen",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "docs",
       "importName": "docs",
       "homes": [
@@ -2444,7 +2536,7 @@
     "name": "a retired word in capitals",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "docs",
       "importName": "docs",
       "homes": [
@@ -2473,7 +2565,7 @@
     "name": "a retired prefix starting with a hyphen",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "docs",
       "importName": "docs",
       "homes": [
@@ -2502,7 +2594,7 @@
     "name": "abbreviations as one text",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "docs",
       "importName": "docs",
       "homes": [
@@ -2529,7 +2621,7 @@
     "name": "a role whose topic is no topic",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "docs",
       "importName": "docs",
       "homes": [
@@ -2558,7 +2650,7 @@
     "name": "a role ending in two words",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "docs",
       "importName": "docs",
       "homes": [
@@ -2587,7 +2679,7 @@
     "name": "a shared part out of shape",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "docs",
       "importName": "docs",
       "homes": [
@@ -2616,7 +2708,7 @@
     "name": "an application part listed twice",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "docs",
       "importName": "docs",
       "homes": [
@@ -2646,7 +2738,7 @@
     "name": "naming as a list",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "docs",
       "importName": "docs",
       "homes": [
@@ -2673,7 +2765,7 @@
     "name": "a sub-org naming with a member it does not know",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "docs",
       "importName": "docs",
       "homes": [
@@ -2704,7 +2796,7 @@
     "name": "an org requiring adoption and receiving repos",
     "accepted": true,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "docs",
       "importName": "docs",
       "homes": [
@@ -2733,7 +2825,7 @@
     "name": "a sub-org requiring adoption and receiving a repo",
     "accepted": true,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "docs",
       "importName": "docs",
       "homes": [
@@ -2765,7 +2857,7 @@
     "name": "adoption other than required",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "docs",
       "importName": "docs",
       "homes": [
@@ -2790,7 +2882,7 @@
     "name": "adoption as true",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "docs",
       "importName": "docs",
       "homes": [
@@ -2815,7 +2907,7 @@
     "name": "an org stating its visibility and its resource repos",
     "accepted": true,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -2844,7 +2936,7 @@
     "name": "a sub-org stating its visibility and a resource repo",
     "accepted": true,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -2876,7 +2968,7 @@
     "name": "visibility other than public or private",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -2901,7 +2993,7 @@
     "name": "visibility as true",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -2926,7 +3018,7 @@
     "name": "resources empty",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -2951,7 +3043,7 @@
     "name": "resources naming a repo twice",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -2979,7 +3071,7 @@
     "name": "resources naming no repo",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "homes": [
@@ -3006,7 +3098,7 @@
     "name": "incoming empty",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "docs",
       "importName": "docs",
       "homes": [
@@ -3031,7 +3123,7 @@
     "name": "incoming repeating an id",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "docs",
       "importName": "docs",
       "homes": [
@@ -3059,7 +3151,7 @@
     "name": "incoming naming a path inside a repo",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "docs",
       "importName": "docs",
       "homes": [
@@ -3086,7 +3178,7 @@
     "name": "incoming naming a local id",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "docs",
       "importName": "docs",
       "homes": [
@@ -3113,7 +3205,7 @@
     "name": "incoming as one id",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "docs",
       "importName": "docs",
       "homes": [
@@ -3138,7 +3230,7 @@
     "name": "incoming naming an id and an account no org holds",
     "accepted": true,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "docs",
       "importName": "docs",
       "homes": [
@@ -3169,7 +3261,7 @@
     "name": "incoming naming an account on a host",
     "accepted": true,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "docs",
       "importName": "docs",
       "homes": [
@@ -3200,7 +3292,7 @@
     "name": "incoming naming an account twice",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "docs",
       "importName": "docs",
       "homes": [
@@ -3234,7 +3326,7 @@
     "name": "incoming naming a provider without an account",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "docs",
       "importName": "docs",
       "homes": [
@@ -3263,7 +3355,7 @@
     "name": "incoming naming a domain",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "docs",
       "importName": "docs",
       "homes": [
@@ -3293,7 +3385,7 @@
     "name": "incoming naming a url",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "docs",
       "importName": "docs",
       "homes": [
@@ -3322,13 +3414,16 @@
     "name": "a dependency stating importName",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "dependencies": [
         {
           "id": "git:32866ac44fbf250f2509e42687d61db489e9da8e",
           "at": [
-            "github:1"
+            {
+              "url": "https://github.com/x/r1",
+              "number": "github:1"
+            }
           ],
           "importName": "b",
           "commit": "32866ac44fbf250f2509e42687d61db489e9da8e"
@@ -3340,7 +3435,7 @@
     "name": "a file with no homes, placed by its org",
     "accepted": true,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a"
     }
   },
@@ -3348,7 +3443,7 @@
     "name": "an org account left to the org name",
     "accepted": true,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "org": {
         "name": "x",
@@ -3364,7 +3459,7 @@
     "name": "an org account with no provider",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "org": {
         "name": "x",
@@ -3380,7 +3475,7 @@
     "name": "an org account by domain",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "org": {
         "name": "x",
@@ -3397,7 +3492,7 @@
     "name": "an org account out of shape",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "org": {
         "name": "x",
@@ -3414,7 +3509,7 @@
     "name": "org registries",
     "accepted": true,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "org": {
         "name": "x",
@@ -3436,7 +3531,7 @@
     "name": "an org registry naula does not know",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "org": {
         "name": "x",
@@ -3450,7 +3545,7 @@
     "name": "rules in another repo",
     "accepted": true,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "org": {
         "name": "x",
@@ -3458,7 +3553,10 @@
           "repo": {
             "id": "git:32866ac44fbf250f2509e42687d61db489e9da8e",
             "at": [
-              "github:1"
+              {
+                "url": "https://github.com/x/r1",
+                "number": "github:1"
+              }
             ]
           },
           "path": "RULES.md"
@@ -3480,7 +3578,7 @@
     "name": "rules in another repo with no path",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "org": {
         "name": "x",
@@ -3488,7 +3586,10 @@
           "repo": {
             "id": "git:32866ac44fbf250f2509e42687d61db489e9da8e",
             "at": [
-              "github:1"
+              {
+                "url": "https://github.com/x/r1",
+                "number": "github:1"
+              }
             ]
           }
         }
@@ -3499,7 +3600,7 @@
     "name": "rules in a local repo",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "org": {
         "name": "x",
@@ -3516,7 +3617,7 @@
     "name": "rules in another repo with a member naula does not know",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "org": {
         "name": "x",
@@ -3524,7 +3625,10 @@
           "repo": {
             "id": "git:32866ac44fbf250f2509e42687d61db489e9da8e",
             "at": [
-              "github:1"
+              {
+                "url": "https://github.com/x/r1",
+                "number": "github:1"
+              }
             ]
           },
           "path": "RULES.md",
@@ -3537,7 +3641,7 @@
     "name": "rules as a path out of the repo",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "org": {
         "name": "x",
@@ -3549,7 +3653,7 @@
     "name": "a name that is no import name, with importName left out",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "Foo_Bar"
     }
   },
@@ -3557,7 +3661,7 @@
     "name": "a name that is no import name, beside its importName",
     "accepted": true,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "Foo_Bar",
       "importName": "foo-bar"
     }
@@ -3566,7 +3670,7 @@
     "name": "a dotted lowercase name standing for its import name",
     "accepted": true,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "api.http"
     }
   },
@@ -3574,7 +3678,7 @@
     "name": "a suborg placement in its parent",
     "accepted": true,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "org": {
         "name": "x",
@@ -3600,14 +3704,17 @@
     "name": "an org's own placement in its parent",
     "accepted": true,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "org": {
         "name": "x",
         "parent": {
           "id": "git:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "at": [
-            "github:1"
+            {
+              "url": "https://github.com/x/r1",
+              "number": "github:1"
+            }
           ]
         },
         "accounts": [
@@ -3623,7 +3730,7 @@
     "name": "a placement in something other than its parent",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "org": {
         "name": "x",
@@ -3640,7 +3747,7 @@
     "name": "a placement in parent as true",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "org": {
         "name": "x",
@@ -3657,7 +3764,7 @@
     "name": "a suborg's members",
     "accepted": true,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "org": {
         "name": "x",
@@ -3676,7 +3783,7 @@
     "name": "a suborg's members empty",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "org": {
         "name": "x",
@@ -3692,7 +3799,7 @@
     "name": "a suborg's members naming a repo twice",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "org": {
         "name": "x",
@@ -3711,7 +3818,7 @@
     "name": "a suborg's members naming a part of a repo",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "org": {
         "name": "x",
@@ -3729,7 +3836,7 @@
     "name": "a suborg's members naming a local repo",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "org": {
         "name": "x",
@@ -3747,7 +3854,7 @@
     "name": "members in a top org",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "org": {
         "name": "x",
@@ -3761,7 +3868,7 @@
     "name": "named standards",
     "accepted": true,
     "document": {
-      "format": 3,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "standards": [
@@ -3784,7 +3891,7 @@
     "name": "a standard with no window",
     "accepted": true,
     "document": {
-      "format": 3,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "standards": [
@@ -3800,7 +3907,7 @@
     "name": "an empty standards",
     "accepted": false,
     "document": {
-      "format": 3,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "standards": []
@@ -3810,7 +3917,7 @@
     "name": "a standard with no name",
     "accepted": false,
     "document": {
-      "format": 3,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "standards": [
@@ -3825,7 +3932,7 @@
     "name": "a standard named out of the import grammar",
     "accepted": false,
     "document": {
-      "format": 3,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "standards": [
@@ -3841,7 +3948,7 @@
     "name": "a standard version of zero",
     "accepted": false,
     "document": {
-      "format": 3,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "standards": [
@@ -3857,7 +3964,7 @@
     "name": "a standard version that is no whole number",
     "accepted": false,
     "document": {
-      "format": 3,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "standards": [
@@ -3873,7 +3980,7 @@
     "name": "a standard version as text",
     "accepted": false,
     "document": {
-      "format": 3,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "standards": [
@@ -3889,7 +3996,7 @@
     "name": "a standard version past the limit",
     "accepted": false,
     "document": {
-      "format": 3,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "standards": [
@@ -3905,7 +4012,7 @@
     "name": "a standard without its oldest",
     "accepted": false,
     "document": {
-      "format": 3,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "standards": [
@@ -3920,7 +4027,7 @@
     "name": "a standard required false",
     "accepted": false,
     "document": {
-      "format": 3,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "standards": [
@@ -3937,7 +4044,7 @@
     "name": "a standard retired by no task",
     "accepted": false,
     "document": {
-      "format": 3,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "standards": [
@@ -3954,7 +4061,7 @@
     "name": "a standard with a member it does not name",
     "accepted": false,
     "document": {
-      "format": 3,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "standards": [
@@ -3971,7 +4078,7 @@
     "name": "the one-object standard in format 3",
     "accepted": false,
     "document": {
-      "format": 3,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "standard": {
@@ -3984,14 +4091,17 @@
     "name": "an implementation",
     "accepted": true,
     "document": {
-      "format": 3,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "implements": [
         {
           "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
           "at": [
-            "github:1"
+            {
+              "url": "https://github.com/x/r1",
+              "number": "github:1"
+            }
           ],
           "standards": [
             {
@@ -4007,14 +4117,17 @@
     "name": "an implementation pinned by its task",
     "accepted": true,
     "document": {
-      "format": 3,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "implements": [
         {
           "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
           "at": [
-            "github:1"
+            {
+              "url": "https://github.com/x/r1",
+              "number": "github:1"
+            }
           ],
           "standards": [
             {
@@ -4031,14 +4144,17 @@
     "name": "an implementation waived",
     "accepted": true,
     "document": {
-      "format": 3,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "implements": [
         {
           "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
           "at": [
-            "github:1"
+            {
+              "url": "https://github.com/x/r1",
+              "number": "github:1"
+            }
           ],
           "standards": [
             {
@@ -4054,14 +4170,17 @@
     "name": "an implementation waived in 160 characters",
     "accepted": true,
     "document": {
-      "format": 3,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "implements": [
         {
           "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
           "at": [
-            "github:1"
+            {
+              "url": "https://github.com/x/r1",
+              "number": "github:1"
+            }
           ],
           "standards": [
             {
@@ -4077,14 +4196,17 @@
     "name": "an implementation waived in 161 characters",
     "accepted": false,
     "document": {
-      "format": 3,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "implements": [
         {
           "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
           "at": [
-            "github:1"
+            {
+              "url": "https://github.com/x/r1",
+              "number": "github:1"
+            }
           ],
           "standards": [
             {
@@ -4100,14 +4222,17 @@
     "name": "an implementation waived and versioned",
     "accepted": false,
     "document": {
-      "format": 3,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "implements": [
         {
           "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
           "at": [
-            "github:1"
+            {
+              "url": "https://github.com/x/r1",
+              "number": "github:1"
+            }
           ],
           "standards": [
             {
@@ -4124,14 +4249,17 @@
     "name": "an implementation neither waived nor versioned",
     "accepted": false,
     "document": {
-      "format": 3,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "implements": [
         {
           "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
           "at": [
-            "github:1"
+            {
+              "url": "https://github.com/x/r1",
+              "number": "github:1"
+            }
           ],
           "standards": [
             {
@@ -4146,14 +4274,17 @@
     "name": "an implementation waived and pinned",
     "accepted": false,
     "document": {
-      "format": 3,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "implements": [
         {
           "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
           "at": [
-            "github:1"
+            {
+              "url": "https://github.com/x/r1",
+              "number": "github:1"
+            }
           ],
           "standards": [
             {
@@ -4170,14 +4301,17 @@
     "name": "an implementation waived with no reason",
     "accepted": false,
     "document": {
-      "format": 3,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "implements": [
         {
           "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
           "at": [
-            "github:1"
+            {
+              "url": "https://github.com/x/r1",
+              "number": "github:1"
+            }
           ],
           "standards": [
             {
@@ -4193,14 +4327,17 @@
     "name": "an implementation waived over two lines",
     "accepted": false,
     "document": {
-      "format": 3,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "implements": [
         {
           "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
           "at": [
-            "github:1"
+            {
+              "url": "https://github.com/x/r1",
+              "number": "github:1"
+            }
           ],
           "standards": [
             {
@@ -4216,14 +4353,17 @@
     "name": "one name in two repos of standards",
     "accepted": true,
     "document": {
-      "format": 3,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "implements": [
         {
           "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
           "at": [
-            "github:1"
+            {
+              "url": "https://github.com/x/r1",
+              "number": "github:1"
+            }
           ],
           "standards": [
             {
@@ -4235,7 +4375,10 @@
         {
           "id": "git:4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f",
           "at": [
-            "github:1"
+            {
+              "url": "https://github.com/x/r1",
+              "number": "github:1"
+            }
           ],
           "standards": [
             {
@@ -4251,7 +4394,7 @@
     "name": "an empty implements",
     "accepted": false,
     "document": {
-      "format": 3,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "implements": []
@@ -4261,14 +4404,17 @@
     "name": "an implementation naming no standard",
     "accepted": false,
     "document": {
-      "format": 3,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "implements": [
         {
           "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
           "at": [
-            "github:1"
+            {
+              "url": "https://github.com/x/r1",
+              "number": "github:1"
+            }
           ],
           "standards": []
         }
@@ -4279,7 +4425,7 @@
     "name": "an implementation with no at",
     "accepted": false,
     "document": {
-      "format": 3,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "implements": [
@@ -4299,14 +4445,17 @@
     "name": "an implementation with no standards",
     "accepted": false,
     "document": {
-      "format": 3,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "implements": [
         {
           "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
           "at": [
-            "github:1"
+            {
+              "url": "https://github.com/x/r1",
+              "number": "github:1"
+            }
           ]
         }
       ]
@@ -4316,14 +4465,17 @@
     "name": "the format 2 implementation in format 3",
     "accepted": false,
     "document": {
-      "format": 3,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "implements": [
         {
           "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
           "at": [
-            "github:1"
+            {
+              "url": "https://github.com/x/r1",
+              "number": "github:1"
+            }
           ],
           "version": 1
         }
@@ -4334,14 +4486,17 @@
     "name": "an implementation of version zero",
     "accepted": false,
     "document": {
-      "format": 3,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "implements": [
         {
           "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
           "at": [
-            "github:1"
+            {
+              "url": "https://github.com/x/r1",
+              "number": "github:1"
+            }
           ],
           "standards": [
             {
@@ -4357,7 +4512,7 @@
     "name": "an implementation by url",
     "accepted": false,
     "document": {
-      "format": 3,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "implements": [
@@ -4377,14 +4532,17 @@
     "name": "an implementation of a local repo",
     "accepted": false,
     "document": {
-      "format": 3,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "implements": [
         {
           "id": "local:b",
           "at": [
-            "github:1"
+            {
+              "url": "https://github.com/x/r1",
+              "number": "github:1"
+            }
           ],
           "standards": [
             {
@@ -4400,14 +4558,17 @@
     "name": "an implementation of a part of a repo",
     "accepted": false,
     "document": {
-      "format": 3,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "implements": [
         {
           "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd/kit",
           "at": [
-            "github:1"
+            {
+              "url": "https://github.com/x/r1",
+              "number": "github:1"
+            }
           ],
           "standards": [
             {
@@ -4423,14 +4584,17 @@
     "name": "an implementation pinned with a space",
     "accepted": false,
     "document": {
-      "format": 3,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "implements": [
         {
           "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
           "at": [
-            "github:1"
+            {
+              "url": "https://github.com/x/r1",
+              "number": "github:1"
+            }
           ],
           "standards": [
             {
@@ -4447,7 +4611,7 @@
     "name": "an org requiring standards",
     "accepted": true,
     "document": {
-      "format": 3,
+      "format": 4,
       "name": "docs",
       "org": {
         "name": "x",
@@ -4455,7 +4619,10 @@
           {
             "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
             "at": [
-              "github:1"
+              {
+                "url": "https://github.com/x/r1",
+                "number": "github:1"
+              }
             ]
           }
         ],
@@ -4465,7 +4632,10 @@
               {
                 "id": "git:4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f",
                 "at": [
-                  "github:2"
+                  {
+                    "url": "https://github.com/x/r2",
+                    "number": "github:2"
+                  }
                 ]
               }
             ]
@@ -4478,7 +4648,7 @@
     "name": "an org requiring no standards repo",
     "accepted": false,
     "document": {
-      "format": 3,
+      "format": 4,
       "name": "docs",
       "org": {
         "name": "x",
@@ -4490,7 +4660,7 @@
     "name": "an org requiring a standards repo by url",
     "accepted": false,
     "document": {
-      "format": 3,
+      "format": 4,
       "name": "docs",
       "org": {
         "name": "x",
@@ -4506,7 +4676,7 @@
     "name": "an org requiring a standards repo with no at",
     "accepted": false,
     "document": {
-      "format": 3,
+      "format": 4,
       "name": "docs",
       "org": {
         "name": "x",
@@ -4613,7 +4783,7 @@
   },
   {
     "name": "format 2 with an org requiring none",
-    "accepted": true,
+    "accepted": false,
     "document": {
       "format": 2,
       "name": "docs",
@@ -4629,14 +4799,17 @@
     "name": "a dependency pinned by its task",
     "accepted": true,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "dependencies": [
         {
           "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
           "at": [
-            "github:1"
+            {
+              "url": "https://github.com/x/r1",
+              "number": "github:1"
+            }
           ],
           "commit": "32866ac44fbf250f2509e42687d61db489e9da8e",
           "pinned": "S-155"
@@ -4648,14 +4821,17 @@
     "name": "a dependency pinned by an empty task",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "dependencies": [
         {
           "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
           "at": [
-            "github:1"
+            {
+              "url": "https://github.com/x/r1",
+              "number": "github:1"
+            }
           ],
           "commit": "32866ac44fbf250f2509e42687d61db489e9da8e",
           "pinned": ""
@@ -4667,14 +4843,17 @@
     "name": "a dependency pinned by no text",
     "accepted": false,
     "document": {
-      "format": 2,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "dependencies": [
         {
           "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
           "at": [
-            "github:1"
+            {
+              "url": "https://github.com/x/r1",
+              "number": "github:1"
+            }
           ],
           "commit": "32866ac44fbf250f2509e42687d61db489e9da8e",
           "pinned": true
@@ -4686,14 +4865,17 @@
     "name": "a dependency with nested ones",
     "accepted": true,
     "document": {
-      "format": 3,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "dependencies": [
         {
           "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
           "at": [
-            "github:1"
+            {
+              "url": "https://github.com/x/r1",
+              "number": "github:1"
+            }
           ],
           "commit": "32866ac44fbf250f2509e42687d61db489e9da8e",
           "nested": [
@@ -4708,14 +4890,17 @@
     "name": "a dependency with an empty list of nested ones",
     "accepted": false,
     "document": {
-      "format": 3,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "dependencies": [
         {
           "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
           "at": [
-            "github:1"
+            {
+              "url": "https://github.com/x/r1",
+              "number": "github:1"
+            }
           ],
           "commit": "32866ac44fbf250f2509e42687d61db489e9da8e",
           "nested": []
@@ -4727,14 +4912,17 @@
     "name": "a dependency with a nested one twice",
     "accepted": false,
     "document": {
-      "format": 3,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "dependencies": [
         {
           "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
           "at": [
-            "github:1"
+            {
+              "url": "https://github.com/x/r1",
+              "number": "github:1"
+            }
           ],
           "commit": "32866ac44fbf250f2509e42687d61db489e9da8e",
           "nested": [
@@ -4749,14 +4937,17 @@
     "name": "a dependency with a nested one above it",
     "accepted": false,
     "document": {
-      "format": 3,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "dependencies": [
         {
           "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
           "at": [
-            "github:1"
+            {
+              "url": "https://github.com/x/r1",
+              "number": "github:1"
+            }
           ],
           "commit": "32866ac44fbf250f2509e42687d61db489e9da8e",
           "nested": [
@@ -4770,14 +4961,17 @@
     "name": "a dependency with a nested one that is no text",
     "accepted": false,
     "document": {
-      "format": 3,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "dependencies": [
         {
           "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
           "at": [
-            "github:1"
+            {
+              "url": "https://github.com/x/r1",
+              "number": "github:1"
+            }
           ],
           "commit": "32866ac44fbf250f2509e42687d61db489e9da8e",
           "nested": [
@@ -4791,17 +4985,344 @@
     "name": "a dependency with nested ones that are no list",
     "accepted": false,
     "document": {
-      "format": 3,
+      "format": 4,
       "name": "a",
       "importName": "a",
       "dependencies": [
         {
           "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
           "at": [
-            "github:1"
+            {
+              "url": "https://github.com/x/r1",
+              "number": "github:1"
+            }
           ],
           "commit": "32866ac44fbf250f2509e42687d61db489e9da8e",
           "nested": "core"
+        }
+      ]
+    }
+  },
+  {
+    "name": "a place as text",
+    "accepted": false,
+    "document": {
+      "format": 4,
+      "name": "a",
+      "dependencies": [
+        {
+          "id": "git:dddddddddddddddddddddddddddddddddddddddd",
+          "at": [
+            "github:1"
+          ],
+          "commit": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+        }
+      ]
+    }
+  },
+  {
+    "name": "an address as text",
+    "accepted": false,
+    "document": {
+      "format": 4,
+      "name": "a",
+      "dependencies": [
+        {
+          "id": "git:dddddddddddddddddddddddddddddddddddddddd",
+          "at": [
+            "https://github.com/x/r1"
+          ],
+          "commit": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+        }
+      ]
+    }
+  },
+  {
+    "name": "a number with no address",
+    "accepted": false,
+    "document": {
+      "format": 4,
+      "name": "a",
+      "dependencies": [
+        {
+          "id": "git:dddddddddddddddddddddddddddddddddddddddd",
+          "at": [
+            {
+              "number": "github:1"
+            }
+          ],
+          "commit": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+        }
+      ]
+    }
+  },
+  {
+    "name": "a domain with no address",
+    "accepted": false,
+    "document": {
+      "format": 4,
+      "name": "a",
+      "dependencies": [
+        {
+          "id": "git:dddddddddddddddddddddddddddddddddddddddd",
+          "at": [
+            {
+              "domain": "naula.dev"
+            }
+          ],
+          "commit": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+        }
+      ]
+    }
+  },
+  {
+    "name": "a number beside a domain",
+    "accepted": false,
+    "document": {
+      "format": 4,
+      "name": "a",
+      "dependencies": [
+        {
+          "id": "git:dddddddddddddddddddddddddddddddddddddddd",
+          "at": [
+            {
+              "url": "https://github.com/x/r1",
+              "number": "github:1",
+              "domain": "naula.dev"
+            }
+          ],
+          "commit": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+        }
+      ]
+    }
+  },
+  {
+    "name": "an address alone",
+    "accepted": true,
+    "document": {
+      "format": 4,
+      "name": "a",
+      "dependencies": [
+        {
+          "id": "git:dddddddddddddddddddddddddddddddddddddddd",
+          "at": [
+            {
+              "url": "https://github.com/x/r1"
+            }
+          ],
+          "commit": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+        }
+      ]
+    }
+  },
+  {
+    "name": "a place with an unknown member",
+    "accepted": false,
+    "document": {
+      "format": 4,
+      "name": "a",
+      "dependencies": [
+        {
+          "id": "git:dddddddddddddddddddddddddddddddddddddddd",
+          "at": [
+            {
+              "url": "https://github.com/x/r1",
+              "account": "x"
+            }
+          ],
+          "commit": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+        }
+      ]
+    }
+  },
+  {
+    "name": "a number that is a number",
+    "accepted": false,
+    "document": {
+      "format": 4,
+      "name": "a",
+      "dependencies": [
+        {
+          "id": "git:dddddddddddddddddddddddddddddddddddddddd",
+          "at": [
+            {
+              "url": "https://github.com/x/r1",
+              "number": 1
+            }
+          ],
+          "commit": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+        }
+      ]
+    }
+  },
+  {
+    "name": "a web place as a number",
+    "accepted": false,
+    "document": {
+      "format": 4,
+      "name": "a",
+      "dependencies": [
+        {
+          "id": "git:dddddddddddddddddddddddddddddddddddddddd",
+          "at": [
+            {
+              "url": "https://github.com/x/r1",
+              "number": "web:naula.dev"
+            }
+          ],
+          "commit": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+        }
+      ]
+    }
+  },
+  {
+    "name": "an address as a number",
+    "accepted": false,
+    "document": {
+      "format": 4,
+      "name": "a",
+      "dependencies": [
+        {
+          "id": "git:dddddddddddddddddddddddddddddddddddddddd",
+          "at": [
+            {
+              "url": "https://github.com/x/r1",
+              "number": "https://github.com/x/r1"
+            }
+          ],
+          "commit": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+        }
+      ]
+    }
+  },
+  {
+    "name": "an address with a login",
+    "accepted": false,
+    "document": {
+      "format": 4,
+      "name": "a",
+      "dependencies": [
+        {
+          "id": "git:dddddddddddddddddddddddddddddddddddddddd",
+          "at": [
+            {
+              "url": "https://me:secret@github.com/x/r1"
+            }
+          ],
+          "commit": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+        }
+      ]
+    }
+  },
+  {
+    "name": "an address of a helper",
+    "accepted": false,
+    "document": {
+      "format": 4,
+      "name": "a",
+      "dependencies": [
+        {
+          "id": "git:dddddddddddddddddddddddddddddddddddddddd",
+          "at": [
+            {
+              "url": "ext::sh -c x"
+            }
+          ],
+          "commit": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+        }
+      ]
+    }
+  },
+  {
+    "name": "an address that is an option",
+    "accepted": false,
+    "document": {
+      "format": 4,
+      "name": "a",
+      "dependencies": [
+        {
+          "id": "git:dddddddddddddddddddddddddddddddddddddddd",
+          "at": [
+            {
+              "url": "--upload-pack=x"
+            }
+          ],
+          "commit": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+        }
+      ]
+    }
+  },
+  {
+    "name": "an address with a host that is an option",
+    "accepted": false,
+    "document": {
+      "format": 4,
+      "name": "a",
+      "dependencies": [
+        {
+          "id": "git:dddddddddddddddddddddddddddddddddddddddd",
+          "at": [
+            {
+              "url": "ssh://-oProxyCommand=x/r"
+            }
+          ],
+          "commit": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+        }
+      ]
+    }
+  },
+  {
+    "name": "an address with a control character",
+    "accepted": false,
+    "document": {
+      "format": 4,
+      "name": "a",
+      "dependencies": [
+        {
+          "id": "git:dddddddddddddddddddddddddddddddddddddddd",
+          "at": [
+            {
+              "url": "https://github.com/x/r1\n"
+            }
+          ],
+          "commit": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+        }
+      ]
+    }
+  },
+  {
+    "name": "an empty place",
+    "accepted": false,
+    "document": {
+      "format": 4,
+      "name": "a",
+      "dependencies": [
+        {
+          "id": "git:dddddddddddddddddddddddddddddddddddddddd",
+          "at": [
+            {}
+          ],
+          "commit": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+        }
+      ]
+    }
+  },
+  {
+    "name": "two places, one as text",
+    "accepted": false,
+    "document": {
+      "format": 4,
+      "name": "a",
+      "dependencies": [
+        {
+          "id": "git:dddddddddddddddddddddddddddddddddddddddd",
+          "at": [
+            {
+              "url": "https://github.com/x/r1"
+            },
+            "github:1"
+          ],
+          "commit": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
         }
       ]
     }

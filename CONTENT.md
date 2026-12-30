@@ -76,8 +76,16 @@ A C library and command line that lays out, identifies and renames git repos fro
   are the two checks alone.
 - **Ids and places** (`naula/id.h`, `naula/home.h`): `naula_id_parse` reads `git:<hex>` or `local:<name>` with
   path segments, and `naula_id_is_valid` answers the same question without allocating. `naula_place_parse` reads a
-  place, and `naula_place_text` writes it in the normal form an `at` is kept in, hosts and domains lowercased and
-  GitHub's own host left out.
+  place, and `naula_place_text` writes it in its normal form, hosts and domains lowercased and GitHub's own host left out.
+  In `repo.json` (format 4) every place is an object: `{ url, number }`, `{ url, domain }` or `{ url }`. `url` is a plain
+  https or ssh git address, refused with a login, a query, an encoded control character or any other transport in it,
+  and a refusal never repeats it. An address never tells two places apart, so the cache's key of a reference does not
+  change with it. The two formats before, whose places were text, are read in past commits and in the files other repos
+  serve, never as a repo's own file (`repo-file-format-past`).
+- **What an address is believed for**: the bytes of a pinned commit, which the commit itself proves, so a pin is taken
+  from the first address that serves it and no host is asked. It is never believed for what is newest: that takes a
+  number its provider confirms, or a person's yes to one commit (`--accept-commit`). Two addresses that agree prove
+  nothing, since one stranger can hold both.
 - **Providers** (`naula/provider.h`): GitHub, Gitea and Forgejo are built in, and a plugin adds a word. Each reads a
   repository by its number, including `release_index`, the named asset of its latest or tagged release with the address
   that release offers it at. `read_checks` answers what CI says of a whole commit id: each workflow run at its latest
@@ -187,13 +195,17 @@ A C library and command line that lays out, identifies and renames git repos fro
   names of private ones included, can then be laid out or listed under that org. Hold only an org whose pushers he
   trusts.
 - **Updating** (`update`): every dependency, or those named, moves to the newest commit of its development branch that
-  passed its CI, its `at` names every admitted home, and an entry copied from a dependency's own file becomes a name in
+  passed its CI, its `at` names every admitted home that is not private, an address its number no longer answers is
+  replaced (`readdress`), and an entry copied from a dependency's own file becomes a name in
   that one's `nested`. It looks from the true tip back along first parents, at 50 commits at most and at none that does
   not hold the commit pinned now. Every home that serves the true tip may answer, each on its own development branch, and
   one that says passed is enough, though the line then names where another says failed. It counts the commits of the
   branch's own line, a merge as one, and says how many newer ones did not pass and, by the gravest answer, why the newest
   did not. It takes a true tip without CI only where the commit pinned now has none either, and one no home's host says
-  anything of, and says so. It writes `repo.json` and commits nothing. Left as they are, each with its reason: one
+  anything of, and says so. It writes `repo.json` and commits nothing. A dependency with no
+  number a provider of this build confirms moves only to a commit named with `--accept-commit`, in full, that one of its
+  addresses serves with the pin in its history; a yes nothing asked for is refused (`commit-not-offered`), as is every one
+  for a dependency whose number is gone while its address answers, where someone else may hold the name. Left as they are, each with its reason: one
   `pinned` by a task, one named by url, one whose branch does not hold the commit pinned now, one of which nothing newer
   passed, one whose `nested` the commit that passed does not list, and one that is not on naula unless it is named. Left
   too, and the run ends red: one that passed at no home while a home could not be read or was not heard at all (one that
@@ -482,12 +494,15 @@ A C library and command line that lays out, identifies and renames git repos fro
   private with `--private`, whatever the org says, else as the org's `visibility` says (the repo's own
   `settings.visibility` first, private when neither states one); no option widens it, so a private org's repo is never
   made public by `new`. Each home gets
-  `main` alone for a repo the org lists in `resources` and `main` and `development` otherwise. `adopt` writes format 3
+  `main` alone for a repo the org lists in `resources` and `main` and `development` otherwise. `adopt` writes format 4
   in place and commits nothing: `name` from the host that serves it, `homes` from format 1 `hosts` or else from the remotes
   by account, each forge-number dependency as `{ id, at }` with the id derived from that repo's own history and its
   commit checked there, `claims` and `place` dropped, paths kept; format 1 `projects` are refused (`org-undeclared`)
-  until the `org` member is written by hand, since adopt never invents an org; a file already in format 2 or 3 is only rewritten
-  canonically, as format 3, so a second run changes no byte. What format 3 derives is left out: an `importName` equal to `name`,
+  until the `org` member is written by hand, since adopt never invents an org; a file already in format 4 is only rewritten
+  canonically, so a second run changes no byte, and one of format 2 or 3 is refused towards `naula update --addresses`,
+  which gives every place the address its provider answers and writes nothing where one is silent (`address-unanswered`).
+  `add`, `adopt` and `update` refuse to write a private repo's address into a public repo's file (`private-address`), as
+  `check` does, naming the entry and never the address. What format 4 derives is left out: an `importName` equal to `name`,
   `homes` exactly as the org holding the first home's account places it, and a dependency `path` that is
   `siblings/<importName>` of the dependency's own file at its commit; a pin whose file there gives no import name keeps
   the path its format 1 `importName` gave. A first-parent root another repo of its host account shares is

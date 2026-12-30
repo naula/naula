@@ -12,7 +12,7 @@
 #include "windows_name.h"
 #include "shape.h"
 
-static const char *const UNKNOWN_MEMBER_FIX = "remove the member, or spell it as repo.json format 3 does";
+static const char *const UNKNOWN_MEMBER_FIX = "remove the member, or spell it as repo.json format 4 does";
 static const char *const TOPIC_FIX = "list at most " REPO_FILE_TEXT_OF(REPO_FILE_TOPIC_COUNT_LIMIT)
                                      " different topics of lowercase letters, digits and hyphens, "
                                      REPO_FILE_TEXT_OF(REPO_FILE_TOPIC_LENGTH_LIMIT) " characters each";

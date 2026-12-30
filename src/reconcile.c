@@ -209,7 +209,7 @@ static naula_status file_at(const char *repository, const char *commit, naula_re
     }
     if (result.exit_code == 0) {
         naula_refusal ignored = fresh_refusal();
-        status = naula_repo_file_parse((const uint8_t *)result.output, result.output_length, file, &ignored);
+        status = naula_repo_file_parse_past((const uint8_t *)result.output, result.output_length, file, &ignored);
         *present = status == NAULA_OK;
         status = status == NAULA_OUT_OF_MEMORY ? status : NAULA_OK;
     }
@@ -525,7 +525,7 @@ static naula_status examine(reconciler *subject, const naula_provider *provider,
     status = provider->read_file(provider->context, host, number, branch, "repo.json", token, &bytes, &length, refusal);
     if (status == NAULA_OK) {
         naula_refusal ignored = fresh_refusal();
-        naula_status parsed = naula_repo_file_parse(bytes, length, &found->file, &ignored);
+        naula_status parsed = naula_repo_file_parse_past(bytes, length, &found->file, &ignored);
         found->has_file = parsed == NAULA_OK;
         status = parsed == NAULA_OUT_OF_MEMORY ? parsed : NAULA_OK;
     } else if (status == NAULA_REFUSED && strcmp(refusal->code, "missing_file_or_ref") == 0) {
@@ -1256,7 +1256,7 @@ static naula_status read_wanted(reconciler *subject, naula_refusal *refusal) {
     int present = 0;
     status = file_at(subject->repository, subject->tip, &subject->file, &present, refusal);
     if (status == NAULA_OK && !present) {
-        naula_refuse(refusal, "true-file-invalid", "push a valid repo.json of format 3 through the helper",
+        naula_refuse(refusal, "true-file-invalid", "push a valid repo.json of format 4 through the helper",
                      "the true tip holds no valid repo.json naula reads");
         status = NAULA_REFUSED;
     }

@@ -11,6 +11,7 @@
 #include <sys/stat.h>
 #endif
 
+#include "address_pin.h"
 #include "cli.h"
 #include "disk.h"
 #include "naula/home.h"
@@ -491,11 +492,26 @@ naula_status cli_resolve(cli_context *context, const naula_reference *reference,
     return cli_resolve_trusting(context, reference, NULL, resolution, refusal);
 }
 
+static naula_status address_homes(naula_resolution *resolution) {
+    naula_status status = NAULA_OK;
+    for (size_t index = 0; status == NAULA_OK && index < resolution->home_count; index++) {
+        naula_place *home = &resolution->homes[index];
+        char *address = NULL;
+        status = address_of_repository(&resolution->repositories[index], &address);
+        if (address != NULL) {
+            naula_memory_release(home->url);
+            home->url = address;
+        }
+    }
+    return status;
+}
+
 naula_status cli_resolve_trusting(cli_context *context, const naula_reference *reference, const char *trusted,
                                   naula_resolution *resolution, naula_refusal *refusal) {
     memset(resolution, 0, sizeof *resolution);
     resolution->size = sizeof *resolution;
-    return naula_resolve(context->session, reference, trusted, resolution, refusal);
+    naula_status status = naula_resolve(context->session, reference, trusted, resolution, refusal);
+    return status == NAULA_OK ? address_homes(resolution) : status;
 }
 
 size_t cli_serving_home(const naula_resolution *resolution) {
@@ -505,6 +521,10 @@ size_t cli_serving_home(const naula_resolution *resolution) {
         }
     }
     return resolution->home_count;
+}
+
+int cli_is_named_unasked(const naula_resolution *resolution, size_t home) {
+    return resolution->homes[home].url != NULL && resolution->repositories[home].visibility != NAULA_VISIBILITY_PRIVATE;
 }
 
 const naula_repository *cli_serving_repository(const naula_resolution *resolution) {

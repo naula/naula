@@ -23,11 +23,13 @@ static const char usage_text[] =
     "  siblings [--repo <dir>]              clone every dependency at its commit into siblings/\n"
     "  new <org> <name> [--project <p>] [--private]   create a repo with its file, every home and its link;\n"
     "                                       --private makes it private whatever its org's visibility\n"
-    "  adopt [<sub-org>] [--repo <dir>] [--fork-id <hex>]   write repo.json format 3 for a repo in place; with a\n"
+    "  adopt [<sub-org>] [--repo <dir>] [--fork-id <hex>]   write repo.json format 4 for a repo in place; with a\n"
     "                                       sub-org, list it in that sub-org's members\n"
     "  add <home | url> [--repo <dir>]      add a dependency with its id, at, importName and commit\n"
     "  update [<dependency>...] [--dry-run] move dependencies to the newest commit of their development branch that passed\n"
     "                                       its CI, name every home in at, and turn copied entries into nested\n"
+    "  update --addresses [--dry-run]       give every place in repo.json the address its provider answers, and write\n"
+    "                                       a file of an older format in format 4\n"
     "  update --chain [<repo>...] [--land] [--json]   show in which order a change goes through the repos beneath the\n"
     "                                       root, those named and what depends on them, or all; with --land, carry it\n"
     "                                       through: push each update on a branch, wait for its CI, move development\n"
@@ -42,6 +44,7 @@ static const char usage_text[] =
     "  --offline, --accept-rewrite <commit>,\n"
     "  --accept-home <provider>[@<host>]:<account> (sync, new: write to a home in an account no held org owns),\n"
     "  --accept-org <org> (sync: apply an org change no listed key signed), --accept-number <number>,\n"
+    "  --accept-commit <commit> (update: take this newer commit of a dependency no provider confirms),\n"
     "  --accept-account <provider>[@<host>]:<account> (sync: move an org into the account its new name gives).\n"
     "  Exit 0 done, 1 refused, 2 usage.\n";
 
@@ -103,6 +106,7 @@ static const option_spec value_options[] = {
     {"--project", CLI_ALLOW_PROJECT},
     {"--fork-id", CLI_ALLOW_FORK_ID},
     {"--accept-number", CLI_ALLOW_ACCEPT},
+    {"--accept-commit", CLI_ALLOW_ACCEPT_COMMIT},
 };
 
 static int push(const char **list, size_t *count, const char *value) {
@@ -122,6 +126,11 @@ static int read_number(const char *text, uint64_t *number) {
     unsigned long long value = strtoull(text, &end, 10);
     *number = (uint64_t)value;
     return errno == 0 && end != NULL && *end == '\0';
+}
+
+static int is_whole_commit(const char *text) {
+    size_t length = strspn(text, "0123456789abcdef");
+    return text[length] == '\0' && (length == 40 || length == 64);
 }
 
 static int take_value(const char *command, const char *name, const char *value, cli_arguments *arguments) {
@@ -150,6 +159,11 @@ static int take_value(const char *command, const char *name, const char *value, 
         stored = push(arguments->accept_org, &arguments->accept_org_count, value);
     } else if (strcmp(name, "--accept-account") == 0) {
         stored = push(arguments->accept_account, &arguments->accept_account_count, value);
+    } else if (strcmp(name, "--accept-commit") == 0) {
+        if (!is_whole_commit(value)) {
+            return cli_usage_error(command, "--accept-commit takes a whole commit id, not %s", value) == 0;
+        }
+        stored = push(arguments->accept_commit, &arguments->accept_commit_count, value);
     } else {
         uint64_t number = 0;
         if (!read_number(value, &number)) {
@@ -193,6 +207,10 @@ static int take_word(const char *command, int count, char **values, int *index, 
     }
     if (strcmp(word, "--chain") == 0 && (allowed & CLI_ALLOW_CHAIN)) {
         arguments->chain = 1;
+        return 1;
+    }
+    if (strcmp(word, "--addresses") == 0 && (allowed & CLI_ALLOW_ADDRESSES)) {
+        arguments->addresses = 1;
         return 1;
     }
     if (strcmp(word, "--land") == 0 && (allowed & CLI_ALLOW_CHAIN)) {

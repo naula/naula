@@ -107,7 +107,7 @@ static naula_status read_stated_id(const char *path, const char *tip, char **id)
     naula_refusal ignored = cli_fresh_refusal();
     memset(&file, 0, sizeof file);
     file.size = sizeof file;
-    int states = naula_repo_file_parse((const uint8_t *)result.output, result.output_length, &file, &ignored) == NAULA_OK &&
+    int states = naula_repo_file_parse_past((const uint8_t *)result.output, result.output_length, &file, &ignored) == NAULA_OK &&
                  file.id != NULL;
     *id = states ? naula_memory_duplicate_text(file.id) : NULL;
     naula_repo_file_release(&file);

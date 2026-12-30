@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "address_pin.h"
 #include "cli.h"
 #include "naula/memory.h"
 #include "nested.h"
@@ -111,12 +112,12 @@ static naula_status refuse_unknown_name(const sibling *item, const char *why, na
 static int set_relative(sibling *item, const char *name);
 
 /** `siblings/<importName>`, the import name the dependency's own repo.json gives at the pinned commit. */
-static naula_status name_from_commit(cli_context *context, sibling *item, const naula_place *place,
-                                     naula_refusal *refusal) {
+static naula_status name_from_commit(cli_context *context, sibling *item, naula_refusal *refusal) {
     uint8_t *bytes = NULL;
     size_t length = 0;
-    naula_status status = cli_read_home_file(context, place, item->dependency->commit, &bytes, &length, refusal);
-    if (status == NAULA_NOT_FOUND) {
+    naula_status status =
+        cli_history_file_at(context->history, item->url, item->dependency->commit, &bytes, &length, refusal);
+    if (status == NAULA_REFUSED && strcmp(refusal->code, "missing_file_or_ref") == 0) {
         return refuse_unknown_name(item, "its commit carries no repo.json", refusal);
     }
     if (status != NAULA_OK) {
@@ -126,7 +127,7 @@ static naula_status name_from_commit(cli_context *context, sibling *item, const 
     memset(&file, 0, sizeof file);
     file.size = sizeof file;
     naula_refusal parsed = cli_fresh_refusal();
-    status = naula_repo_file_parse(bytes, length, &file, &parsed);
+    status = naula_repo_file_parse_past(bytes, length, &file, &parsed);
     naula_memory_release(bytes);
     if (status == NAULA_OUT_OF_MEMORY) {
         return status;
@@ -167,7 +168,7 @@ static char *local_import_name(const char *checkout, const char *commit) {
     memset(&file, 0, sizeof file);
     file.size = sizeof file;
     char *name = NULL;
-    if (naula_repo_file_parse((const uint8_t *)result.output, strlen(result.output), &file, &ignored) == NAULA_OK) {
+    if (naula_repo_file_parse_past((const uint8_t *)result.output, strlen(result.output), &file, &ignored) == NAULA_OK) {
         name = naula_memory_duplicate_text(naula_repo_file_import_name(&file));
         naula_repo_file_release(&file);
     }
@@ -201,28 +202,29 @@ static naula_status find_checked_out(sibling *item) {
     return status;
 }
 
-static naula_status locate(cli_context *context, sibling *item, naula_refusal *refusal) {
+static naula_status locate_by_url(cli_context *context, sibling *item, naula_refusal *refusal) {
     const naula_dependency *dependency = item->dependency;
-    if (dependency->reference.url != NULL) {
-        if (item->relative == NULL) {
-            return refuse_unknown_name(item, "a dependency named by url has no home naula reads its file from",
-                                       refusal);
-        }
-        if (!cli_clone_url_is_allowed(dependency->reference.url)) {
-            naula_refuse(refusal, "clone-url-refused", "name the dependency by its id and at",
-                         "%s is named by %s, which naula does not hand to git", item->label,
-                         dependency->reference.url);
-            return NAULA_REFUSED;
-        }
-        naula_status checked = cli_history_check_commit(context->history, dependency->reference.url,
-                                                        dependency->commit, NULL, refusal);
-        if (checked != NAULA_OK) {
-            return checked;
-        }
-        fprintf(stdout, "warning url-dependency: %s is checked out by url, unconfirmed\n", item->label);
-        item->url = naula_memory_duplicate_text(dependency->reference.url);
-        return item->url == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+    if (item->relative == NULL) {
+        return refuse_unknown_name(item, "a dependency named by url has no home naula reads its file from", refusal);
     }
+    if (!cli_clone_url_is_allowed(dependency->reference.url)) {
+        naula_refuse(refusal, "clone-url-refused", "name the dependency by its id and at",
+                     "%s is named by %s, which naula does not hand to git", item->label, dependency->reference.url);
+        return NAULA_REFUSED;
+    }
+    naula_status status =
+        cli_history_check_commit(context->history, dependency->reference.url, dependency->commit, NULL, refusal);
+    if (status != NAULA_OK) {
+        return status;
+    }
+    fprintf(stdout, "warning url-dependency: %s is checked out by url, unconfirmed\n", item->label);
+    item->url = naula_memory_duplicate_text(dependency->reference.url);
+    return item->url == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+}
+
+/** The clone url of a home custody admits by its number, for a commit no address of the dependency serves. */
+static naula_status locate_by_number(cli_context *context, sibling *item, naula_refusal *refusal) {
+    const naula_dependency *dependency = item->dependency;
     naula_resolution resolution;
     naula_status status =
         cli_resolve_trusting(context, &dependency->reference, dependency->commit, &resolution, refusal);
@@ -237,9 +239,6 @@ static naula_status locate(cli_context *context, sibling *item, naula_refusal *r
         status = cli_history_check_commit(context->history, serving->clone_url, dependency->commit,
                                           dependency->reference.id, refusal);
     }
-    if (status == NAULA_OK && item->relative == NULL) {
-        status = name_from_commit(context, item, &resolution.homes[cli_serving_home(&resolution)], refusal);
-    }
     if (status == NAULA_OK) {
         item->url = naula_memory_duplicate_text(serving->clone_url);
         status = item->url == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
@@ -249,6 +248,18 @@ static naula_status locate(cli_context *context, sibling *item, naula_refusal *r
     }
     naula_resolution_release(&resolution);
     return status;
+}
+
+static naula_status locate(cli_context *context, sibling *item, naula_refusal *refusal) {
+    if (item->dependency->reference.url != NULL) {
+        return locate_by_url(context, item, refusal);
+    }
+    naula_status status = address_pin_find(context, item->dependency, &item->url, refusal);
+    if (status != NAULA_OK && address_pin_asks_number(item->dependency, refusal)) {
+        *refusal = cli_fresh_refusal();
+        status = locate_by_number(context, item, refusal);
+    }
+    return status == NAULA_OK && item->relative == NULL ? name_from_commit(context, item, refusal) : status;
 }
 
 static naula_status start_item(siblings_run *run, const naula_dependency *dependency, sibling **started) {

@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "git_address.h"
 #include "home_internal.h"
 #include "naula/memory.h"
 #include "repo_file_rules.h"
@@ -12,7 +13,6 @@
 #define WORD_LIMIT ((size_t)REPO_FILE_PROVIDER_LENGTH_LIMIT)
 #define ACCOUNT_LIMIT ((size_t)REPO_FILE_ACCOUNT_LENGTH_LIMIT)
 #define HOST_LIMIT ((size_t)REPO_FILE_DOMAIN_LENGTH_LIMIT)
-#define URL_LIMIT ((size_t)REPO_FILE_URL_LENGTH_LIMIT)
 #define NUMBER_DIGITS_LIMIT ((size_t)REPO_FILE_NUMBER_DIGITS_LIMIT)
 #define PORT_DIGITS_LIMIT ((size_t)REPO_FILE_PORT_DIGITS_LIMIT)
 #define PLACE_TEXT_SIZE 2304
@@ -92,24 +92,6 @@ static int is_host(const char *text, size_t length) {
     return is_domain(text, host_length) && is_port(colon + 1, length - host_length - 1);
 }
 
-static int starts_with(const char *text, const char *prefix) {
-    return strncmp(text, prefix, strlen(prefix)) == 0;
-}
-
-static int is_git_url(const char *text) {
-    size_t length = strlen(text);
-    int has_scheme = starts_with(text, "https://") || starts_with(text, "ssh://");
-    if (length > URL_LIMIT || !has_scheme || text[strstr(text, "://") - text + 3] == '\0') {
-        return 0;
-    }
-    for (size_t index = 0; index < length; index++) {
-        if ((unsigned char)text[index] <= 0x20 || (unsigned char)text[index] >= 0x7F) {
-            return 0;
-        }
-    }
-    return 1;
-}
-
 int naula_home_is_provider(const char *text) {
     return strcmp(text, REPO_FILE_WEB_PROVIDER) != 0 && is_word(text, strlen(text));
 }
@@ -127,7 +109,7 @@ int naula_home_is_host(const char *text) {
 }
 
 int naula_home_is_git_url(const char *text) {
-    return is_git_url(text);
+    return git_address_is_plain(text);
 }
 
 static char *duplicate_range(const char *text, size_t length) {
@@ -223,10 +205,10 @@ static naula_status read_members(const cJSON *json, home_members *members, naula
 
 static naula_status check_url_home(const home_members *members, naula_refusal *refusal) {
     if (members->provider != NULL || members->host != NULL || members->account != NULL || members->domain != NULL) {
-        return refuse_home(refusal, "a home with a url (%s) names nothing else", members->url);
+        return refuse_home(refusal, "a home with a %s names nothing else", REPO_FILE_HOME_URL);
     }
-    if (!is_git_url(members->url)) {
-        return refuse_home(refusal, "the url %s is not an https or ssh git url", members->url);
+    if (!git_address_is_plain(members->url)) {
+        return refuse_home(refusal, "the home's %s " NAULA_HOME_ADDRESS_FAULT, REPO_FILE_HOME_URL);
     }
     return NAULA_OK;
 }
@@ -383,11 +365,6 @@ int naula_home_is_numbered_place(const char *text) {
     return split_named_place(text, &parts) && !is_web_word(&parts) && is_numbered_parts(&parts);
 }
 
-int naula_home_is_web_place(const char *text) {
-    place_parts parts;
-    return split_named_place(text, &parts) && is_web_word(&parts) && is_web_parts(&parts);
-}
-
 static const char *numbered_place_fault(const place_parts *parts) {
     if (is_zero_run(parts->rest, strlen(parts->rest))) {
         return "carries the number 0, which is no repository";
@@ -426,8 +403,8 @@ static naula_status fill_numbered_place(const char *text, const place_parts *par
 }
 
 static naula_status fill_url_place(const char *text, naula_place *place, naula_refusal *refusal) {
-    if (!is_git_url(text)) {
-        return refuse_place(refusal, text, "is not an https or ssh git url");
+    if (!git_address_is_plain(text)) {
+        return refuse_place(refusal, REPO_FILE_HOME_URL, NAULA_HOME_ADDRESS_FAULT);
     }
     place->kind = NAULA_HOME_URL;
     place->url = duplicate_range(text, strlen(text));
@@ -452,6 +429,71 @@ naula_status naula_place_parse(const char *text, naula_place *place, naula_refus
     }
     naula_shape_clear(place, sizeof *place);
     naula_status status = fill_place(text, place, refusal);
+    if (status != NAULA_OK) {
+        naula_place_release(place);
+    }
+    return status;
+}
+
+static naula_status read_place_member(const cJSON *json, const char *name, const char **out, naula_refusal *refusal) {
+    const cJSON *member = cJSON_GetObjectItemCaseSensitive(json, name);
+    *out = NULL;
+    if (member == NULL) {
+        return NAULA_OK;
+    }
+    if (!cJSON_IsString(member) || member->valuestring == NULL) {
+        return refuse_place(refusal, name, "is not a string");
+    }
+    *out = member->valuestring;
+    return NAULA_OK;
+}
+
+static naula_status fill_place_members(const char *address, const char *number, const char *domain, naula_place *place,
+                                       naula_refusal *refusal) {
+    if (address == NULL) {
+        return refuse_place(refusal, REPO_FILE_HOME_URL, "is missing: every place has an address git can fetch");
+    }
+    if (number != NULL && domain != NULL) {
+        return refuse_place(refusal, REPO_FILE_PLACE_NUMBER, "stands beside a domain, and a place has one of the two");
+    }
+    if (number != NULL && !naula_home_is_numbered_place(number)) {
+        return refuse_place(refusal, REPO_FILE_PLACE_NUMBER, "is not <provider>:<number>");
+    }
+    if (domain != NULL && !naula_home_is_domain(domain)) {
+        return refuse_place(refusal, REPO_FILE_HOME_DOMAIN, "is not a bare domain name");
+    }
+    naula_status status = number != NULL ? fill_place(number, place, refusal) : NAULA_OK;
+    if (status == NAULA_OK && domain != NULL) {
+        place->kind = NAULA_HOME_WEB;
+        place->domain = duplicate_range(domain, strlen(domain));
+        status = place->domain == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+    }
+    uint32_t kind = place->kind;
+    if (status == NAULA_OK) {
+        status = fill_url_place(address, place, refusal);
+    }
+    place->kind = kind == 0 ? place->kind : kind;
+    return status;
+}
+
+naula_status naula_place_from_json(const cJSON *json, naula_place *place, naula_refusal *refusal) {
+    const char *address = NULL;
+    const char *number = NULL;
+    const char *domain = NULL;
+    if (place->size < offsetof(naula_place, url) + sizeof place->url || !cJSON_IsObject(json)) {
+        return refuse_place(refusal, "at", "holds no object, or is read into a struct smaller than its first shape");
+    }
+    naula_shape_clear(place, sizeof *place);
+    naula_status status = read_place_member(json, REPO_FILE_HOME_URL, &address, refusal);
+    if (status == NAULA_OK) {
+        status = read_place_member(json, REPO_FILE_PLACE_NUMBER, &number, refusal);
+    }
+    if (status == NAULA_OK) {
+        status = read_place_member(json, REPO_FILE_HOME_DOMAIN, &domain, refusal);
+    }
+    if (status == NAULA_OK) {
+        status = fill_place_members(address, number, domain, place, refusal);
+    }
     if (status != NAULA_OK) {
         naula_place_release(place);
     }

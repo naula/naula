@@ -5,6 +5,7 @@
 #include "disk.h"
 #include "naula/git.h"
 #include "naula/memory.h"
+#include "repo_file_references.h"
 
 #define ANSWER_LIMIT_MILLISECONDS (5u * 60u * 1000u)
 
@@ -59,12 +60,46 @@ naula_status cli_read_repo_file(const char *repository, naula_repo_file *file, n
     return status;
 }
 
+static naula_status refuse_without_address(void *data, const char *member, naula_reference *reference) {
+    for (size_t index = 0; index < reference->at_count; index++) {
+        if (reference->at[index].url == NULL) {
+            naula_refuse(data, "address-unknown", "name another home of it, or run again once its host gives one",
+                         "%s.at[%zu] has no address, and repo.json holds no place without one", member, index);
+            return NAULA_REFUSED;
+        }
+    }
+    return NAULA_OK;
+}
+
+naula_status cli_read_repo_bytes(const char *repository, cli_repo_bytes *read, naula_refusal *refusal) {
+    char *path = cli_join(repository, "repo.json");
+    naula_status status = path == NULL ? NAULA_OUT_OF_MEMORY : cli_read_file(path, &read->bytes, &read->length, refusal);
+    naula_memory_release(path);
+    return status;
+}
+
+naula_status cli_write_repo_file_over(const char *repository, const naula_repo_file *file, const cli_repo_bytes *read,
+                                      int *changed, naula_refusal *refusal) {
+    cli_repo_bytes now = {NULL, 0};
+    naula_status status = cli_read_repo_bytes(repository, &now, refusal);
+    if (status == NAULA_OK && (now.length != read->length || memcmp(now.bytes, read->bytes, now.length) != 0)) {
+        naula_refuse(refusal, "repo-file-changed", "run it again", "repo.json was changed while naula worked on it");
+        status = NAULA_REFUSED;
+    }
+    naula_memory_release(now.bytes);
+    return status == NAULA_OK ? cli_write_repo_file(repository, file, changed, refusal) : status;
+}
+
 naula_status cli_write_repo_file(const char *repository, const naula_repo_file *file, int *changed,
                                  naula_refusal *refusal) {
     char *text = NULL;
     size_t length = 0;
     *changed = 0;
-    naula_status status = naula_repo_file_write(file, &text, &length);
+    naula_status status = repo_file_each_reference(file, refuse_without_address, refusal);
+    if (status != NAULA_OK) {
+        return status;
+    }
+    status = naula_repo_file_write(file, &text, &length);
     if (status != NAULA_OK) {
         if (status != NAULA_OUT_OF_MEMORY) {
             naula_refuse(refusal, "repo-file-unwritable", "fix the members the file would hold by hand",

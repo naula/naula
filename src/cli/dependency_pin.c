@@ -6,7 +6,8 @@
 
 naula_status pin_widen(naula_dependency *dependency, const naula_resolution *resolution, int *is_wider) {
     for (size_t home = 0; home < resolution->home_count; home++) {
-        if (cli_reference_names(&dependency->reference, &resolution->homes[home])) {
+        if (!cli_is_named_unasked(resolution, home) ||
+            cli_reference_names(&dependency->reference, &resolution->homes[home])) {
             continue;
         }
         naula_reference single;

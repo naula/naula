@@ -191,7 +191,7 @@ void write_forge(void) {
                                    "%s{\"number\":%u,\"account\":\"%s\",\"name\":\"%s\",\"path\":\"%s\",\"archived\":%s,"
                                    "\"timed_out\":%s,\"gone\":%s,\"forbidden\":%s,\"contents_forbidden\":%s,\"refuse_rename\":%s,\"topics_shown_for_reads\":%u,"
                                    "\"fork_parent\":%u,\"private\":%s,\"refuse_transfer\":%s,\"topics\":[%s],"
-                                   "\"checks_forbidden\":%s,\"refuse_rerun\":%s,\"checks\":%s}",
+                                   "\"checks_forbidden\":%s,\"refuse_rerun\":%s,\"checks\":%s%s%s%s}",
                                    index == 0 ? "" : ",", repo->number, repo->account, repo->name, repo->path,
                                    repo->archived ? "true" : "false", repo->timed_out ? "true" : "false",
                                    repo->gone ? "true" : "false", repo->forbidden ? "true" : "false",
@@ -200,9 +200,16 @@ void write_forge(void) {
                                    repo->is_private ? "true" : "false", repo->refuse_transfer ? "true" : "false",
                                    repo->topics, repo->checks_forbidden ? "true" : "false",
                                    repo->refuse_rerun ? "true" : "false",
-                                   repo->checks[0] == '\0' ? "{}" : repo->checks);
+                                   repo->checks[0] == '\0' ? "{}" : repo->checks,
+                                   repo->address[0] == '\0' ? "" : ",\"address\":\"", repo->address,
+                                   repo->address[0] == '\0' ? "" : "\"");
     }
-    length += (size_t)snprintf(text + length, sizeof text - length, "],\"accounts\":[");
+    length += (size_t)snprintf(text + length, sizeof text - length, "],\"addresses\":{");
+    for (size_t index = 0; index < here.address_count; index++) {
+        length += (size_t)snprintf(text + length, sizeof text - length, "%s\"%s\":\"%s\"", index == 0 ? "" : ",",
+                                   here.addresses[index].address, here.addresses[index].path);
+    }
+    length += (size_t)snprintf(text + length, sizeof text - length, "},\"accounts\":[");
     for (size_t index = 0; index < here.role_count; index++) {
         length += (size_t)snprintf(text + length, sizeof text - length, "%s{\"account\":\"%s\",\"role\":\"%s\"}",
                                    index == 0 ? "" : ",", here.roles[index].account, here.roles[index].role);
@@ -367,7 +374,7 @@ void expect_output(const char *text, int wanted, const char *label) {
 
 void app_file(char *out, const char *name, const char *account, const char *extra) {
     snprintf(out, TEXT_SIZE,
-             "{\"format\":3,\"name\":\"%s\",\"importName\":\"%s\",\"homes\":[{\"provider\":\"forge\",\"account\":\"%s\"}]%s}\n",
+             "{\"format\":4,\"name\":\"%s\",\"importName\":\"%s\",\"homes\":[{\"provider\":\"forge\",\"account\":\"%s\"}]%s}\n",
              name, name, account, extra == NULL ? "" : extra);
 }
 
@@ -375,7 +382,7 @@ void app_file(char *out, const char *name, const char *account, const char *extr
 void make_orgs(char alpha_root[65], char beta_app_root[65], char gamma_root[65]) {
     const char *alpha_docs[] = {
         "repo.json",
-        "{\"format\":2,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"}],"
+        "{\"format\":4,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"}],"
         "\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\",\"account\":\"alpha\"}],\"rules\":\"RULES.md\","
         "\"projects\":{\"tools\":\"Programs.\"}}}\n",
         "RULES.md", "alpha rules\n", NULL};
@@ -389,8 +396,8 @@ void make_orgs(char alpha_root[65], char beta_app_root[65], char gamma_root[65])
     make_repo("alpha-tool", tool_files);
     char beta_docs[TEXT_SIZE];
     snprintf(beta_docs, sizeof beta_docs,
-             "{\"format\":2,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
-             "\"beta\"}],\"org\":{\"name\":\"beta\",\"parent\":{\"id\":\"git:%s\",\"at\":[\"forge:101\"]},"
+             "{\"format\":4,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
+             "\"beta\"}],\"org\":{\"name\":\"beta\",\"parent\":{\"id\":\"git:%s\",\"at\":[" AT("101") "]},"
              "\"accounts\":[{\"provider\":\"forge\",\"account\":\"beta\"}],\"rules\":\"RULES.md\"}}\n",
              alpha_root);
     const char *beta_docs_files[] = {"repo.json", beta_docs, "RULES.md", "beta rules\n", NULL};
@@ -504,7 +511,7 @@ void homes_file(char *out, const char *name, const char *first, const char *seco
         size_t length = strlen(homes);
         snprintf(homes + length, sizeof homes - length, ",{\"provider\":\"forge\",\"account\":\"%s\"}", second);
     }
-    snprintf(out, TEXT_SIZE, "{\"format\":3,\"name\":\"%s\",\"importName\":\"%s\",\"homes\":[%s]%s}\n", name, name,
+    snprintf(out, TEXT_SIZE, "{\"format\":4,\"name\":\"%s\",\"importName\":\"%s\",\"homes\":[%s]%s}\n", name, name,
              homes, extra == NULL ? "" : extra);
 }
 

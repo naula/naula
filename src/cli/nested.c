@@ -1,5 +1,7 @@
 #include "nested.h"
 
+#include "address_pin.h"
+
 #include <string.h>
 
 #include "naula/memory.h"
@@ -35,7 +37,7 @@ static naula_status parse(const uint8_t *bytes, size_t length, const naula_depen
                           naula_refusal *refusal) {
     naula_refusal parsed = cli_fresh_refusal();
     file->size = sizeof *file;
-    naula_status status = naula_repo_file_parse(bytes, length, file, &parsed);
+    naula_status status = naula_repo_file_parse_past(bytes, length, file, &parsed);
     if (status == NAULA_OK || status == NAULA_OUT_OF_MEMORY) {
         return status;
     }
@@ -72,14 +74,9 @@ static naula_status refuse_unserved(const naula_dependency *dependency, naula_re
     return NAULA_UNREACHABLE;
 }
 
-/**
- * The file as the pinned commit holds it, from the fetched history of a home custody admits.
- *
- * @implNote Never through the host's own file API: this file chooses what is cloned next, and only git's objects tie its
- * bytes to the commit the consumer pinned.
- */
-static naula_status read_from_home(cli_context *context, const naula_dependency *dependency, naula_repo_file *file,
-                                   naula_refusal *refusal) {
+/** The file from a home custody admits by its number, for a commit no address of the dependency serves. */
+static naula_status read_by_number(cli_context *context, const naula_dependency *dependency, uint8_t **bytes,
+                                   size_t *length, naula_refusal *refusal) {
     naula_resolution resolution;
     naula_status status = cli_resolve_trusting(context, &dependency->reference, dependency->commit, &resolution, refusal);
     const naula_repository *serving = status == NAULA_OK ? cli_serving_repository(&resolution) : NULL;
@@ -90,18 +87,36 @@ static naula_status read_from_home(cli_context *context, const naula_dependency 
         status = cli_history_check_commit(context->history, serving->clone_url, dependency->commit, dependency->reference.id,
                                           refusal);
     }
+    if (status == NAULA_OK) {
+        status = cli_history_file_at(context->history, serving->clone_url, dependency->commit, bytes, length, refusal);
+    }
+    naula_resolution_release(&resolution);
+    return status;
+}
+
+/**
+ * The file as the pinned commit holds it, from the fetched history of one of the dependency's addresses.
+ *
+ * @implNote Never through the host's own file API: this file chooses what is cloned next, and only git's objects tie its
+ * bytes to the commit the consumer pinned.
+ */
+static naula_status read_from_home(cli_context *context, const naula_dependency *dependency, naula_repo_file *file,
+                                   naula_refusal *refusal) {
     uint8_t *bytes = NULL;
     size_t length = 0;
+    char *url = NULL;
+    naula_status status = address_pin_find(context, dependency, &url, refusal);
     if (status == NAULA_OK) {
-        const naula_history *history = cli_history_reader(context->history);
-        status = history->read_file(history->context, &resolution.homes[cli_serving_home(&resolution)], dependency->commit,
-                                    "repo.json", &bytes, &length, refusal);
+        status = cli_history_file_at(context->history, url, dependency->commit, &bytes, &length, refusal);
+    } else if (address_pin_asks_number(dependency, refusal)) {
+        *refusal = cli_fresh_refusal();
+        status = read_by_number(context, dependency, &bytes, &length, refusal);
     }
     if (status == NAULA_OK) {
         status = parse(bytes, length, dependency, file, refusal);
     }
     naula_memory_release(bytes);
-    naula_resolution_release(&resolution);
+    naula_memory_release(url);
     return status;
 }
 
@@ -155,7 +170,8 @@ static char *places_key(const naula_dependency *dependency) {
     char *key = commit_key(dependency);
     for (size_t index = 0; key != NULL && index < dependency->reference.at_count; index++) {
         char *place = naula_place_text(&dependency->reference.at[index]);
-        char *longer = place == NULL ? NULL : cli_format("%s %s", key, place);
+        const char *address = dependency->reference.at[index].url;
+        char *longer = place == NULL ? NULL : cli_format("%s %s %s", key, place, address == NULL ? "" : address);
         naula_memory_release(place);
         naula_memory_release(key);
         key = longer;

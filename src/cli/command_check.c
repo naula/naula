@@ -3,6 +3,9 @@
 #include <string.h>
 
 #include "cJSON.h"
+#include "address_pin.h"
+#include "address_update.h"
+#include "check_address.h"
 #include "check_run.h"
 #include "sync_internal.h"
 #include "cli.h"
@@ -166,12 +169,20 @@ static size_t collect_accounts(const check_run *run, const char **accounts) {
     return count;
 }
 
-/** `"at": [...]` naming every home admitted at the true tip, the line the gate asks to commit. */
+/** `"at": [...]` naming every admitted home that is named unasked, the line the gate asks to commit. */
 static char *at_line(const naula_resolution *resolution) {
     char *line = naula_memory_duplicate_text("\"at\": [");
+    int is_first = 1;
     for (size_t index = 0; line != NULL && index < resolution->home_count; index++) {
-        char *text = naula_place_text(&resolution->homes[index]);
-        char *longer = text == NULL ? NULL : cli_format("%s%s\"%s\"", line, index == 0 ? "" : ", ", text);
+        const naula_place *home = &resolution->homes[index];
+        if (!cli_is_named_unasked(resolution, index)) {
+            continue;
+        }
+        char *text = naula_place_text(home);
+        char *longer = text == NULL ? NULL : cli_format("%s%s{ \"url\": \"%s\", \"%s\": \"%s\" }", line, is_first ? "" : ", ",
+                                                       home->url, home->kind == NAULA_HOME_WEB ? "domain" : "number",
+                                                       home->kind == NAULA_HOME_WEB ? home->domain : text);
+        is_first = 0;
         naula_memory_release(text);
         naula_memory_release(line);
         line = longer;
@@ -184,12 +195,15 @@ static char *at_line(const naula_resolution *resolution) {
 void check_at_narrow(check_findings *findings, const char *label, const char *name, const naula_reference *reference,
                      const naula_resolution *resolution) {
     size_t named = 0;
+    size_t wanted = 0;
     for (size_t home = 0; home < resolution->home_count; home++) {
-        named += cli_reference_names(reference, &resolution->homes[home]);
+        int is_wanted = cli_is_named_unasked(resolution, home);
+        wanted += is_wanted;
+        named += is_wanted && cli_reference_names(reference, &resolution->homes[home]);
     }
-    if (named < resolution->home_count) {
+    if (named < wanted) {
         check_add(findings, CHECK_WARNING, "at-narrow", "run naula update, or commit the line below in that entry",
-                  "%s (%s) names %zu of its %zu admitted homes in at", label, name, named, resolution->home_count);
+                  "%s (%s) names %zu of its %zu admitted homes in at", label, name, named, wanted);
         check_attach_line(findings, at_line(resolution));
     }
 }
@@ -253,6 +267,26 @@ static void check_nested(check_run *run, cli_context *context, nested_files *fil
     }
 }
 
+/** A dependency of addresses alone: they must serve its pin, and nothing says whether a newer commit is its owner's. */
+static void check_address_only(check_run *run, cli_context *context, size_t index) {
+    const naula_dependency *dependency = &run->file.dependencies[index];
+    naula_refusal refusal = cli_fresh_refusal();
+    char *url = NULL;
+    naula_status status = address_pin_find(context, dependency, &url, &refusal);
+    naula_memory_release(url);
+    if (status == NAULA_OUT_OF_MEMORY) {
+        run->findings.out_of_memory = 1;
+    } else if (status == NAULA_OK) {
+        check_add(&run->findings, CHECK_NOTE, "address-unconfirmed", NULL,
+                  "dependencies[%zu] (%s) gives no number a provider confirms, so naula moves it only to a commit a person "
+                  "accepts", index, cli_dependency_label(dependency));
+    } else {
+        int is_unserved = strcmp(refusal.code, "pin-unserved") == 0;
+        check_add(&run->findings, is_unserved ? CHECK_WARNING : CHECK_ERROR, refusal.code, refusal.fix, "dependencies[%zu]: %s",
+                  index, refusal.detail);
+    }
+}
+
 static void check_dependencies(check_run *run, cli_context *context, const check_standard_scope *scope) {
     int placing = check_naming_needs_dependencies(&run->naming);
     nested_files files = {NULL, 0};
@@ -260,8 +294,15 @@ static void check_dependencies(check_run *run, cli_context *context, const check
         const naula_dependency *dependency = &run->file.dependencies[index];
         check_copied(run, index);
         check_nested(run, context, &files, index);
-        if (dependency->reference.id == NULL) {
-            check_url_dependency_standard(scope, dependency, index);
+        int is_address_only =
+            dependency->reference.id != NULL && !address_update_is_confirmable(context, &dependency->reference);
+        if (is_address_only) {
+            check_address_only(run, context, index);
+        }
+        if (dependency->reference.id == NULL || is_address_only) {
+            if (!is_address_only) {
+                check_url_dependency_standard(scope, dependency, index);
+            }
             if (placing) {
                 check_naming_dependency(context, &run->naming, dependency, index, NAULA_REFUSED, NULL, &run->findings);
             }
@@ -270,6 +311,9 @@ static void check_dependencies(check_run *run, cli_context *context, const check
         naula_resolution resolution;
         naula_refusal refusal = cli_fresh_refusal();
         naula_status status = cli_resolve(context, &dependency->reference, &resolution, &refusal);
+        char label[48];
+        snprintf(label, sizeof label, "dependencies[%zu]", index);
+        check_addresses(&run->findings, context, label, &dependency->reference, status == NAULA_OK ? &resolution : NULL);
         if (status == NAULA_OK) {
             weigh_resolution(run, index, &resolution);
             check_dependency_standard(scope, dependency, index, &resolution);
@@ -317,7 +361,7 @@ static repo_match compare_unadopted(check_run *run, cli_context *context, const 
         memset(&file, 0, sizeof file);
         file.size = sizeof file;
         naula_refusal parsed = cli_fresh_refusal();
-        adopted = read == NAULA_OK && naula_repo_file_parse(bytes, length, &file, &parsed) == NAULA_OK;
+        adopted = read == NAULA_OK && naula_repo_file_parse_past(bytes, length, &file, &parsed) == NAULA_OK;
         naula_repo_file_release(&file);
         status = read == NAULA_OK || read == NAULA_NOT_FOUND || read == NAULA_REFUSED ? NAULA_OK : read;
     }
@@ -696,6 +740,7 @@ static void check_homes(check_run *run, cli_context *context) {
     }
     check_standard_scope scope = standard_scope(run, context);
     check_dependencies(run, context, &scope);
+    check_private_addresses(run, context);
     check_implementations(&scope, &run->file);
     check_required_standards(&scope, &run->naming, &run->file);
     check_name_free(run, context);

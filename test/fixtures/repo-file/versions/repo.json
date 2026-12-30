@@ -1,5 +1,5 @@
 {
-  "format": 3,
+  "format": 4,
   "name": "kit",
   "importName": "kit",
   "homes": [
@@ -26,7 +26,10 @@
     {
       "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
       "at": [
-        "github:1222336612"
+        {
+          "url": "https://github.com/x/r1222336612",
+          "number": "github:1222336612"
+        }
       ],
       "standards": [
         {
@@ -47,7 +50,10 @@
     {
       "id": "git:4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f",
       "at": [
-        "github:12"
+        {
+          "url": "https://github.com/x/r12",
+          "number": "github:12"
+        }
       ],
       "standards": [
         {
@@ -61,7 +67,10 @@
     {
       "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
       "at": [
-        "github:1222336612"
+        {
+          "url": "https://github.com/x/r1222336612",
+          "number": "github:1222336612"
+        }
       ],
       "commit": "32866ac44fbf250f2509e42687d61db489e9da8e",
       "pinned": "ORG-11"

@@ -232,7 +232,7 @@ static int parse_org_file(const char *bytes, size_t length, naula_repo_file *fil
     memset(file, 0, sizeof *file);
     file->size = sizeof *file;
     naula_refusal ignored = cli_fresh_refusal();
-    int parsed = naula_repo_file_parse((const uint8_t *)bytes, length, file, &ignored) == NAULA_OK;
+    int parsed = naula_repo_file_parse_past((const uint8_t *)bytes, length, file, &ignored) == NAULA_OK;
     if (parsed && file->org == NULL) {
         naula_repo_file_release(file);
         parsed = 0;

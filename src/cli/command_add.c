@@ -3,6 +3,7 @@
 
 #include "cli.h"
 #include "naula/memory.h"
+#include "private_address.h"
 #include "repo_file_internal.h"
 
 static naula_status grow_dependencies(naula_repo_file *file, naula_dependency **added) {
@@ -34,8 +35,17 @@ static naula_status refuse_present(const naula_repo_file *file, const char *id, 
     return NAULA_OK;
 }
 
+static int has_a_home_named_unasked(const naula_resolution *resolution) {
+    for (size_t home = 0; home < resolution->home_count; home++) {
+        if (cli_is_named_unasked(resolution, home)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 /**
- * `{ id, at, commit }`: `at` from every home admitted at the true tip, `commit` that true tip, whose own repo.json
+ * `{ id, at, commit }`: `at` from every home admitted at the true tip, a private one only where there is no other, `commit` that true tip, whose own repo.json
  * gives the import name, so the entry writes none.
  */
 static naula_status add_by_home(cli_context *context, naula_repo_file *file, const char *text,
@@ -65,7 +75,11 @@ static naula_status add_by_home(cli_context *context, naula_repo_file *file, con
                      ? NAULA_OUT_OF_MEMORY
                      : NAULA_OK;
     }
+    int leaves_private = status == NAULA_OK && has_a_home_named_unasked(&resolution);
     for (size_t index = 0; status == NAULA_OK && index < resolution.home_count; index++) {
+        if (leaves_private && !cli_is_named_unasked(&resolution, index)) {
+            continue;
+        }
         naula_reference single;
         memset(&single, 0, sizeof single);
         single.size = sizeof single;
@@ -158,6 +172,9 @@ int cli_command_add(int count, char **values) {
     }
     if (status == NAULA_OK) {
         status = by_url ? add_by_url(&file, text, &refusal) : add_by_home(&context, &file, text, &refusal);
+    }
+    if (status == NAULA_OK && opened) {
+        status = private_address_refuse(&context, repository, &file, &refusal);
     }
     int changed = 0;
     if (status == NAULA_OK) {

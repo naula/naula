@@ -30,6 +30,13 @@
 #define NUMBERED_PLACE_PATTERN                                                                                        \
     "^(?!" WEB "[:@])" PROVIDER "(?:@" DOMAIN PORT ")?:(?!0+$)[0-9]{1," TEXT_OF(REPO_FILE_NUMBER_DIGITS_LIMIT) "}$"
 
+#define PLAIN_CHARACTERS "[A-Za-z0-9._~/+@:,=!$&'()*;-]*"
+#define ESCAPED_CHARACTER "%(?:[2-689A-Fa-f][0-9A-Fa-f]|7[0-9A-Ea-e])"
+#define ADDRESS_PATH "(?!$)" PLAIN_CHARACTERS "(?:" ESCAPED_CHARACTER PLAIN_CHARACTERS ")*$"
+#define NUMERIC_HOST "\\[[0-9A-Fa-f:.]{2," TEXT_OF(REPO_FILE_NUMERIC_HOST_LENGTH_LIMIT) "}\\]"
+#define ADDRESS_PATTERN                                                                                               \
+    "^(?:https://|ssh://(?:[A-Za-z0-9_][A-Za-z0-9._-]*@)?)(?:" DOMAIN "|" NUMERIC_HOST ")" PORT "/" ADDRESS_PATH
+
 #define WEB REPO_FILE_WEB_PROVIDER
 #define ENUM_FIRST(name) "[\"" name "\""
 #define ENUM_NEXT(name) ", \"" name "\""
@@ -48,7 +55,6 @@
 #define IMPLEMENTATION REPO_FILE_IMPLEMENTATION
 #define IMPLEMENTED_STANDARD REPO_FILE_IMPLEMENTED_STANDARD
 #define STANDARDS_REPO REPO_FILE_STANDARDS_REPO
-#define FORMAT_TWO "/allOf/0"
 #define DEFINITION "/definitions/"
 
 #define VALUE(location, expected) {location, REPO_FILE_RULE_VALUE, expected, NULL}
@@ -64,7 +70,7 @@ const repo_file_rule REPO_FILE_RULES[] = {
     REQUIRED("/required/format"),
     REQUIRED("/required/name"),
     MEMBER("/properties/format"),
-    VALUE("/properties/format/enum", "[" TEXT_OF(REPO_FILE_OLDEST_FORMAT) ", " TEXT_OF(REPO_FILE_FORMAT) "]"),
+    VALUE("/properties/format/const", TEXT_OF(REPO_FILE_FORMAT)),
     MEMBER_OF("/properties/name", "repoName"),
     MEMBER_OF("/properties/importName", "importName"),
     MEMBER("/properties/homes"),
@@ -216,21 +222,6 @@ const repo_file_rule REPO_FILE_RULES[] = {
 
     MEMBER("/properties/access"),
 
-    VALUE(FORMAT_TWO "/if/type", "object"),
-    REQUIRED(FORMAT_TWO "/if/required/format"),
-    MEMBER(FORMAT_TWO "/if/properties/format"),
-    VALUE(FORMAT_TWO "/if/properties/format/const", TEXT_OF(REPO_FILE_OLDEST_FORMAT)),
-    VALUE(FORMAT_TWO "/then/type", "object"),
-    MEMBER(FORMAT_TWO "/then/properties/standards"),
-    VALUE(FORMAT_TWO "/then/properties/standards/not", "{}"),
-    MEMBER(FORMAT_TWO "/then/properties/implements"),
-    VALUE(FORMAT_TWO "/then/properties/implements/not", "{}"),
-    MEMBER_OF(FORMAT_TWO "/then/properties/org", "formatTwoOrg"),
-    MEMBER(DEFINITION "formatTwoOrg/properties/standards"),
-    VALUE(DEFINITION "formatTwoOrg/properties/standards/not", "{}"),
-    MEMBER(DEFINITION "formatTwoOrg/properties/suborgs"),
-    REFERENCE(DEFINITION "formatTwoOrg/properties/suborgs/additionalProperties", "formatTwoOrg"),
-
     REQUIRED("/anyOf/0/required/importName"),
     MEMBER_OF("/anyOf/1/properties/name", "importName"),
 
@@ -271,7 +262,7 @@ const repo_file_rule REPO_FILE_RULES[] = {
     PATTERN(DEFINITION "orgReferenceId/pattern", "^git:" HASH "$", repo_file_is_org_reference_id),
     VALUE(DEFINITION "gitUrl/type", "string"),
     VALUE(DEFINITION "gitUrl/maxLength", TEXT_OF(REPO_FILE_URL_LENGTH_LIMIT)),
-    PATTERN(DEFINITION "gitUrl/pattern", "^(?:https|ssh)://[!-~]+$", naula_home_is_git_url),
+    PATTERN(DEFINITION "gitUrl/pattern", ADDRESS_PATTERN, naula_home_is_git_url),
     VALUE(DEFINITION "domain/type", "string"),
     PATTERN(DEFINITION "domain/pattern", "^" DOMAIN "$", naula_home_is_domain),
     VALUE(DEFINITION "host/type", "string"),
@@ -307,11 +298,14 @@ const repo_file_rule REPO_FILE_RULES[] = {
 
     VALUE(DEFINITION "numberedPlace/type", "string"),
     PATTERN(DEFINITION "numberedPlace/pattern", NUMBERED_PLACE_PATTERN, naula_home_is_numbered_place),
-    VALUE(DEFINITION "webPlace/type", "string"),
-    PATTERN(DEFINITION "webPlace/pattern", "^" WEB ":" DOMAIN "$", naula_home_is_web_place),
-    REFERENCE(DEFINITION "place/oneOf/0", "numberedPlace"),
-    REFERENCE(DEFINITION "place/oneOf/1", "webPlace"),
-    REFERENCE(DEFINITION "place/oneOf/2", "gitUrl"),
+    VALUE(REPO_FILE_PLACE "/type", "object"),
+    VALUE(REPO_FILE_PLACE "/additionalProperties", "false"),
+    REQUIRED(REPO_FILE_PLACE "/required/" REPO_FILE_HOME_URL),
+    MEMBER_OF(REPO_FILE_PLACE "/properties/" REPO_FILE_HOME_URL, "gitUrl"),
+    MEMBER_OF(REPO_FILE_PLACE "/properties/" REPO_FILE_PLACE_NUMBER, "numberedPlace"),
+    MEMBER_OF(REPO_FILE_PLACE "/properties/" REPO_FILE_HOME_DOMAIN, "domain"),
+    VALUE(REPO_FILE_PLACE "/not",
+          "{\"type\":\"object\",\"required\":[\"" REPO_FILE_PLACE_NUMBER "\",\"" REPO_FILE_HOME_DOMAIN "\"]}"),
     VALUE(DEFINITION "at/type", "array"),
     VALUE(DEFINITION "at/minItems", TEXT_OF(REPO_FILE_LEAST_PLACES)),
     REFERENCE(DEFINITION "at/items", "place"),

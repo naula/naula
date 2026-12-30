@@ -1,5 +1,5 @@
 {
-  "format": 3,
+  "format": 4,
   "name": "docs",
   "importName": "docs",
   "homes": [
@@ -28,7 +28,10 @@
       {
         "id": "git:8cd1eb2f40e5c0c2a4e3a1f0b6d7c8e9f0a1b2c3",
         "at": [
-          "github:1000000001"
+          {
+            "url": "https://github.com/x/r1000000001",
+            "number": "github:1000000001"
+          }
         ]
       },
       {

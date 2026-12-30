@@ -12,8 +12,8 @@ An implementation behind its standard never looks like a current one: it is told
 
 ## The format
 
-These members are format 3. A format 2 file stating `standards`, `implements` or an org's `standards` is refused
-(`repo-file-format`) with the move to format 3; every file naula writes is format 3.
+These members came with format 3, and every file naula writes is format 4. A past commit of format 2 stating `standards`,
+`implements` or an org's `standards` is refused (`repo-file-format`).
 
 ### A repo owning standards
 
@@ -40,7 +40,7 @@ These members are format 3. A format 2 file stating `standards`, `implements` or
 "implements": [
   {
     "id": "git:<root of the repo owning them>",
-    "at": ["github:<account number>"],
+    "at": [{ "url": "https://github.com/<account>/<name>.git", "number": "github:<number>" }],
     "standards": [
       { "name": "kit", "version": 7 },
       { "name": "manifest", "version": 1, "pinned": "T-31" },
@@ -68,7 +68,7 @@ These members are format 3. A format 2 file stating `standards`, `implements` or
 ### An org requiring standards
 
 ```json
-"org": { "standards": [ { "id": "git:<root of the repo owning them>", "at": ["github:<account number>"] } ] }
+"org": { "standards": [ { "id": "git:<root of the repo owning them>", "at": [{ "url": "https://github.com/<account>/<name>.git", "number": "github:<number>" }] } ] }
 ```
 
 Every repo the org holds then implements every `required` standard, not retired, of every repo listed. A listed repo
@@ -122,7 +122,7 @@ run reaches is never called unresolved: a contributor without access is warned o
 branch fails until a credential reads it. A dependency is stricter: one whose repo is not found or refused is
 `dependency-unresolved`, an error on every branch.
 
-An item entry is also warned `at-narrow` where its `at` names fewer homes than the resolution admits, as a dependency
+An item entry is also warned `at-narrow` where its `at` names fewer homes than the resolution admits, private ones not counted, as a dependency
 is. An entry naming the repo's own id is not resolved, so its `at` is not judged.
 
 A pinned commit's `repo.json` is read from the home serving the standard, else fetched through git from a home with a
