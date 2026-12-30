@@ -35,8 +35,8 @@ void folder_tracked_sort(folder_tracked *tracked);
 /**
  * Takes every file below `folder` git tracks or does not ignore, read whole: no size, time or index is asked. No link is
  * followed and the `.git` at the top is left out; one further down counts, and only what is in it does not. A listed name
- * that cannot be opened is refused, and so is a folder more than 1,000 levels down. Up to `workers` threads read the files,
- * which the order of the scan does not show. With `learns` set
+ * that cannot be opened is refused, unless Windows takes it for another and git ignores it, and so is a folder more than
+ * 1,000 levels down. Up to `workers` threads read the files, which the order of the scan does not show. With `learns` set
  * the .gitignore files found are added to `rules`; without, `rules` holds what an earlier scan learned and a file changed
  * since then says nothing.
  */
