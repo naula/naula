@@ -278,6 +278,12 @@ static int check_keyword(validation *state, const cJSON *schema, const cJSON *ke
     if (strcmp(name, "required") == 0) {
         return check_required(keyword, instance);
     }
+    if (strcmp(name, "minProperties") == 0 && cJSON_IsNumber(keyword)) {
+        return !cJSON_IsObject(instance) || cJSON_GetArraySize(instance) >= keyword->valuedouble;
+    }
+    if (strcmp(name, "maxProperties") == 0 && cJSON_IsNumber(keyword)) {
+        return !cJSON_IsObject(instance) || cJSON_GetArraySize(instance) <= keyword->valuedouble;
+    }
     if (is_one_of(name, "properties", "additionalProperties", NULL)) {
         return check_members(state, schema, keyword, instance);
     }

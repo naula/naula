@@ -34,8 +34,8 @@ organizations, the repos and the topics by name, the releases by the moment they
 Whatever login is used, the file holds only what anyone may read:
 
 - a repo the host does not state to be public. A private or internal one is left out without a word; those that do not say
-  are counted on the error output. Who may read a repo is asked again after its releases were read, and a repo that is no
-  longer public by then is left out;
+  are counted on the error output. Only a repo with releases, or whose releases could not be read, is asked for
+  again after that, and left out if it is no longer public; everything else is as of the listing;
 - a membership its person does not show;
 - a draft of a release.
 

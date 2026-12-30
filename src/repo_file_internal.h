@@ -8,12 +8,22 @@
 
 #define MEMBER_PATH_LIMIT 256u
 
-/** Where in repo.json a member sits, as `dependencies[0].at[1]`, for a refusal's detail. */
+/** A file whose members are read here: its name, the code of its refusals and the fix for a member it does not have. */
+typedef struct member_file {
+    const char *name;
+    const char *refusal_code;
+    const char *unknown_member_fix;
+} member_file;
+
+/** Where in its file a member sits, as `dependencies[0].at[1]`, for a refusal's detail. */
 typedef struct member_path {
+    const member_file *file;
     char text[MEMBER_PATH_LIMIT];
 } member_path;
 
+/** The root of repo.json. */
 member_path member_path_root(void);
+member_path member_path_root_of(const member_file *file);
 member_path member_path_child(const member_path *parent, const char *name);
 member_path member_path_index(const member_path *parent, size_t index);
 
