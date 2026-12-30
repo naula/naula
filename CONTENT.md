@@ -253,14 +253,27 @@ A C library and command line that lays out, identifies and renames git repos fro
 - **Running a project's jobs** (`ci`, `src/cli/ci_file.h`): `ci.json` beside repo.json names each job, what starts it,
   its commands as lists of words no shell reads and, in `writes`, the files it may leave behind;
   `schema/ci.schema.json` describes it, and a member it does not know is refused. A `*` in `writes` stands for characters
-  of one name, never a `/`. No job may write what says what runs (ci.json, repo.json, `.gitlab-ci.yml`, and
-  anything below `.github`, `.forgejo`, `.gitea` or `.git`), and one with `writes` never runs on a pull request.
+  of one name, never a `/`, and names only paths of letters, digits, `.`, `_` and `-`. No job may write what says what runs
+  (ci.json, ci.resolved.json, repo.json, `.gitlab-ci.yml`, anything below `.git` and what each built-in provider protects,
+  in any case of letters), and one with `writes` never runs on a pull request.
   `ci run <job>` runs it here, its output shown as it comes, and ends with the exit code of the first command that
   fails. For a job with `writes` it then compares the folder with how it stood before, in an index of its own below the
   git folder, and refuses a changed file `writes` does not name, a named one that is missing, ignored by git, a link or
-  a folder. It commits nothing.
-  `ci write` and `ci check` judge the file, find the kinds of host the repo has a home on, and end with `ci-no-writer`,
-  since no host has a writer yet.
+  a folder. It commits nothing. `--files <new folder>` also copies the files `writes` names there, with the commit the
+  job started from.
+- **Committing what a job made** (`ci commit <job> --files <folder>`, `src/cli/ci_commit.h`): takes that folder, which another
+  machine may have made and nothing in is believed, and pushes one commit of the job's files to the default branch of
+  `origin`. git works in a bare folder naula makes beside the files and removes (`ci_git.h`), without the configuration,
+  hooks, attributes and logins of the repo, the person and the machine; the checkout is asked only for ci.json and the
+  address of its origin. Bytes are stored as they are, so a file the repo's attributes would convert (LFS, `ident`) is
+  committed unconverted, and one that differs in its line ends alone counts as the same. `NAULA_CI_AUTHOR` and
+  `NAULA_CI_COMMITTER` (`name <mail>`) are needed; `NAULA_CI_TOKEN`, with `NAULA_CI_USER`, is the login, sent to the
+  host of an https origin alone. A host file written by hand sets the same four.
+- **The files of a git host** (`ci write`, `ci check`): `ci write` makes what each kind of host the repo has a home on needs
+  to run ci.json's jobs, `ci check` refuses a file that is not that byte for byte. A host whose provider has no
+  `ci_files` ends both with `ci-no-writer` before anything is written, and a file named like a written one that no job
+  makes is refused, never removed. `docs/providers.md` says what a writer owes; `test/live/ci.md` lists what only the
+  host itself can show.
 - **What a person reads** (`cli_print_plain`): in text, `status`, `update --chain`, every refusal and what the layout
   commands say of a repo, a folder or a step print what came from a host, a repo, git or a path with `?` for each
   control character and change of direction. Other commands still hold lines that print a text as it is:

@@ -1,13 +1,16 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "ci_commit.h"
 #include "ci_file.h"
+#include "ci_host_files.h"
 #include "ci_hosts.h"
+#include "ci_made.h"
 #include "ci_run.h"
 #include "cli.h"
 #include "naula/memory.h"
 
-typedef enum ci_action { CI_WRITE, CI_CHECK } ci_action;
+typedef enum ci_action { CI_RUN, CI_COMMIT, CI_WRITE, CI_CHECK, CI_UNKNOWN } ci_action;
 
 static naula_status refuse_unknown_job(const ci_file *file, const char *name, naula_refusal *refusal) {
     char known[512] = "";
@@ -20,22 +23,38 @@ static naula_status refuse_unknown_job(const ci_file *file, const char *name, na
     return NAULA_REFUSED;
 }
 
-static naula_status run_named_job(const char *repository, const char *name, int *exit_code, naula_refusal *refusal) {
-    ci_file file;
-    naula_status status = ci_file_read(repository, &file, refusal);
-    if (status == NAULA_OK) {
-        const ci_job *job = ci_file_job(&file, name);
-        status = job == NULL ? refuse_unknown_job(&file, name, refusal)
-                             : ci_run_job(repository, job, exit_code, refusal);
+static naula_status run_and_hand_over(const char *repository, const ci_job *job, const char *folder, int *exit_code,
+                                      naula_refusal *refusal) {
+    char base[65];
+    if (folder == NULL || job->writes.count == 0) {
+        return ci_run_job(repository, job, exit_code, refusal);
     }
-    ci_file_release(&file);
-    return status;
+    naula_status status = ci_made_read_base(repository, base, refusal);
+    if (status == NAULA_OK) {
+        status = ci_run_job(repository, job, exit_code, refusal);
+    }
+    return status == NAULA_OK && *exit_code == 0 ? ci_made_hand_over(repository, job, base, folder, refusal) : status;
 }
 
-static naula_status refuse_without_writer(const char *provider, naula_refusal *refusal) {
-    naula_refuse(refusal, "ci-no-writer", "write that host's file by hand and let it call naula ci run <job>",
-                 "this naula has no writer for %s", provider);
-    return NAULA_REFUSED;
+static naula_status act_on_job(const char *repository, ci_action action, const cli_arguments *arguments, int *exit_code,
+                               naula_refusal *refusal) {
+    ci_file file;
+    const char *name = arguments->positional[1];
+    char *folder = arguments->files == NULL ? NULL : cli_absolute_path(arguments->files);
+    if (arguments->files != NULL && folder == NULL) {
+        return NAULA_OUT_OF_MEMORY;
+    }
+    naula_status status = ci_file_read(repository, &file, refusal);
+    const ci_job *job = status == NAULA_OK ? ci_file_job(&file, name) : NULL;
+    if (status == NAULA_OK && job == NULL) {
+        status = refuse_unknown_job(&file, name, refusal);
+    } else if (status == NAULA_OK) {
+        status = action == CI_COMMIT ? ci_commit_job(repository, job, folder, refusal)
+                                     : run_and_hand_over(repository, job, folder, exit_code, refusal);
+    }
+    ci_file_release(&file);
+    naula_memory_release(folder);
+    return status;
 }
 
 static naula_status write_or_check(const char *repository, ci_action action, naula_refusal *refusal) {
@@ -50,37 +69,51 @@ static naula_status write_or_check(const char *repository, ci_action action, nau
     if (status == NAULA_OK) {
         status = ci_hosts_find(repository, &hosts, refusal);
     }
-    for (size_t index = 0; status == NAULA_OK && index < hosts.count; index++) {
-        status = refuse_without_writer(hosts.providers[index], refusal);
+    if (status == NAULA_OK) {
+        status = action == CI_CHECK ? ci_host_files_check(repository, &file, &hosts, refusal)
+                                    : ci_host_files_write(repository, &file, &hosts, refusal);
     }
     ci_hosts_release(&hosts);
     ci_file_release(&file);
     return status;
 }
 
+static ci_action read_action(const char *word) {
+    static const char *const words[] = {"run", "commit", "write", "check"};
+    for (size_t index = 0; index < sizeof words / sizeof words[0]; index++) {
+        if (strcmp(word, words[index]) == 0) {
+            return (ci_action)index;
+        }
+    }
+    return CI_UNKNOWN;
+}
+
 int cli_command_ci(int count, char **values) {
     cli_arguments arguments;
-    if (!cli_parse_arguments("ci", count, values, CLI_ALLOW_REPO, 1, 2, &arguments)) {
+    if (!cli_parse_arguments("ci", count, values, CLI_ALLOW_REPO | CLI_ALLOW_FILES, 1, 2, &arguments)) {
         return CLI_USAGE;
     }
-    const char *action = arguments.positional[0];
-    int is_run = strcmp(action, "run") == 0;
-    if (!is_run && strcmp(action, "write") != 0 && strcmp(action, "check") != 0) {
-        return cli_usage_error("ci", "takes run, write or check");
+    ci_action action = read_action(arguments.positional[0]);
+    int takes_job = action == CI_RUN || action == CI_COMMIT;
+    if (action == CI_UNKNOWN) {
+        return cli_usage_error("ci", "takes run, commit, write or check");
     }
-    if (is_run && arguments.positional_count != 2) {
-        return cli_usage_error("ci", "run takes the name of one job");
+    if (takes_job && arguments.positional_count != 2) {
+        return cli_usage_error("ci", "run and commit take the name of one job");
     }
-    if (!is_run && arguments.positional_count != 1) {
-        return cli_usage_error("ci", "write and check take no job");
+    if (action == CI_COMMIT && arguments.files == NULL) {
+        return cli_usage_error("ci", "commit takes --files with the folder naula ci run --files made");
+    }
+    if (!takes_job && (arguments.positional_count != 1 || arguments.files != NULL)) {
+        return cli_usage_error("ci", "write and check take no job and no --files");
     }
     naula_refusal refusal = cli_fresh_refusal();
     int exit_code = CLI_DONE;
     char *repository = cli_repository(&arguments);
     naula_status status = NAULA_OUT_OF_MEMORY;
     if (repository != NULL) {
-        status = is_run ? run_named_job(repository, arguments.positional[1], &exit_code, &refusal)
-                        : write_or_check(repository, strcmp(action, "check") == 0 ? CI_CHECK : CI_WRITE, &refusal);
+        status = takes_job ? act_on_job(repository, action, &arguments, &exit_code, &refusal)
+                           : write_or_check(repository, action, &refusal);
     }
     naula_memory_release(repository);
     return status == NAULA_OK ? exit_code : cli_refused(status, &refusal);

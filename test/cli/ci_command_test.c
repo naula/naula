@@ -254,9 +254,9 @@ static void the_remotes_name_the_hosts_where_the_file_does_not(void) {
     expect_exit(naula("ci", "write", "--repo", repo, NULL), 1, "no home");
     expect_text(here.last.error, "ci-no-host", 1, "the refusal's code");
     git(repo, "remote", "add", "origin", "https://github.com/invented/site.git", NULL);
-    expect_no_writer("write", "github");
+    expect_exit(naula("ci", "write", "--repo", repo, NULL), 0, "write");
     write_site("repo.json", "{\"format\":3,\"name\":\"site\"}");
-    expect_no_writer("check", "github");
+    expect_exit(naula("ci", "check", "--repo", repo, NULL), 0, "check");
 }
 
 static void write_and_check_refuse_a_wrong_file_first(void) {
@@ -272,7 +272,8 @@ static void other_words_are_a_usage_error(void) {
     expect_exit(naula("ci", NULL), 2, "naula ci");
     expect_exit(naula("ci", "run", "--repo", repo, NULL), 2, "naula ci run");
     expect_exit(naula("ci", "check", "page", "--repo", repo, NULL), 2, "naula ci check page");
-    expect_exit(naula("ci", "commit", "page", "--repo", repo, NULL), 2, "naula ci commit");
+    expect_exit(naula("ci", "commit", "page", "--repo", repo, NULL), 2, "naula ci commit without --files");
+    expect_exit(naula("ci", "write", "--files", "x", "--repo", repo, NULL), 2, "naula ci write --files");
 }
 
 typedef struct named_case {

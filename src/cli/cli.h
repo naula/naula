@@ -37,6 +37,7 @@
 #define CLI_ALLOW_PRIVATE (1u << 12)
 #define CLI_ALLOW_ALL (1u << 13)
 #define CLI_ALLOW_CHAIN (1u << 14)
+#define CLI_ALLOW_FILES (1u << 15)
 
 /** A command's words after its name. Every option value points into the process's own arguments. */
 typedef struct cli_arguments {
@@ -51,6 +52,7 @@ typedef struct cli_arguments {
     const char *ref;
     const char *project;
     const char *fork_id;
+    const char *files;
     const char *accept_rewrite[CLI_LIST_LIMIT];
     size_t accept_rewrite_count;
     const char *accept_home[CLI_LIST_LIMIT];
@@ -192,7 +194,7 @@ naula_status cli_folder_bytes(const char *folder, uint64_t *bytes);
  */
 naula_status cli_refuse_links_below(const char *base, const char *relative, naula_refusal *refusal);
 
-/** Whether a clone url may be handed to git: https, and in a test build a local file url. */
+/** Whether a clone url may be handed to git: https, and in a test build a local file url or a loopback server. */
 int cli_clone_url_is_allowed(const char *url);
 
 typedef struct cli_credentials cli_credentials;
