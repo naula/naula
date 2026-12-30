@@ -13,7 +13,6 @@
 
 #define CI_FILE_NAME "ci.json"
 #define CI_JOB_NAME_LIMIT 64
-#define CI_HOST_NAME_LIMIT 253
 
 /** `items` ends with a NULL past `count`, so a command's words are naula_run's arguments as they stand. */
 typedef struct ci_texts {
@@ -36,7 +35,6 @@ typedef struct ci_job {
     ci_triggers on;
     ci_texts *commands;
     size_t command_count;
-    ci_texts reads;
     ci_texts writes;
 } ci_job;
 

@@ -15,7 +15,7 @@
 
 static const member_file CI_FILE = {
     CI_FILE_NAME, "ci-file-invalid",
-    "remove the member: ci.json holds format, naula and jobs, and a job on, run, reads and writes"};
+    "remove the member: ci.json holds format, naula and jobs, and a job on, run and writes"};
 
 static const char *const FORMAT_FIX = "write \"format\": 1, or run it with a newer naula";
 static const char *const NAULA_FIX = "write the full commit of naula that runs the jobs, 40 or 64 lowercase hex";
@@ -30,7 +30,6 @@ static const char *const SCHEDULE_FIX =
     "\"17 5 * * *\"";
 static const char *const RUN_FIX =
     "write each command as a list of words, for example \"run\": [[\"tool\", \"make\"]], since no shell reads it";
-static const char *const READS_FIX = "list each host once by its lowercase name alone, for example \"api.example.org\"";
 static const char *const WRITES_FIX =
     "list each file once by its path in the repo, for example \"page/*.svg\", where * stands for any characters of one "
     "name";
@@ -49,10 +48,6 @@ static int is_push_role(const char *text) {
     return strcmp(text, DEFAULT_ROLE) == 0 || strcmp(text, DEVELOPMENT_ROLE) == 0;
 }
 
-static int is_lowercase_or_digit(char character) {
-    return (character >= 'a' && character <= 'z') || (character >= '0' && character <= '9');
-}
-
 static int is_letter(char character) {
     return character >= 'a' && character <= 'z';
 }
@@ -60,33 +55,6 @@ static int is_letter(char character) {
 static int is_job_name(const char *text) {
     return strlen(text) <= CI_JOB_NAME_LIMIT && is_letter(text[0]) && strchr(text, '.') == NULL &&
            repo_file_is_import_name(text);
-}
-
-static int is_label(const char *label, size_t length) {
-    if (length == 0 || label[0] == '-' || label[length - 1] == '-') {
-        return 0;
-    }
-    for (size_t index = 0; index < length; index++) {
-        if (!is_lowercase_or_digit(label[index]) && label[index] != '-') {
-            return 0;
-        }
-    }
-    return 1;
-}
-
-/** A name of at least two labels whose last starts with a letter, so no address in numbers and no `localhost`. */
-static int is_host_name(const char *text) {
-    const char *last = strrchr(text, '.');
-    if (strlen(text) > CI_HOST_NAME_LIMIT || last == NULL || !is_letter(last[1])) {
-        return 0;
-    }
-    for (const char *dot = strchr(text, '.'); dot != NULL; dot = strchr(text, '.')) {
-        if (!is_label(text, (size_t)(dot - text))) {
-            return 0;
-        }
-        text = dot + 1;
-    }
-    return is_label(text, strlen(text));
 }
 
 static int is_listed(const ci_texts *texts, const char *text) {
@@ -227,8 +195,7 @@ static naula_status judge_outputs(const ci_job *job, const member_path *path, na
 }
 
 static naula_status read_job(const cJSON *json, const member_path *path, ci_job *job, naula_refusal *refusal) {
-    static const char *const members[] = {"on", "run", "reads", "writes", NULL};
-    const text_rule reads = {is_host_name, READS_FIX, 1};
+    static const char *const members[] = {"on", "run", "writes", NULL};
     const text_rule writes = {ci_output_is_valid, WRITES_FIX, 1};
     naula_status status = repo_file_check_members(json, path, members, refusal);
     if (status == NAULA_OK) {
@@ -244,9 +211,6 @@ static naula_status read_job(const cJSON *json, const member_path *path, ci_job 
     if (status == NAULA_OK) {
         member_path run = member_path_child(path, "run");
         status = read_commands(cJSON_GetObjectItemCaseSensitive(json, "run"), &run, job, refusal);
-    }
-    if (status == NAULA_OK) {
-        status = read_optional_texts(json, path, "reads", &reads, &job->reads, refusal);
     }
     if (status == NAULA_OK) {
         status = read_optional_texts(json, path, "writes", &writes, &job->writes, refusal);
@@ -363,7 +327,6 @@ static void release_job(ci_job *job) {
         release_texts(&job->commands[index]);
     }
     naula_memory_release(job->commands);
-    release_texts(&job->reads);
     release_texts(&job->writes);
 }
 

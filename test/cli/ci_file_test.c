@@ -19,7 +19,7 @@
 #define WHOLE_FILE                                                                                                \
     "{\"format\":1,\"naula\":\"" COMMIT "\",\"jobs\":{"                                                          \
     "\"page\":{\"on\":{\"push\":[\"default\"],\"schedule\":\"17 5 * * *\",\"manual\":true},"                      \
-    "\"run\":[[\"tool\",\"make\",\"a page\"],[\"other\"]],\"reads\":[\"api.example.org\"],"                       \
+    "\"run\":[[\"tool\",\"make\",\"a page\"],[\"other\"]],"                                                      \
     "\"writes\":[\"PAGE.md\",\"page/*.svg\"]},"                                                                   \
     "\"test\":{\"on\":{\"push\":[\"development\"],\"pull\":true,\"tag\":true},\"run\":[[\"tool\",\"test\"]]}}}"
 
@@ -95,11 +95,11 @@ static void a_file_is_read_as_written(void) {
     CHECK(page->on.push_default && !page->on.push_development && !page->on.pull && !page->on.tag && page->on.manual);
     CHECK(!test->on.push_default && test->on.push_development && test->on.pull && test->on.tag && !test->on.manual);
     check_text(page->on.schedule, "17 5 * * *", "schedule");
-    CHECK(test->on.schedule == NULL && test->reads.count == 0 && test->writes.count == 0);
+    CHECK(test->on.schedule == NULL && test->writes.count == 0);
     CHECK(page->command_count == 2 && page->commands[0].count == 3 && page->commands[0].items[3] == NULL);
     check_text(page->commands[0].items[2], "a page", "a word");
     check_text(page->commands[1].items[0], "other", "the second command");
-    CHECK(page->reads.count == 1 && page->writes.count == 2);
+    CHECK(page->writes.count == 2);
     check_text(page->writes.items[1], "page/*.svg", "an output");
     ci_file_release(&file);
 }
