@@ -1495,6 +1495,23 @@ static void an_org_reads_its_required_standards_repos(void) {
     expect_text_refused(text, "org.standards[1].id", "one standards repo required twice");
 }
 
+static void expect_places_refused(const char *places, const char *label) {
+    char text[1024];
+    snprintf(text, sizeof text,
+             "{ \"format\": 4, \"name\": \"a\", \"dependencies\": [ { \"id\": %s, \"at\": [ %s ], \"commit\": \"%s\" } ] }", GIT_ID,
+             places, "56c4a516ff1efb3ff2802f1122a14c52eb7458cf");
+    expect_text_refused(text, "dependencies[0].at[1]", label);
+}
+
+static void a_place_is_listed_once(void) {
+    expect_places_refused("{ \"url\": \"https://h/a\", \"number\": \"github:1\" }, "
+                          "{ \"url\": \"https://h/b\", \"number\": \"github:1\" }", "a number twice");
+    expect_places_refused("{ \"url\": \"https://h/a\", \"number\": \"github:1\" }, { \"url\": \"https://h/a\" }",
+                          "an address twice");
+    expect_places_refused("{ \"url\": \"https://h/a\", \"domain\": \"h.dev\" }, "
+                          "{ \"url\": \"https://h/b\", \"domain\": \"h.dev\" }", "a domain twice");
+}
+
 static void a_file_writes_back_byte_equal(void) {
     file_bytes fixture = read_fixture("versions");
     naula_repo_file file;
@@ -1515,7 +1532,8 @@ static void a_file_writes_back_byte_equal(void) {
     free(fixture.bytes);
 }
 
-static void a_rich_format_two_file_writes_back_changing_only_its_format(void) {
+/** A place it holds has no address, which this format has no form for. */
+static void a_rich_format_two_file_is_read_and_never_written(void) {
     file_bytes fixture = read_fixture("format-two-rich");
     naula_repo_file file;
     naula_refusal refusal;
@@ -1528,15 +1546,9 @@ static void a_rich_format_two_file_writes_back_changing_only_its_format(void) {
         return;
     }
     CHECK(file.format == 2 && file.org != NULL && file.dependency_count == 2 && naula_org_naming(file.org) != NULL);
-    char *expected = strstr((char *)fixture.bytes, "\"format\": 2");
-    if (expected != NULL) {
-        expected[strlen("\"format\": ")] = '3';
-    }
     char *json = NULL;
     size_t length = 0;
-    CHECK(expected != NULL && naula_repo_file_write(&file, &json, &length) == NAULA_OK);
-    CHECK(json != NULL && length == fixture.length && memcmp(json, fixture.bytes, length) == 0);
-    naula_memory_release(json);
+    CHECK(naula_repo_file_write(&file, &json, &length) == NAULA_REFUSED && json == NULL);
     naula_repo_file_release(&file);
     free(fixture.bytes);
 }
@@ -1717,8 +1729,9 @@ int main(void) {
     a_format_two_file_with_standard_is_refused_with_the_move();
     a_format_two_file_without_standards_still_reads();
     an_org_reads_its_required_standards_repos();
+    a_place_is_listed_once();
     a_file_writes_back_byte_equal();
-    a_rich_format_two_file_writes_back_changing_only_its_format();
+    a_rich_format_two_file_is_read_and_never_written();
     write_refuses_standards_the_parser_refuses();
     owned_and_implemented_standards_out_of_shape_are_refused();
     out_of_memory_is_answered_at_every_allocation();

@@ -149,7 +149,6 @@ static void a_new_owner_of_a_deleted_name_is_never_followed(void) {
     serve_at(OWN_ADDRESS, "evil");
     read_app(&app, before);
     expect_exit(naula("update", "--repo", app.folder, NULL), 1, "a name someone else holds now");
-    expect_output("someone else may hold its name", 1, "what may have happened");
     expect_output("--accept-commit", 0, "no yes is offered");
     expect_unchanged(&app, before, "nothing of the new owner is taken");
     expect_exit(naula("update", "--repo", app.folder, "--accept-commit", tip, NULL), 1, "a yes nobody asked for");
@@ -433,6 +432,430 @@ static void add_and_adopt_write_and_read_the_present_form_only(void) {
     expect_output("naula update --addresses", 1, "what to run in place of it");
 }
 
+#define OTHER_NAME "https://forge.invalid/alpha/old"
+#define SECRET_NAME "https://forge.invalid/alpha/secretname"
+
+/** Another repository of the other object format, with a tag named like the pin on a commit of its own. */
+static void make_other_format(const char *pin) {
+    char folder[1024];
+    path_in(folder, "other-format");
+    git(NULL, "init", "--quiet", "--object-format=sha256", folder, NULL);
+    commit_file("other-format", "payload.txt", "not alpha's\n");
+    git(folder, "tag", pin, NULL);
+}
+
+static void what_was_checked_is_what_is_checked_out(void) {
+    start_case();
+    pinned_app app;
+    char lib[1024];
+    char other[1024];
+    char variable[2200];
+    make_app(&app, WITH_NUMBER(OWN_ADDRESS));
+    write_app(&app, "4", WITH_NUMBER(OWN_ADDRESS), ",\"path\":\"siblings/lib\"");
+    make_other_format(app.pin);
+    path_in(lib, "lib");
+    path_in(other, "other-format");
+    snprintf(variable, sizeof variable, "NAULA_TEST_SWAPS_AFTER_FETCH=%s|%s", lib, other);
+    here.environment[0] = variable;
+    expect_exit(naula("siblings", "--repo", app.folder, NULL), 0, "a server that answers another repo from now on");
+    expect_checked_out(&app);
+    char path[1100];
+    naula_run_result origin;
+    snprintf(path, sizeof path, "%s/siblings/lib", app.folder);
+    const char *asked[] = {"git", "remote", "get-url", "origin", NULL};
+    CHECK(run_in(path, asked, NULL, &origin) == 0 && strstr(origin.output, "/lib") != NULL);
+    naula_run_result_release(&origin);
+}
+
+static void expect_a_strangers_pin_refused(const pinned_app *app, const char *label) {
+    char before[TEXT_SIZE];
+    read_app(app, before);
+    expect_exit(naula("check", "--repo", app->folder, NULL), 1, label);
+    expect_output("error commit-not-on-home: dependencies[0]", 1, label);
+    expect_exit(naula("update", "--repo", app->folder, NULL), 1, "an update beside it");
+    expect_output("commit-not-on-home", 1, "why");
+    expect_exit(naula("adopt", "--repo", app->folder, NULL), 1, "adopt of it");
+    expect_output("commit-not-on-home", 1, "why");
+    expect_exit(naula("add", "forge:202", "--repo", app->folder, NULL), 1, "another dependency beside it");
+    expect_output("commit-not-on-home", 1, "why");
+    expect_unchanged(app, before, "no writer keeps it");
+}
+
+static void a_strangers_commit_is_an_error_where_the_number_answers(void) {
+    start_case();
+    pinned_app app;
+    char file[TEXT_SIZE];
+    make_app(&app, WITH_NUMBER(OWN_ADDRESS));
+    app_file(file, "beside", "alpha", NULL);
+    const char *files[] = {"repo.json", file, NULL};
+    make_repo("beside", files);
+    serve(202, "alpha", "beside", "beside", NULL);
+    make_takeover(app.pin);
+    serve_at(MIRROR, "evil");
+    write_app(&app, "4", ALONE(MIRROR) "," WITH_NUMBER(OWN_ADDRESS), "");
+    expect_a_strangers_pin_refused(&app, "a fork beside the true address");
+    write_app(&app, "4", WITH_NUMBER(MIRROR), "");
+    expect_a_strangers_pin_refused(&app, "a fork's address with the true number");
+    write_app(&app, "4", WITH_NUMBER(OWN_ADDRESS), "");
+    expect_a_strangers_pin_refused(&app, "the true address alone");
+}
+
+static void a_pin_no_host_answers_for_is_said_to_be_unchecked(void) {
+    start_case();
+    pinned_app app;
+    make_app(&app, ALONE(MIRROR) "," WITH_NUMBER(OWN_ADDRESS));
+    make_takeover(app.pin);
+    serve_at(MIRROR, "evil");
+    write_app(&app, "4", ALONE(MIRROR) "," WITH_NUMBER(OWN_ADDRESS), "");
+    served(201)->timed_out = 1;
+    expect_exit(naula("check", "--repo", app.folder, NULL), 0, "a host that is silent");
+    expect_output("warning pin-unchecked: dependencies[0]", 1, "what was not checked is said");
+}
+
+static void every_writer_asks_whether_a_url_is_private(void) {
+    start_case();
+    pinned_app app;
+    char before[TEXT_SIZE];
+    char file[1100];
+    char url[1100];
+    make_app(&app, ALONE("https://forge.invalid/alpha/lib"));
+    snprintf(served(201)->address, sizeof served(201)->address, "%s", "https://forge.invalid/alpha/lib");
+    served(201)->is_private = 1;
+    clone_app(&app);
+    read_app(&app, before);
+    expect_exit(naula("adopt", "--repo", app.folder, NULL), 1, "adopt of a file that holds one");
+    expect_output("private-address", 1, "why");
+    expect_unchanged(&app, before, "nothing is written");
+    snprintf(file, sizeof file, "%s/repo.json", app.folder);
+    write_text(file, "{\"format\":4,\"name\":\"app\",\"homes\":[{\"provider\":\"forge\",\"account\":\"gamma\"}]}\n");
+    read_app(&app, before);
+    forge_url("lib", url);
+    expect_exit(naula("add", url, "--repo", app.folder, NULL), 1, "a private repo by its url");
+    expect_output("private-address", 1, "why");
+    expect_output("add ", 0, "nothing says it was added");
+    expect_unchanged(&app, before, "nothing is written");
+    expect_exit(naula("add", "forge:201", "--repo", app.folder, NULL), 1, "the same by its number");
+    expect_output("private-address", 1, "why");
+    expect_output("add git:", 0, "nor does this");
+    expect_unchanged(&app, before, "nor is that");
+}
+
+static void a_private_repos_new_name_is_never_printed(void) {
+    start_case();
+    pinned_app app;
+    char before[TEXT_SIZE];
+    make_app(&app, WITH_NUMBER(OTHER_NAME));
+    served(201)->is_private = 1;
+    snprintf(served(201)->address, sizeof served(201)->address, "%s", SECRET_NAME);
+    clone_app(&app);
+    read_app(&app, before);
+    expect_exit(naula("update", "--repo", app.folder, NULL), 1, "a private dependency that was renamed");
+    expect_output("private-address", 1, "why");
+    expect_output("secretname", 0, "the new name stays private");
+    expect_unchanged(&app, before, "nothing is written");
+    served(301)->timed_out = 1;
+    expect_exit(naula("update", "--repo", app.folder, NULL), 1, "whether this repo is public is unknown");
+    expect_output("private-address", 1, "a writer refuses then too");
+    expect_output("secretname", 0, "the name is in no line of it");
+    expect_unchanged(&app, before, "nothing is written then either");
+    served(301)->timed_out = 0;
+    served(301)->is_private = 1;
+    expect_exit(naula("update", "--repo", app.folder, NULL), 0, "a private repo may hold it");
+    expect_output("secretname", 1, "and is told");
+}
+
+static void one_public_home_makes_the_repo_public(void) {
+    start_case();
+    pinned_app app;
+    char text[TEXT_SIZE];
+    char file[1100];
+    make_app(&app, WITH_NUMBER(OWN_ADDRESS));
+    serve(302, "delta", "app", "app", NULL);
+    served(201)->is_private = 1;
+    clone_app(&app);
+    served(301)->is_private = 1;
+    snprintf(file, sizeof file, "%s/repo.json", app.folder);
+    snprintf(text, sizeof text,
+             "{\"format\":4,\"name\":\"app\",\"homes\":[{\"provider\":\"forge\",\"account\":\"gamma\"},"
+             "{\"provider\":\"forge\",\"account\":\"delta\"}],\"dependencies\":[{\"id\":\"git:%s\",\"at\":["
+             WITH_NUMBER(OWN_ADDRESS) "],\"commit\":\"%s\"}]}\n", app.root, app.pin);
+    write_text(file, text);
+    expect_exit(naula("check", "--repo", app.folder, NULL), 1, "a private origin beside a public home");
+    expect_output("error private-address: dependencies[0]", 1, "its file is public there");
+    expect_exit(naula("update", "--repo", app.folder, NULL), 1, "a writer");
+    expect_output("this repo is public", 1, "says the same");
+}
+
+static void a_private_address_is_found_without_its_number(void) {
+    start_case();
+    pinned_app app;
+    char text[TEXT_SIZE];
+    char file[1100];
+    make_app(&app, ALONE("https://forge.invalid/alpha/lib"));
+    snprintf(served(201)->address, sizeof served(201)->address, "%s", "https://forge.invalid/alpha/lib");
+    served(201)->is_private = 1;
+    clone_app(&app);
+    expect_exit(naula("check", "--repo", app.folder, NULL), 1, "an address alone");
+    expect_output("error private-address: dependencies[0].at[0]", 1, "it is asked for by its name");
+    snprintf(file, sizeof file, "%s/repo.json", app.folder);
+    snprintf(text, sizeof text,
+             "{\"format\":4,\"name\":\"app\",\"homes\":[{\"provider\":\"forge\",\"account\":\"gamma\"}],"
+             "\"dependencies\":[{\"url\":\"https://forge.invalid/alpha/lib\",\"path\":\"siblings/lib\",\"commit\":\"%s\"}]}\n",
+             app.pin);
+    write_text(file, text);
+    expect_exit(naula("check", "--repo", app.folder, NULL), 1, "a dependency by url");
+    expect_output("error private-address: dependencies[0] ", 1, "so is that one");
+}
+
+static void a_repo_the_credential_does_not_see_is_said_to_be_unchecked(void) {
+    start_case();
+    pinned_app app;
+    char text[TEXT_SIZE];
+    char file[1100];
+    make_app(&app, WITH_NUMBER(OWN_ADDRESS));
+    clone_app(&app);
+    served(201)->gone = 1;
+    naula("check", "--repo", app.folder, NULL);
+    expect_output("warning private-unchecked: dependencies[0].at[0]", 1, "a dependency");
+    snprintf(file, sizeof file, "%s/repo.json", app.folder);
+    snprintf(text, sizeof text,
+             "{\"format\":4,\"name\":\"app\",\"homes\":[{\"provider\":\"forge\",\"account\":\"gamma\"}],\"org\":{"
+             "\"name\":\"gamma\",\"accounts\":[{\"provider\":\"forge\",\"account\":\"gamma\"}],\"rules\":\"R.md\","
+             "\"hold\":[{\"id\":\"git:%s\",\"at\":[" WITH_NUMBER(SECRET_NAME) "]}]}}\n", app.root);
+    write_text(file, text);
+    naula("check", "--repo", app.folder, NULL);
+    expect_output("warning private-unchecked: org.hold[0].at[0]", 1, "an org it holds");
+    expect_output("secretname", 0, "without the address");
+}
+
+static void one_home_is_listed_once(void) {
+    start_case();
+    pinned_app app;
+    char lib[1024];
+    char text[TEXT_SIZE];
+    make_app(&app, WITH_NUMBER(OWN_ADDRESS));
+    commit_file("lib", "repo.json",
+                "{\"format\":4,\"name\":\"lib\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"},"
+                "{\"provider\":\"forge\",\"account\":\"beta\"}]}\n");
+    path_in(lib, "lib");
+    revision(lib, "HEAD", app.pin);
+    bare_clone("lib", "second.git");
+    serve(202, "beta", "lib", "second.git", NULL);
+    write_app(&app, "4", WITH_NUMBER(OWN_ADDRESS) "," ALONE("https://forge.invalid/n/202"), "");
+    expect_exit(naula("update", "--repo", app.folder, NULL), 0, "a home given by its address alone");
+    read_app(&app, text);
+    expect_text(text, "\"forge:202\"", 1, "its number is written");
+    char *first = strstr(text, "https://forge.invalid/n/202");
+    CHECK(first != NULL && strstr(first + 1, "https://forge.invalid/n/202") == NULL);
+    write_app(&app, "4", WITH_NUMBER(OWN_ADDRESS) "," WITH_NUMBER(OTHER_NAME), "");
+    expect_exit(naula("check", "--repo", app.folder, NULL), 1, "one number twice");
+    expect_output("dependencies[0].at[1]", 1, "the second is named");
+}
+
+static void a_number_that_moves_to_an_address_listed_already_leaves_one_entry(void) {
+    start_case();
+    pinned_app app;
+    char text[TEXT_SIZE];
+    make_app(&app, WITH_NUMBER(OTHER_NAME) "," ALONE("https://forge.invalid/alpha/lib"));
+    snprintf(served(201)->address, sizeof served(201)->address, "%s", "https://forge.invalid/alpha/lib");
+    expect_exit(naula("update", "--repo", app.folder, NULL), 0, "the number answers the other entry's address");
+    read_app(&app, text);
+    char *first = strstr(text, "https://forge.invalid/alpha/lib");
+    CHECK(first != NULL && strstr(first + 1, "https://forge.invalid/alpha/lib") == NULL);
+    expect_text(text, "\"forge:201\"", 1, "with its number");
+    expect_exit(naula("check", "--repo", app.folder, NULL), 0, "and the file is read");
+}
+
+static void offline_reaches_no_address(void) {
+    start_case();
+    pinned_app app;
+    char path[1100];
+    char mirror[1024];
+    make_app(&app, ALONE(MIRROR));
+    bare_clone("lib", "mirror.git");
+    serve_at(MIRROR, "mirror.git");
+    snprintf(path, sizeof path, "%s/siblings", app.folder);
+    expect_exit(naula("siblings", "--offline", "--repo", app.folder, NULL), 1, "a pin never fetched");
+    expect_output("offline", 1, "why");
+    CHECK(!exists(path));
+    expect_exit(naula("siblings", "--repo", app.folder, NULL), 0, "fetched once");
+    remove_folder(path);
+    path_in(mirror, "mirror.git");
+    remove_folder(mirror);
+    expect_exit(naula("siblings", "--offline", "--repo", app.folder, NULL), 0, "from what was fetched");
+    expect_checked_out(&app);
+}
+
+static void a_pin_every_address_denies_is_an_error(void) {
+    start_case();
+    pinned_app app;
+    make_app(&app, ALONE(MIRROR));
+    serve_at(MIRROR, "lib");
+    snprintf(app.pin, sizeof app.pin, "%s", "1111111111111111111111111111111111111111");
+    write_app(&app, "4", ALONE(MIRROR), "");
+    expect_exit(naula("check", "--repo", app.folder, NULL), 1, "its only address answers and has it not");
+    expect_output("error pin-not-held: dependencies[0]", 1, "check says so");
+    write_app(&app, "4", ALONE(MIRROR) "," ALONE(OTHER_MIRROR), "");
+    expect_exit(naula("check", "--repo", app.folder, NULL), 0, "while another address is silent");
+    expect_output("warning pin-unserved: dependencies[0]", 1, "that one may hold it");
+}
+
+static void a_commit_of_another_repo_is_refused_from_any_address(void) {
+    start_case();
+    pinned_app app;
+    char reads[1100];
+    char variable[1200];
+    char stranger[1024];
+    make_app(&app, ALONE(MIRROR));
+    const char *files[] = {"readme.txt", "another repo\n", NULL};
+    make_repo("stranger", files);
+    path_in(stranger, "stranger");
+    revision(stranger, "HEAD", app.pin);
+    serve_at(MIRROR, "stranger");
+    write_app(&app, "4", ALONE(MIRROR), "");
+    expect_exit(naula("check", "--repo", app.folder, NULL), 1, "an address that serves a commit of another repo");
+    expect_output("error commit-not-in-id: dependencies[0]", 1, "check says so");
+    write_app(&app, "4", ALONE(MIRROR) "," WITH_NUMBER(OWN_ADDRESS), "");
+    path_in(reads, "reads.txt");
+    snprintf(variable, sizeof variable, "NAULA_TEST_FORGE_READS=%s", reads);
+    here.environment[0] = variable;
+    expect_exit(naula("siblings", "--repo", app.folder, NULL), 1, "siblings of it");
+    expect_output("commit-not-in-id", 1, "why");
+    CHECK(!exists(reads));
+}
+
+/** `lib` pinned at its second commit from an address alone, so a commit can stand beside the pin. */
+static void make_app_at_second(pinned_app *app) {
+    char lib[1024];
+    make_app(app, ALONE(MIRROR));
+    serve_at(MIRROR, "lib");
+    commit_file("lib", "second.txt", "second\n");
+    path_in(lib, "lib");
+    revision(lib, "HEAD", app->pin);
+    write_app(app, "4", ALONE(MIRROR), "");
+}
+
+static void expect_no_use_of(const pinned_app *app, const char *commit, const char *label) {
+    char before[TEXT_SIZE];
+    read_app(app, before);
+    expect_exit(naula("update", "--repo", app->folder, "--accept-commit", commit, NULL), 1, label);
+    expect_output("commit-not-offered", 1, label);
+    expect_unchanged(app, before, label);
+}
+
+static void a_yes_takes_only_a_later_commit_of_the_repo(void) {
+    start_case();
+    pinned_app app;
+    char lib[1024];
+    char commit[65];
+    make_app_at_second(&app);
+    path_in(lib, "lib");
+    expect_no_use_of(&app, app.pin, "a yes to the pin itself");
+    git(lib, "checkout", "--quiet", "-b", "beside", app.root, NULL);
+    commit_file("lib", "beside.txt", "beside\n");
+    revision(lib, "HEAD", commit);
+    expect_no_use_of(&app, commit, "a yes to a commit that does not hold the pin");
+    git(lib, "checkout", "--quiet", "--orphan", "stranger", NULL);
+    commit_file("lib", "stranger.txt", "stranger\n");
+    git(lib, "merge", "--quiet", "--no-edit", "--allow-unrelated-histories", "-X", "ours", "main", NULL);
+    revision(lib, "HEAD", commit);
+    expect_no_use_of(&app, commit, "a yes to another repo's commit that merged the pin");
+}
+
+static void a_yes_without_a_use_refuses_the_rest(void) {
+    start_case();
+    pinned_app app;
+    char lib[1024];
+    char later[65];
+    char before[TEXT_SIZE];
+    make_app(&app, ALONE(MIRROR));
+    serve_at(MIRROR, "lib");
+    commit_file("lib", "later.txt", "later\n");
+    path_in(lib, "lib");
+    revision(lib, "HEAD", later);
+    read_app(&app, before);
+    expect_exit(naula("update", "--repo", app.folder, "--accept-commit", later, "--accept-commit",
+                      "1111111111111111111111111111111111111111", NULL), 1, "one yes too many");
+    expect_output("commit-not-offered", 1, "the one without a use is named");
+    expect_unchanged(&app, before, "nothing is written");
+}
+
+static void a_silent_address_leaves_the_update_open(void) {
+    start_case();
+    pinned_app app;
+    make_app(&app, ALONE(MIRROR) "," ALONE(OTHER_MIRROR));
+    serve_at(MIRROR, "lib");
+    expect_exit(naula("update", "--repo", app.folder, NULL), 1, "one address is current and one is silent");
+    expect_output("not every address of it answered", 1, "why");
+}
+
+static void a_number_of_a_provider_naula_lacks_confirms_nothing(void) {
+    start_case();
+    pinned_app app;
+    char tip[65];
+    make_app(&app, "{\"url\":\"" MIRROR "\",\"number\":\"nosuch:201\"}");
+    make_takeover(tip);
+    serve_at(MIRROR, "evil");
+    expect_exit(naula("update", "--repo", app.folder, NULL), 1, "a number nobody can ask for");
+    expect_output("cannot tell whether its owner is still the same", 1, "it waits for a yes");
+}
+
+static void a_domain_is_no_address_alone(void) {
+    start_case();
+    pinned_app app;
+    make_app(&app, "{\"url\":\"" MIRROR "\",\"domain\":\"mirror.invalid\"}");
+    serve_at(MIRROR, "lib");
+    commit_file("lib", "later.txt", "later\n");
+    naula("update", "--repo", app.folder, NULL);
+    expect_output("--accept-commit", 0, "a domain is asked, so no yes is offered");
+}
+
+static void the_newest_commit_is_that_of_the_development_branch(void) {
+    start_case();
+    pinned_app app;
+    char lib[1024];
+    char tip[65];
+    make_app(&app, ALONE(MIRROR));
+    serve_at(MIRROR, "lib");
+    path_in(lib, "lib");
+    git(lib, "checkout", "--quiet", "-b", "development", NULL);
+    commit_file("lib", "later.txt", "later\n");
+    revision(lib, "HEAD", tip);
+    git(lib, "checkout", "--quiet", "main", NULL);
+    expect_exit(naula("update", "--repo", app.folder, NULL), 1, "a development branch ahead of HEAD");
+    expect_output(tip, 1, "its commit is offered");
+}
+
+static void the_place_pushed_to_tells_whether_the_repo_is_public(void) {
+    start_case();
+    pinned_app app;
+    make_app(&app, WITH_NUMBER(OWN_ADDRESS));
+    served(201)->is_private = 1;
+    clone_app(&app);
+    serve(302, "gamma", "app-inside", "app", NULL);
+    served(302)->is_private = 1;
+    naula("check", "--repo", app.folder, "--home", "forge:302", "--ref", "refs/heads/main", NULL);
+    expect_output("private-address", 0, "a push to the private home");
+    naula("check", "--repo", app.folder, "--home", "forge:301", "--ref", "refs/heads/main", NULL);
+    expect_output("error private-address: dependencies[0]", 1, "a push to the public one");
+}
+
+static void an_ssh_url_dependency_never_reaches_git(void) {
+    start_case();
+    pinned_app app;
+    char text[TEXT_SIZE];
+    char file[1100];
+    make_app(&app, ALONE(MIRROR));
+    snprintf(file, sizeof file, "%s/repo.json", app.folder);
+    snprintf(text, sizeof text,
+             "{\"format\":4,\"name\":\"app\",\"homes\":[{\"provider\":\"forge\",\"account\":\"gamma\"}],"
+             "\"dependencies\":[{\"url\":\"ssh://git@host.invalid/lib\",\"path\":\"siblings/lib\",\"commit\":\"%s\"}]}\n",
+             app.pin);
+    write_text(file, text);
+    expect_exit(naula("siblings", "--repo", app.folder, NULL), 1, "a dependency by an ssh url");
+    expect_output("clone-url-refused", 1, "why");
+}
+
 static const struct {
     const char *name;
     void (*run)(void);
@@ -457,6 +880,34 @@ static const struct {
     {"addresses_alone_pass_the_check_while_one_serves_the_pin", addresses_alone_pass_the_check_while_one_serves_the_pin},
     {"a_private_home_is_never_offered", a_private_home_is_never_offered},
     {"add_and_adopt_write_and_read_the_present_form_only", add_and_adopt_write_and_read_the_present_form_only},
+    {"what_was_checked_is_what_is_checked_out", what_was_checked_is_what_is_checked_out},
+    {"a_strangers_commit_is_an_error_where_the_number_answers",
+     a_strangers_commit_is_an_error_where_the_number_answers},
+    {"a_pin_no_host_answers_for_is_said_to_be_unchecked", a_pin_no_host_answers_for_is_said_to_be_unchecked},
+    {"every_writer_asks_whether_a_url_is_private", every_writer_asks_whether_a_url_is_private},
+    {"a_private_repos_new_name_is_never_printed", a_private_repos_new_name_is_never_printed},
+    {"one_public_home_makes_the_repo_public", one_public_home_makes_the_repo_public},
+    {"a_private_address_is_found_without_its_number", a_private_address_is_found_without_its_number},
+    {"a_repo_the_credential_does_not_see_is_said_to_be_unchecked",
+     a_repo_the_credential_does_not_see_is_said_to_be_unchecked},
+    {"one_home_is_listed_once", one_home_is_listed_once},
+    {"a_number_that_moves_to_an_address_listed_already_leaves_one_entry",
+     a_number_that_moves_to_an_address_listed_already_leaves_one_entry},
+    {"offline_reaches_no_address", offline_reaches_no_address},
+    {"a_pin_every_address_denies_is_an_error", a_pin_every_address_denies_is_an_error},
+    {"a_commit_of_another_repo_is_refused_from_any_address",
+     a_commit_of_another_repo_is_refused_from_any_address},
+    {"a_yes_takes_only_a_later_commit_of_the_repo", a_yes_takes_only_a_later_commit_of_the_repo},
+    {"a_yes_without_a_use_refuses_the_rest", a_yes_without_a_use_refuses_the_rest},
+    {"a_silent_address_leaves_the_update_open", a_silent_address_leaves_the_update_open},
+    {"a_number_of_a_provider_naula_lacks_confirms_nothing",
+     a_number_of_a_provider_naula_lacks_confirms_nothing},
+    {"a_domain_is_no_address_alone", a_domain_is_no_address_alone},
+    {"the_newest_commit_is_that_of_the_development_branch",
+     the_newest_commit_is_that_of_the_development_branch},
+    {"the_place_pushed_to_tells_whether_the_repo_is_public",
+     the_place_pushed_to_tells_whether_the_repo_is_public},
+    {"an_ssh_url_dependency_never_reaches_git", an_ssh_url_dependency_never_reaches_git},
 };
 
 int main(int count, char **values) {

@@ -561,7 +561,17 @@ foreach(name IN ITEMS a_pin_comes_from_an_address_and_no_host_is_asked a_mirror_
         the_old_form_is_refused_in_a_repos_own_file the_old_form_is_read_in_a_past_commit
         an_address_that_hides_something_never_reaches_git every_number_is_asked_for_its_address
         a_number_that_is_silent_leaves_the_old_form_whole addresses_alone_pass_the_check_while_one_serves_the_pin
-        a_private_home_is_never_offered add_and_adopt_write_and_read_the_present_form_only)
+        a_private_home_is_never_offered add_and_adopt_write_and_read_the_present_form_only
+        what_was_checked_is_what_is_checked_out a_strangers_commit_is_an_error_where_the_number_answers
+        a_pin_no_host_answers_for_is_said_to_be_unchecked every_writer_asks_whether_a_url_is_private
+        a_private_repos_new_name_is_never_printed one_public_home_makes_the_repo_public
+        a_private_address_is_found_without_its_number a_repo_the_credential_does_not_see_is_said_to_be_unchecked
+        one_home_is_listed_once a_number_that_moves_to_an_address_listed_already_leaves_one_entry
+        offline_reaches_no_address a_pin_every_address_denies_is_an_error
+        a_commit_of_another_repo_is_refused_from_any_address a_yes_takes_only_a_later_commit_of_the_repo
+        a_yes_without_a_use_refuses_the_rest a_silent_address_leaves_the_update_open
+        a_number_of_a_provider_naula_lacks_confirms_nothing a_domain_is_no_address_alone
+        the_newest_commit_is_that_of_the_development_branch the_place_pushed_to_tells_whether_the_repo_is_public an_ssh_url_dependency_never_reaches_git)
     add_test(NAME address/${name} COMMAND address_test ${name})
     set_tests_properties(address/${name} PROPERTIES TIMEOUT 300 ENVIRONMENT "${NAULA_CLI_ENVIRONMENT}")
 endforeach()

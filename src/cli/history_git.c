@@ -213,6 +213,25 @@ static void linger_for_test(void) {
         _Exit(70);
     }
 }
+
+/**
+ * NAULA_TEST_SWAPS_AFTER_FETCH=<folder>|<other> puts the repository at `<other>` in the place of the one at `<folder>`
+ * once the run fetched one, as a server does that answers a second connection with another repository.
+ */
+static void swap_for_test(void) {
+    char *swap = cli_environment("NAULA_TEST_SWAPS_AFTER_FETCH");
+    char *other = swap == NULL ? NULL : strchr(swap, '|');
+    char *before = NULL;
+    if (other != NULL) {
+        *other++ = '\0';
+        before = cli_format("%s.before", swap);
+        if (before != NULL && !cli_exists(before) && rename(swap, before) == 0) {
+            rename(other, swap);
+        }
+    }
+    naula_memory_release(before);
+    naula_memory_release(swap);
+}
 #else
 static int is_held_by_test(void) {
     return 0;
@@ -223,6 +242,9 @@ static void plant_for_test(const char *packs) {
 }
 
 static void linger_for_test(void) {
+}
+
+static void swap_for_test(void) {
 }
 #endif
 
@@ -644,6 +666,9 @@ static naula_status fetch_home(cli_history *history, const char *url, int commit
     if (home->status == NAULA_REFUSED && strcmp(home->refusal.code, "git-failed") == 0) {
         home->status = NAULA_UNREACHABLE;
         memcpy(home->refusal.code, "fetch-failed", sizeof "fetch-failed");
+    }
+    if (home->status == NAULA_OK) {
+        swap_for_test();
     }
     *found = home;
     if (refusal != NULL && home->status != NAULA_OK) {
