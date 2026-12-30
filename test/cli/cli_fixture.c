@@ -439,6 +439,23 @@ void init_root(char *root) {
     expect_exit(init_and_sync(root, "forge:101"), 0, "init");
 }
 
+void set_folder_rules(const char *root, const char *rules) {
+    char path[1100];
+    static char text[TEXT_SIZE * 2];
+    snprintf(path, sizeof path, "%s/.naula.json", root);
+    read_text(path, text, sizeof text);
+    cJSON *file = cJSON_Parse(text);
+    snprintf(text, sizeof text, "[%s]", rules);
+    cJSON *folders = cJSON_Parse(text);
+    CHECK(file != NULL && folders != NULL);
+    cJSON_DeleteItemFromObjectCaseSensitive(file, "folders");
+    cJSON_AddItemToObject(file, "folders", folders);
+    char *written = cJSON_Print(file);
+    write_text(path, written);
+    cJSON_free(written);
+    cJSON_Delete(file);
+}
+
 void expect_path(const char *root, const char *relative, int wanted_link, const char *label) {
     char path[1100];
     snprintf(path, sizeof path, "%s/%s", root, relative);

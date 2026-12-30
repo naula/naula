@@ -37,20 +37,6 @@ static void make_root(void) {
     root_file(root_file_before, sizeof root_file_before);
 }
 
-/** Gives the root these rules in place of any it had. */
-static void set_rules(const char *rules) {
-    static char text[TEXT_SIZE * 4];
-    char path[1100];
-    snprintf(text, sizeof text, "%s", root_file_before);
-    char *end = strrchr(text, '}');
-    CHECK(end != NULL);
-    if (end != NULL) {
-        snprintf(end, sizeof text - (size_t)(end - text), ",\"folders\":[%s]}", rules);
-    }
-    snprintf(path, sizeof path, "%s/.naula.json", root);
-    write_text(path, text);
-}
-
 static int sync_root(void) {
     return naula("sync", "--root", root, NULL);
 }
@@ -62,7 +48,7 @@ static int ask_where(const char *repo) {
 static void the_first_rule_that_answers_counts(void) {
     make_root();
     snprintf(served(102)->topics, sizeof served(102)->topics, "\"tools\"");
-    set_rules("{\"topic\":\"TOOLS\",\"folder\":\"apps/small\"},{\"name\":\"*o*\",\"folder\":\"rest\"}");
+    set_folder_rules(root, "{\"topic\":\"TOOLS\",\"folder\":\"apps/small\"},{\"name\":\"*o*\",\"folder\":\"rest\"}");
     expect_exit(sync_root(), 0, "a sync with two rules");
     expect_path(root, "apps/small/tool", 1, "the tool, which both rules match");
     expect_path(root, "rest/docs", 1, "the docs, which only the second matches");
@@ -72,14 +58,14 @@ static void the_first_rule_that_answers_counts(void) {
 
 static void a_new_rule_moves_the_link_and_takes_the_empty_folder(void) {
     make_root();
-    set_rules("{\"name\":\"tool\",\"folder\":\"apps/small\"}");
+    set_folder_rules(root, "{\"name\":\"tool\",\"folder\":\"apps/small\"}");
     expect_exit(sync_root(), 0, "the first sync");
     expect_path(root, "apps/small/tool", 1, "the first folder");
-    set_rules("{\"name\":\"tool\",\"folder\":\"programs\"}");
+    set_folder_rules(root, "{\"name\":\"tool\",\"folder\":\"programs\"}");
     expect_exit(sync_root(), 0, "a sync after another rule");
     expect_path(root, "programs/tool", 1, "the new folder");
     expect_absent(root, "apps", "the old ones, empty now");
-    set_rules("{\"name\":\"tool\",\"folder\":\".\"},{\"folder\":\"rest\"}");
+    set_folder_rules(root, "{\"name\":\"tool\",\"folder\":\".\"},{\"folder\":\"rest\"}");
     expect_exit(sync_root(), 0, "a sync with a rule for the org's own folder");
     expect_path(root, "tool", 1, "the org's own folder");
 }
@@ -88,7 +74,7 @@ static void a_new_rule_moves_the_link_and_takes_the_empty_folder(void) {
 static void an_unread_fact_leaves_its_repo_alone(void) {
     make_root();
     expect_exit(sync_root(), 0, "the first sync");
-    set_rules("{\"name\":\"tool\",\"fork\":true,\"folder\":\"programs\"},{\"folder\":\"rest\"}");
+    set_folder_rules(root, "{\"name\":\"tool\",\"fork\":true,\"folder\":\"programs\"},{\"folder\":\"rest\"}");
     expect_exit(sync_root(), 0, "a sync that could not read a fact");
     expect_output("left-alone facts-unread", 1, "it names the repo");
     expect_output("rule 1 of folders in .naula.json asks for its fork", 1, "and the fact");
@@ -100,14 +86,14 @@ static void an_unread_fact_leaves_its_repo_alone(void) {
 
 static void a_repo_not_downloaded_is_left_out_and_never_removed(void) {
     make_root();
-    set_rules("{\"download\":false}");
+    set_folder_rules(root, "{\"download\":false}");
     expect_exit(sync_root(), 0, "a sync that downloads nothing");
     expect_path(root, "docs", 1, "the repo that declares the org is downloaded all the same");
     expect_absent(root, "tool", "the tool is not");
-    set_rules("");
+    set_folder_rules(root, "");
     expect_exit(sync_root(), 0, "a sync without rules");
     expect_path(root, "tool", 1, "the tool");
-    set_rules("{\"download\":false}");
+    set_folder_rules(root, "{\"download\":false}");
     expect_exit(sync_root(), 0, "a sync that would download nothing again");
     expect_path(root, "tool", 1, "what is there stays and is laid out");
 }
@@ -115,7 +101,7 @@ static void a_repo_not_downloaded_is_left_out_and_never_removed(void) {
 static void a_folder_that_cannot_be_leaves_its_repo_alone_out(void) {
     make_root();
     expect_exit(sync_root(), 0, "the first sync");
-    set_rules("{\"name\":\"tool\",\"folder\":\"../out\"},{\"name\":\"docs\",\"folder\":\"papers\"}");
+    set_folder_rules(root, "{\"name\":\"tool\",\"folder\":\"../out\"},{\"name\":\"docs\",\"folder\":\"papers\"}");
     expect_exit(sync_root(), 1, "a sync with a rule that names no folder");
     expect_output("left-alone category-invalid", 1, "it names the repo");
     expect_text(here.last.error, "category-invalid", 1, "it ends red");
@@ -125,7 +111,7 @@ static void a_folder_that_cannot_be_leaves_its_repo_alone_out(void) {
 
 static void a_repo_named_to_clone_is_cloned_where_its_rule_says(void) {
     make_root();
-    set_rules("{\"name\":\"thing\",\"folder\":\"foreign\"},{\"download\":false}");
+    set_folder_rules(root, "{\"name\":\"thing\",\"folder\":\"foreign\"},{\"download\":false}");
     expect_exit(naula("clone", "forge:301", "--root", root, NULL), 0, "clone gamma's thing");
     expect_path(root, "foreign/thing", 1, "the repo named is cloned, in its folder");
     expect_absent(root, "tool", "no other repo is");
@@ -133,7 +119,7 @@ static void a_repo_named_to_clone_is_cloned_where_its_rule_says(void) {
 
 static void a_new_repo_lies_where_its_rule_says(void) {
     make_root();
-    set_rules("{\"topic\":\"tools\",\"folder\":\"programs\"},{\"download\":false}");
+    set_folder_rules(root, "{\"topic\":\"tools\",\"folder\":\"programs\"},{\"download\":false}");
     expect_exit(sync_root(), 0, "the first sync");
     expect_exit(naula("new", "alpha", "fresh", "--project", "tools", "--root", root, NULL), 0, "new");
     expect_path(root, "programs/fresh", 1, "the new repo in the folder of its topic");
@@ -142,7 +128,7 @@ static void a_new_repo_lies_where_its_rule_says(void) {
 /** The topic tool's repo.json states reaches its host in the second run, whose preview already counts on it. */
 static void what_was_shown_is_what_is_done(void) {
     make_root();
-    set_rules("{\"topic\":\"tools\",\"folder\":\"programs\"}");
+    set_folder_rules(root, "{\"topic\":\"tools\",\"folder\":\"programs\"}");
     expect_exit(sync_root(), 0, "the first sync");
     expect_path(root, "tool", 1, "the tool, whose host shows no topic yet");
     here.environment[0] = SAYS_YES;
@@ -158,7 +144,7 @@ static void where_names_the_rule_and_the_facts(void) {
     snprintf(rules, sizeof rules,
              "{\"repo\":{\"git:%s\":\"a\",\"git:%s\":\"b\"},\"folder\":\"apps\"},{\"fork\":false,\"download\":false}", alpha,
              tool);
-    set_rules(rules);
+    set_folder_rules(root, rules);
     snprintf(served(102)->topics, sizeof served(102)->topics, "\"tools\"");
     snprintf(served(102)->facts, sizeof served(102)->facts, "\"fork\":false,");
     expect_exit(ask_where("alpha/tool"), 0, "where, before the first sync");
@@ -258,7 +244,7 @@ static void organize_adds_what_is_new(void) {
     char written[TEXT_SIZE * 2];
     make_root();
     snprintf(served(102)->topics, sizeof served(102)->topics, "\"tools\"");
-    set_rules("{\"topic\":\"tools\",\"folder\":\"programs\"},{\"name\":\"other\",\"folder\":\"rest\"}");
+    set_folder_rules(root, "{\"topic\":\"tools\",\"folder\":\"programs\"},{\"name\":\"other\",\"folder\":\"rest\"}");
     clone_to(101, "papers/docs");
     clone_to(102, "programs/tool");
     expect_exit(organize(), 0, "organize beside rules written by hand");

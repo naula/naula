@@ -2727,7 +2727,7 @@ static void sync_resumes_a_move_with_its_memory_bank(void) {
     snprintf(from, sizeof from, "%s/old-place", root);
     snprintf(to, sizeof to, "%s/new-place", root);
     CHECK(stop_between_move_and_bank(root, from, to, banks));
-    expect_exit(init_and_sync(root, "forge:101"), 0, "init resumes the unfinished move");
+    expect_exit(naula("init", root, "forge:101", NULL), 0, "init resumes the unfinished move");
     expect_output("resume ", 1, "the resume");
     naula_memory_bank_key(to, key, sizeof key);
     only_entry(banks, name, sizeof name);
@@ -8445,7 +8445,8 @@ static void init_records_the_laid_out_tip_as_applied_and_prints_it(void) {
     path_in(docs, "alpha-docs");
     revision(docs, "HEAD", tip);
     char root[1024];
-    init_root(root);
+    path_in(root, "root");
+    expect_exit(naula("init", root, "forge:101", NULL), 0, "init");
     char line[256];
     snprintf(line, sizeof line, "trust on first use: org alpha applied at %s (git:%s)", tip, alpha);
     expect_output(line, 1, "init prints the tip it trusts");
@@ -9692,8 +9693,10 @@ static void the_gate_judges_a_suborg_declared_by_its_own_repo(void) {
     char alpha[65];
     make_alpha_and_beta(alpha);
     char root[1024];
-    init_root(root);
+    path_in(root, "root");
+    expect_exit(naula("init", root, "forge:101", NULL), 0, "init");
     expect_output("trust on first use: org beta", 1, "init trusts beta's own declaring repo too");
+    expect_exit(naula("sync", "--root", root, NULL), 0, "the first sync");
     char file[TEXT_SIZE];
     snprintf(file, sizeof file,
              "{\"format\":2,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
@@ -10298,7 +10301,8 @@ static void a_rewritten_declaring_history_is_named_rewritten(void) {
     char applied[65];
     revision(docs, "HEAD", applied);
     char root[1024];
-    init_root(root);
+    path_in(root, "root");
+    expect_exit(naula("init", root, "forge:101", NULL), 0, "init");
     git(docs, "reset", "--quiet", "--hard", "HEAD~1", NULL);
     commit_rules_change(",\"projects\":{\"tools\":\"Programs.\"}");
     char rewritten[65];
@@ -10985,7 +10989,7 @@ static void a_dry_run_says_the_link_goes_before_the_org_is_cloned(void) {
     CHECK(hold_dies_after(root, 1));
     expect_exit(naula("sync", "--root", root, "--accept-org", "beta", "--dry-run", NULL), 0, "a dry run");
     const char *unlinked = strstr(here.last.output, "would unlink ");
-    const char *cloned = strstr(here.last.output, "would clone ");
+    const char *cloned = strstr(here.last.output, "would clone app ");
     CHECK(unlinked != NULL && cloned != NULL && unlinked < cloned);
     CHECK(output_count("would unlink ") == 1);
     expect_path(root, "beta", 1, "the link is still there");
@@ -13115,6 +13119,7 @@ static void a_release_leaves_a_project_of_the_same_name_alone(void) {
     const char *files[] = {"repo.json", text, NULL};
     make_repo("kit-early", files);
     serve(502, "kit", "early", "kit-early", "\"beta\"");
+    set_folder_rules(root, "{\"topic\":\"beta\",\"folder\":\"beta\"}");
     expect_exit(naula("hold", "forge:201", "--root", root, NULL), 0, "hold beta");
     expect_exit(naula("hold", "forge:501", "--root", root, NULL), 0, "hold kit");
     expect_path(root, "kit/beta/early", 1, "early is linked in its project");

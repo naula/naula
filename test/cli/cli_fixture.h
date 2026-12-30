@@ -105,6 +105,9 @@ void expect_output(const char *text, int wanted, const char *label);
 void app_file(char *out, const char *name, const char *account, const char *extra);
 void make_orgs(char alpha_root[65], char beta_app_root[65], char gamma_root[65]);
 void init_root(char *root);
+
+/** Puts `rules`, the elements of a JSON array, into the root's file as its only folder rules. */
+void set_folder_rules(const char *root, const char *rules);
 void expect_path(const char *root, const char *relative, int wanted_link, const char *label);
 void expect_absent(const char *root, const char *relative, const char *label);
 void checkout_of(const char *hex, char *relative, const char *org);
