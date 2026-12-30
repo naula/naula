@@ -263,12 +263,17 @@ A C library and command line that lays out, identifies and renames git repos fro
   and naula ends once it has. For a job with `writes` naula reads every file git tracks or does not ignore before and
   after the job, its bytes, its kind and whether its owner may run it (`src/cli/ci_changes.h`), and refuses a changed file
   `writes` does not name, a named one that is missing, ignored by git, a link or a folder. What git tracks and ignores is
-  asked before the job; after it no git runs, so no setting, index, filter, hook or ignore file the job left plays a part.
-  It commits nothing and writes nothing into the git folder. One run at a time in a checkout, else `ci-busy`.
+  asked before the job; after it no git runs, so no setting, index, filter, hook or ignore file the job left plays a part,
+  and before it git is kept from starting what an earlier job named in the repo's config (`src/cli/ci_git.h`). Where git's
+  versions read an ignore rule differently, a file counts as ignored only if both would ignore it.
+  It commits nothing and writes nothing into the git folder. One run at a time in a checkout, else `ci-busy`; the lock lies
+  in naula's cache, so two users of one checkout do not see each other's.
   Not seen: a file git ignored before the job, what lies outside the repo or inside `.git` (a job that commits moves HEAD),
-  what a program the job left running does later, an empty folder, and of a repo or submodule inside this one anything but
-  its files. A file nobody can read is refused as `ci-file-unreadable` before the job. The two readings took about 3
-  seconds for 3,200 files of 6 MB and 20 for 30,000 files of 590 MB, on Windows.
+  what a program the job left running writes later, an empty folder, an alternate stream of a file on Windows, and of a repo
+  or submodule inside this one anything but its files. A file nobody can read or that is gone once listed is refused as
+  `ci-file-unreadable`, a name Windows takes for another (`x.`, `aux.txt`) as `ci-name-unsafe`, and a folder more than
+  1,000 levels down as `ci-folder-too-deep`. The two readings took about 2 seconds for 3,200 files of 6 MB and 9 for
+  30,000 files of 590 MB, on Windows.
   On Windows a program is found as a person's shell finds it, so `npm` is npm.cmd and `./gradlew` the gradlew.bat
   beside it. Windows runs a batch file by its shell alone (`src/run_batch_windows.h`), so a word for one that holds any
   of `" % ! ^ & | < >` or a control character is refused with `run-batch-word`: no quoting holds for every batch file

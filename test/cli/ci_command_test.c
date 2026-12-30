@@ -2,6 +2,9 @@
 #define _POSIX_C_SOURCE 200809L
 #include <sys/stat.h>
 #include <unistd.h>
+#else
+#include <io.h>
+#include <sys/stat.h>
 #endif
 
 #include <stdio.h>
@@ -299,13 +302,83 @@ static void expect_nothing_ran(const char *setting) {
     }
 }
 
+/** The mark as a file monitor, which git gives words of its own. */
+#define MONITOR MARK " #"
+
+static void remove_mark(void) {
+    char path[1200];
+    snprintf(path, sizeof path, "%s/ran.txt", here.folder);
+    remove(path);
+}
+
+static void nothing_an_earlier_job_named_in_git_runs(void) {
+    make_site("\"run\":[" WRITE("PAGE.md", "new") "],\"writes\":[\"PAGE.md\"]");
+    git(repo, "config", "core.fsmonitor", MONITOR, NULL);
+    git(repo, "update-index", "--fsmonitor", NULL);
+    remove_mark();
+    expect_run(0);
+    expect_nothing_ran("file monitor");
+}
+
+/** Git reads the folders a sparse index leaves out, and asks the repo a partial clone came from for a missing one. */
+static void a_git_that_misses_a_folder_fetches_none_and_is_refused(void) {
+    char tree[128];
+    char path[1200];
+    make_site("\"run\":[" WRITE("PAGE.md", "new") "],\"writes\":[\"PAGE.md\"]");
+    commit_file("site", "far/x.txt", "x");
+    git(repo, "sparse-checkout", "init", "--cone", "--sparse-index", NULL);
+    revision(repo, "HEAD:far", tree);
+    snprintf(path, sizeof path, "%s/.git/objects/%.2s/%s", repo, tree, tree + 2);
+#if defined(_WIN32)
+    _chmod(path, _S_IREAD | _S_IWRITE);
+#endif
+    CHECK(remove(path) == 0);
+    git(repo, "config", "core.repositoryFormatVersion", "1", NULL);
+    git(repo, "config", "extensions.partialClone", "origin", NULL);
+    git(repo, "config", "remote.origin.promisor", "true", NULL);
+    git(repo, "config", "protocol.ext.allow", "always", NULL);
+    git(repo, "config", "remote.origin.url", "ext::" NAULA_CI_TOOL " write ../ran.txt ran", NULL);
+    expect_refused("git-failed", "ls-files");
+    expect_nothing_ran("repo to fetch from");
+}
+
+/** Every git naula starts is told to start nothing, so no call can be added that is not. */
+static void every_git_of_a_run_starts_no_program(void) {
+    static char trace[1200];
+    static char text[1 << 18];
+    char path[1100];
+    size_t calls = 0;
+    make_site("\"run\":[" WRITE("PAGE.md", "new") "],\"writes\":[\"PAGE.md\"]");
+    snprintf(path, sizeof path, "%s/trace", here.folder);
+    snprintf(trace, sizeof trace, "GIT_TRACE2_EVENT=%s", path);
+    here.environment[0] = trace;
+    here.environment[1] = "GIT_TRACE2_ENV_VARS=GIT_ALLOW_PROTOCOL,GIT_NO_LAZY_FETCH";
+    expect_run(0);
+    read_text(path, text, sizeof text);
+    for (char *line = strtok(text, "\n"); line != NULL; line = strtok(NULL, "\n")) {
+        int is_a_version = strstr(line, "[\"git\",\"--version\"]") != NULL;
+        if (!is_a_version && strstr(line, "\"event\":\"start\"") != NULL) {
+            calls++;
+            expect_text(line, "\"core.fsmonitor=\"", 1, "a call of git");
+            expect_text(line, "\"core.hooksPath=/dev/null\"", 1, "a call of git");
+        }
+        calls += strstr(line, "\"GIT_ALLOW_PROTOCOL\",\"value\":\"none\"") != NULL ? 100 : 0;
+        calls += strstr(line, "\"GIT_NO_LAZY_FETCH\",\"value\":\"1\"") != NULL ? 10000 : 0;
+    }
+    if (calls == 0 || calls % 100 != calls / 100 % 100 || calls % 100 != calls / 10000) {
+        fprintf(stderr, "calls, those without a protocol and those without a fetch: %zu\n", calls);
+        check_failures++;
+    }
+}
+
 static void nothing_a_job_names_in_git_runs_after_it(void) {
     static const char *const jobs[][2] = {
         {"clean filter",
          "\"run\":[" GIT("\"config\",\"filter.mark.clean\",\"" MARK "\"") ","
          WRITE(".git/info/attributes", "* filter=mark") "," WRITE("PAGE.md", "new") "],\"writes\":[\"PAGE.md\"]"},
         {"file monitor",
-         "\"run\":[" GIT("\"config\",\"core.fsmonitor\",\"" MARK "\"") "," WRITE("PAGE.md", "new")
+         "\"run\":[" GIT("\"config\",\"core.fsmonitor\",\"" MONITOR "\"") ","
+         GIT("\"update-index\",\"--fsmonitor\"") "," REMOVE("../ran.txt") "," WRITE("PAGE.md", "new")
          "],\"writes\":[\"PAGE.md\"]"},
         {"hook",
          "\"run\":[" GIT("\"config\",\"core.hooksPath\",\".git/own\"") "," MAKE_FOLDER(".git/own") ","
@@ -397,6 +470,53 @@ static void the_persons_own_rules_and_reading_of_letters_count(void) {
     expect_refused("ci-output-unnamed", "changed far.txt, which");
 }
 
+static void a_tracked_name_in_other_letters_is_still_seen(void) {
+    char from[1100];
+    char to[1100];
+    make_site("\"run\":[" WRITE("kept.log", "new") "],\"writes\":[\"PAGE.md\"]");
+    write_site("KEPT.log", "old");
+    git(repo, "add", "--force", "KEPT.log", NULL);
+    git(repo, "commit", "--quiet", "-m", "log", NULL);
+    git(repo, "config", "core.ignoreCase", "true", NULL);
+    snprintf(from, sizeof from, "%s/KEPT.log", repo);
+    snprintf(to, sizeof to, "%s/kept.log", repo);
+    CHECK(rename(from, to) == 0);
+    expect_refused("ci-output-unnamed", "changed kept.log, which");
+}
+
+static void every_changed_file_is_told_in_order(void) {
+    make_site("\"run\":[" MAKE_FOLDER("page") ",[\"" NAULA_CI_TOOL "\",\"write-many\",\"page\",\"60\"]],\"writes\":[\"page/*\"]");
+    expect_run(0);
+    const char *at = here.last.output;
+    for (int index = 0; at != NULL && index < 60; index++) {
+        char line[64];
+        snprintf(line, sizeof line, "wrote page/%03d.txt", index);
+        at = strstr(at, line);
+    }
+    CHECK(at != NULL);
+    expect_run(0);
+    expect_text(here.last.output, "the job changed no file", 1, "the same files once more");
+}
+
+static void two_checkouts_run_at_once(void) {
+    char text[TEXT_SIZE];
+    char other[1024];
+    make_site("\"run\":[" SAY("x") "]");
+    snprintf(text, sizeof text,
+             "{\"format\":1,\"naula\":\"" COMMIT "\",\"jobs\":{\"page\":{\"on\":{\"manual\":true},"
+             "\"run\":[" WRITE("PAGE.md", "x") "],\"writes\":[\"PAGE.md\"]}}}");
+    const char *files[] = {"ci.json", text, "PAGE.md", "old", NULL};
+    make_repo("other", files);
+    path_in(other, "other");
+    snprintf(text, sizeof text,
+             "{\"format\":1,\"naula\":\"" COMMIT "\",\"jobs\":{\"page\":{\"on\":{\"manual\":true},\"run\":[[\"" NAULA_CMAKE
+             "\",\"-E\",\"env\",\"NAULA_CACHE=%s/cache\",\"" NAULA_PROGRAM
+             "\",\"ci\",\"run\",\"page\",\"--repo\",\"%s\"]],\"writes\":[\"PAGE.md\"]}}}",
+             here.folder, other);
+    write_site("ci.json", text);
+    expect_run(0);
+}
+
 static void a_second_run_in_the_same_checkout_is_refused(void) {
     char text[TEXT_SIZE];
     make_site("\"run\":[" SAY("x") "]");
@@ -465,6 +585,27 @@ static void posix_an_unreadable_file_is_refused_before_the_job(void) {
     CHECK(chmod(path, 0) == 0);
     expect_refused("ci-file-unreadable", "notes.txt");
     expect_text(here.last.output, "started", 0, "the job");
+}
+
+static void posix_a_folder_nobody_can_read_is_refused(void) {
+    char path[1100];
+    if (geteuid() == 0) {
+        return;
+    }
+    make_site("\"run\":[" SAY("started") "],\"writes\":[\"PAGE.md\"]");
+    write_site("closed/x.txt", "x");
+    snprintf(path, sizeof path, "%s/closed", repo);
+    CHECK(chmod(path, 0) == 0);
+    expect_refused("ci-file-unreadable", "closed");
+    CHECK(chmod(path, 0700) == 0);
+    expect_text(here.last.output, "started", 0, "the job");
+}
+
+static void posix_a_hangup_naula_ignores_ends_nothing(void) {
+    make_site("\"run\":[[\"" NAULA_CI_TOOL "\",\"hang-up-parent\"]," SAY("went on") "]");
+    const char *kept[] = {NAULA_CI_TOOL, "no-hangup", NAULA_PROGRAM, "ci", "run", "page", "--repo", repo, NULL};
+    expect_exit(run_program(kept), 0, "a run under nohup");
+    expect_text(here.last.output, "\nwent on", 1, "the next command");
 }
 
 static void posix_a_job_ends_with_naula_and_naula_waits_for_it(void) {
@@ -785,10 +926,16 @@ static const named_case tests[] = {
     CASE(a_repo_without_a_commit_is_judged_too),
     CASE(write_and_check_reach_the_writer_of_each_home),
     CASE(the_remotes_name_the_hosts_where_the_file_does_not),
+    CASE(nothing_an_earlier_job_named_in_git_runs),
+    CASE(a_git_that_misses_a_folder_fetches_none_and_is_refused),
+    CASE(every_git_of_a_run_starts_no_program),
     CASE(nothing_a_job_names_in_git_runs_after_it),
     CASE(a_change_is_seen_whatever_the_job_tells_git),
     CASE(what_git_ignored_before_the_job_is_left_alone),
     CASE(the_persons_own_rules_and_reading_of_letters_count),
+    CASE(a_tracked_name_in_other_letters_is_still_seen),
+    CASE(every_changed_file_is_told_in_order),
+    CASE(two_checkouts_run_at_once),
     CASE(a_second_run_in_the_same_checkout_is_refused),
     CASE(text_of_the_repo_reaches_the_terminal_plain),
     CASE(text_of_the_repo_forges_no_line_in_a_refusal),
@@ -797,6 +944,8 @@ static const named_case tests[] = {
 #if !defined(_WIN32)
     CASE(posix_a_folder_with_a_line_end_in_its_name_is_judged_too),
     CASE(posix_an_unreadable_file_is_refused_before_the_job),
+    CASE(posix_a_folder_nobody_can_read_is_refused),
+    CASE(posix_a_hangup_naula_ignores_ends_nothing),
     CASE(posix_a_job_ends_with_naula_and_naula_waits_for_it),
 #else
     CASE(windows_shows_a_crash_as_it_writes_it),

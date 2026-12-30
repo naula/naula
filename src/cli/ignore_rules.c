@@ -26,6 +26,27 @@ static size_t trimmed(const char *line, size_t length) {
     return kept;
 }
 
+/**
+ * How many characters stand before the first special one where stars follow them. Git before 2.54 compares those first and
+ * takes the stars for the start of a pattern of its own, so for folders.
+ */
+static size_t find_cut(const char *text, size_t length) {
+    size_t plain = 0;
+    while (plain < length && strchr("*?[\\", text[plain]) == NULL) {
+        plain++;
+    }
+    return length - plain >= 2 && memcmp(text + plain, "**", 2) == 0 ? plain : 0;
+}
+
+static naula_status read_patterns(const char *text, size_t length, ignore_rule *rule) {
+    size_t cut = rule->is_for_names ? 0 : find_cut(text, length);
+    naula_status status = ignore_pattern_read(text, length, 0, &rule->pattern);
+    if (status == NAULA_OK && cut > 0) {
+        status = ignore_pattern_read(text, length, cut, &rule->older);
+    }
+    return status;
+}
+
 /** Reads one line; one that holds no rule leaves the pattern empty. */
 static naula_status read_rule(const char *line, size_t length, ignore_rule *rule) {
     memset(rule, 0, sizeof *rule);
@@ -40,7 +61,7 @@ static naula_status read_rule(const char *line, size_t length, ignore_rule *rule
     length -= (size_t)rule->is_for_folders;
     rule->is_for_names = length > 0 && memchr(line, '/', length) == NULL;
     int is_from_the_folder = length > 0 && line[0] == '/';
-    return ignore_pattern_read(line + is_from_the_folder, length - (size_t)is_from_the_folder, &rule->pattern);
+    return read_patterns(line + is_from_the_folder, length - (size_t)is_from_the_folder, rule);
 }
 
 static naula_status make_room_for_states(ignore_rules *rules, size_t token_count) {
@@ -80,7 +101,8 @@ static naula_status read_rules(ignore_rules *rules, ignore_list *list, const cha
         ignore_rule *rule = &list->rules[list->count++];
         status = read_rule(text, line_length, rule);
         if (status == NAULA_OK) {
-            status = make_room_for_states(rules, rule->pattern.count);
+            size_t older = rule->older.count;
+            status = make_room_for_states(rules, older > rule->pattern.count ? older : rule->pattern.count);
         }
         text = next;
     }
@@ -129,8 +151,15 @@ size_t ignore_rules_list_of(const ignore_rules *rules, const char *folder, size_
 
 static int stands_for(const ignore_rules *rules, const ignore_rule *rule, const char *below, const char *name,
                       int is_folder) {
-    return (is_folder || !rule->is_for_folders) &&
-           ignore_pattern_matches(&rule->pattern, rule->is_for_names ? name : below, rules->ignores_case, rules->states);
+    if (rule->is_for_folders && !is_folder) {
+        return 0;
+    }
+    const char *text = rule->is_for_names ? name : below;
+    int stands = ignore_pattern_matches(&rule->pattern, text, rules->ignores_case, rules->states);
+    if (rule->older.count == 0 || stands == rule->is_kept) {
+        return stands;
+    }
+    return ignore_pattern_matches(&rule->older, text, rules->ignores_case, rules->states);
 }
 
 int ignore_rules_ignore(const ignore_rules *rules, size_t list, const char *path, int is_folder) {
@@ -153,6 +182,7 @@ void ignore_rules_release(ignore_rules *rules) {
         ignore_list *list = &rules->lists[index];
         for (size_t rule = 0; rule < list->count; rule++) {
             ignore_pattern_release(&list->rules[rule].pattern);
+            ignore_pattern_release(&list->rules[rule].older);
         }
         naula_memory_release(list->rules);
         naula_memory_release(list->folder);

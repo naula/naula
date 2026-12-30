@@ -34,12 +34,14 @@ void folder_tracked_sort(folder_tracked *tracked);
 
 /**
  * Takes every file below `folder` git tracks or does not ignore, read whole: no size, time or index is asked. No link is
- * followed and the `.git` at the top is left out; one further down counts, and only what is in it does not. With `learns` set
+ * followed and the `.git` at the top is left out; one further down counts, and only what is in it does not. A listed name
+ * that cannot be opened is refused, and so is a folder more than 1,000 levels down. Up to `workers` threads read the files,
+ * which the order of the scan does not show. With `learns` set
  * the .gitignore files found are added to `rules`; without, `rules` holds what an earlier scan learned and a file changed
  * since then says nothing.
  */
 naula_status folder_scan_take(const char *folder, const folder_tracked *tracked, ignore_rules *rules, int learns,
-                              folder_scan *scan, naula_refusal *refusal);
+                              size_t workers, folder_scan *scan, naula_refusal *refusal);
 
 /** The file at `path`, NULL where the scan holds none. */
 const folder_file *folder_scan_file(const folder_scan *scan, const char *path);

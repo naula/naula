@@ -9,6 +9,8 @@
 
 typedef struct ignore_rule {
     ignore_pattern pattern;
+    /** What git before 2.54 reads in the text where that is something else, `count` 0 where it is not. */
+    ignore_pattern older;
     /** Written with a `!`: what it stands for is not ignored. */
     int is_kept;
     int is_for_folders;
@@ -47,7 +49,10 @@ naula_status ignore_rules_add(ignore_rules *rules, const char *folder, const cha
 /** The list of `folder` itself, else `outer`, the one of the folder around it. */
 size_t ignore_rules_list_of(const ignore_rules *rules, const char *folder, size_t outer);
 
-/** Whether git ignores `path`, asked from the list of the folder it lies in, which is not ignored itself. */
+/**
+ * Whether git ignores `path`, asked from the list of the folder it lies in, which is not ignored itself. Where one git reads
+ * a rule otherwise than another, the file is ignored only if both do.
+ */
 int ignore_rules_ignore(const ignore_rules *rules, size_t list, const char *path, int is_folder);
 
 void ignore_rules_release(ignore_rules *rules);

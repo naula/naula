@@ -9,6 +9,8 @@
 #if !defined(_WIN32)
 #include <sys/stat.h>
 #include <unistd.h>
+#else
+#include <windows.h>
 #endif
 
 #include "check.h"
@@ -24,6 +26,8 @@
 #endif
 
 #define REPO NAULA_SCAN_SCRATCH "/repo"
+/** @implNote The allocator that counts is not thread safe. */
+#define WORKERS 1
 
 static unsigned long random_state = 20261230;
 
@@ -41,6 +45,11 @@ static void write_file(const char *path, const char *text) {
     if (file != NULL) {
         fclose(file);
     }
+}
+
+static void forget_ignore_files(void) {
+    write_file(".gitignore", "");
+    write_file("a/.gitignore", "");
 }
 
 static void run_git(const char *const *arguments, naula_run_result *result) {
@@ -83,14 +92,15 @@ static void make_tree(void) {
 
 static const char *const PIECES[] = {"a",  "b",  "a",     "b",         "/",      "/",       "*",     "**",      "?",
                                      "/**", "**/", "[ab]", "[!a]",     "[^b-z]", "[a-",     "\\",    ".",       " ",
-                                     "[[:alpha:]]", "[[:none:]]", "[]a]", "[a-]", "[[:punct:]-]", "log", "#", "!", "-", "c"};
+                                     "[[:alpha:]]", "[[:none:]]", "[]a]", "[a-]", "[[:punct:]-]", "log", "#", "!", "-", "c",
+                                     "\\B", "[A]", "[^B]", "[A-b]", "[[:upper:]]", "[\\B]", "B"};
 
-/** Whether every git reads the rules alike: git 2.47 takes the stars of `b**` before a slash for folders, 2.54 does not. */
+/** Whether every git reads the rules alike: git 2.47 takes the stars of `b**` at the end of a name for folders, 2.54 does not. */
 static int is_read_alike(const char *text) {
     for (const char *stars = strstr(text, "**"); stars != NULL; stars = strstr(stars, "**")) {
         int is_at_a_start = stars == text || strchr("/!\n", stars[-1]) != NULL;
         stars += strspn(stars, "*");
-        if (!is_at_a_start && *stars == '/') {
+        if (!is_at_a_start && strchr("/\r\n", *stars) != NULL) {
             return 0;
         }
     }
@@ -112,18 +122,12 @@ static void write_rules(char *text, size_t size) {
     }
 }
 
-static void make_rules(char *text, size_t size) {
-    do {
-        write_rules(text, size);
-    } while (!is_read_alike(text));
-}
-
 static naula_status scan_repo(folder_tracked *tracked, folder_scan *scan) {
     ignore_rules rules;
     naula_refusal refusal;
     memset(&rules, 0, sizeof rules);
     rules.ignores_case = tracked->ignores_case;
-    naula_status status = folder_scan_take(REPO, tracked, &rules, 1, scan, &refusal);
+    naula_status status = folder_scan_take(REPO, tracked, &rules, 1, WORKERS, scan, &refusal);
     ignore_rules_release(&rules);
     return status;
 }
@@ -145,7 +149,7 @@ static int is_listed(const naula_run_result *listed, const char *path) {
     return 0;
 }
 
-/** Compares what naula sees with the files git would add. */
+/** Compares what naula sees with the files git would add; where one git reads the rules otherwise, naula may see more. */
 static void compare_with_git(const char *what, int ignores_case) {
     const char *list[] = {"-c", ignores_case ? "core.ignoreCase=true" : "core.ignoreCase=false", "ls-files", "-z",
                           "--others", "--cached", "--exclude-per-directory=.gitignore", NULL};
@@ -153,6 +157,7 @@ static void compare_with_git(const char *what, int ignores_case) {
     folder_scan scan;
     naula_run_result listed;
     int is_same = 1;
+    int is_alike = is_read_alike(what);
     run_git(list, &listed);
     CHECK(scan_repo(&tracked, &scan) == NAULA_OK);
     for (size_t at = 0; at < listed.output_length; at += strlen(listed.output + at) + 1) {
@@ -161,12 +166,12 @@ static void compare_with_git(const char *what, int ignores_case) {
             is_same = 0;
         }
     }
-    for (size_t index = 0; index < scan.count && count_paths(&listed) < scan.count; index++) {
+    for (size_t index = 0; is_alike && index < scan.count && count_paths(&listed) < scan.count; index++) {
         if (!is_listed(&listed, scan.files[index].path)) {
             fprintf(stderr, "only naula sees %s\n", scan.files[index].path);
         }
     }
-    if (!is_same || count_paths(&listed) != scan.count) {
+    if (!is_same || (is_alike && count_paths(&listed) != scan.count)) {
         fprintf(stderr, "git lists %zu files and naula %zu with\n%s\n", count_paths(&listed), scan.count, what);
         check_failures++;
     }
@@ -178,7 +183,9 @@ static void naula_ignores_what_git_ignores(void) {
     static const char *const written[] = {
         "a/**/a\n", "**/b\n", "/a/**\n!/a/b\n", "a b\n", "a b   \n", "a\\ \n", "\\!a\n\\#a\n", "\xEF\xBB\xBF*bc\n", "a/\n",
         "/*\n!/a\n", "b/a\n", "A\n", "[A-B]\n", "[[:upper:]]\n", "a//b\n", "/\n", "a**b\n", "***/a\n", "**\n!a\n", "a*b*c*\n",
-        "[a\n", "a[/]b\n", "a/**b\n", "*.log\n!b.log\n", "\\[a\\]\n"};
+        "[a\n", "a[/]b\n", "a/**b\n", "*.log\n!b.log\n", "\\[a\\]\n", "[B]\n", "[A-b]\n", "[^A]\n", "\\B\n",
+        "a\\B\n", "[[:lower:]]\n", "[B-a]\n", "/a/b**/\n", "*\n!*/\n!/a/b**/ab\n", "/a/**\n!/a/b**/ab\n", "/a/a**\n",
+        "a/*\n!a/b**/\n"};
     for (size_t index = 0; index < sizeof written / sizeof written[0]; index++) {
         write_file(".gitignore", written[index]);
         compare_with_git(written[index], 0);
@@ -188,8 +195,8 @@ static void naula_ignores_what_git_ignores(void) {
         char top[512];
         char below[512];
         char both[1100];
-        make_rules(top, sizeof top);
-        make_rules(below, sizeof below);
+        write_rules(top, sizeof top);
+        write_rules(below, sizeof below);
         write_file(".gitignore", top);
         write_file("a/.gitignore", below);
         snprintf(both, sizeof both, "%s-- a/.gitignore\n%s", top, below);
@@ -244,12 +251,127 @@ static int is_same_once_replaced(const char *path, const char *target) {
 }
 
 static void a_link_and_a_right_to_run_are_changes(void) {
-    write_file(".gitignore", "");
+    forget_ignore_files();
     write_file("a/ab", "b");
     CHECK(!is_same_once_replaced("a/ab", NULL));
     CHECK(!is_same_once_replaced("a/ab", "b"));
     CHECK(is_same_once_replaced("a/ab", "b"));
+    uint8_t digest[DISK_HASH_SIZE];
+    unsigned long error = 0;
+    int is_executable = 0;
+    CHECK(disk_file_hash(REPO "/a/ab", digest, &is_executable, &error) == NAULA_REFUSED && error != 0);
+    CHECK(chmod(REPO "/b/ab", 0655) == 0);
+    CHECK(disk_file_hash(REPO "/b/ab", digest, &is_executable, &error) == NAULA_OK && !is_executable);
+    CHECK(chmod(REPO "/b/ab", 0744) == 0);
+    CHECK(disk_file_hash(REPO "/b/ab", digest, &is_executable, &error) == NAULA_OK && is_executable);
     CHECK(!is_same_once_replaced("a/ab", "abc"));
+}
+#endif
+
+static void expect_refused_scan(const char *code, const char *detail) {
+    folder_tracked tracked = {NULL, 0, 0};
+    folder_scan scan;
+    ignore_rules rules;
+    naula_refusal refusal = {sizeof refusal, "", "", NULL};
+    memset(&rules, 0, sizeof rules);
+    CHECK(folder_scan_take(REPO, &tracked, &rules, 1, WORKERS, &scan, &refusal) == NAULA_REFUSED);
+    if (strcmp(refusal.code, code) != 0 || strstr(refusal.detail, detail) == NULL) {
+        fprintf(stderr, "refused %s: %s\nexpected %s with %s\n", refusal.code, refusal.detail, code, detail);
+        check_failures++;
+    }
+    folder_scan_release(&scan);
+    ignore_rules_release(&rules);
+}
+
+static void take_away(disk_test_point point, const char *name, void *path) {
+    if (point == DISK_TEST_BEFORE_FILE_OPEN && strcmp(name, REPO "/b/.gitignore") == 0) {
+        remove(path);
+    }
+}
+
+/** A name the folder listed that then answers to nothing may as well be one this system cannot open. */
+static void a_listed_file_that_is_gone_is_refused(void) {
+    forget_ignore_files();
+    write_file("b/gone", "x");
+    naula_disk_test_hook(take_away, REPO "/b/gone");
+    expect_refused_scan("ci-file-unreadable", "b/gone");
+    naula_disk_test_hook(NULL, NULL);
+}
+
+#if defined(_WIN32)
+#define EXACT_SIZE 4096
+
+/** Writes the path of `name` in the repo in the form that has Windows take it as it is, however long. */
+static void write_exact_path(const wchar_t *name, wchar_t path[EXACT_SIZE]) {
+    wchar_t folder[MAX_PATH];
+    CHECK(GetFullPathNameW(L"" NAULA_SCAN_SCRATCH, MAX_PATH, folder, NULL) != 0);
+    swprintf(path, EXACT_SIZE, L"\\\\?\\%ls\\repo\\%ls", folder, name);
+}
+
+static void change_strange_file(const wchar_t *name, int is_made) {
+    wchar_t path[EXACT_SIZE];
+    write_exact_path(name, path);
+    if (is_made) {
+        HANDLE file = CreateFileW(path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+        CHECK(file != INVALID_HANDLE_VALUE);
+        CloseHandle(file);
+    } else {
+        CHECK(DeleteFileW(path));
+    }
+}
+
+static void a_name_windows_takes_for_another_is_refused(void) {
+    static const wchar_t *const names[] = {L"x.", L"x ", L"abc.", L"aux.txt"};
+    static const char *const shown[] = {"x.", "x ", "abc.", "aux.txt"};
+    forget_ignore_files();
+    for (size_t index = 0; index < sizeof names / sizeof names[0]; index++) {
+        change_strange_file(names[index], 1);
+        expect_refused_scan("ci-name-unsafe", shown[index]);
+        change_strange_file(names[index], 0);
+    }
+}
+#endif
+
+/** Makes `levels` folders inside each other, all named `d`. */
+static void make_deep_folder(size_t levels) {
+#if defined(_WIN32)
+    wchar_t path[EXACT_SIZE];
+    write_exact_path(L"d", path);
+    size_t length = wcslen(path);
+#else
+    char path[4096] = REPO "/d";
+    size_t length = strlen(path);
+#endif
+    for (size_t level = 0; level < levels; level++, length += 2) {
+#if defined(_WIN32)
+        CHECK(CreateDirectoryW(path, NULL));
+        wcscpy(path + length, L"\\d");
+#else
+        CHECK(mkdir(path, 0755) == 0);
+        strcpy(path + length, "/d");
+#endif
+    }
+}
+
+/** @implNote Left out on macOS, which opens no path of more than 1,024 characters. */
+#if !defined(__APPLE__)
+static void a_folder_too_deep_is_refused(void) {
+    static char path[2 * 1001 + 1];
+    folder_tracked tracked = {NULL, 0, 0};
+    folder_scan scan;
+    unsigned long error = 0;
+    disk_removal_refusal reason;
+    forget_ignore_files();
+    make_deep_folder(1001);
+    for (size_t level = 0; level < 1001; level++) {
+        memcpy(path + 2 * level, "d/", 2);
+    }
+    path[2 * 1001 - 1] = '\0';
+    expect_refused_scan("ci-folder-too-deep", "d/d/d/...");
+    CHECK(disk_tree_remove(REPO, path, &reason, &error) == NAULA_OK);
+    CHECK(scan_repo(&tracked, &scan) == NAULA_OK);
+    folder_scan_release(&scan);
+    CHECK(disk_tree_remove(REPO, "d", &reason, &error) == NAULA_OK);
 }
 #endif
 
@@ -279,6 +401,13 @@ int main(void) {
     the_git_folder_of_an_inner_repo_is_one_entry();
 #if !defined(_WIN32)
     a_link_and_a_right_to_run_are_changes();
+#endif
+    a_listed_file_that_is_gone_is_refused();
+#if defined(_WIN32)
+    a_name_windows_takes_for_another_is_refused();
+#endif
+#if !defined(__APPLE__)
+    a_folder_too_deep_is_refused();
 #endif
     every_failed_allocation_is_answered();
     return check_summary("folder_scan_test");
