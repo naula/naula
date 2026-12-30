@@ -23,22 +23,27 @@ jobs:
         with:
           ref: ${{ github.event.repository.default_branch || github.ref }}
           persist-credentials: false
-      - name: Build naula
+      - name: Fetch naula
         env:
+          GH_TOKEN: ${{ github.token }}
           NAULA_COMMIT: '27f206b27f206b27f206b27f206b27f206b27f20'
         run: |
           fetch() {
+            url=$(gh api "repositories/$2" --jq .clone_url)
             git init -q "$1"
-            git -C "$1" fetch -q --depth 1 "$2" "$3"
+            git -C "$1" fetch -q --depth 1 --end-of-options "$url" "$3"
             git -C "$1" checkout -q --detach FETCH_HEAD
             [ "$(git -C "$1" rev-parse HEAD)" = "$3" ]
           }
           naula="$RUNNER_TEMP/naula"
-          fetch "$naula" https://github.com/naula/naula "$NAULA_COMMIT"
-          download=$(jq -er '.dependencies[] | select(.path == "siblings/download") | .commit' "$naula/repo.json")
-          fetch "$naula/siblings/download" https://github.com/intisy/download "$download"
-          cmake -S "$naula" -B "$naula/build" -DCMAKE_BUILD_TYPE=Release -DNAULA_TESTS=OFF
-          cmake --build "$naula/build" -j "$(nproc)"
+          fetch "$naula" 1472199689 "$NAULA_COMMIT"
+          pin=$(jq -ce '.dependencies[] | select(.path == "siblings/download")' "$naula/repo.json")
+          number=$(jq -er '.at[] | select(startswith("github:")) | ltrimstr("github:")' <<< "$pin")
+          fetch "$naula/siblings/download" "$number" "$(jq -er .commit <<< "$pin")"
+      - name: Build naula
+        run: |
+          cmake -S "$RUNNER_TEMP/naula" -B "$RUNNER_TEMP/naula/build" -DCMAKE_BUILD_TYPE=Release -DNAULA_TESTS=OFF
+          cmake --build "$RUNNER_TEMP/naula/build" -j "$(nproc)"
       - name: Run the job
         run: '"$RUNNER_TEMP/naula/build/bin/naula" ci run numbers --files "$RUNNER_TEMP/files"'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -59,22 +64,27 @@ jobs:
         with:
           ref: ${{ github.event.repository.default_branch || github.ref }}
           persist-credentials: false
-      - name: Build naula
+      - name: Fetch naula
         env:
+          GH_TOKEN: ${{ github.token }}
           NAULA_COMMIT: '27f206b27f206b27f206b27f206b27f206b27f20'
         run: |
           fetch() {
+            url=$(gh api "repositories/$2" --jq .clone_url)
             git init -q "$1"
-            git -C "$1" fetch -q --depth 1 "$2" "$3"
+            git -C "$1" fetch -q --depth 1 --end-of-options "$url" "$3"
             git -C "$1" checkout -q --detach FETCH_HEAD
             [ "$(git -C "$1" rev-parse HEAD)" = "$3" ]
           }
           naula="$RUNNER_TEMP/naula"
-          fetch "$naula" https://github.com/naula/naula "$NAULA_COMMIT"
-          download=$(jq -er '.dependencies[] | select(.path == "siblings/download") | .commit' "$naula/repo.json")
-          fetch "$naula/siblings/download" https://github.com/intisy/download "$download"
-          cmake -S "$naula" -B "$naula/build" -DCMAKE_BUILD_TYPE=Release -DNAULA_TESTS=OFF
-          cmake --build "$naula/build" -j "$(nproc)"
+          fetch "$naula" 1472199689 "$NAULA_COMMIT"
+          pin=$(jq -ce '.dependencies[] | select(.path == "siblings/download")' "$naula/repo.json")
+          number=$(jq -er '.at[] | select(startswith("github:")) | ltrimstr("github:")' <<< "$pin")
+          fetch "$naula/siblings/download" "$number" "$(jq -er .commit <<< "$pin")"
+      - name: Build naula
+        run: |
+          cmake -S "$RUNNER_TEMP/naula" -B "$RUNNER_TEMP/naula/build" -DCMAKE_BUILD_TYPE=Release -DNAULA_TESTS=OFF
+          cmake --build "$RUNNER_TEMP/naula/build" -j "$(nproc)"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: 'numbers'

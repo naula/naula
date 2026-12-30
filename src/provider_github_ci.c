@@ -8,8 +8,7 @@
 #define FOLDER ".github/workflows/"
 #define JOB_NAME_LIMIT 64
 #define COMMIT_ENDING "-commit"
-#define NAULA_ADDRESS "https://github.com/naula/naula"
-#define DOWNLOAD_ADDRESS "https://github.com/intisy/download"
+#define NAULA_NUMBER "1472199689"
 #define CHECKOUT "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1"
 #define UPLOAD_ARTIFACT "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2"
 #define DOWNLOAD_ARTIFACT "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2"
@@ -153,23 +152,29 @@ static void append_checkout(growing_text *text, int is_default_branch) {
     append(text, "          persist-credentials: false\n");
 }
 
-/** naula and download are fetched without the job's token, so no step leaves it where a program of the repo could read it. */
+/**
+ * naula and download are asked for by their numbers, which stay when a repo moves, and held to their commits. Only the first
+ * step is given the job's token, to ask, and it ends before anything is built or run.
+ */
 static void append_naula(growing_text *text, const char *commit) {
-    append(text, "      - name: Build naula\n        env:\n          NAULA_COMMIT: '%s'\n", commit);
+    append(text, "      - name: Fetch naula\n        env:\n          GH_TOKEN: ${{ github.token }}\n"
+                 "          NAULA_COMMIT: '%s'\n", commit);
     append(text, "        run: |\n"
                  "          fetch() {\n"
+                 "            url=$(gh api \"repositories/$2\" --jq .clone_url)\n"
                  "            git init -q \"$1\"\n"
-                 "            git -C \"$1\" fetch -q --depth 1 \"$2\" \"$3\"\n"
+                 "            git -C \"$1\" fetch -q --depth 1 --end-of-options \"$url\" \"$3\"\n"
                  "            git -C \"$1\" checkout -q --detach FETCH_HEAD\n"
                  "            [ \"$(git -C \"$1\" rev-parse HEAD)\" = \"$3\" ]\n"
                  "          }\n"
                  "          naula=\"$RUNNER_TEMP/naula\"\n"
-                 "          fetch \"$naula\" " NAULA_ADDRESS " \"$NAULA_COMMIT\"\n"
-                 "          download=$(jq -er '.dependencies[] | select(.path == \"siblings/download\") | .commit' "
-                 "\"$naula/repo.json\")\n"
-                 "          fetch \"$naula/siblings/download\" " DOWNLOAD_ADDRESS " \"$download\"\n"
-                 "          cmake -S \"$naula\" -B \"$naula/build\" -DCMAKE_BUILD_TYPE=Release -DNAULA_TESTS=OFF\n"
-                 "          cmake --build \"$naula/build\" -j \"$(nproc)\"\n");
+                 "          fetch \"$naula\" " NAULA_NUMBER " \"$NAULA_COMMIT\"\n"
+                 "          pin=$(jq -ce '.dependencies[] | select(.path == \"siblings/download\")' \"$naula/repo.json\")\n"
+                 "          number=$(jq -er '.at[] | select(startswith(\"github:\")) | ltrimstr(\"github:\")' <<< \"$pin\")\n"
+                 "          fetch \"$naula/siblings/download\" \"$number\" \"$(jq -er .commit <<< \"$pin\")\"\n");
+    append(text, "      - name: Build naula\n        run: |\n"
+                 "          cmake -S \"$RUNNER_TEMP/naula\" -B \"$RUNNER_TEMP/naula/build\" -DCMAKE_BUILD_TYPE=Release -DNAULA_TESTS=OFF\n"
+                 "          cmake --build \"$RUNNER_TEMP/naula/build\" -j \"$(nproc)\"\n");
 }
 
 static void append_job(growing_text *text, const naula_ci_graph *graph, const naula_ci_job *job) {

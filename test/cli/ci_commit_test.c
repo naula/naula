@@ -542,6 +542,22 @@ static void the_token_reaches_the_home_and_nothing_that_is_kept(void) {
     naula_memory_release(asked);
 }
 
+static void a_login_of_the_person_is_never_sent(void) {
+    char url[80];
+    make_home("[\"PAGE.md\",\"charts/*.svg\"]");
+    hand_over_page();
+    configure_git("[user]\n\tname = Person\n");
+    put(here.folder, "home/.netrc", "machine 127.0.0.1 login person password hidden\n");
+    put(here.folder, "home/_netrc", "machine 127.0.0.1 login person password hidden\n");
+    http_fixture *server = start_guarded_home(url);
+    git(runner, "remote", "set-url", "origin", url, NULL);
+    expect_exit(commit_handed(), 1, "naula ci commit page --files");
+    char *asked = server == NULL ? NULL : http_fixture_stop(server);
+    expect_text(asked == NULL ? "" : asked, "GET /site.git/info/refs", 1, "what the home was asked");
+    expect_text(asked == NULL ? "" : asked, "Authorization", 0, "what the home was sent");
+    naula_memory_release(asked);
+}
+
 /** The server asks for a login itself and names another host, as a home that wants the token of its neighbour would. */
 static void a_home_that_sends_git_elsewhere_gets_nothing_there(void) {
     char target[160];
@@ -605,6 +621,7 @@ static const named_case tests[] = {
     CASE(a_job_without_writes_and_a_repo_without_a_remote_are_refused),
     CASE(a_person_out_of_shape_is_refused),
     CASE(the_token_reaches_the_home_and_nothing_that_is_kept),
+    CASE(a_login_of_the_person_is_never_sent),
     CASE(a_home_that_sends_git_elsewhere_gets_nothing_there),
     CASE(a_token_goes_over_https_alone),
 };

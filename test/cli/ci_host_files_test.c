@@ -71,6 +71,12 @@ static void the_file_of_a_job_that_writes_is_this_one(void) {
     expect_done("check");
 }
 
+/** Asking for naula takes the token, in a step that ends before anything is built or run. */
+static void expect_no_token_from_the_build_on(const char *job) {
+    const char *build = strstr(job, "- name: Build naula\n");
+    CHECK(build != NULL && strstr(build, "token") == NULL);
+}
+
 static void a_job_without_writes_gets_no_right_to_write(void) {
     make_site(TEST);
     expect_done("write");
@@ -79,20 +85,24 @@ static void a_job_without_writes_gets_no_right_to_write(void) {
     expect_text(text, "      contents: read\n", 1, "the rights of the job");
     expect_text(text, "contents: write", 0, "the rights of the job");
     expect_text(text, "pull_request_target", 0, "its triggers");
-    expect_text(text, "github.token", 0, "what the job is given");
+    expect_no_token_from_the_build_on(text);
     expect_text(text, "secrets", 0, "what the job is given");
 }
 
-/** The right to write and the token stand below the commit job alone, and no job keeps a login in its checkout. */
+/** The right to write stands below the commit job alone, and no job keeps a login in its checkout. */
 static void only_the_commit_job_may_write(void) {
     make_site(NUMBERS);
     expect_done("write");
     read(NUMBERS_FILE);
     const char *commit_job = strstr(text, "  'numbers-commit':\n");
     const char *write = strstr(text, "contents: write");
-    const char *token = strstr(text, "github.token");
-    CHECK(commit_job != NULL && write > commit_job && token > commit_job);
-    CHECK(commit_job != NULL && strstr(commit_job, "ci run") == NULL);
+    CHECK(commit_job != NULL && write > commit_job && strstr(commit_job, "ci run") == NULL);
+    char *first_job = commit_job == NULL ? NULL : naula_memory_duplicate_text(text);
+    if (first_job != NULL) {
+        first_job[commit_job - text] = '\0';
+        expect_no_token_from_the_build_on(first_job);
+    }
+    naula_memory_release(first_job);
     size_t checkouts = 0;
     size_t without_login = 0;
     for (const char *at = text; (at = strstr(at, "actions/checkout@")) != NULL; at++) {

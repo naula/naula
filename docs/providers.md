@@ -41,13 +41,14 @@ pattern those files are named by, `ci_protected` the names at a repo's top no jo
 without a writer states too. GitHub has a writer; Gitea and Forgejo have none yet and protect `.gitea`, `.forgejo` and
 `.github`, which they read as well.
 
-- **The job that runs the repo's programs may only read**, and no step of it holds a login: the checkout keeps none, and
-  naula is fetched without one. The runner's own memory still holds that token, so its rights are the limit.
+- **The job that runs the repo's programs may only read**, and holds no login by the time one starts: the checkout keeps
+  none, and only the step that asks for naula is given the token. The runner's own memory still holds it, so its rights
+  are the limit.
 - **Only a second job may write**, and it runs `naula ci commit` alone. It builds naula itself and takes nothing from the
   first but the files.
 - **No command and no path of ci.json stands in the file.** The job's name, naula's commit and the schedule do, each held
   to a few characters (`ci-text-unsafe`) and quoted, so none can become YAML, an expression or shell.
-- **Each action is pinned by its commit**, with the version beside it.
+- **Each action is pinned by its commit**, with the version beside it, and naula is asked for by its number.
 - **GitHub**: one file `naula-<job>.yml` for each job. A push to the default branch is asked for with a condition, since a
   trigger takes no expression, so a push to another branch shows the job as skipped. `development` is that name.
 
