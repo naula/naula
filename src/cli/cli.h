@@ -37,6 +37,7 @@
 #define CLI_ALLOW_PRIVATE (1u << 12)
 #define CLI_ALLOW_ALL (1u << 13)
 #define CLI_ALLOW_CHAIN (1u << 14)
+#define CLI_ALLOW_YES (1u << 15)
 
 /** A command's words after its name. Every option value points into the process's own arguments. */
 typedef struct cli_arguments {
@@ -68,6 +69,7 @@ typedef struct cli_arguments {
     int all;
     int chain;
     int land;
+    int yes;
 } cli_arguments;
 
 /** 0 after printing why the words are not a use of the command; `allowed` holds the CLI_ALLOW_ options it takes. */
@@ -172,6 +174,8 @@ naula_status cli_modified_time(const char *path, int64_t *seconds);
 
 /** Whether a person reads standard error in a terminal, so a line of progress there is of use. */
 int cli_is_watched(void);
+/** Whether a person is there to be asked: standard input and output are both a terminal. */
+int cli_is_at_a_terminal(void);
 
 #define CLI_TIME_SIZE 32
 
@@ -267,7 +271,10 @@ naula_status cli_history_check_commit(cli_history *history, const char *url, con
 naula_status cli_history_lookup(cli_history *history, const naula_place *place, naula_repository *repository,
                                 naula_refusal *refusal);
 
-/** Everything a command that reaches homes needs, opened from its arguments. */
+/**
+ * Everything a command that reaches homes needs, opened from its arguments. `host_changes` counts what it wrote to hosts
+ * or, as a dry run, would write.
+ */
 typedef struct cli_context {
     const cli_arguments *arguments;
     char *cache_directory;
@@ -282,6 +289,7 @@ typedef struct cli_context {
     const struct sync_gate *gate;
     struct cli_account_answer *answers;
     size_t answer_count;
+    size_t host_changes;
 } cli_context;
 
 naula_status cli_context_open(const cli_arguments *arguments, cli_context *context, naula_refusal *refusal);

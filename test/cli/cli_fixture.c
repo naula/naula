@@ -304,17 +304,37 @@ static int names_variable(const char **entries, const char *entry) {
     return 0;
 }
 
+static int asks_first(const char *command) {
+    static const char *const asking[] = {"sync", "hold", "release", "clone"};
+    for (size_t index = 0; index < sizeof asking / sizeof asking[0]; index++) {
+        if (strcmp(command, asking[index]) == 0) {
+            return !names_variable(here.environment, "NAULA_TEST_ANSWER=");
+        }
+    }
+    return 0;
+}
+
 int naula(const char *first, ...) {
-    const char *arguments[24] = {NAULA_PROGRAM, first};
+    const char *arguments[25] = {NAULA_PROGRAM, first};
     size_t count = 2;
+    int needs_yes = asks_first(first);
     va_list more;
     va_start(more, first);
     for (const char *each = va_arg(more, const char *); each != NULL && count < 23; each = va_arg(more, const char *)) {
         arguments[count++] = each;
+        needs_yes = needs_yes && strcmp(each, "--dry-run") != 0;
     }
     va_end(more);
+    if (needs_yes) {
+        arguments[count++] = "--yes";
+    }
     arguments[count] = NULL;
     return run_program(arguments);
+}
+
+int init_and_sync(const char *root, const char *home) {
+    int made = naula("init", root, home, NULL);
+    return made == 0 ? naula("sync", "--root", root, NULL) : made;
 }
 
 int run_program(const char *const *arguments) {
@@ -416,7 +436,7 @@ void make_orgs(char alpha_root[65], char beta_app_root[65], char gamma_root[65])
 
 void init_root(char *root) {
     path_in(root, "root");
-    expect_exit(naula("init", root, "forge:101", NULL), 0, "init");
+    expect_exit(init_and_sync(root, "forge:101"), 0, "init");
 }
 
 void expect_path(const char *root, const char *relative, int wanted_link, const char *label) {

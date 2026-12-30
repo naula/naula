@@ -6,7 +6,8 @@
 #include "naula/memory.h"
 #include "naula/org.h"
 #include "repo_file_internal.h"
-#include "sync_internal.h"
+#include "repository_internal.h"
+#include "sync_decide.h"
 
 typedef struct creation {
     const cli_arguments *arguments;
@@ -350,6 +351,90 @@ static naula_status creation_metadata(const creation *run, naula_metadata *metad
     return NAULA_OK;
 }
 
+/** Whether the hosts make the repo private, which each does where nothing states a visibility. */
+static int is_made_private(const naula_metadata *metadata) {
+    const cJSON *visibility = (metadata->present & NAULA_METADATA_SETTINGS)
+                                  ? cJSON_GetObjectItemCaseSensitive(metadata->settings, "visibility")
+                                  : NULL;
+    return !cJSON_IsString(visibility) || strcmp(visibility->valuestring, "public") != 0;
+}
+
+/** What the first home will say of the repo once it is there, so a script is told the same before and after. */
+static naula_status foresee(const creation *run, const naula_home *home, naula_repository *repository) {
+    naula_metadata metadata;
+    cJSON *settings = NULL;
+    naula_status status = creation_metadata(run, &metadata, &settings);
+    if (status != NAULA_OK) {
+        return status;
+    }
+    naula_repository_state_flag(repository, NAULA_FACT_IS_PRIVATE, is_made_private(&metadata));
+    cJSON_Delete(settings);
+    naula_repository_state_flag(repository, NAULA_FACT_IS_FORK, 0);
+    repository->stated |= NAULA_FACT_SIZE_BYTES;
+    repository->account = naula_memory_duplicate_text(home->account);
+    status = repository->account == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+    if (status == NAULA_OK) {
+        status = naula_repository_state_text(repository, NAULA_FACT_LANGUAGE, NULL);
+    }
+    if (status == NAULA_OK) {
+        status = naula_repository_state_text(repository, NAULA_FACT_DESCRIPTION, run->file.metadata.description);
+    }
+    if (status == NAULA_OK) {
+        status = naula_repository_state_topics(repository, run->file.metadata.topics, run->file.metadata.topic_count);
+    }
+    return status;
+}
+
+static const naula_home *first_provider_home(const creation *run) {
+    for (size_t index = 0; index < run->file.home_count; index++) {
+        if (run->file.homes[index].kind == NAULA_HOME_PROVIDER) {
+            return &run->file.homes[index];
+        }
+    }
+    return NULL;
+}
+
+/** Asks about every repo that is there already, for the run that lays the new one out beside them. */
+static naula_status ask_about_the_others(creation *run, naula_refusal *refusal) {
+    int reconcile = run->request.reconcile;
+    run->request.reconcile = 0;
+    run->request.plan_only = 1;
+    run->request.plans_with_scripts = 1;
+    naula_status status = sync_run(&run->context, &run->request, refusal);
+    run->request.plans_with_scripts = 0;
+    run->request.plan_only = 0;
+    run->request.reconcile = reconcile;
+    return status;
+}
+
+/** Asks where every repo goes before any host is written to, so a script that fails leaves no repo behind. */
+static naula_status ask_the_scripts(creation *run, naula_refusal *refusal) {
+    const naula_home *home = first_provider_home(run);
+    if (home == NULL || !sync_has_scripts(&run->request)) {
+        return NAULA_OK;
+    }
+    naula_place place;
+    memset(&place, 0, sizeof place);
+    place.size = sizeof place;
+    place.kind = NAULA_HOME_PROVIDER;
+    place.provider = home->provider;
+    place.host = home->host;
+    char id[80];
+    snprintf(id, sizeof id, "git:%s", run->commit);
+    naula_repository repository = naula_repository_fresh();
+    naula_status status = foresee(run, home, &repository);
+    if (status == NAULA_OK) {
+        const naula_org_declaration *org = run->suborg != NULL ? run->suborg : run->declaring.file.org;
+        sync_new_repo repo = {run->file.name, id, org, &place, &repository};
+        status = sync_decide_new(&run->request, &repo, refusal);
+    }
+    if (status == NAULA_OK) {
+        status = ask_about_the_others(run, refusal);
+    }
+    naula_repository_release(&repository);
+    return status;
+}
+
 /** A resource repo the org lists is consumed rather than developed against, so it gets its default branch alone. */
 static naula_status push_first_commit(creation *run, const char *url, naula_refusal *refusal) {
     if (!cli_clone_url_is_allowed(url)) {
@@ -523,6 +608,9 @@ int cli_command_new(int count, char **values) {
         status = make_first_commit(&run, &refusal);
     }
     if (status == NAULA_OK) {
+        status = ask_the_scripts(&run, &refusal);
+    }
+    if (status == NAULA_OK) {
         status = create_homes(&run, &refusal);
     }
     if (status == NAULA_OK) {
@@ -544,7 +632,7 @@ int cli_command_new(int count, char **values) {
         status = NAULA_REFUSED;
     }
     if (status == NAULA_OK) {
-        status = sync_refuse_put_back(&run.request.put_back, &refusal);
+        status = sync_refuse_unfinished(&run.request, &refusal);
     }
     naula_place_release(&run.first_home);
     naula_memory_release(run.scratch);

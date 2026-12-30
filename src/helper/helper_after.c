@@ -111,7 +111,8 @@ static void relink(helper *session, const char *root) {
     const naula_org_declaration *org = session->resolved ? session->resolution.file.org : NULL;
     request.relink_only = 1;
     request.relink_org = org == NULL ? NULL : org->name;
-    if (sync_run(&session->context, &request, &refusal) != NAULA_OK) {
+    if (sync_run(&session->context, &request, &refusal) != NAULA_OK ||
+        sync_refuse_unfinished(&request, &refusal) != NAULA_OK) {
         warn(&refusal);
     }
     sync_request_release(&request);

@@ -35,9 +35,21 @@ naula_status sync_put_back_keep(sync_put_back *put_back, naula_refusal *why) {
     return status;
 }
 
-naula_status sync_refuse_put_back(const sync_put_back *put_back, naula_refusal *refusal) {
-    if (put_back->paths.count == 0) {
+static naula_status refuse_left_out(size_t left_out, naula_refusal *refusal) {
+    if (left_out == 0) {
         return NAULA_OK;
+    }
+    naula_refuse(refusal, "category-invalid", "have the script answer another folder for each repo named so above, then run "
+                                              "naula sync",
+                 "everything else is done; the category of %zu repo%s cannot be a folder, so each keeps the link it had",
+                 left_out, left_out == 1 ? "" : "s");
+    return NAULA_REFUSED;
+}
+
+naula_status sync_refuse_unfinished(const sync_request *request, naula_refusal *refusal) {
+    const sync_put_back *put_back = &request->put_back;
+    if (put_back->paths.count == 0) {
+        return refuse_left_out(request->left_out, refusal);
     }
     naula_refuse(refusal, SYNC_NOT_MENDED,
                  "do what is said of each clone left alone as worktree-in-the-way, then run again",
@@ -119,7 +131,8 @@ naula_status sync_follow_done(const char *root, sync_model *model, sync_put_back
         if (step->kind == NAULA_MOVE_CHECKOUT) {
             status = follow_move(model, step);
         }
-        if (status == NAULA_OK && (step->kind == NAULA_MOVE_CHECKOUT || step->kind == NAULA_REMOVE_LINK)) {
+        if (status == NAULA_OK && (step->kind == NAULA_MOVE_CHECKOUT || step->kind == NAULA_REMOVE_LINK ||
+                                   step->kind == NAULA_REMOVE_FOLDER)) {
             status = take_step(&put_back->done, step);
         }
     }
@@ -136,6 +149,32 @@ static int makes_link_at(const naula_layout_plan *plan, const char *path) {
     return 0;
 }
 
+static naula_status add_step(naula_layout_plan *plan, uint32_t kind, const char *path, const char *target) {
+    naula_layout_step step;
+    memset(&step, 0, sizeof step);
+    step.size = sizeof step;
+    step.kind = kind;
+    step.path = naula_memory_duplicate_text(path);
+    step.target = target == NULL ? NULL : naula_memory_duplicate_text(target);
+    int is_whole = step.path != NULL && (target == NULL || step.target != NULL);
+    naula_status status = is_whole ? take_step(plan, &step) : NAULA_OUT_OF_MEMORY;
+    naula_memory_release(step.path);
+    naula_memory_release(step.target);
+    return status;
+}
+
+/** The folders a link lay in that went with it, the outer one first, since they were removed from the inner one out. */
+static naula_status put_folders_back(const sync_put_back *put_back, const char *link, naula_layout_plan *next) {
+    naula_status status = NAULA_OK;
+    for (size_t index = put_back->done.step_count; status == NAULA_OK && index > 0; index--) {
+        const naula_layout_step *removed = &put_back->done.steps[index - 1];
+        if (removed->kind == NAULA_REMOVE_FOLDER && layout_path_strictly_encloses(removed->path, link)) {
+            status = add_step(next, NAULA_MAKE_FOLDER, removed->path, NULL);
+        }
+    }
+    return status;
+}
+
 naula_status sync_put_links_back(const sync_put_back *put_back, naula_layout_plan *next) {
     naula_status status = NAULA_OK;
     for (size_t index = 0; status == NAULA_OK && index < put_back->done.step_count; index++) {
@@ -144,14 +183,10 @@ naula_status sync_put_links_back(const sync_put_back *put_back, naula_layout_pla
             makes_link_at(next, removed->path)) {
             continue;
         }
-        naula_layout_step link = *removed;
-        link.kind = NAULA_MAKE_LINK;
-        link.path = naula_memory_duplicate_text(removed->path);
-        link.target = naula_memory_duplicate_text(removed->target);
-        link.content = NULL;
-        status = link.path == NULL || link.target == NULL ? NAULA_OUT_OF_MEMORY : take_step(next, &link);
-        naula_memory_release(link.path);
-        naula_memory_release(link.target);
+        status = put_folders_back(put_back, removed->path, next);
+        if (status == NAULA_OK) {
+            status = add_step(next, NAULA_MAKE_LINK, removed->path, removed->target);
+        }
     }
     return status;
 }

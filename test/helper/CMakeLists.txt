@@ -4,6 +4,7 @@ target_link_libraries(git_remote_naula_test PRIVATE naula_cli_testing naula_allo
 set_target_properties(git_remote_naula_test PROPERTIES OUTPUT_NAME git-remote-naula
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/program)
 naula_strict_warnings(git_remote_naula_test)
+naula_place_decide_beside(git_remote_naula_test)
 
 # A git that prints a ref list a test chooses and hands every other command to the real git, logging each call.
 find_program(NAULA_REAL_GIT git REQUIRED)

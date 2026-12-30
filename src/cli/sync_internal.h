@@ -23,6 +23,21 @@ typedef struct sync_put_back {
     char *failed_move;
 } sync_put_back;
 
+/** What the scripts answered about one repo, by its id and the place it was listed at. */
+typedef struct sync_answer {
+    char *id;
+    char *place;
+    char *category;
+    int not_downloaded;
+} sync_answer;
+
+typedef struct sync_answers {
+    sync_answer *items;
+    size_t count;
+} sync_answers;
+
+void sync_answers_release(sync_answers *answers);
+
 /**
  * sync_request's `trust_first_use`: none, the one org `trusted_org` names when the root has no applied state of it
  * (`naula hold` adding it), or every org of a new root (`naula init`).
@@ -38,7 +53,14 @@ typedef struct sync_put_back {
  * change gate's judgement while a sync runs it. With `relink_only` the run moves no checkout, resumes no journal,
  * clones nothing, except that it clones the missing repos of the org `relink_org` names, when it names one. `carries_org_changes` says the run carries an applied org change to
  * the hosts (naula sync's own run, and the helper's after his push); every other run works from each org's applied
- * state, whatever its change (spec 7.6).
+ * state, whatever its change (spec 7.6). With `founds_only` the run plans, writes `.naula.json` and trusts the orgs, and
+ * lays nothing out (`naula init`).
+ *
+ * `plans_with_scripts` has a `plan_only` run ask the scripts all the same, and keep their answers.
+ *
+ * `is_preview` marks the dry run that says what the run after it does (sync_preview): it leaves behind `is_previewed` once
+ * it got through the layout, `previewed`, the plan whose reports are said, and `answers`. `changes` counts what the last
+ * run wrote or, dry, would write to the hosts, `.naula.json` and the disk, `left_out` the repos whose category cannot be.
  */
 typedef struct sync_request {
     char *root;
@@ -50,6 +72,7 @@ typedef struct sync_request {
     const char *released;
     const naula_reference *clone;
     int plan_only;
+    int plans_with_scripts;
     int root_held;
     int reconcile;
     int relink_only;
@@ -61,6 +84,13 @@ typedef struct sync_request {
     size_t rules_file_count;
     sync_gate *gate;
     sync_put_back put_back;
+    int founds_only;
+    int is_preview;
+    int is_previewed;
+    naula_layout_plan previewed;
+    sync_answers answers;
+    size_t changes;
+    size_t left_out;
 } sync_request;
 
 /**
@@ -69,7 +99,7 @@ typedef struct sync_request {
  * `declares_an_org` and `names_an_org` (its `memberOf`) are what the file of its listed home says, which outlives an
  * answer from the cache alone. `unsettled` is what custody left open about a repo it admits no home of in an account of
  * the root's orgs, else NULL; `left_why` is the text the layout leaves the repo as it is for. `listed_account` and
- * `listed_name` are what its host calls it.
+ * `listed_name` are what its host calls it. `category` is the text of `layout.category`, as a script answered it.
  */
 typedef struct sync_repo {
     naula_layout_repo layout;
@@ -87,6 +117,7 @@ typedef struct sync_repo {
     char *left_why;
     char *listed_account;
     char *listed_name;
+    char *category;
 } sync_repo;
 
 #define SYNC_NO_OWNER ((size_t)-1)
@@ -291,8 +322,11 @@ const char *sync_put_back_reason(const sync_put_back *put_back, const char *path
 /** Keeps `failed_move` as put back for what `why` says, and empties `why`, since the run goes on. */
 naula_status sync_put_back_keep(sync_put_back *put_back, naula_refusal *why);
 
-/** Refuses a command that did everything else, where a clone was put back; NAULA_OK where none was. */
-naula_status sync_refuse_put_back(const sync_put_back *put_back, naula_refusal *refusal);
+/**
+ * Refuses a command that did everything else, where a clone was put back or a repo's category cannot be; NAULA_OK where
+ * neither was.
+ */
+naula_status sync_refuse_unfinished(const sync_request *request, naula_refusal *refusal);
 
 /**
  * Brings the model to the disk after `plan` stopped at `failed_move`, so the rest can be planned from there, and takes
@@ -303,6 +337,15 @@ naula_status sync_follow_done(const char *root, sync_model *model, sync_put_back
 
 /** Has `next` make the links again that were removed for the move of a clone that was put back. */
 naula_status sync_put_links_back(const sync_put_back *put_back, naula_layout_plan *next);
+
+/**
+ * Says how many repos the run clones, `checkouts[i]` being where the model's repo `i` goes and NULL for none, how large
+ * their hosts state them to be, and which are above 1 GB. Nothing to clone says nothing.
+ */
+naula_status sync_say_clones(const sync_model *model, char *const *checkouts, int is_dry);
+
+/** Finishes the run an unfinished journal of the root records; a dry run is refused where there is one. */
+naula_status sync_resume_unfinished(sync_request *request, naula_refusal *refusal);
 
 /** Gives the last plan, once applied, the moves of those before it, as what reads it wants every move of the run. */
 naula_status sync_join_moves(sync_put_back *put_back, naula_layout_plan *plan);
@@ -480,7 +523,7 @@ void sync_model_release(sync_model *model);
  * org `CLAUDE.md` the final plan writes and `rules_contents` what it writes there; with `plan_only` the run stops
  * there, having applied and cloned nothing. With `reconcile` the push half runs first, under the same lock, and a
  * checkout whose hosts it left unmatched refuses the run as `reconcile-incomplete` once the root is laid out.
- * A clone put back does not stop it: the command does what it still has to, then ends on sync_refuse_put_back.
+ * A clone put back does not stop it: the command does what it still has to, then ends on sync_refuse_unfinished.
  */
 naula_status sync_run(cli_context *context, sync_request *request, naula_refusal *refusal);
 

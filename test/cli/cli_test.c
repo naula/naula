@@ -1649,11 +1649,11 @@ static void init_keeps_the_quiet_list_of_a_root_not_yet_made(void) {
     write_text(file, "{\"quiet\":[\"old\"]}");
     expect_exit(naula("sync", "--root", root, NULL), 1, "a sync where only quiet is named");
     expect_output("naula init", 1, "the refusal names naula init");
-    expect_exit(naula("init", root, "forge:101", NULL), 0, "init over a quiet list alone");
+    expect_exit(init_and_sync(root, "forge:101"), 0, "init over a quiet list alone");
     read_text(file, text, sizeof text);
     expect_text(text, "\"top\"", 1, "the root file names its top org");
     expect_text(text, "\"old\"", 1, "the root file keeps its quiet folders");
-    expect_exit(naula("init", root, "forge:101", NULL), 1, "init over a root");
+    expect_exit(init_and_sync(root, "forge:101"), 1, "init over a root");
     expect_output("root-exists", 1, "a root is not made twice");
 }
 
@@ -2727,7 +2727,7 @@ static void sync_resumes_a_move_with_its_memory_bank(void) {
     snprintf(from, sizeof from, "%s/old-place", root);
     snprintf(to, sizeof to, "%s/new-place", root);
     CHECK(stop_between_move_and_bank(root, from, to, banks));
-    expect_exit(naula("init", root, "forge:101", NULL), 0, "init resumes the unfinished move");
+    expect_exit(init_and_sync(root, "forge:101"), 0, "init resumes the unfinished move");
     expect_output("resume ", 1, "the resume");
     naula_memory_bank_key(to, key, sizeof key);
     only_entry(banks, name, sizeof name);
@@ -2855,7 +2855,7 @@ static void init_and_sync_take_a_root_with_a_trailing_separator(void) {
     make_orgs(alpha, beta_app, gamma);
     path_in(root, "root");
     snprintf(given, sizeof given, "%s/", root);
-    expect_exit(naula("init", given, "forge:101", NULL), 0, "init with a trailing separator");
+    expect_exit(init_and_sync(given, "forge:101"), 0, "init with a trailing separator");
     expect_path(root, "tools/tool", 1, "the tool link");
     expect_exit(naula("sync", "--root", given, NULL), 0, "sync with a trailing separator");
     expect_output("unlink ", 0, "the same root, not another");
@@ -2884,7 +2884,7 @@ static void sync_skips_a_fork_whose_parent_serves_its_id(void) {
     serve(103, "alpha", "app", "alpha-copy", NULL);
     served(103)->fork_parent = 301;
     path_in(root, "root");
-    expect_exit(naula("init", root, "forge:101", NULL), 0, "a copy in a held account");
+    expect_exit(init_and_sync(root, "forge:101"), 0, "a copy in a held account");
     expect_output("copy-skipped", 1, "the copy is named");
     expect_output("repos-unread", 0, "and the run goes on");
     expect_path(root, "tools/tool", 1, "the rest is laid out");
@@ -2932,7 +2932,7 @@ static void sync_notes_an_empty_repo_as_unadopted(void) {
     git(empty, "init", "--quiet", "-b", "main", NULL);
     serve(104, "alpha", "empty", "alpha-empty", NULL);
     path_in(root, "root");
-    expect_exit(naula("init", root, "forge:101", NULL), 0, "an empty repo in a held account");
+    expect_exit(init_and_sync(root, "forge:101"), 0, "an empty repo in a held account");
     expect_output("note unadopted", 1, "the empty repo is a note");
     expect_output("repos-unread", 0, "never a refusal");
     expect_path(root, "tools/tool", 1, "the rest is laid out");
@@ -6746,7 +6746,7 @@ static void init_clones_once_a_repo_two_accounts_of_its_org_list(void) {
     make_delta(tool);
     char root[1024];
     path_in(root, "root");
-    expect_exit(naula("init", root, "forge:401", NULL), 0, "init of an org whose two accounts list one repo");
+    expect_exit(init_and_sync(root, "forge:401"), 0, "init of an org whose two accounts list one repo");
     expect_output("already exists", 0, "the repo is cloned once");
     expect_output("copy-skipped: forge:403: copy-of", 1, "the home its history never admitted is a copy");
     char relative[128];
@@ -6776,7 +6776,7 @@ static void init_refuses_a_fork_of_its_id_in_a_second_account_of_its_org(void) {
     path_in(served(403)->path, "delta-fork");
     char root[1024];
     path_in(root, "root");
-    expect_exit(naula("init", root, "forge:401", NULL), 0, "init of an org whose second account holds a fork");
+    expect_exit(init_and_sync(root, "forge:401"), 0, "init of an org whose second account holds a fork");
     expect_output("copy-skipped: forge:403", 1, "the fork is refused as a copy");
     expect_output("already exists", 0, "and never cloned");
     char relative[128];
@@ -6826,7 +6826,7 @@ static void expect_unadopted_fork_skipped(int archived, int mirror_first, const 
     make_unadopted_fork(archived, mirror_first);
     char root[1024];
     path_in(root, "root");
-    expect_exit(naula("init", root, "forge:401", NULL), 0, "init beside an unadopted fork of the tool");
+    expect_exit(init_and_sync(root, "forge:401"), 0, "init beside an unadopted fork of the tool");
     expect_output("copy-skipped: forge:403: copy-of", 1, "the fork is a copy");
     expect_output(detail, 1, "saying why custody never judged it");
     char relative[128];
@@ -6979,7 +6979,7 @@ static void init_never_asks_a_shallow_repo_for_the_commits_it_lacks(void) {
     here.environment[0] = variable;
     char root[1024];
     path_in(root, "root");
-    expect_exit(naula("init", root, "forge:101", NULL), 1, "init beside a shallow home");
+    expect_exit(init_and_sync(root, "forge:101"), 1, "init beside a shallow home");
     expect_output("history-incomplete", 1, "a shallow home is never taken for an empty one");
     CHECK(traced_gits(trace) > 0);
     CHECK(traced_gits(trace) < 500 || !git_knows_no_lazy_fetch());
@@ -7174,7 +7174,7 @@ static void init_refuses_a_live_repo_whose_file_it_cannot_read(void) {
     serve_a_format_one_relic(0);
     char root[1024];
     path_in(root, "root");
-    expect_exit(naula("init", root, "forge:101", NULL), 1, "a repo still of format 1");
+    expect_exit(init_and_sync(root, "forge:101"), 1, "a repo still of format 1");
     expect_output("repo-file-format-one", 1, "the repo to convert is named");
     expect_output("repos-unread", 1, "and nothing is laid out from part of a root");
 }
@@ -7203,7 +7203,7 @@ static void init_refuses_one_unadopted_id_in_two_accounts_of_its_org(void) {
     make_unadopted_fork(0, 0);
     char root[1024];
     path_in(root, "root");
-    expect_exit(naula("init", root, "forge:401", NULL), 1, "init with one unadopted id in two accounts");
+    expect_exit(init_and_sync(root, "forge:401"), 1, "init with one unadopted id in two accounts");
     expect_output("id-contested", 1, "the id is contested");
     char relative[128];
     checkout_of(tool, relative, NULL);
@@ -7264,7 +7264,7 @@ static void repos_holds_an_archive_account_its_owner_vouches_for(void) {
     expect_output("account-not-owned", 0, "no claim is refused");
     char root[1024];
     path_in(root, "root");
-    expect_exit(naula("init", root, "forge:401", NULL), 0, "init delta");
+    expect_exit(init_and_sync(root, "forge:401"), 0, "init delta");
     expect_output("account-not-owned", 0, "the layout holds gamma too");
 }
 
@@ -7290,7 +7290,7 @@ static void owning_one_of_the_two_accounts_confirms_nothing(void) {
     set_role("gamma", "owner");
     char root[1024];
     path_in(root, "root");
-    expect_exit(naula("init", root, "forge:401", NULL), 0, "init a stranger's org");
+    expect_exit(init_and_sync(root, "forge:401"), 0, "init a stranger's org");
     expect_output("account-not-owned", 1, "the layout ignores the claim");
     expect_absent(root, "thing", "gamma's repo gets no link");
 }
@@ -7332,7 +7332,7 @@ static void a_repo_naming_another_org_wins_over_owning_its_account(void) {
         expect_output("\"code\":\"account-not-owned\"", 1, "gamma is not delta's");
         char root[1024];
         path_in(root, "root");
-        expect_exit(naula("init", root, "forge:401", NULL), 0, "init beside another org's repo");
+        expect_exit(init_and_sync(root, "forge:401"), 0, "init beside another org's repo");
         expect_output("account-not-owned", 1, "the layout leaves gamma to it");
     }
 }
@@ -7430,7 +7430,7 @@ static void an_unheard_owner_changes_nothing_laid_out(void) {
     expect_output("unread forge:gamma: owner-unheard", 1, "it names the account");
     char fresh[1024];
     path_in(fresh, "fresh");
-    expect_exit(naula("init", fresh, "forge:101", NULL), 0, "a first init, where nothing of gamma is laid out");
+    expect_exit(init_and_sync(fresh, "forge:101"), 0, "a first init, where nothing of gamma is laid out");
     expect_output("warning owner-unheard: forge:gamma:", 1, "says whom it could not hear");
     expect_path(fresh, "docs", 1, "the rest is laid out");
     expect_absent(fresh, "thing", "and nothing of gamma");
@@ -7650,7 +7650,7 @@ static void a_stated_home_that_stays_silent_is_still_counted(void) {
     expect_output("\"code\":\"account-not-owned\"", 1, "gamma is not the org's");
     char root[1024];
     path_in(root, "root");
-    expect_exit(naula("init", root, "forge:401", NULL), 0, "init beside the silent stranger");
+    expect_exit(init_and_sync(root, "forge:401"), 0, "init beside the silent stranger");
     expect_absent(root, "thing", "gamma's repo is not laid out");
 
     static const char *const unheard[] = {"timed_out", "owner"};
@@ -7662,7 +7662,7 @@ static void a_stated_home_that_stays_silent_is_still_counted(void) {
         expect_output("\"complete\":false", 1, "the list says so");
         expect_output("forge:405", 0, "gamma's repo is left out");
         path_in(root, "root");
-        expect_exit(naula("init", root, "forge:401", NULL), 0, "init, where nothing of gamma is laid out");
+        expect_exit(init_and_sync(root, "forge:401"), 0, "init, where nothing of gamma is laid out");
         expect_output("warning owner-unheard: forge:gamma:", 1, "says what is unknown");
         expect_absent(root, "thing", "and holds nothing on that ground");
     }
@@ -7861,7 +7861,7 @@ static void owning_an_account_whose_listing_may_hide_repos_confirms_nothing(void
     expect_path(root, "thing", 1, "what was laid out stays");
     char fresh[1024];
     path_in(fresh, "fresh");
-    expect_exit(naula("init", fresh, "forge:101", NULL), 0, "a first init with it");
+    expect_exit(init_and_sync(fresh, "forge:101"), 0, "a first init with it");
     expect_absent(fresh, "thing", "lays out nothing on that ground");
     expect_exit(naula("repos", "forge:101", "--json", NULL), 1, "repos with it");
     expect_output("forge:301", 0, "leaves gamma's repo out");
@@ -7896,7 +7896,7 @@ static void a_copy_in_an_owned_account_names_no_org(void) {
     expect_output("\"home\":\"forge:405\"", 1, "and lists its repo");
     char root[1024];
     path_in(root, "root");
-    expect_exit(naula("init", root, "forge:401", NULL), 0, "init");
+    expect_exit(init_and_sync(root, "forge:401"), 0, "init");
     expect_path(root, "thing", 1, "the layout holds gamma as well");
 }
 
@@ -9765,7 +9765,7 @@ static void the_secrets_place_is_private(void) {
     here.environment[0] = variable;
     char refused_root[1100];
     path_in(refused_root, "refused-root");
-    expect_exit(naula("init", refused_root, "forge:101", NULL), 1, "a secrets place others may read");
+    expect_exit(init_and_sync(refused_root, "forge:101"), 1, "a secrets place others may read");
     expect_output("secrets-place-unsafe", 1, "refused as unsafe");
     here.environment[0] = NULL;
     char root[1024];
@@ -10112,7 +10112,7 @@ static void a_relative_secrets_place_is_refused(void) {
     here.environment[0] = "NAULA_SECRETS=relative-secrets";
     char root[1024];
     path_in(root, "root");
-    expect_exit(naula("init", root, "forge:101", NULL), 1, "a relative secrets place");
+    expect_exit(init_and_sync(root, "forge:101"), 1, "a relative secrets place");
     expect_output("secrets-place-invalid", 1, "refused, never ignored");
     here.environment[0] = NULL;
 }
@@ -10281,7 +10281,7 @@ static void init_through_an_alias_records_the_root_it_made(void) {
     char root[1100];
     snprintf(aliased_root, sizeof aliased_root, "%s/sroot", alias);
     snprintf(root, sizeof root, "%s/sroot", parent);
-    expect_exit(naula("init", aliased_root, "forge:101", NULL), 0, "init through an alias of the root's parent");
+    expect_exit(init_and_sync(aliased_root, "forge:101"), 0, "init through an alias of the root's parent");
     expect_exit(naula("sync", "--root", root, NULL), 0, "a sync by the root's real path");
     expect_output("applied-state-missing", 0, "the applied state init recorded is found by the real path");
     expect_exit(naula("sync", "--root", aliased_root, NULL), 0, "a sync by the spelling init was given");
@@ -10655,7 +10655,7 @@ static int init_again(const char *root) {
     char file[1100];
     snprintf(file, sizeof file, "%s/.naula.json", root);
     remove_file(file);
-    return naula("init", root, "forge:101", NULL);
+    return init_and_sync(root, "forge:101");
 }
 
 /** The reads such a run takes before it first asks for the number `number`. */
@@ -10779,7 +10779,7 @@ static void a_repo_moved_by_hand_beside_a_home_no_org_holds_stays_where_it_is(vo
 
 /** alpha has a repo named beta, so naula linked it at the root, where beta's folder goes once beta is held. */
 static void link_a_repo_where_beta_goes(const char *root) {
-    expect_exit(naula("init", root, "forge:101", NULL), 0, "init");
+    expect_exit(init_and_sync(root, "forge:101"), 0, "init");
     expect_path(root, "beta", 1, "alpha's repo named beta is linked");
 }
 
@@ -11262,7 +11262,7 @@ static void a_folder_where_a_link_goes_stops_nothing_else(void) {
     path_in(root, "root");
     snprintf(notes, sizeof notes, "%s/docs/notes.txt", root);
     write_text(notes, "mine");
-    expect_exit(naula("init", root, "forge:101", NULL), 0, "init");
+    expect_exit(init_and_sync(root, "forge:101"), 0, "init");
     expect_output("left-alone path-occupied: ", 1, "names the folder");
     read_text(notes, text, sizeof text);
     check_text(text, "mine", "his file is untouched");
@@ -11382,7 +11382,7 @@ static void a_layout_run_prints_no_path_as_a_command_to_the_terminal(void) {
     clone_by_hand(101, root, "repos/" TURNS_AROUND "docs", path);
     snprintf(path, sizeof path, "%s/strange/.git", root);
     write_text(path, "gitdir: /nowhere/\x1b[31mred\n");
-    expect_exit(naula("init", root, "forge:101", NULL), 0, "init");
+    expect_exit(init_and_sync(root, "forge:101"), 0, "init");
     expect_output("zz-?tool -> ", 1, "the move is named");
     expect_output("leads to /nowhere/?[31mred, so it is no checkout", 1, "and the folder passed over");
     expect_nothing_a_terminal_obeys();
@@ -11664,7 +11664,7 @@ static void the_way_out_of_an_old_unfinished_journal_takes_the_memory_bank_along
     snprintf(to, sizeof to, "%s/new-place", root);
     CHECK(stop_between_move_and_bank(root, from, to, banks));
     plan_a_removal(root, journal);
-    expect_exit(naula("init", root, "forge:101", NULL), 1, "a run over it");
+    expect_exit(init_and_sync(root, "forge:101"), 1, "a run over it");
     expect_output("journal-step-retired: ", 1, "is refused by a name of its own");
     expect_output("the memory bank of one that moved", 1, "and says what has to be true of memory banks");
     expect_output("note memory-bank-left: ", 1, "and that this one did not move");
@@ -11673,16 +11673,16 @@ static void the_way_out_of_an_old_unfinished_journal_takes_the_memory_bank_along
     named_after(words, "\n", new_bank, sizeof new_bank);
     CHECK(strstr(old_bank, "old-place") != NULL && strstr(new_bank, "new-place") != NULL);
     make_folder(new_bank);
-    expect_exit(naula("init", root, "forge:101", NULL), 1, "a run with a bank at the new place too");
+    expect_exit(init_and_sync(root, "forge:101"), 1, "a run with a bank at the new place too");
     expect_output("which is there already, joining any file both hold, then remove ", 1, "never asks for a rename that cannot be");
     remove_folder(new_bank);
     git(to, "status", "--short", NULL);
     rename_by_hand(old_bank, new_bank);
-    expect_exit(naula("init", root, "forge:101", NULL), 1, "a run with the bank in place");
+    expect_exit(init_and_sync(root, "forge:101"), 1, "a run with the bank in place");
     expect_output("note memory-bank-left: ", 0, "has no bank to name");
     path_in(away, "old-journal.jsonl");
     rename_by_hand(journal, away);
-    expect_exit(naula("init", root, "forge:101", NULL), 0, "a run once the journal is away");
+    expect_exit(init_and_sync(root, "forge:101"), 0, "a run once the journal is away");
     CHECK(exists(to) && has_bank_for(banks, root, "new-place") && !has_bank_for(banks, root, "old-place"));
 }
 
@@ -11764,7 +11764,7 @@ static void no_rules_are_imported_through_a_folder_naula_did_not_make(void) {
     write_text(path, "somebody else's rules");
     snprintf(wanted, sizeof wanted, "@%s/RULES.md\n", checkout);
     for (int run = 0; run < 2; run++) {
-        expect_exit(run == 0 ? naula("init", root, "forge:101", NULL) : naula("sync", "--root", root, NULL), 0, "a run");
+        expect_exit(run == 0 ? init_and_sync(root, "forge:101") : naula("sync", "--root", root, NULL), 0, "a run");
         expect_output("left-alone path-occupied: ", 1, "names the folder");
         snprintf(path, sizeof path, "%s/CLAUDE.md", root);
         read_text(path, text, sizeof text);
@@ -12515,7 +12515,7 @@ static void expect_his_clone_kept(lost_origin origin, int fork_is_archived) {
     }
     served(110)->gone = 1;
     here.environment[0] = origin == ORIGIN_HIDDEN ? NO_CREDENTIAL : NULL;
-    expect_exit(naula("init", root, "forge:101", NULL), 0, "init");
+    expect_exit(init_and_sync(root, "forge:101"), 0, "init");
     naula("hold", "forge:201", "--root", root, NULL);
     expect_output("left-alone repo-unsettled: ", 1, "names the clone");
     expect_output("/root/mine: ", 1, "by its folder");
@@ -12796,7 +12796,7 @@ static void a_clone_from_an_unknown_host_stays_whatever_its_file_states(void) {
     clone_with_origin(urls[0], file, root, clone, checkout);
     for (size_t index = 0; index < sizeof urls / sizeof urls[0]; index++) {
         git(clone, "remote", "set-url", "origin", urls[index], NULL);
-        expect_exit(index == 0 ? naula("init", root, "forge:101", NULL) : naula("sync", "--root", root, NULL), 0, "a run");
+        expect_exit(index == 0 ? init_and_sync(root, "forge:101") : naula("sync", "--root", root, NULL), 0, "a run");
         expect_output("left-alone repo-unsettled: ", 1, "names the clone");
         expect_output(urls[index], 1, "by what its origin says");
         expect_output("its repo.json states no home", 0, "and says nothing untrue of its file");
@@ -12829,7 +12829,7 @@ static void what_a_clone_of_no_known_host_is_told_is_true(void) {
     clone_with_origin(cases[0].url, "{\"format\":2,\"name\":\"late\"}\n", root, clone, checkout);
     for (size_t index = 0; index < sizeof cases / sizeof cases[0]; index++) {
         git(clone, "remote", "set-url", "origin", cases[index].url, NULL);
-        expect_exit(index == 0 ? naula("init", root, "forge:101", NULL) : naula("sync", "--root", root, NULL), 0, "a run");
+        expect_exit(index == 0 ? init_and_sync(root, "forge:101") : naula("sync", "--root", root, NULL), 0, "a run");
         expect_output(cases[index].what, 1, "says what the origin is");
         expect_output(cases[index].way, 1, "and what to do");
         expect_output("custody settles no home", 0, "and not that custody was asked");
@@ -12856,7 +12856,7 @@ static void a_clone_is_its_repos_by_every_url_of_a_known_host(void) {
         start_case();
         app_file(file, "late", "alpha", NULL);
         clone_with_origin(urls[index], file, root, clone, checkout);
-        expect_exit(naula("init", root, "forge:101", NULL), 0, urls[index]);
+        expect_exit(init_and_sync(root, "forge:101"), 0, urls[index]);
         expect_output("left-alone", 0, urls[index]);
         expect_output("hunter2", 0, "shows no credential");
         expect_path(root, checkout, 0, "the clone is laid out");
@@ -12881,7 +12881,7 @@ static void the_way_out_for_a_clone_of_ones_own_fork_works(void) {
     forge_url("alpha-tool", url);
     git(clone, "remote", "add", "upstream", url, NULL);
     git(clone, "fetch", "--quiet", "upstream", NULL);
-    expect_exit(naula("init", root, "forge:101", NULL), 0, "init");
+    expect_exit(init_and_sync(root, "forge:101"), 0, "init");
     expect_output("it is a clone of forge:310, a fork or copy of the repo naula lays out", 1, "says what its origin is");
     expect_output("git remote rename origin fork", 1, "names the one step");
     expect_output("git remote rename upstream origin", 1, "and the other");

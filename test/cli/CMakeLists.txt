@@ -3,10 +3,18 @@ add_library(naula_cli_testing STATIC EXCLUDE_FROM_ALL ${NAULA_CLI_SOURCES} ${PRO
 target_compile_definitions(naula_cli_testing PUBLIC NAULA_TEST_HOOKS)
 naula_command_library(naula_cli_testing)
 
+# The program that runs scripts is looked for beside the one that asks.
+function(naula_place_decide_beside target)
+    add_dependencies(${target} naula_decide)
+    add_custom_command(TARGET ${target} POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:naula_decide> $<TARGET_FILE_DIR:${target}>)
+endfunction()
+
 add_executable(naula_cli_test EXCLUDE_FROM_ALL ${PROJECT_SOURCE_DIR}/src/cli/main.c)
 target_link_libraries(naula_cli_test PRIVATE naula_cli_testing naula_allocator $<$<PLATFORM_ID:Windows>:shell32>)
 set_target_properties(naula_cli_test PROPERTIES OUTPUT_NAME naula RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/program)
 naula_strict_warnings(naula_cli_test)
+naula_place_decide_beside(naula_cli_test)
 
 # Leaves an unfinished journal the way a process that died would, through the applier's test hooks.
 add_executable(stopped_step EXCLUDE_FROM_ALL stopped_step.c)
@@ -866,3 +874,25 @@ if(WIN32)
             ENVIRONMENT_MODIFICATION "NAULA_TEST_PERSONS_GIT=set:${persons_folder}/git.exe;PATH=path_list_prepend:${persons_folder}")
     endif()
 endif()
+
+# The scripts a root decides through, asked by the commands as a person runs them.
+add_executable(decisions_test decisions_test.c cli_fixture.c)
+add_dependencies(decisions_test naula_cli_test)
+target_include_directories(decisions_test PRIVATE ${PROJECT_SOURCE_DIR}/src ${PROJECT_SOURCE_DIR}/test)
+target_link_libraries(decisions_test PRIVATE naula_git naula naula_allocator)
+target_compile_definitions(decisions_test PRIVATE NAULA_PROGRAM="$<TARGET_FILE:naula_cli_test>"
+    NAULA_TEST_SCRATCH="${CMAKE_CURRENT_BINARY_DIR}/decisions" NAULA_CMAKE="${CMAKE_COMMAND}")
+file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/decisions")
+naula_strict_warnings(decisions_test)
+if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
+    target_compile_options(decisions_test PRIVATE -Wno-format-truncation -Wno-restrict)
+endif()
+foreach(name IN ITEMS init_lays_nothing_out sync_without_a_terminal_needs_yes a_no_changes_nothing a_yes_carries_out_what_was_shown
+        nothing_to_change_asks_nothing hold_release_and_clone_ask_too the_first_script_that_answers_counts
+        a_new_answer_moves_the_link_and_takes_the_empty_folder a_script_that_fails_leaves_everything_as_it_is
+        only_the_bytes_that_were_agreed_to_run a_repo_not_downloaded_is_left_out_and_never_removed
+        a_category_that_cannot_be_leaves_its_repo_alone_out the_size_of_the_clones_is_said_first
+        a_repo_named_to_clone_is_cloned_where_its_script_says new_asks_before_it_creates_anything)
+    add_test(NAME decisions/${name} COMMAND decisions_test ${name})
+    set_tests_properties(decisions/${name} PROPERTIES TIMEOUT 300 ENVIRONMENT "${NAULA_CLI_ENVIRONMENT}")
+endforeach()

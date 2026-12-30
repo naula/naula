@@ -88,7 +88,7 @@ set(NAULA_CLI_SOURCES src/cli/cli_common.c src/cli/cli_text.c src/cli/cli_platfo
     src/cli/chain_clone.c src/cli/chain_prepare.c src/cli/chain_decide.c
     src/cli/chain_ground.c src/cli/chain_land.c src/cli/chain_report.c
     src/cli/scratch_folder.c src/cli/program_folder.c src/cli/decide_run.c src/decide/decide_exchange.c
-    src/cli/repo_facts.c src/cli/sync_facts.c)
+    src/cli/repo_facts.c src/cli/sync_facts.c src/cli/sync_decide.c src/cli/sync_clones.c src/cli/sync_ask.c)
 list(TRANSFORM NAULA_CLI_SOURCES PREPEND ${CMAKE_CURRENT_SOURCE_DIR}/)
 set(NAULA_HELPER_SOURCES src/helper/git_remote_naula.c src/helper/helper_protocol.c src/helper/helper_resolve.c
     src/helper/helper_transfer.c src/helper/helper_push.c src/helper/helper_after.c src/helper/helper_refs.c

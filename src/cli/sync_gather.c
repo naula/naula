@@ -115,6 +115,7 @@ static void release_repo(sync_repo *repo) {
     naula_memory_release(repo->left_why);
     naula_memory_release(repo->listed_account);
     naula_memory_release(repo->listed_name);
+    naula_memory_release(repo->category);
     memset(repo, 0, sizeof *repo);
 }
 
