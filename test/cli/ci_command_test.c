@@ -190,6 +190,10 @@ static void a_folder_or_a_link_is_no_file(void) {
     snprintf(link, sizeof link, "%s/LINK.md", repo);
     CHECK(symlink("PAGE.md", link) == 0);
     expect_refused("path-linked", "LINK.md");
+    make_site("\"run\":[" MAKE_FOLDER("page") "," WRITE("page/a.md", "a") ",[\"" NAULA_CMAKE
+              "\",\"-E\",\"create_symlink\",\"a.md\",\"page/b.md\"]],"
+              "\"writes\":[\"page/*\"]");
+    expect_refused("path-linked", "page/b.md");
 #endif
 }
 
@@ -471,16 +475,23 @@ static void the_stated_homes_win_over_the_remotes(void) {
     expect_text(here.last.error, "github", 0, "the host of a remote");
 }
 
-static void more_kinds_of_host_than_naula_writes_for_are_refused(void) {
+static void state_homes(int count, int kinds) {
     char text[TEXT_SIZE] = "{\"format\":3,\"name\":\"site\",\"homes\":[";
-    make_site("\"run\":[" SAY("x") "]");
-    for (int index = 0; index < 17; index++) {
+    for (int index = 0; index < count; index++) {
         size_t used = strlen(text);
-        snprintf(text + used, sizeof text - used, "%s{\"provider\":\"invented%c\",\"account\":\"invented\"}",
-                 index == 0 ? "" : ",", 'a' + index);
+        snprintf(text + used, sizeof text - used, "%s{\"provider\":\"invented%c\",\"account\":\"invented%d\"}",
+                 index == 0 ? "" : ",", 'a' + index % kinds, index);
     }
     strcat(text, "]}");
     write_site("repo.json", text);
+}
+
+static void more_kinds_of_host_than_naula_writes_for_are_refused(void) {
+    make_site("\"run\":[" SAY("x") "]");
+    state_homes(17, 16);
+    expect_exit(naula("ci", "write", "--repo", repo, NULL), 1, "17 homes on 16 kinds of host");
+    expect_text(here.last.error, "ci-hosts-too-many", 0, "a kind of host counted twice");
+    state_homes(17, 17);
     expect_exit(naula("ci", "write", "--repo", repo, NULL), 1, "17 kinds of host");
     expect_text(here.last.error, "ci-hosts-too-many", 1, "the refusal's code");
 }
