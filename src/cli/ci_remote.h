@@ -5,21 +5,20 @@
 #include "naula/status.h"
 
 /**
- * The home a job's commit goes to: the `origin` of the checkout, and there the default branch, which the host names. With
- * `NAULA_CI_TOKEN` set git logs in with it, as the user `NAULA_CI_USER`, at that address's host alone and over https
- * alone. The token stands in the environment naula was given and nowhere else: git asks for it by the variable's name, and
- * it is cut from what git says.
+ * The home a job's commit goes to: the `origin` of the checkout, and there the default branch, which the host names.
+ * With `NAULA_CI_TOKEN` set git logs in with it, as the user `NAULA_CI_USER`, at that address's host alone and over
+ * https alone. The token stands in naula's own environment and in that of a git that talks to the home, and nowhere
+ * else: git asks for it by the variable's name, and it is cut from what git says.
  */
 typedef struct ci_remote {
     const ci_git *git;
     char *url;
     char *branch;
-    char *token;
     /** The setting that hands the token to git, NULL without one. */
     char *login;
 } ci_remote;
 
-naula_status ci_remote_open(const ci_git *git, const char *repository, ci_remote *remote, naula_refusal *refusal);
+naula_status ci_remote_open(ci_git *git, const char *repository, ci_remote *remote, naula_refusal *refusal);
 
 /** Fetches the default branch as it stands now, without its history, and answers its commit. */
 naula_status ci_remote_fetch_tip(const ci_remote *remote, char tip[65], naula_refusal *refusal);

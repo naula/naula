@@ -125,6 +125,8 @@ static void a_refusal_names_the_member_and_the_fix(void) {
     expect_refusal(JOB_START "\"run\":[[\"a\"]],\"needs\":\"b\"}}}", "ci-file-invalid", "jobs.page: \"needs\"", "ci.json");
     expect_refusal(JOB_START "\"run\":[[\"a\"]],\"writes\":[\"A.md\",\"*.json\"]}}}", "ci-file-invalid",
                    "jobs.page.writes[1]", "one by one");
+    expect_refusal(JOB_START "\"run\":[[\"a\"]],\"writes\":[\"ci.resolved.json\"]}}}", "ci-file-invalid",
+                   "jobs.page.writes[0]", "");
 }
 
 static void every_failed_allocation_is_answered(void) {

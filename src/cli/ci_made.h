@@ -7,11 +7,10 @@
 #include "ci_git.h"
 #include "naula/status.h"
 
-/** A file a job made: its path in the repo, the id git gives its bytes, and the one it gives them with line feeds alone. */
+/** A file a job made: its path in the repo and the id git gives its bytes. */
 typedef struct ci_made_file {
     char *path;
     char *blob;
-    char *text_blob;
 } ci_made_file;
 
 /** Every file the `writes` of a job name, and `base`, the whole commit the job started from. */
@@ -25,9 +24,8 @@ typedef struct ci_made {
 naula_status ci_made_read_base(const char *repository, char base[65], naula_refusal *refusal);
 
 /**
- * Copies the files `writes` names into the new folder `folder`, below `files`, beside a file `job` with the job's name and
- * `base`: what one machine hands to another that commits them. They are found on the disk and not with git, so one
- * .gitignore names is taken as well.
+ * Copies the files `writes` names into the new folder `folder`, below `files`, beside a file `base` with that commit: what
+ * one machine hands to another that commits them.
  */
 naula_status ci_made_hand_over(const char *repository, const ci_job *job, const char *base, const char *folder,
                                naula_refusal *refusal);
@@ -46,6 +44,9 @@ naula_status ci_made_store(const ci_git *git, const char *folder, ci_made *made,
 
 #define CI_MADE_COUNT_LIMIT 10000
 #define CI_MADE_BYTE_LIMIT (100u * 1024 * 1024)
+
+/** Where a file of the folder lies, NULL without memory. */
+char *ci_made_place(const char *folder, const char *path);
 
 /** Whether an entry of the job's `writes` names `path`. */
 int ci_made_is_named(const ci_job *job, const char *path);

@@ -7,13 +7,15 @@
 #include "naula/memory.h"
 
 #define ARGUMENT_LIMIT 16
+#define DEFAULT_USER "naula"
 
 /**
  * @implNote git runs this in the shell it brings, whose printf is its own and no program, so the token never stands in a
  * list of arguments a process of another user could read.
  */
 #define LOGIN_HELPER                                                                                                    \
-    "!f() { test \"$1\" != get || printf 'username=%s\\npassword=%s\\n' \"${NAULA_CI_USER:-naula}\" \"$NAULA_CI_TOKEN\"; }; f"
+    "!f() { test \"$1\" != get || printf 'username=%s\\npassword=%s\\n' \"${NAULA_CI_USER:-" DEFAULT_USER "}\" "              \
+    "\"$NAULA_CI_TOKEN\"; }; f"
 
 /** Asks the home with git, which follows no redirect: the home would choose with it where the commit goes. */
 static naula_status ask(const ci_remote *remote, const char *const *arguments, naula_run_result *result,
@@ -28,7 +30,7 @@ static naula_status ask(const ci_remote *remote, const char *const *arguments, n
         command[count++] = arguments[index];
     }
     command[count] = NULL;
-    return ci_git_run(remote->git, command, remote->token, result, refusal);
+    return ci_git_run_with_token(remote->git, command, result, refusal);
 }
 
 static naula_status ask_quietly(const ci_remote *remote, const char *const *arguments, naula_refusal *refusal) {
@@ -69,21 +71,35 @@ static naula_status find_branch(ci_remote *remote, naula_refusal *refusal) {
         remote->branch = cli_format("refs/heads/%.*s", (int)strcspn(name, "\t\r\n"), name);
         status = remote->branch == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
     } else {
+        char *shown = cli_url_shown(remote->url);
         naula_refuse(refusal, "ci-no-default-branch", "push a first commit there",
-                     "the home at %s names no default branch", remote->url);
+                     "the home at %s names no default branch", shown == NULL ? "origin" : shown);
+        naula_memory_release(shown);
         status = NAULA_REFUSED;
     }
     naula_run_result_release(&found);
     return status;
 }
 
-naula_status ci_remote_open(const ci_git *git, const char *repository, ci_remote *remote, naula_refusal *refusal) {
+static naula_status log_in(ci_git *git, ci_remote *remote, naula_refusal *refusal) {
+    char *token = cli_environment("NAULA_CI_TOKEN");
+    if (token == NULL) {
+        return NAULA_OK;
+    }
+    char *user = cli_environment("NAULA_CI_USER");
+    naula_status status = ci_git_set_login(git, user == NULL ? DEFAULT_USER : user, token);
+    naula_overwrite(token, strlen(token));
+    naula_memory_release(token);
+    naula_memory_release(user);
+    return status == NAULA_OK ? bind_login(remote, refusal) : status;
+}
+
+naula_status ci_remote_open(ci_git *git, const char *repository, ci_remote *remote, naula_refusal *refusal) {
     memset(remote, 0, sizeof *remote);
     remote->git = git;
-    remote->token = cli_environment("NAULA_CI_TOKEN");
     naula_status status = ci_git_origin(git, repository, &remote->url, refusal);
-    if (status == NAULA_OK && remote->token != NULL) {
-        status = bind_login(remote, refusal);
+    if (status == NAULA_OK) {
+        status = log_in(git, remote, refusal);
     }
     return status == NAULA_OK ? find_branch(remote, refusal) : status;
 }
@@ -113,10 +129,6 @@ naula_status ci_remote_push(const ci_remote *remote, const char *commit, naula_r
 }
 
 void ci_remote_close(ci_remote *remote) {
-    if (remote->token != NULL) {
-        naula_overwrite(remote->token, strlen(remote->token));
-    }
-    naula_memory_release(remote->token);
     naula_memory_release(remote->url);
     naula_memory_release(remote->branch);
     naula_memory_release(remote->login);

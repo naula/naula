@@ -10,6 +10,7 @@
 #include "naula/memory.h"
 
 #define GIT_FOLDER "git"
+#define TOKEN_VARIABLE "NAULA_CI_TOKEN"
 #define SHA256_LENGTH 64
 #define ANSWER_LIMIT_MILLISECONDS (10u * 60 * 1000)
 
@@ -29,7 +30,8 @@ naula_status ci_git_set(ci_git *git, char *variable) {
  * logins of ~/.netrc.
  */
 static naula_status shut_out_configuration(ci_git *git) {
-    static const char *const fixed[] = {"GIT_CONFIG_NOSYSTEM=1", "GIT_ATTR_NOSYSTEM=1", "GIT_TRACE_REDACT=1"};
+    static const char *const fixed[] = {"GIT_CONFIG_NOSYSTEM=1", "GIT_ATTR_NOSYSTEM=1", "GIT_TRACE_REDACT=1",
+                                        TOKEN_VARIABLE};
     static const char *const homes[] = {"HOME", "XDG_CONFIG_HOME", "USERPROFILE"};
     naula_status status = ci_git_set(git, cli_format("GIT_CONFIG_GLOBAL=%s/no-configuration", git->folder));
     for (size_t index = 0; status == NAULA_OK && index < sizeof fixed / sizeof fixed[0]; index++) {
@@ -41,30 +43,82 @@ static naula_status shut_out_configuration(ci_git *git) {
     return status;
 }
 
+static char *encode_base64(const char *text) {
+    static const char letters[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    size_t length = strlen(text);
+    char *encoded = naula_memory_allocate((length + 2) / 3 * 4 + 1);
+    char *out = encoded;
+    for (size_t at = 0; encoded != NULL && at < length; at += 3) {
+        unsigned second = at + 1 < length ? (unsigned char)text[at + 1] : 0;
+        unsigned third = at + 2 < length ? (unsigned char)text[at + 2] : 0;
+        unsigned bits = (unsigned)(unsigned char)text[at] << 16 | second << 8 | third;
+        *out++ = letters[bits >> 18];
+        *out++ = letters[bits >> 12 & 63];
+        *out++ = at + 1 < length ? letters[bits >> 6 & 63] : '=';
+        *out++ = at + 2 < length ? letters[bits & 63] : '=';
+    }
+    if (encoded != NULL) {
+        *out = '\0';
+    }
+    return encoded;
+}
+
+static void release_secret(char *secret) {
+    if (secret != NULL) {
+        naula_overwrite(secret, strlen(secret));
+    }
+    naula_memory_release(secret);
+}
+
+naula_status ci_git_set_login(ci_git *git, const char *user, const char *token) {
+    char *login = cli_format("%s:%s", user, token);
+    git->token_variable = cli_format(TOKEN_VARIABLE "=%s", token);
+    git->encoded_login = login == NULL ? NULL : encode_base64(login);
+    release_secret(login);
+    return git->token_variable == NULL || git->encoded_login == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+}
+
 static void hide(char *text, const char *secret) {
-    size_t length = secret == NULL ? 0 : strlen(secret);
+    size_t length = strlen(secret);
     for (char *at = length == 0 ? NULL : strstr(text, secret); at != NULL; at = strstr(at, secret)) {
         memset(at, '*', length);
     }
 }
 
-naula_status ci_git_run(const ci_git *git, const char *const *arguments, const char *secret, naula_run_result *result,
-                        naula_refusal *refusal) {
-    naula_status status = naula_git_run_with_variables(git->folder, arguments, (const char *const *)git->variables, NULL, 0,
-                                                       &limits, result, refusal);
-    if (status == NAULA_OK && result->exit_code != 0) {
-        naula_git_hide_credentials(result->error);
-        hide(result->error, secret);
-        cli_git_refusal(arguments, result, refusal);
-        naula_run_result_release(result);
-        return NAULA_REFUSED;
+static naula_status run_with(const ci_git *git, const char *const *variables, const char *const *arguments,
+                             naula_run_result *result, naula_refusal *refusal) {
+    naula_status status =
+        naula_git_run_with_variables(git->folder, arguments, variables, NULL, 0, &limits, result, refusal);
+    if (status != NAULA_OK || result->exit_code == 0) {
+        return status;
     }
-    return status;
+    naula_git_hide_credentials(result->error);
+    if (git->token_variable != NULL) {
+        hide(result->error, git->token_variable + strlen(TOKEN_VARIABLE "="));
+        hide(result->error, git->encoded_login);
+    }
+    cli_git_refusal(arguments, result, refusal);
+    naula_run_result_release(result);
+    return NAULA_REFUSED;
+}
+
+naula_status ci_git_run(const ci_git *git, const char *const *arguments, naula_run_result *result, naula_refusal *refusal) {
+    return run_with(git, (const char *const *)git->variables, arguments, result, refusal);
+}
+
+naula_status ci_git_run_with_token(const ci_git *git, const char *const *arguments, naula_run_result *result,
+                                   naula_refusal *refusal) {
+    const char *variables[CI_GIT_VARIABLE_LIMIT + 2] = {NULL};
+    for (size_t index = 0; index < git->variable_count; index++) {
+        variables[index] = git->variables[index];
+    }
+    variables[git->variable_count] = git->token_variable;
+    return run_with(git, variables, arguments, result, refusal);
 }
 
 naula_status ci_git_ask(const ci_git *git, const char *const *arguments, char answer[65], naula_refusal *refusal) {
     naula_run_result result;
-    naula_status status = ci_git_run(git, arguments, NULL, &result, refusal);
+    naula_status status = ci_git_run(git, arguments, &result, refusal);
     if (status == NAULA_OK) {
         if (answer != NULL) {
             snprintf(answer, 65, "%.*s", (int)strcspn(result.output, "\r\n"), result.output);
@@ -143,6 +197,8 @@ naula_status ci_git_close(ci_git *git, naula_refusal *refusal) {
     for (size_t index = 0; index < git->variable_count; index++) {
         naula_memory_release(git->variables[index]);
     }
+    release_secret(git->token_variable);
+    release_secret(git->encoded_login);
     naula_memory_release(git->folder);
     memset(git, 0, sizeof *git);
     return status;

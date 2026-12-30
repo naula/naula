@@ -21,7 +21,7 @@ extern "C" {
  * make any commit, tree or file read as another. NULL-terminated, for naula_run.
  */
 typedef struct naula_git_environment_entries {
-    const char *list[48];
+    const char *list[64];
 } naula_git_environment_entries;
 
 void naula_git_environment(naula_git_environment_entries *entries);

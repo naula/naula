@@ -12,7 +12,7 @@
 #include "repo_file_internal.h"
 
 #define FILES_FOLDER "files"
-#define JOB_FILE "job"
+#define BASE_FILE "base"
 #define HASH_ARGUMENTS 4
 #define BATCH_LIMIT 40
 #define BATCH_LENGTH_LIMIT 16000
@@ -29,7 +29,6 @@ static naula_status keep_path(ci_made *made, const char *path, naula_refusal *re
     }
     made->files = grown;
     grown[made->count].blob = NULL;
-    grown[made->count].text_blob = NULL;
     grown[made->count].path = naula_memory_duplicate_text(path);
     return grown[made->count].path == NULL ? NAULA_OUT_OF_MEMORY : (made->count++, NAULA_OK);
 }
@@ -85,50 +84,20 @@ static naula_status keep_in_checkout(const char *repository, const char *path, c
     return is_kept(made, path) ? NAULA_OK : keep_path(made, path, refusal);
 }
 
-static naula_status expand(const char *repository, const char *before, const char *entry, ci_made *made,
-                           naula_refusal *refusal);
-
-/** Goes on with `name` for the first name of `entry`, below `before`, "" for the top or a path that ends with a slash. */
-static naula_status enter(const char *repository, const char *before, const char *name, const char *entry, ci_made *made,
-                          naula_refusal *refusal) {
-    const char *slash = strchr(entry, '/');
-    char *path = cli_format("%s%s%s", before, name, slash == NULL ? "" : "/");
-    naula_status status = path == NULL    ? NAULA_OUT_OF_MEMORY
-                          : slash == NULL ? keep_in_checkout(repository, path, made, refusal)
-                                          : expand(repository, path, slash + 1, made, refusal);
-    naula_memory_release(path);
-    return status;
-}
-
-/** Keeps every file below `before` that `entry` names. */
-static naula_status expand(const char *repository, const char *before, const char *entry, ci_made *made,
-                           naula_refusal *refusal) {
-    char **names = NULL;
-    size_t count = 0;
-    char *name = cli_format("%.*s", (int)strcspn(entry, "/"), entry);
-    char *folder = cli_format("%s/%s", repository, before);
-    naula_status status = name == NULL || folder == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
-    if (status == NAULA_OK && !ci_output_has_star(name)) {
-        status = enter(repository, before, name, entry, made, refusal);
-    } else if (status == NAULA_OK) {
-        status = ci_disk_names(folder, &names, &count, refusal);
+/** Finds the files with git, ignored ones too: a file left out here would be removed where the files are committed. */
+static naula_status list_checkout(const char *repository, const ci_job *job, ci_made *made, naula_refusal *refusal) {
+    const char *list[] = {"-c", "core.fsmonitor=false", "ls-files", "-z", "--cached", "--others", NULL};
+    naula_run_result listed;
+    naula_status status = cli_git(repository, list, &listed, refusal);
+    if (status != NAULA_OK) {
+        return status;
     }
-    for (size_t index = 0; status == NAULA_OK && index < count; index++) {
-        if (ci_output_names(name, names[index])) {
-            status = enter(repository, before, names[index], entry, made, refusal);
+    for (size_t at = 0; status == NAULA_OK && at < listed.output_length; at += strlen(listed.output + at) + 1) {
+        if (ci_made_is_named(job, listed.output + at)) {
+            status = keep_in_checkout(repository, listed.output + at, made, refusal);
         }
     }
-    disk_names_release(names, count);
-    naula_memory_release(folder);
-    naula_memory_release(name);
-    return status;
-}
-
-static naula_status list_checkout(const char *repository, const ci_job *job, ci_made *made, naula_refusal *refusal) {
-    naula_status status = NAULA_OK;
-    for (size_t index = 0; status == NAULA_OK && index < job->writes.count; index++) {
-        status = expand(repository, "", job->writes.items[index], made, refusal);
-    }
+    naula_run_result_release(&listed);
     return status == NAULA_OK ? check_promised(made, job, refusal) : status;
 }
 
@@ -144,14 +113,13 @@ naula_status ci_made_read_base(const char *repository, char base[65], naula_refu
 }
 
 /** Takes the ids git printed for the `count` files from `first` on, one a line. */
-static naula_status keep_ids(ci_made *made, size_t first, size_t count, int is_text, const char *printed) {
+static naula_status keep_ids(ci_made *made, size_t first, size_t count, const char *printed) {
     for (size_t index = first; index < first + count; index++) {
         size_t length = strcspn(printed, "\r\n");
-        char *id = cli_format("%.*s", (int)length, printed);
-        if (id == NULL) {
+        made->files[index].blob = cli_format("%.*s", (int)length, printed);
+        if (made->files[index].blob == NULL) {
             return NAULA_OUT_OF_MEMORY;
         }
-        *(is_text ? &made->files[index].text_blob : &made->files[index].blob) = id;
         printed += length;
         printed += strspn(printed, "\r\n");
     }
@@ -159,17 +127,12 @@ static naula_status keep_ids(ci_made *made, size_t first, size_t count, int is_t
 }
 
 /** Hashes the files from `*first` on, as many as one command line takes, and moves `*first` past them. */
-static naula_status hash_batch(const ci_git *git, const char *files, ci_made *made, int is_text, size_t *first,
+static naula_status hash_batch(const ci_git *git, const char *files, ci_made *made, size_t *first,
                                naula_refusal *refusal) {
-    static const char *const as_bytes[HASH_ARGUMENTS] = {"hash-object", "-w", "--no-filters", "--"};
-    static const char *const as_text[HASH_ARGUMENTS] = {"-c", "core.autocrlf=input", "hash-object", "--"};
-    const char *arguments[HASH_ARGUMENTS + BATCH_LIMIT + 1];
+    const char *arguments[HASH_ARGUMENTS + BATCH_LIMIT + 1] = {"hash-object", "-w", "--no-filters", "--"};
     char *paths[BATCH_LIMIT];
     size_t count = 0;
     naula_status status = NAULA_OK;
-    for (size_t index = 0; index < HASH_ARGUMENTS; index++) {
-        arguments[index] = is_text ? as_text[index] : as_bytes[index];
-    }
     for (size_t length = 0; count < BATCH_LIMIT && *first + count < made->count && length < BATCH_LENGTH_LIMIT; count++) {
         paths[count] = cli_join(files, made->files[*first + count].path);
         if (paths[count] == NULL) {
@@ -182,10 +145,10 @@ static naula_status hash_batch(const ci_git *git, const char *files, ci_made *ma
     arguments[HASH_ARGUMENTS + count] = NULL;
     naula_run_result hashed = {0};
     if (status == NAULA_OK) {
-        status = ci_git_run(git, arguments, NULL, &hashed, refusal);
+        status = ci_git_run(git, arguments, &hashed, refusal);
     }
     if (status == NAULA_OK) {
-        status = keep_ids(made, *first, count, is_text, hashed.output);
+        status = keep_ids(made, *first, count, hashed.output);
         naula_run_result_release(&hashed);
     }
     for (size_t index = 0; index < count; index++) {
@@ -198,10 +161,8 @@ static naula_status hash_batch(const ci_git *git, const char *files, ci_made *ma
 naula_status ci_made_store(const ci_git *git, const char *folder, ci_made *made, naula_refusal *refusal) {
     char *files = cli_join(folder, FILES_FOLDER);
     naula_status status = files == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
-    for (int is_text = 0; is_text <= 1; is_text++) {
-        for (size_t first = 0; status == NAULA_OK && first < made->count;) {
-            status = hash_batch(git, files, made, is_text, &first, refusal);
-        }
+    for (size_t first = 0; status == NAULA_OK && first < made->count;) {
+        status = hash_batch(git, files, made, &first, refusal);
     }
     naula_memory_release(files);
     return status;
@@ -240,12 +201,10 @@ static naula_status make_new_folder(const char *folder, const char *files, naula
     return cli_make_folders(files, refusal);
 }
 
-static naula_status write_job_file(const char *folder, const ci_job *job, const ci_made *made, naula_refusal *refusal) {
-    char *text = cli_format("%s %s\n", job->name, made->base);
-    naula_status status = text == NULL ? NAULA_OUT_OF_MEMORY
-                                       : ci_disk_write(folder, JOB_FILE, text, strlen(text), refusal);
-    naula_memory_release(text);
-    return status;
+static naula_status write_base(const char *folder, const char *base, naula_refusal *refusal) {
+    char text[66];
+    snprintf(text, sizeof text, "%.64s\n", base);
+    return ci_disk_write(folder, BASE_FILE, text, strlen(text), refusal);
 }
 
 naula_status ci_made_hand_over(const char *repository, const ci_job *job, const char *base, const char *folder,
@@ -253,7 +212,6 @@ naula_status ci_made_hand_over(const char *repository, const ci_job *job, const 
     ci_made made;
     size_t total = 0;
     memset(&made, 0, sizeof made);
-    snprintf(made.base, sizeof made.base, "%s", base);
     char *files = cli_join(folder, FILES_FOLDER);
     naula_status status = files == NULL ? NAULA_OUT_OF_MEMORY : list_checkout(repository, job, &made, refusal);
     if (status == NAULA_OK) {
@@ -263,7 +221,7 @@ naula_status ci_made_hand_over(const char *repository, const ci_job *job, const 
         status = copy_file(repository, files, made.files[index].path, &total, refusal);
     }
     if (status == NAULA_OK) {
-        status = write_job_file(folder, job, &made, refusal);
+        status = write_base(folder, base, refusal);
     }
     naula_memory_release(files);
     ci_made_release(&made);
@@ -276,31 +234,24 @@ static naula_status refuse_no_hand_over(const char *folder, const ci_job *job, n
     return NAULA_REFUSED;
 }
 
-/** The job file is the only one at the top, so the size of that folder's own files is its size, read before the file is. */
-static naula_status read_job_file(const char *folder, const ci_job *job, ci_made *made, naula_refusal *refusal) {
+/** The base is the only file at the top, so the size of that folder's own files is its size, read before the file is. */
+static naula_status read_handed_base(const char *folder, const ci_job *job, ci_made *made, naula_refusal *refusal) {
     uint8_t *bytes = NULL;
     size_t length = 0;
     uint64_t size = 0;
     unsigned long error = 0;
-    char *path = cli_join(folder, JOB_FILE);
+    char *path = cli_join(folder, BASE_FILE);
     naula_status status = path == NULL ? NAULA_OUT_OF_MEMORY : cli_folder_bytes(folder, &size);
     if (status == NAULA_OK) {
-        status = size > CI_JOB_NAME_LIMIT + sizeof made->base + 1 ? NAULA_REFUSED
-                                                                   : disk_file_read(path, &bytes, &length, &error);
+        status = size > sizeof made->base ? NAULA_REFUSED : disk_file_read(path, &bytes, &length, &error);
     }
-    char *text = status == NAULA_OK ? cli_format("%.*s", (int)length, (const char *)bytes) : NULL;
+    if (status == NAULA_OK && length > 0 && bytes[length - 1] == '\n') {
+        snprintf(made->base, sizeof made->base, "%.*s", (int)length - 1, (const char *)bytes);
+    }
+    int is_commit = strlen(made->base) + 1 == length && repo_file_is_commit(made->base);
     naula_memory_release(bytes);
     naula_memory_release(path);
-    if (status == NAULA_OUT_OF_MEMORY || (status == NAULA_OK && text == NULL)) {
-        return NAULA_OUT_OF_MEMORY;
-    }
-    size_t name_length = strlen(job->name);
-    if (text != NULL && strncmp(text, job->name, name_length) == 0 && text[name_length] == ' ') {
-        const char *base = text + name_length + 1;
-        snprintf(made->base, sizeof made->base, "%.*s", (int)strcspn(base, "\n"), base);
-    }
-    naula_memory_release(text);
-    return repo_file_is_commit(made->base) ? NAULA_OK : refuse_no_hand_over(folder, job, refusal);
+    return is_commit || status == NAULA_OUT_OF_MEMORY ? status : refuse_no_hand_over(folder, job, refusal);
 }
 
 static naula_status keep_handed_over(const ci_job *job, const char *path, ci_made *made, naula_refusal *refusal) {
@@ -389,7 +340,7 @@ static naula_status list_handed_over(const char *files, const ci_job *job, ci_ma
 naula_status ci_made_handed_over(const ci_job *job, const char *folder, ci_made *made, naula_refusal *refusal) {
     memset(made, 0, sizeof *made);
     char *files = cli_join(folder, FILES_FOLDER);
-    naula_status status = files == NULL ? NAULA_OUT_OF_MEMORY : read_job_file(folder, job, made, refusal);
+    naula_status status = files == NULL ? NAULA_OUT_OF_MEMORY : read_handed_base(folder, job, made, refusal);
     if (status == NAULA_OK) {
         status = list_handed_over(files, job, made, refusal);
     }
@@ -397,11 +348,14 @@ naula_status ci_made_handed_over(const ci_job *job, const char *folder, ci_made 
     return status;
 }
 
+char *ci_made_place(const char *folder, const char *path) {
+    return cli_format("%s/" FILES_FOLDER "/%s", folder, path);
+}
+
 void ci_made_release(ci_made *made) {
     for (size_t index = 0; index < made->count; index++) {
         naula_memory_release(made->files[index].path);
         naula_memory_release(made->files[index].blob);
-        naula_memory_release(made->files[index].text_blob);
     }
     naula_memory_release(made->files);
     memset(made, 0, sizeof *made);

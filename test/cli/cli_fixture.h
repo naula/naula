@@ -24,7 +24,7 @@
 #define TEXT_SIZE 4096
 #define FORGE_LIMIT 32
 #define CHECKS_SIZE 2048
-#define CASE_VARIABLES 8
+#define CASE_VARIABLES 9
 
 typedef struct forge_repo {
     unsigned number;
