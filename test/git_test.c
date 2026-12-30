@@ -370,30 +370,72 @@ static void run_removes_the_variables_an_entry_names_without_a_value(void) {
     }
 }
 
-static void run_never_runs_a_program_from_the_current_directory(void) {
-    const char *folder = NAULA_FIXTURE_ROOT "/home";
-    const char *fake = NAULA_FIXTURE_ROOT "/home/naula-fake-tool" NAULA_PROGRAM_SUFFIX;
+#if defined(_WIN32)
+#define PATH_BREAK ";"
+#define SYSTEM_FOLDER "C:\\Windows"
+#else
+#define PATH_BREAK ":"
+#define SYSTEM_FOLDER "/usr/bin"
+#endif
+
+static void expect_fake_tool(const char *path, naula_status expected) {
     const char *arguments[] = {"naula-fake-tool", "--print-arguments", NULL};
-    char previous[1024];
-    const char *path_now = getenv("PATH");
-    char original_path[8192];
     naula_run_result result;
     naula_refusal refusal;
+    set_variable("PATH", path);
+    naula_status status = naula_run(arguments, NULL, NULL, &result, &refusal);
+    if (status != expected) {
+        fprintf(stderr, "with the PATH \"%s\" the planted program answers %d\n", path, (int)status);
+        check_failures++;
+    }
+    if (status != NAULA_OK) {
+        check_text(refusal.code, "program-not-found", "planted program");
+    }
+    naula_run_result_release(&result);
+}
+
+/** An empty entry, one that names no root and, on Windows, one that leaves out the drive all mean the folder naula is in. */
+static void run_never_runs_a_program_from_the_current_directory(void) {
+    static const char *const folder = NAULA_FIXTURE_ROOT "/home";
+    static const char *const fake = NAULA_FIXTURE_ROOT "/home/naula-fake-tool" NAULA_PROGRAM_SUFFIX;
+    static const char *const relative[] = {
+        SYSTEM_FOLDER,
+        PATH_BREAK SYSTEM_FOLDER,
+        SYSTEM_FOLDER PATH_BREAK,
+        SYSTEM_FOLDER PATH_BREAK PATH_BREAK SYSTEM_FOLDER,
+        PATH_BREAK,
+        ".",
+        "." PATH_BREAK SYSTEM_FOLDER,
+        SYSTEM_FOLDER PATH_BREAK "../home",
+#if defined(_WIN32)
+        "\\.",
+        " " PATH_BREAK SYSTEM_FOLDER,
+#endif
+    };
+    char previous[1024];
+    char original_path[8192];
+    const char *path_now = getenv("PATH");
     snprintf(original_path, sizeof original_path, "%s", path_now == NULL ? "" : path_now);
     CHECK(copy_file(own_program, fake));
 #if !defined(_WIN32)
     CHECK(chmod(fake, 0755) == 0);
-    set_variable("PATH", ":/usr/bin:/bin");
 #endif
     CHECK(GETCWD(previous, sizeof previous) != NULL);
     CHECK(CHDIR(folder) == 0);
-    CHECK(naula_run(arguments, NULL, NULL, &result, &refusal) == NAULA_NOT_FOUND);
-    check_text(refusal.code, "program-not-found", "planted program");
-#if !defined(_WIN32)
-    set_variable("PATH", original_path);
+    for (size_t index = 0; index < sizeof relative / sizeof relative[0]; index++) {
+        expect_fake_tool(relative[index], NAULA_NOT_FOUND);
+    }
+#if defined(_WIN32)
+    char drive[] = "X:" PATH_BREAK SYSTEM_FOLDER;
+    char rooted[1100];
+    CHECK(GETCWD(rooted, sizeof rooted) != NULL);
+    drive[0] = rooted[0];
+    expect_fake_tool(drive, NAULA_NOT_FOUND);
+    expect_fake_tool(rooted + 2, NAULA_NOT_FOUND);
 #endif
+    expect_fake_tool(PATH_BREAK NAULA_FIXTURE_ROOT "/home", NAULA_OK);
+    set_variable("PATH", original_path);
     CHECK(CHDIR(previous) == 0);
-    naula_run_result_release(&result);
 }
 
 static int print_environment(const char *name) {
