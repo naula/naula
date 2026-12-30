@@ -237,14 +237,16 @@ naula_status layout_checkout_of(const naula_layout_input *input, size_t index, c
 
 /**
  * The org a repo is laid out in, NULL for one no org holds, one without a home and one that is left or lies outside the
- * root. `serves_the_org` marks the repo that declares an org or holds its rules, which no layout can do without.
+ * root. `folder` is the folder of that org. `serves_the_org` marks the repo that declares an org or holds its rules,
+ * which no layout can do without.
  */
 typedef struct layout_holding {
     const naula_org_declaration *org;
+    char *folder;
     int serves_the_org;
 } layout_holding;
 
-/** Answers in `holdings` one for each repo of `input`. */
+/** Answers in `holdings` one for each repo of `input`, empty on anything but NAULA_OK. Release each `folder`. */
 naula_status layout_holdings_of(const naula_layout_input *input, layout_holding *holdings, naula_refusal *refusal);
 
 #endif

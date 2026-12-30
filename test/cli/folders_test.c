@@ -9,6 +9,7 @@
 #include "cli_fixture.h"
 #include "naula/json.h"
 
+#define SAYS_NO "NAULA_TEST_ANSWER=n"
 #define SAYS_YES "NAULA_TEST_ANSWER=y"
 
 static char root[1024];
@@ -185,6 +186,92 @@ static void where_without_rules_names_the_orgs_folder(void) {
     expect_output("/root/tool", 1, "its link");
 }
 
+static void clone_to(unsigned number, const char *relative) {
+    char url[1100];
+    char path[1300];
+    snprintf(url, sizeof url, "file://%s%s", served(number)->path[0] == '/' ? "" : "/", served(number)->path);
+    snprintf(path, sizeof path, "%s/%s", root, relative);
+    git(NULL, "clone", "--quiet", url, path, NULL);
+}
+
+static int organize(void) {
+    return naula("organize", "--root", root, NULL);
+}
+
+static void expect_unwritten(const char *label) {
+    char now[TEXT_SIZE * 2];
+    root_file(now, sizeof now);
+    check_text(now, root_file_before, label);
+}
+
+static void organize_keeps_every_repo_where_it_lies(void) {
+    char written[TEXT_SIZE * 2];
+    make_root();
+    clone_to(101, "docs");
+    clone_to(102, "tools/small/my-tool");
+    expect_exit(organize(), 0, "organize");
+    expect_output("list alpha/tool in tools/small", 1, "the repo and its folder");
+    expect_output("alpha/docs", 0, "one in the org's own folder needs no list");
+    expect_path(root, "tools/small/my-tool/repo.json", 0, "organize moves nothing");
+    root_file(written, sizeof written);
+    expect_text(written, "\"folders\"", 1, "the rules");
+    expect_text(written, tool, 1, "the repo by its id");
+    expect_exit(sync_root(), 0, "the first sync");
+    expect_path(root, "tools/small/tool", 1, "the tool, below the folder it lay in");
+    expect_path(root, "docs", 1, "the docs");
+    expect_exit(organize(), 0, "organize once more");
+    expect_output("nothing to list", 1, "it has nothing to add");
+}
+
+static void organize_asks_before_it_writes(void) {
+    make_root();
+    clone_to(102, "tools/tool");
+    here.environment[0] = SAYS_NO;
+    expect_exit(organize(), 1, "organize answered with no");
+    expect_output("list alpha/tool in tools", 1, "it showed the list");
+    expect_unwritten("the root file after a no");
+    const char *arguments[] = {NAULA_PROGRAM, "organize", "--root", root, NULL};
+    here.environment[0] = NULL;
+    expect_exit(run_program(arguments), 1, "organize with nobody to ask");
+    expect_text(here.last.error, "yes-needed", 1, "what it needs");
+    expect_exit(naula("organize", "--root", root, "--dry-run", NULL), 0, "a dry run");
+    expect_output("list alpha/tool in tools", 1, "a dry run shows the list");
+    expect_unwritten("the root file after a dry run");
+    here.environment[0] = SAYS_YES;
+    expect_exit(organize(), 0, "organize answered with yes");
+    expect_output("wrote 1 repo into the folders", 1, "it says what it wrote");
+}
+
+static void organize_names_what_it_cannot_place(void) {
+    make_root();
+    clone_to(101, "archive/docs");
+    clone_to(102, "one/tool");
+    clone_to(102, "two/tool");
+    expect_exit(organize(), 0, "organize");
+    expect_output("not listed alpha/docs: it is live and lies among the archived", 1, "a live repo among the archived");
+    expect_output("not listed tool: ", 1, "a repo checked out twice");
+    expect_output("nothing to list", 1, "and nothing else is left");
+    expect_unwritten("the root file with nothing to list");
+}
+
+static void organize_adds_what_is_new(void) {
+    char written[TEXT_SIZE * 2];
+    make_root();
+    snprintf(served(102)->topics, sizeof served(102)->topics, "\"tools\"");
+    set_rules("{\"topic\":\"tools\",\"folder\":\"programs\"},{\"name\":\"other\",\"folder\":\"rest\"}");
+    clone_to(101, "papers/docs");
+    clone_to(102, "programs/tool");
+    expect_exit(organize(), 0, "organize beside rules written by hand");
+    expect_output("list alpha/docs in papers", 1, "what no rule places");
+    expect_output("alpha/tool", 0, "what a rule places where it lies");
+    root_file(written, sizeof written);
+    expect_text(written, "\"other\"", 1, "the rule nothing matches stays");
+    expect_text(written, "\"topic\"", 1, "and the one of the topic");
+    expect_exit(sync_root(), 0, "the first sync");
+    expect_path(root, "papers/docs", 1, "the docs");
+    expect_path(root, "programs/tool", 1, "the tool");
+}
+
 typedef struct named_test {
     const char *name;
     void (*run)(void);
@@ -201,6 +288,10 @@ static const named_test tests[] = {
     {"what_was_shown_is_what_is_done", what_was_shown_is_what_is_done},
     {"where_names_the_rule_and_the_facts", where_names_the_rule_and_the_facts},
     {"where_without_rules_names_the_orgs_folder", where_without_rules_names_the_orgs_folder},
+    {"organize_keeps_every_repo_where_it_lies", organize_keeps_every_repo_where_it_lies},
+    {"organize_asks_before_it_writes", organize_asks_before_it_writes},
+    {"organize_names_what_it_cannot_place", organize_names_what_it_cannot_place},
+    {"organize_adds_what_is_new", organize_adds_what_is_new},
 };
 
 int main(int count, char **values) {

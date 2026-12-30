@@ -319,7 +319,7 @@ A C library and command line that lays out, identifies and renames git repos fro
   with (`org-commit-unsignable`, found by signing an object no ref names).
 - **The command line** (`naula`, `src/cli`): `init` makes a root of an org and lays nothing out; `hold`, `release`,
   `sync` and `clone` lay a root out from the orgs it holds; `resolve` prints the homes that speak for an id; `repos` lists an org's repos; `stamp` prints what a
-  release is published under; `where` says which rule places a repo; `status` shows every checkout beneath a root with work only on this disk or out of date,
+  release is published under; `organize` writes the rules that place the repos and `where` says which one places a repo; `status` shows every checkout beneath a root with work only on this disk or out of date,
   whether or not naula laid it out, asking no host and writing nothing (its JSON codes are `status_code_text`'s); `check` is the gate a repo passes before a push;
   `siblings` checks every dependency out at its commit; `new`, `adopt`, `add` and `retire` are the writing half,
   below. It reads history with the `git` it runs under (2.24 or newer,
@@ -593,6 +593,13 @@ A C library and command line that lays out, identifies and renames git repos fro
   on disk stays. A fact that could not be read stops the search at the first rule that needs it: the repo stays as it is
   (`left-alone facts-unread`) and the rest goes on. A folder that cannot be one leaves out that repo alone and ends the
   run red (`category-invalid`). `naula where <repo>` names the rule for each question and the facts it saw.
+- **`naula organize`** (`src/cli/command_organize.c`, `folder_lists.h`) writes those rules from where the live repos lie
+  now: for each folder one rule holding a `repo` list and nothing else, before the first rule that says something else
+  of a repo in it. A repo the rules put where it lies already gets no entry, one that moved changes its list, and no
+  other rule is touched. A repo lies where its link does once naula keeps its checkout, else where its checkout does. It
+  names each it leaves out: one checked out twice, one outside its org's folder, one in a folder no rule can name, and a
+  live one in `archive` or in a folder where more archived than live repos lie. It shows the entries and asks as `sync`
+  does, moves nothing, and `--dry-run` only shows them. So a root kept by hand is `init`, `organize`, `sync`.
 - **The facts of a repo** (`cli_repo_facts` in `src/cli/repo_facts.h`): what naula and a repo's host say of it, each stated,
   left out where the host has none, or unread. `sync_facts_of` reads them out of the run's own answers: the home serving
   the true tip, and for what that leaves unread the listing of its account. `sync_complete_facts` asks the host for the

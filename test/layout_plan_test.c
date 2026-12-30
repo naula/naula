@@ -911,7 +911,13 @@ static void tells_the_org_a_repo_is_laid_out_in(void) {
     CHECK(holdings[3].org == &world.orgs[0] && !holdings[3].serves_the_org);
     CHECK(holdings[4].org == &forebay_suborg && !holdings[4].serves_the_org);
     CHECK(holdings[7].org == NULL && !holdings[7].serves_the_org);
-    CHECK(holdings[8].org == NULL);
+    CHECK(holdings[8].org == NULL && holdings[8].folder == NULL);
+    check_text(holdings[1].folder, ROOT, "the folder of the top org");
+    check_text(holdings[3].folder, ROOT "/spisor", "the folder of an org");
+    check_text(holdings[4].folder, ROOT "/spisor/forebay", "the folder of a nested org");
+    for (size_t index = 0; index < world.repo_count; index++) {
+        naula_memory_release(holdings[index].folder);
+    }
 }
 
 static void refuses_a_name_colliding_with_repos(void) {

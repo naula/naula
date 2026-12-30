@@ -12,6 +12,7 @@ static const folder_answer NOT_ASKED = {FOLDER_NO_RULE, NULL};
 void sync_subjects_release(sync_subject *subjects, size_t count) {
     for (size_t index = 0; subjects != NULL && index < count; index++) {
         sync_facts_release(&subjects[index].told);
+        naula_memory_release(subjects[index].org_folder);
     }
     naula_memory_release(subjects);
 }
@@ -29,6 +30,7 @@ static void read_facts(sync_subject *subject) {
 
 static naula_status describe(const sync_model *model, const sync_repo *repo, const layout_holding *holding,
                              sync_subject *subject) {
+    subject->org_folder = holding->folder;
     subject->name = repo->layout.name;
     if (repo->layout.id.kind != NAULA_ID_GIT) {
         return NAULA_OK;
@@ -67,8 +69,10 @@ naula_status sync_subjects_gather(const sync_request *request, sync_model *model
     if (status == NAULA_OK) {
         status = layout_holdings_of(&input, holdings, refusal);
     }
-    for (size_t index = 0; status == NAULA_OK && index < model->repo_count; index++) {
-        status = describe(model, &model->repos[index], &holdings[index], &all[index]);
+    int is_held = status == NAULA_OK;
+    for (size_t index = 0; is_held && index < model->repo_count; index++) {
+        naula_status described = describe(model, &model->repos[index], &holdings[index], &all[index]);
+        status = status == NAULA_OK ? described : status;
     }
     naula_memory_release(holdings);
     if (status != NAULA_OK) {

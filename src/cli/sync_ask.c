@@ -30,7 +30,7 @@ naula_status sync_can_ask(const cli_arguments *arguments, naula_refusal *refusal
     if (arguments->dry_run || arguments->yes || is_someone_there()) {
         return NAULA_OK;
     }
-    naula_refuse(refusal, "yes-needed", "run it at a terminal, or with --yes once naula sync --dry-run shows what you want",
+    naula_refuse(refusal, "yes-needed", "run it at a terminal, or with --yes, which answers beforehand",
                  "naula asks before it changes a host or the disk, and there is no terminal to ask at");
     return NAULA_REFUSED;
 }

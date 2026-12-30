@@ -969,10 +969,21 @@ static int serves_an_org(const layout_tree *tree, const naula_id *id) {
     return 0;
 }
 
+static naula_status hold_in(const layout_tree *tree, const layout_placement *placement, layout_holding *holding) {
+    if (placement->org == LAYOUT_NONE || placement->homeless || (placement->notes & LAYOUT_NOTE_OUTSIDE_ROOT) != 0) {
+        return NAULA_OK;
+    }
+    holding->org = tree->orgs[placement->org].declaration;
+    holding->serves_the_org = serves_an_org(tree, &placement->repo->id);
+    holding->folder = naula_memory_duplicate_text(tree->orgs[placement->org].folder);
+    return holding->folder == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+}
+
 naula_status layout_holdings_of(const naula_layout_input *input, layout_holding *holdings, naula_refusal *refusal) {
     layout_tree tree;
     layout_placements placements = {NULL, 0};
     layout_builder reports = {NULL, 0, 0};
+    memset(holdings, 0, input->repo_count * sizeof *holdings);
     naula_status status = check_input(input, refusal);
     if (status != NAULA_OK) {
         return status;
@@ -982,11 +993,11 @@ naula_status layout_holdings_of(const naula_layout_input *input, layout_holding 
         status = layout_place(input, &tree, &placements, refusal);
     }
     for (size_t index = 0; status == NAULA_OK && index < placements.count; index++) {
-        const layout_placement *placement = &placements.items[index];
-        int is_held = placement->org != LAYOUT_NONE && !placement->homeless &&
-                      (placement->notes & LAYOUT_NOTE_OUTSIDE_ROOT) == 0;
-        holdings[index].org = is_held ? tree.orgs[placement->org].declaration : NULL;
-        holdings[index].serves_the_org = is_held && serves_an_org(&tree, &placement->repo->id);
+        status = hold_in(&tree, &placements.items[index], &holdings[index]);
+    }
+    for (size_t index = 0; status != NAULA_OK && index < input->repo_count; index++) {
+        naula_memory_release(holdings[index].folder);
+        holdings[index].folder = NULL;
     }
     layout_builder_release(&reports);
     layout_placements_release(&placements);

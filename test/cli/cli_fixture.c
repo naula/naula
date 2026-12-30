@@ -304,7 +304,7 @@ static int names_variable(const char **entries, const char *entry) {
 }
 
 static int asks_first(const char *command) {
-    static const char *const asking[] = {"sync", "hold", "release", "clone"};
+    static const char *const asking[] = {"sync", "hold", "release", "clone", "organize"};
     for (size_t index = 0; index < sizeof asking / sizeof asking[0]; index++) {
         if (strcmp(command, asking[index]) == 0) {
             return !names_variable(here.environment, "NAULA_TEST_ANSWER=");

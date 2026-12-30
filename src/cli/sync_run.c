@@ -1147,7 +1147,7 @@ naula_status sync_run(cli_context *context, sync_request *request, naula_refusal
         status = lay_out(context, request, &model, &held, refusal);
     }
     request->changes += context->host_changes - host_changes;
-    if (status == NAULA_OK && model.held_id_count > 0 && !request->founds_only) {
+    if (status == NAULA_OK && model.held_id_count > 0 && !request->founds_only && request->look == NULL) {
         if (refusal != NULL) {
             *refusal = model.first_held;
         }
