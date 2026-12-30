@@ -121,8 +121,8 @@ static naula_status read_variables(const cJSON *env, const member_path *path, co
     return status;
 }
 
-/** `text` and `shared` are copied, each NULL where the kind has none. */
-static naula_status append_word(ci_command *command, ci_word_kind kind, const char *text, const char *shared) {
+/** `text` is copied, NULL where the kind has none. */
+static naula_status append_word(ci_command *command, ci_word_kind kind, const char *text) {
     ci_word *grown = naula_memory_reallocate(command->words, (command->word_count + 1) * sizeof *grown);
     if (grown == NULL) {
         return NAULA_OUT_OF_MEMORY;
@@ -131,14 +131,12 @@ static naula_status append_word(ci_command *command, ci_word_kind kind, const ch
     ci_word *word = &grown[command->word_count++];
     word->kind = kind;
     word->text = text == NULL ? NULL : naula_memory_duplicate_text(text);
-    word->shared = shared == NULL ? NULL : naula_memory_duplicate_text(shared);
-    return (text != NULL && word->text == NULL) || (shared != NULL && word->shared == NULL) ? NAULA_OUT_OF_MEMORY
-                                                                                            : NAULA_OK;
+    return text != NULL && word->text == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
 }
 
 static naula_status read_plain_word(const cJSON *json, const member_path *path, ci_command *command,
                                     naula_refusal *refusal) {
-    return cJSON_IsString(json) ? append_word(command, CI_WORD_TEXT, json->valuestring, NULL)
+    return cJSON_IsString(json) ? append_word(command, CI_WORD_TEXT, json->valuestring)
                                 : repo_file_refuse(refusal, path, CI_RUN_FIX, "is not a text");
 }
 
@@ -153,14 +151,11 @@ static naula_status read_input_words(const ci_input *input, ci_command *command,
     return status;
 }
 
-static naula_status read_source(const cJSON *json, const member_path *path, const ci_scope *scope, ci_command *command,
+static naula_status read_source(const cJSON *json, const member_path *path, ci_command *command,
                                 naula_refusal *refusal) {
-    static const char *const shared_members[] = {"source", NULL};
-    static const char *const resolved_members[] = {"source", "shared", NULL};
+    static const char *const members[] = {"source", NULL};
     const cJSON *source = cJSON_GetObjectItemCaseSensitive(json, "source");
-    const cJSON *shared = cJSON_GetObjectItemCaseSensitive(json, "shared");
-    int is_shared = ci_scope_is_shared(scope);
-    naula_status status = repo_file_check_members(json, path, is_shared ? shared_members : resolved_members, refusal);
+    naula_status status = repo_file_check_members(json, path, members, refusal);
     if (status != NAULA_OK) {
         return status;
     }
@@ -168,10 +163,7 @@ static naula_status read_source(const cJSON *json, const member_path *path, cons
         (strcmp(source->valuestring, ".") != 0 && !repo_file_is_relative_path(source->valuestring))) {
         return repo_file_refuse(refusal, path, WORD_FIX, "names no path below the checkout of the shared workflow");
     }
-    if (!is_shared && !cJSON_IsString(shared)) {
-        return repo_file_refuse(refusal, path, WORD_FIX, "does not say whose source it is");
-    }
-    return append_word(command, CI_WORD_SOURCE, source->valuestring, is_shared ? scope->shared : shared->valuestring);
+    return append_word(command, CI_WORD_SOURCE, source->valuestring);
 }
 
 static naula_status read_given(const cJSON *json, const member_path *path, ci_command *command,
@@ -182,7 +174,7 @@ static naula_status read_given(const cJSON *json, const member_path *path, ci_co
     if (status == NAULA_OK && !(cJSON_IsString(given) && strcmp(given->valuestring, "processors") == 0)) {
         return repo_file_refuse(refusal, path, WORD_FIX, "names nothing that is given");
     }
-    return status == NAULA_OK ? append_word(command, CI_WORD_PROCESSORS, NULL, NULL) : status;
+    return status == NAULA_OK ? append_word(command, CI_WORD_PROCESSORS, NULL) : status;
 }
 
 static naula_status read_word(const cJSON *json, const member_path *path, const ci_scope *scope, ci_command *command,
@@ -199,7 +191,7 @@ static naula_status read_word(const cJSON *json, const member_path *path, const 
         return read_input_words(input, command, refusal);
     }
     return cJSON_GetObjectItemCaseSensitive(json, "given") != NULL ? read_given(json, path, command, refusal)
-                                                                  : read_source(json, path, scope, command, refusal);
+                                                                  : read_source(json, path, command, refusal);
 }
 
 static naula_status read_words(const cJSON *json, const member_path *path, const ci_scope *scope, ci_command *command,
@@ -256,7 +248,6 @@ naula_status ci_command_read(const cJSON *json, const member_path *path, const c
 void ci_command_release(ci_command *command) {
     for (size_t index = 0; index < command->word_count; index++) {
         naula_memory_release(command->words[index].text);
-        naula_memory_release(command->words[index].shared);
     }
     naula_memory_release(command->words);
     ci_texts_release(&command->variables);

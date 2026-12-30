@@ -25,21 +25,16 @@ typedef struct ci_input {
 } ci_input;
 
 /**
- * What else than plain values a job may hold: NULL for ci.json, which holds none; for a shared workflow its name in
- * ci.json, whose sources and inputs it may name; for ci.resolved.json no name, and sources that say whose they are.
+ * What else than plain values the work of a shared workflow may hold: its sources, what is given, and these inputs, none in
+ * ci.resolved.json. A job of ci.json itself is read with NULL.
  */
 typedef struct ci_scope {
-    const char *shared;
     ci_input *inputs;
     size_t count;
 } ci_scope;
 
 /** Lowercase words joined by single hyphens, a letter first, at most 64 characters: a job, an input or a shared workflow. */
 int ci_is_name(const char *text);
-
-extern const ci_scope CI_SCOPE_RESOLVED;
-
-int ci_scope_is_shared(const ci_scope *scope);
 
 /**
  * The input `{ "input": <name> }` stands for, NULL for any other `json` and outside a shared workflow. One that is not

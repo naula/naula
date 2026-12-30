@@ -5,7 +5,7 @@
 
 typedef enum ci_word_kind {
     CI_WORD_TEXT,
-    /** The path `text` in the checkout of the shared workflow `shared` names. */
+    /** The path `text` in the checkout of the shared workflow the job uses. */
     CI_WORD_SOURCE,
     /** The machine's number of processors. */
     CI_WORD_PROCESSORS
@@ -14,7 +14,6 @@ typedef enum ci_word_kind {
 typedef struct ci_word {
     ci_word_kind kind;
     char *text;
-    char *shared;
 } ci_word;
 
 /**

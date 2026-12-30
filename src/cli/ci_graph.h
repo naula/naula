@@ -4,9 +4,9 @@
 #include "ci_file.h"
 
 /**
- * The jobs a repo runs, offline: ci.json, or ci.resolved.json where a job is a shared workflow. That one is refused with
- * `ci-resolved-missing` where it is not there and `ci-resolved-stale` where ci.json has changed since it was written; what
- * it says of the shared workflows is as true as the last ci_graph_check.
+ * The jobs a repo runs, offline: ci.json, and from ci.resolved.json only what a job with `use` does. That one is refused
+ * with `ci-resolved-missing` where it is not there and `ci-resolved-stale` where ci.json has changed since it was written;
+ * what it says is as true as the last ci_graph_check. `file` is the caller's to release, whatever this answers.
  */
 naula_status ci_graph_read(const char *repository, ci_file *file, naula_refusal *refusal);
 

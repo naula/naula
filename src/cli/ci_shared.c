@@ -77,9 +77,7 @@ static naula_status check_command(const cJSON *json, const member_path *path, na
     return status;
 }
 
-/** Each item of a list a text or a command, whichever of the two are allowed. */
-static naula_status check_items(const cJSON *list, const member_path *path, int takes_texts, int takes_commands,
-                                naula_refusal *refusal) {
+static naula_status check_items(const cJSON *list, const member_path *path, int are_commands, naula_refusal *refusal) {
     if (!cJSON_IsArray(list)) {
         return repo_file_refuse(refusal, path, VALUE_FIX, "is not a list");
     }
@@ -87,27 +85,10 @@ static naula_status check_items(const cJSON *list, const member_path *path, int 
     size_t index = 0;
     for (const cJSON *item = list->child; status == NAULA_OK && item != NULL; item = item->next) {
         member_path item_path = member_path_index(path, index++);
-        if (takes_texts && cJSON_IsString(item)) {
-            continue;
-        }
-        status = takes_commands ? check_command(item, &item_path, refusal)
-                                : repo_file_refuse(refusal, &item_path, VALUE_FIX, "is not a text");
-    }
-    return status;
-}
-
-naula_status ci_shared_check_values(const cJSON *with, const member_path *path, naula_refusal *refusal) {
-    naula_status status = repo_file_check_members(with, path, NULL, refusal);
-    if (status == NAULA_OK && with->child == NULL) {
-        return repo_file_refuse(refusal, path, VALUE_FIX, "gives no value");
-    }
-    for (const cJSON *value = with->child; status == NAULA_OK && value != NULL; value = value->next) {
-        member_path value_path = member_path_child(path, value->string);
-        if (!ci_is_name(value->string)) {
-            return repo_file_refuse(refusal, path, INPUTS_FIX, "\"%.200s\" is no name of an input", value->string);
-        }
-        if (!cJSON_IsString(value) && !cJSON_IsNumber(value)) {
-            status = check_items(value, &value_path, 1, 1, refusal);
+        if (are_commands) {
+            status = check_command(item, &item_path, refusal);
+        } else if (!cJSON_IsString(item)) {
+            status = repo_file_refuse(refusal, &item_path, VALUE_FIX, "is not a text");
         }
     }
     return status;
@@ -123,9 +104,9 @@ static naula_status check_systems(const cJSON *json, const member_path *path, na
 static naula_status check_kind(const ci_input *input, naula_refusal *refusal) {
     switch (input->kind) {
     case CI_INPUT_WORDS:
-        return check_items(input->value, &input->path, 1, 0, refusal);
+        return check_items(input->value, &input->path, 0, refusal);
     case CI_INPUT_COMMANDS:
-        return check_items(input->value, &input->path, 0, 1, refusal);
+        return check_items(input->value, &input->path, 1, refusal);
     case CI_INPUT_SYSTEMS:
         return check_systems(input->value, &input->path, refusal);
     case CI_INPUT_NUMBER:
@@ -264,7 +245,7 @@ naula_status ci_shared_read_work(const ci_shared *shared, const ci_shared_reader
     uint8_t *bytes = NULL;
     size_t length = 0;
     cJSON *json = NULL;
-    ci_scope scope = {shared->name, NULL, 0};
+    ci_scope scope = {NULL, 0};
     naula_status status = reader->read(reader->context, shared, &bytes, &length, refusal);
     if (status == NAULA_OK) {
         status = parse(bytes, length, &json, refusal);

@@ -25,9 +25,6 @@ typedef struct ci_shared_reader {
 naula_status ci_shared_read_entry(const cJSON *json, const member_path *path, ci_shared *shared,
                                   naula_refusal *refusal);
 
-/** Judges the values of `with` as far as ci.json alone can: which inputs there are, and their kinds, is the file's. */
-naula_status ci_shared_check_values(const cJSON *with, const member_path *path, naula_refusal *refusal);
-
 /**
  * Reads what `job` does from the shared workflow, `with` (NULL for none) put in for its inputs. What is wrong in the
  * workflow's own file is refused with `ci-shared-invalid` and names that file, its commit and the member in it.

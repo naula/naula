@@ -8,6 +8,7 @@
 #include "ci_output.h"
 #include "memory_testing.h"
 #include "naula/json.h"
+#include "naula/memory.h"
 #include "schema_json.h"
 #include "schema_validate.h"
 
@@ -46,11 +47,27 @@ static naula_status parse(const char *text, ci_file *file, naula_refusal *refusa
     return ci_file_parse((const uint8_t *)text, strlen(text), NULL, file, refusal);
 }
 
+/** Takes a value of each kind the documents give, so each is judged as `naula ci write` judges it. */
+static naula_status read_workflow(void *context, const ci_shared *shared, uint8_t **bytes, size_t *length,
+                                  naula_refusal *refusal) {
+    static const char workflow[] =
+        "{\"format\":1,\"inputs\":{\"title\":{\"kind\":\"word\",\"default\":\"a\"},\"files\":{\"kind\":\"words\",\"default\":[]},"
+        "\"before\":{\"kind\":\"commands\",\"default\":[]},\"minutes\":{\"kind\":\"number\",\"default\":5},"
+        "\"none\":{\"kind\":\"words\",\"default\":[]}},\"job\":{\"run\":[[\"tool\"]]}}";
+    (void)context;
+    (void)shared;
+    (void)refusal;
+    *bytes = (uint8_t *)naula_memory_duplicate_text(workflow);
+    *length = sizeof workflow - 1;
+    return *bytes == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+}
+
 static void check_document(const cJSON *schema, const char *name, const char *text, int accepted, int beyond_schema) {
     char problem[512] = "";
     ci_file file;
-    naula_refusal refusal;
-    int parsed = parse(text, &file, &refusal) == NAULA_OK;
+    naula_refusal refusal = {sizeof refusal, "", "", NULL};
+    const ci_shared_reader reader = {read_workflow, NULL};
+    int parsed = ci_file_parse((const uint8_t *)text, strlen(text), &reader, &file, &refusal) == NAULA_OK;
     ci_file_release(&file);
     if (parsed != accepted) {
         fprintf(stderr, "%s should be %s; the parser says %s\n", name, accepted ? "accepted" : "refused",

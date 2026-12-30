@@ -158,7 +158,7 @@ static naula_status run_git(const char *bare, const char *const *arguments, cons
     return status;
 }
 
-/** The files as the commit holds them, line ends included, whatever this machine's git would make of them. */
+/** The files as a clone has them, whatever this machine sets for line ends; the repo's own .gitattributes still changes some. */
 static naula_status fill_folder(const char *bare, const ci_checkout *checkout, naula_refusal *refusal) {
     char *index = cli_format("GIT_INDEX_FILE=%s.index", checkout->folder);
     char *tree = cli_format("--work-tree=%s", checkout->folder);

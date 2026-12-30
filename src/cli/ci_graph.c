@@ -30,33 +30,19 @@ static naula_status refuse_missing(naula_refusal *refusal) {
                   "a job uses a shared workflow, and there is no " CI_RESOLVED_NAME ", which says what it runs", refusal);
 }
 
-static naula_status read_resolved(const char *repository, const char *digest, ci_file *file, naula_refusal *refusal) {
+naula_status ci_graph_read(const char *repository, ci_file *file, naula_refusal *refusal) {
     uint8_t *bytes = NULL;
     size_t length = 0;
-    naula_status status = read_written(repository, &bytes, &length, refusal);
-    if (status == NAULA_OK && bytes == NULL) {
-        return refuse_missing(refusal);
-    }
-    if (status == NAULA_OK) {
-        status = ci_file_parse_resolved(bytes, length, file, refusal);
-    }
-    naula_memory_release(bytes);
-    if (status == NAULA_OK && strcmp(file->digest, digest) != 0) {
-        ci_file_release(file);
-        return refuse("ci-resolved-stale", "ci.json has changed since " CI_RESOLVED_NAME " was made from it", refusal);
-    }
-    return status;
-}
-
-naula_status ci_graph_read(const char *repository, ci_file *file, naula_refusal *refusal) {
     naula_status status = ci_file_read(repository, NULL, file, refusal);
     if (status != NAULA_OK || !ci_file_uses_shared(file)) {
         return status;
     }
-    char digest[CI_DIGEST_SIZE];
-    memcpy(digest, file->digest, sizeof digest);
-    ci_file_release(file);
-    return read_resolved(repository, digest, file, refusal);
+    status = read_written(repository, &bytes, &length, refusal);
+    if (status == NAULA_OK) {
+        status = bytes == NULL ? refuse_missing(refusal) : ci_resolved_read(bytes, length, file, refusal);
+    }
+    naula_memory_release(bytes);
+    return status;
 }
 
 /** What the resolved form should say, NULL where no job needs one. */

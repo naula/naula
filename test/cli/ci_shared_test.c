@@ -120,43 +120,20 @@ static const char *const PAGE_CALLER =
           "\"test\":{\"on\":{\"push\":[\"development\"],\"pull\":true},\"run\":[[\"tool\",\"test\"]]}}}";
 
 static const char *const PAGE_RESOLVED =
-    "  \"naula\": \"" COMMIT "\",\n"
-    "  \"shared\": {\n"
-    "    \"page\": {\n"
-    "      \"id\": \"git:" COMMIT "\",\n"
-    "      \"at\": [\"forge:201\"],\n"
-    "      \"commit\": \"" PIN "\",\n"
-    "      \"path\": \"flows/page.json\"\n"
-    "    }\n"
-    "  },\n"
-    "  \"jobs\": {\n"
-    "    \"page\": {\n"
-    "      \"on\": {\"push\":[\"default\"],\"schedule\":\"17 5 * * *\",\"manual\":true},\n"
-    "      \"run\": [\n"
-    "        [\"tool\",\"make\"],\n"
-    "        {\"run\":[\"tool\"],\"env\":{\"A\":\"b\"}},\n"
-    "        [\n"
-    "          \"cmake\",\n"
-    "          \"-S\",\n"
-    "          {\"source\":\".\",\"shared\":\"page\"},\n"
-    "          \"-B\",\n"
-    "          {\"source\":\"build\",\"shared\":\"page\"},\n"
-    "          \"-DCMAKE_BUILD_TYPE=Release\",\n"
-    "          \"-DPAGE_TESTS=OFF\"\n"
-    "        ],\n"
-    "        [\"cmake\",\"--build\",{\"source\":\"build\",\"shared\":\"page\"},\"-j\",{\"given\":\"processors\"}],\n"
-    "        {\n"
-    "          \"run\": [{\"source\":\"build/page\",\"shared\":\"page\"},\"--wide\",\"a b\",\"--content\",\"CONTENT.md\",\"--out\",\"PAGE.md\"],\n"
-    "          \"env\": {\"TITLE\":\"x=y\"},\n"
-    "          \"systems\": [\"linux-x64\"]\n"
-    "        }\n"
-    "      ],\n"
-    "      \"writes\": [\"PAGE.md\",\"facts/*.json\"],\n"
-    "      \"minutes\": 10\n"
-    "    },\n"
-    "    \"test\": {\"on\":{\"push\":[\"development\"],\"pull\":true},\"run\":[[\"tool\",\"test\"]]}\n"
-    "  }\n"
-    "}\n";
+    "{\"page\":{\"run\":[[\"tool\",\"make\"],{\"run\":[\"tool\"],\"env\":{\"A\":\"b\"}},"
+    "[\"cmake\",\"-S\",{\"source\":\".\"},\"-B\",{\"source\":\"build\"},\"-DCMAKE_BUILD_TYPE=Release\",\"-DPAGE_TESTS=OFF\"],"
+    "[\"cmake\",\"--build\",{\"source\":\"build\"},\"-j\",{\"given\":\"processors\"}],"
+    "{\"run\":[{\"source\":\"build/page\"},\"--wide\",\"a b\",\"--content\",\"CONTENT.md\",\"--out\",\"PAGE.md\"],"
+    "\"env\":{\"TITLE\":\"x=y\"},\"systems\":[\"linux-x64\"]}],\"writes\":[\"PAGE.md\",\"facts/*.json\"],\"minutes\":10}}";
+
+static void check_jobs(const char *text, const char *expected) {
+    cJSON *json = cJSON_Parse(text);
+    char *jobs = cJSON_PrintUnformatted(cJSON_GetObjectItemCaseSensitive(json, "jobs"));
+    check_text(jobs == NULL ? "" : jobs, expected, "the jobs of the resolved form");
+    CHECK(cJSON_GetArraySize(json) == 3);
+    cJSON_free(jobs);
+    cJSON_Delete(json);
+}
 
 static void a_workflow_resolves_to_plain_commands(void) {
     ci_file file;
@@ -172,12 +149,12 @@ static void a_workflow_resolves_to_plain_commands(void) {
     }
     CHECK(ci_file_uses_shared(&file));
     char *text = ci_resolved_text(&file);
-    const char *body = text == NULL ? NULL : strstr(text, "  \"naula\"");
-    CHECK(body != NULL && strstr(text, file.digest) != NULL);
-    check_text(body == NULL ? "" : body, PAGE_RESOLVED, "the resolved form");
-    CHECK(text != NULL && ci_file_parse_resolved((const uint8_t *)text, strlen(text), &again, &refusal) == NAULA_OK);
-    char *second = again.naula == NULL ? NULL : ci_resolved_text(&again);
-    CHECK(second != NULL && text != NULL && strcmp(second, text) == 0 && !ci_file_uses_shared(&again));
+    CHECK(text != NULL && strstr(text, file.digest) != NULL);
+    check_jobs(text == NULL ? "" : text, PAGE_RESOLVED);
+    CHECK(ci_file_parse((const uint8_t *)PAGE_CALLER, strlen(PAGE_CALLER), NULL, &again, &refusal) == NAULA_OK);
+    CHECK(text != NULL && ci_resolved_read((const uint8_t *)text, strlen(text), &again, &refusal) == NAULA_OK);
+    char *second = ci_resolved_text(&again);
+    CHECK(second != NULL && text != NULL && strcmp(second, text) == 0);
     naula_memory_release(second);
     naula_memory_release(text);
     ci_file_release(&again);
@@ -241,22 +218,57 @@ static void a_workflow_is_held_to_the_rules_of_a_job(void) {
                    "ci-file-invalid", "page-commit");
 }
 
+/** Reads `resolved`, its `%s` the digest of `caller`; refused with `code`, or read where that is NULL. */
+static void expect_unread_for(const char *caller, const char *resolved, const char *code) {
+    ci_file file;
+    char text[1024];
+    naula_refusal refusal = {sizeof refusal, "", "", NULL};
+    CHECK(ci_file_parse((const uint8_t *)caller, strlen(caller), NULL, &file, &refusal) == NAULA_OK);
+    const char *digest = strstr(resolved, "%s");
+    size_t before = digest == NULL ? strlen(resolved) : (size_t)(digest - resolved);
+    snprintf(text, sizeof text, "%.*s%s%s", (int)before, resolved, digest == NULL ? "" : file.digest,
+             digest == NULL ? "" : digest + 2);
+    naula_status status = ci_resolved_read((const uint8_t *)text, strlen(text), &file, &refusal);
+    CHECK((status == NAULA_OK) == (code == NULL));
+    check_text(refusal.code, code == NULL ? "" : code, resolved);
+    ci_file_release(&file);
+}
+
+static void expect_unread(const char *resolved, const char *code) {
+    expect_unread_for(PAGE_CALLER, resolved, code);
+}
+
+/** `%s` stands for the digest of the ci.json, whose job `page` uses a workflow and whose job `test` does not. */
 static void a_resolved_form_holds_no_more_than_naula_writes(void) {
     static const char *const wrong[] = {
-        "{\"format\":1,\"naula\":\"" COMMIT "\",\"jobs\":{\"a\":{\"on\":{\"manual\":true},\"run\":[[\"tool\"]]}}}",
-        "{\"format\":1,\"from\":\"" COMMIT "\",\"naula\":\"" COMMIT
-        "\",\"jobs\":{\"a\":{\"on\":{\"manual\":true},\"run\":[[\"tool\"]]}}}",
-        "{\"format\":1,\"from\":\"" COMMIT "4b825dc642cb6eb9a060e54b\",\"naula\":\"" COMMIT
-        "\",\"jobs\":{\"a\":{\"on\":{\"manual\":true},\"run\":[[\"tool\",{\"source\":\"b\",\"shared\":\"c\"}]]}}}",
-        "{\"format\":1,\"from\":\"" COMMIT "4b825dc642cb6eb9a060e54b\",\"naula\":\"" COMMIT
-        "\",\"jobs\":{\"a\":{\"on\":{\"manual\":true},\"run\":[[\"tool\",{\"input\":\"b\"}]]}}}",
+        "{\"format\":1,\"jobs\":{\"page\":{\"run\":[[\"tool\"]]}}}",
+        "{\"format\":2,\"from\":\"%s\",\"jobs\":{\"page\":{\"run\":[[\"tool\"]]}}}",
+        "{\"format\":1,\"from\":\"%s\"}",
+        "{\"format\":1,\"from\":\"%s\",\"jobs\":[]}",
+        "{\"format\":1,\"from\":\"%s\",\"jobs\":{}}",
+        "{\"format\":1,\"from\":\"%s\",\"naula\":\"" COMMIT "\",\"jobs\":{\"page\":{\"run\":[[\"tool\"]]}}}",
+        "{\"format\":1,\"from\":\"%s\",\"shared\":{},\"jobs\":{\"page\":{\"run\":[[\"tool\"]]}}}",
+        "{\"format\":1,\"from\":\"%s\",\"jobs\":{\"page\":{\"run\":[[\"tool\"]]},\"test\":{\"run\":[[\"tool\"]]}}}",
+        "{\"format\":1,\"from\":\"%s\",\"jobs\":{\"page\":{\"run\":[[\"tool\"]]},\"other\":{\"run\":[[\"tool\"]]}}}",
+        "{\"format\":1,\"from\":\"%s\",\"jobs\":{\"page\":{\"on\":{\"manual\":true},\"run\":[[\"tool\"]]}}}",
+        "{\"format\":1,\"from\":\"%s\",\"jobs\":{\"page\":{\"run\":[[\"tool\",{\"source\":\"b\",\"shared\":\"page\"}]]}}}",
+        "{\"format\":1,\"from\":\"%s\",\"jobs\":{\"page\":{\"run\":[[\"tool\",{\"input\":\"b\"}]]}}}",
+        "{\"format\":1,\"from\":\"%s\",\"jobs\":{\"page\":{\"run\":[[\"tool\"]],\"writes\":[\"ci.json\"]}}}",
         "<<<<<<< ours\n"};
+    expect_unread("{\"format\":1,\"from\":\"%s\",\"jobs\":{\"page\":{\"run\":[[\"tool\"]]}}}", NULL);
+    expect_unread("{\"format\":1,\"from\":\"" COMMIT "\",\"jobs\":{\"other\":1}}", "ci-resolved-stale");
     for (size_t index = 0; index < sizeof wrong / sizeof wrong[0]; index++) {
-        ci_file file;
-        naula_refusal refusal = {sizeof refusal, "", "", NULL};
-        CHECK(ci_file_parse_resolved((const uint8_t *)wrong[index], strlen(wrong[index]), &file, &refusal) != NAULA_OK);
-        check_text(refusal.code, "ci-resolved-invalid", wrong[index]);
+        expect_unread(wrong[index], "ci-resolved-invalid");
     }
+}
+
+/** What a job with `use` writes is known from the resolved form alone, so its rules are kept there too. */
+static void a_resolved_form_is_held_to_the_rules_of_a_job(void) {
+    static const char *const writer = "{\"format\":1,\"from\":\"%s\",\"jobs\":{\"page\":{\"run\":[[\"tool\"]],\"writes\":[\"A.md\"]}}}";
+    expect_unread_for(START "\"page\":{\"on\":{\"pull\":true},\"use\":\"page\"}}}", writer, "ci-resolved-invalid");
+    expect_unread_for(START "\"page\":{\"on\":{\"manual\":true},\"use\":\"page\"},"
+                            "\"page-commit\":{\"on\":{\"manual\":true},\"run\":[[\"tool\"]]}}}",
+                      writer, "ci-resolved-invalid");
 }
 
 static int resolves(void) {
@@ -269,9 +281,15 @@ static int resolves(void) {
     }
     CHECK(status == NAULA_OK || status == NAULA_OUT_OF_MEMORY);
     ci_file_release(&file);
-    int is_made = text != NULL;
+    status = text == NULL ? NAULA_OUT_OF_MEMORY
+                          : ci_file_parse((const uint8_t *)PAGE_CALLER, strlen(PAGE_CALLER), NULL, &file, &refusal);
+    if (status == NAULA_OK) {
+        status = ci_resolved_read((const uint8_t *)text, strlen(text), &file, &refusal);
+    }
+    CHECK(status == NAULA_OK || status == NAULA_OUT_OF_MEMORY);
+    ci_file_release(&file);
     naula_memory_release(text);
-    return is_made;
+    return status == NAULA_OK;
 }
 
 static void every_failed_allocation_is_answered(void) {
@@ -297,6 +315,7 @@ int main(void) {
     a_refusal_names_the_file_it_is_about();
     a_workflow_is_held_to_the_rules_of_a_job();
     a_resolved_form_holds_no_more_than_naula_writes();
+    a_resolved_form_is_held_to_the_rules_of_a_job();
     every_failed_allocation_is_answered();
     return check_summary("ci_shared_test");
 }

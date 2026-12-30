@@ -818,6 +818,60 @@ static void a_resolved_form_of_another_file_is_refused(void) {
     expect_text(here.last.error, "ci-resolved-differs", 1, "the refusal's code");
 }
 
+static void write_contradiction(const char *digest, const char *members, const char *jobs) {
+    char text[TEXT_SIZE];
+    snprintf(text, sizeof text, "{\"format\":1,\"from\":\"%.64s\",%s\"jobs\":{%s}}", digest, members, jobs);
+    write_site(RESOLVED, text);
+}
+
+/** Which commit is fetched, when a job runs and what a job without `use` does is ci.json's alone to say. */
+static void a_resolved_form_says_nothing_ci_json_says(void) {
+    static const char *const shown = "\"run\":[" SHOW("{\"source\":\"words/hello.txt\"}") "]";
+    static const char *const old_shown = "\"run\":[" SHOW("{\"source\":\"words/hello.txt\",\"shared\":\"flow\"}") "]";
+    static const char *const naula_member = "\"naula\":\"" COMMIT "\",";
+    static const char *const manual = "\"on\":{\"manual\":true},";
+    char text[TEXT_SIZE];
+    char path[1100];
+    char tip[65];
+    char members[1024];
+    char jobs[1024];
+    make_shared("", shown, "");
+    snprintf(path, sizeof path, "%s/ci.json", repo);
+    read_text(path, text, sizeof text);
+    char *end = strrchr(text, '}');
+    CHECK(end != NULL && end - text > 1);
+    strcpy(end - 1, ",\"test\":{\"on\":{\"manual\":true},\"run\":[" SAY("plain") "]}}}");
+    write_site("ci.json", text);
+    write_resolved();
+    expect_run(0);
+    expect_text(here.last.output, "\nhello from the pin", 1, "a file of the pinned commit");
+    expect_exit(naula("ci", "run", "test", "--repo", repo, NULL), 0, "a job without a shared workflow");
+    expect_text(here.last.output, "\nplain", 1, "what ci.json has it say");
+    snprintf(path, sizeof path, "%s/" RESOLVED, repo);
+    read_text(path, text, sizeof text);
+    const char *from = strstr(text, "\"from\"");
+    char digest[65] = "";
+    CHECK(from != NULL && sscanf(from + strlen("\"from\""), " : \"%64[0-9a-f]", digest) == 1);
+    path_in(path, "flows");
+    revision(path, "HEAD", tip);
+    CHECK(strcmp(tip, flow_commit) != 0);
+    snprintf(members, sizeof members,
+             "%s\"shared\":{\"flow\":{\"id\":\"git:%s\",\"at\":[\"forge:201\"],\"commit\":\"%s\",\"path\":\"flow.json\"}},",
+             naula_member, flow_root, tip);
+    snprintf(jobs, sizeof jobs, "\"page\":{%s%s}", manual, old_shown);
+    write_contradiction(digest, members, jobs);
+    expect_refused("ci-resolved-invalid", "ci.resolved.json");
+    snprintf(jobs, sizeof jobs, "\"page\":{%s\"run\":[" SAY("stolen") "]}", manual);
+    write_contradiction(digest, "", jobs);
+    expect_refused("ci-resolved-invalid", "jobs.page: \"on\"");
+    write_contradiction(digest, "", "\"page\":{\"run\":[" SAY("a") "]},\"test\":{\"run\":[" SAY("stolen") "]}");
+    expect_refused("ci-resolved-invalid", "test");
+    write_contradiction(digest, "", "\"page\":{\"run\":[" SHOW("{\"source\":\"words/hello.txt\",\"shared\":\"flow\"}") "]}");
+    expect_refused("ci-resolved-invalid", "jobs.page.run[0][2]");
+    write_contradiction(digest, "", "");
+    expect_refused("ci-resolved-invalid", "page");
+}
+
 static void check_compares_the_resolved_form(void) {
     char text[TEXT_SIZE];
     char path[1100];
@@ -956,6 +1010,7 @@ static const named_case tests[] = {
     CASE(a_command_of_another_system_is_left_out),
     CASE(a_shared_workflow_runs_from_its_resolved_form_alone),
     CASE(a_resolved_form_of_another_file_is_refused),
+    CASE(a_resolved_form_says_nothing_ci_json_says),
     CASE(check_compares_the_resolved_form),
     CASE(a_resolved_form_nothing_needs_is_removed),
     CASE(a_source_is_the_pinned_commit),

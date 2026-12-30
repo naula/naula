@@ -41,7 +41,7 @@ static void print_failure(const ci_job *job, const ci_texts *words, int exit_cod
 
 static naula_status expand_source(const ci_run *run, const ci_word *word, char **text, naula_refusal *refusal) {
     const char *folder = NULL;
-    naula_status status = ci_source_folder(run->source, ci_file_shared(run->file, word->shared), &folder, refusal);
+    naula_status status = ci_source_folder(run->source, ci_file_shared(run->file, run->job->uses), &folder, refusal);
     if (status == NAULA_OK) {
         *text = strcmp(word->text, ".") == 0 ? naula_memory_duplicate_text(folder) : cli_join(folder, word->text);
     }
