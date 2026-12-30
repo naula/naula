@@ -19,7 +19,6 @@
 #define TOKEN_LIMIT 512u
 #define AUTHORIZATION_SIZE (TOKEN_LIMIT + 16u)
 #define LARGEST_EXACT_INTEGER 9007199254740991.0
-#define PAGE_CAPACITY 100u
 #define COMMIT_HEX_MINIMUM 7u
 #define COMMIT_HEX_MAXIMUM 64u
 #define JSON_CONTENT_TYPE "application/json"
@@ -150,8 +149,9 @@ naula_status naula_forge_refuse_unsupported(const forge_flavor *flavor, naula_re
 
 /** The response headers naula reads by name: forge_rate_limit_of takes the first three in this order. */
 static const char *const read_header_names[] = {"X-RateLimit-Remaining", "X-RateLimit-Reset", "Retry-After",
-                                                "X-OAuth-Scopes", NULL};
+                                                "X-OAuth-Scopes", "Link", NULL};
 #define SCOPES_HEADER 3u
+#define LINK_HEADER 4u
 
 /**
  * What an answer said of the caller's request budget: `remaining`, `reset` (seconds since 1970, UTC) and
@@ -225,12 +225,20 @@ static void describe_reset(const forge_rate_limit *limit, char *out, size_t capa
     }
 }
 
+/** The length of `url` up to its path. The path may name an account, and a budget is the host's as a whole. */
+static int host_length(const char *url) {
+    const char *name = strstr(url, "://");
+    size_t before = name == NULL ? 0 : (size_t)(name - url) + 3;
+    return (int)(before + strcspn(url + before, "/"));
+}
+
 static naula_status refuse_rate_limited(const forge_flavor *flavor, const forge_rate_limit *limit, const char *url,
                                         naula_refusal *refusal) {
     char reset[64];
     describe_reset(limit, reset, sizeof reset);
     naula_refuse(refusal, "rate_limited", "wait for the host's rate limit to reset, then try again",
-                 "%s is rate limiting this caller at %s; its request budget resets %s", flavor->label, url, reset);
+                 "%s is rate limiting this caller at %.*s; its request budget resets %s", flavor->label, host_length(url),
+                 url, reset);
     return NAULA_REFUSED;
 }
 
@@ -437,6 +445,8 @@ static download_request download_request_of(const forge_flavor *flavor, const fo
 /** Gives the reply the body, and naula's own copy of what else the answer carries, all released with its allocator. */
 static naula_status keep_reply(const download_answer *answer, forge_body *body, forge_reply *reply) {
     const char *scopes = header_value(answer, SCOPES_HEADER);
+    const char *link = header_value(answer, LINK_HEADER);
+    reply->has_next = link != NULL && strstr(link, "rel=\"next\"") != NULL;
     reply->body = body->bytes != NULL ? body->bytes : naula_memory_allocate(1);
     reply->length = body->length;
     body->bytes = NULL;
@@ -671,7 +681,7 @@ naula_status naula_forge_keep_release_index(const forge_flavor *flavor, forge_re
  * GitHub and Gitea both write `private`. GitHub names an internal repo in `visibility` and does not document what `private`
  * says of one, so a repo is public only where neither says otherwise.
  */
-static uint32_t visibility_of(const cJSON *json) {
+uint32_t naula_forge_visibility_of(const cJSON *json) {
     const cJSON *is_private = cJSON_GetObjectItemCaseSensitive(json, "private");
     const char *stated = naula_forge_text_member(json, "visibility");
     if (cJSON_IsTrue(is_private) || (stated != NULL && strcmp(stated, "public") != 0)) {
@@ -697,7 +707,7 @@ naula_status naula_forge_fill_repository(const forge_flavor *flavor, const cJSON
     }
     out->archived = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(json, "archived")) ? 1 : 0;
     if (out->size >= offsetof(naula_repository, visibility) + sizeof out->visibility) {
-        out->visibility = visibility_of(json);
+        out->visibility = naula_forge_visibility_of(json);
     }
     out->account = copy_text(account);
     out->name = copy_text(name);
@@ -724,27 +734,34 @@ int naula_forge_answers_to_the_name(const cJSON *json, const char *account, cons
            naula_forge_equals_ignoring_case(answered_name, name);
 }
 
-naula_status naula_forge_append_repository(const forge_flavor *flavor, forge_repository_list *list, const cJSON *json,
-                                           naula_refusal *refusal) {
+void *naula_forge_next_item(forge_growing_list *list) {
     if (list->count == list->capacity) {
-        size_t capacity = list->capacity == 0 ? PAGE_CAPACITY : list->capacity * 2;
-        naula_repository *items = naula_memory_reallocate(list->items, capacity * sizeof *items);
-        if (items == NULL) {
-            return NAULA_OUT_OF_MEMORY;
+        size_t capacity = list->capacity == 0 ? 32 : list->capacity * 2;
+        void *grown = naula_memory_reallocate(list->items, capacity * list->size);
+        if (grown == NULL) {
+            return NULL;
         }
-        list->items = items;
+        list->items = grown;
         list->capacity = capacity;
     }
-    naula_repository *next = &list->items[list->count];
+    void *item = (char *)list->items + list->count++ * list->size;
+    memset(item, 0, list->size);
+    return item;
+}
+
+naula_status naula_forge_append_repository(const forge_flavor *flavor, forge_growing_list *list, const cJSON *json,
+                                           naula_refusal *refusal) {
+    naula_repository *next = naula_forge_next_item(list);
+    if (next == NULL) {
+        return NAULA_OUT_OF_MEMORY;
+    }
     next->size = sizeof *next;
     naula_status status = naula_forge_fill_repository(flavor, json, next, refusal);
-    if (status == NAULA_OK) {
-        list->count++;
-    }
+    list->count -= status != NAULA_OK;
     return status;
 }
 
-naula_status naula_forge_append_page(const forge_flavor *flavor, forge_repository_list *list, const forge_reply *reply,
+naula_status naula_forge_append_page(const forge_flavor *flavor, forge_growing_list *list, const forge_reply *reply,
                                      size_t *page_count, naula_refusal *refusal) {
     naula_status status = NAULA_OK;
     cJSON *json = naula_forge_parse_reply(flavor, reply, &status, refusal);

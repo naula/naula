@@ -9,15 +9,15 @@
 #define PAGE_SIZE 100u
 #define PAGE_LIMIT 100u
 
-/** The `id` of every item read so far, in the order the host gave them. */
-typedef struct read_items {
-    uint64_t *numbers;
-    size_t count;
-    size_t capacity;
-} read_items;
+/** What tells an item of a list from another, and whether it is still open to the same readers. */
+typedef struct read_item {
+    uint64_t number;
+    uint32_t visibility;
+} read_item;
 
-/** Reads one page into `items`, which is the caller's to delete. */
-static naula_status read_page(const github_list *list, unsigned page, cJSON **items, naula_refusal *refusal) {
+/** Reads one page into `items`, which is the caller's to delete. `has_next` is whether the host names a page after it. */
+static naula_status read_page(const github_list *list, unsigned page, cJSON **items, int *has_next,
+                              naula_refusal *refusal) {
     char route[FORGE_ROUTE_SIZE];
     forge_reply reply;
     *items = NULL;
@@ -28,6 +28,7 @@ static naula_status read_page(const github_list *list, unsigned page, cJSON **it
         return status;
     }
     *items = naula_forge_parse_reply(naula_github_flavor(), &reply, &status, refusal);
+    *has_next = reply.has_next;
     naula_forge_reply_release(&reply);
     if (status == NAULA_OK && !cJSON_IsArray(*items)) {
         status = naula_forge_refuse_malformed(naula_github_flavor(), refusal, "a page that is not a list");
@@ -35,25 +36,19 @@ static naula_status read_page(const github_list *list, unsigned page, cJSON **it
     return status;
 }
 
-static naula_status remember(read_items *read, const cJSON *item, naula_refusal *refusal) {
-    if (read->count == read->capacity) {
-        size_t capacity = read->capacity == 0 ? PAGE_SIZE : read->capacity * 2;
-        uint64_t *grown = naula_memory_reallocate(read->numbers, capacity * sizeof *grown);
-        if (grown == NULL) {
-            return NAULA_OUT_OF_MEMORY;
-        }
-        read->numbers = grown;
-        read->capacity = capacity;
+static naula_status remember(forge_growing_list *read, const cJSON *item, naula_refusal *refusal) {
+    read_item *next = naula_forge_next_item(read);
+    if (next == NULL) {
+        return NAULA_OUT_OF_MEMORY;
     }
-    if (!naula_forge_read_exact_number(item, "id", &read->numbers[read->count])) {
-        return naula_forge_refuse_malformed(naula_github_flavor(), refusal,
-                                            "an item of a list with no number that can be read exactly");
-    }
-    read->count++;
-    return NAULA_OK;
+    next->visibility = naula_forge_visibility_of(item);
+    return naula_forge_read_exact_number(item, "id", &next->number)
+               ? NAULA_OK
+               : naula_forge_refuse_malformed(naula_github_flavor(), refusal,
+                                              "an item of a list with no number that can be read exactly");
 }
 
-static naula_status take_page(const cJSON *items, read_items *read, github_take_item take, void *into,
+static naula_status take_page(const cJSON *items, forge_growing_list *read, github_take_item take, void *into,
                               naula_refusal *refusal) {
     naula_status status = NAULA_OK;
     const cJSON *item = NULL;
@@ -69,48 +64,59 @@ static naula_status take_page(const cJSON *items, read_items *read, github_take_
     return status;
 }
 
-static int holds_page(const read_items *read, unsigned page, const cJSON *items) {
-    size_t at = (size_t)(page - 1) * PAGE_SIZE;
+/** Whether `items` are those read from place `at` on, which is moved behind them. */
+static int holds_page(const forge_growing_list *read, const cJSON *items, size_t *at) {
+    const read_item *held = read->items;
     const cJSON *item = NULL;
     cJSON_ArrayForEach(item, items) {
         uint64_t number = 0;
-        if (at >= read->count || !naula_forge_read_exact_number(item, "id", &number) || number != read->numbers[at++]) {
+        if (*at >= read->count || !naula_forge_read_exact_number(item, "id", &number) || number != held[*at].number ||
+            naula_forge_visibility_of(item) != held[*at].visibility) {
             return 0;
         }
+        (*at)++;
     }
-    return at == (size_t)page * PAGE_SIZE;
+    return 1;
+}
+
+static naula_status refuse_changed(const github_list *list, naula_refusal *refusal) {
+    naula_refuse(refusal, "listing_changed", "run again", "the %s of %s changed while they were listed", list->what,
+                 list->owner);
+    return NAULA_REFUSED;
 }
 
 /**
- * Reads every full page before `last` again. Pages are counted by place, so an item deleted, made or renamed while they are
- * read can move another onto a page already read, and the list would lack it without a word.
+ * Reads every page before `last`, whose items begin at `last_start`, again. Pages are counted by place, so an item deleted,
+ * made or renamed while they are read can move another onto a page already read, and the list would lack it without a word.
  */
-static naula_status check_unchanged(const github_list *list, unsigned last, const read_items *read,
-                                    naula_refusal *refusal) {
+static naula_status check_unchanged(const github_list *list, unsigned last, size_t last_start,
+                                    const forge_growing_list *read, naula_refusal *refusal) {
+    size_t at = 0;
     for (unsigned page = 1; page < last; page++) {
         cJSON *items = NULL;
-        naula_status status = read_page(list, page, &items, refusal);
-        int same = status == NAULA_OK && holds_page(read, page, items);
+        int has_next = 0;
+        naula_status status = read_page(list, page, &items, &has_next, refusal);
+        int is_same = status == NAULA_OK && holds_page(read, items, &at);
         cJSON_Delete(items);
         if (status != NAULA_OK) {
             return status;
         }
-        if (!same) {
-            naula_refuse(refusal, "listing_changed", "run again", "the %s of %s changed while they were listed",
-                         list->what, list->owner);
-            return NAULA_REFUSED;
+        if (!is_same) {
+            return refuse_changed(list, refusal);
         }
     }
-    return NAULA_OK;
+    return at == last_start ? NAULA_OK : refuse_changed(list, refusal);
 }
 
-static naula_status read_pages(const github_list *list, read_items *read, github_take_item take, void *into,
+/** @implNote A host may send a page that is not full before the last, and a full one without saying that another follows. */
+static naula_status read_pages(const github_list *list, forge_growing_list *read, github_take_item take, void *into,
                                naula_refusal *refusal) {
     char code[64];
     for (unsigned page = 1; page <= PAGE_LIMIT; page++) {
         cJSON *items = NULL;
-        size_t before = read->count;
-        naula_status status = read_page(list, page, &items, refusal);
+        int has_next = 0;
+        size_t start = read->count;
+        naula_status status = read_page(list, page, &items, &has_next, refusal);
         if (status == NAULA_OK) {
             status = take_page(items, read, take, into, refusal);
         }
@@ -118,8 +124,8 @@ static naula_status read_pages(const github_list *list, read_items *read, github
         if (status != NAULA_OK) {
             return status;
         }
-        if (read->count - before < PAGE_SIZE) {
-            return check_unchanged(list, page, read, refusal);
+        if (!has_next && read->count - start < PAGE_SIZE) {
+            return check_unchanged(list, page, start, read, refusal);
         }
     }
     snprintf(code, sizeof code, "too_many_%s", list->what);
@@ -129,8 +135,8 @@ static naula_status read_pages(const github_list *list, read_items *read, github
 
 naula_status naula_github_read_list(const github_list *list, github_take_item take, void *into,
                                     naula_refusal *refusal) {
-    read_items read = {NULL, 0, 0};
+    forge_growing_list read = {.size = sizeof(read_item)};
     naula_status status = read_pages(list, &read, take, into, refusal);
-    naula_memory_release(read.numbers);
+    naula_memory_release(read.items);
     return status;
 }

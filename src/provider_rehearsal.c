@@ -544,10 +544,7 @@ naula_status naula_rehearsal_wrap(naula_provider *entry, void **owned) {
         entry->listing_may_hide = rehearse_listing_may_hide;
     }
     if (naula_provider_offers_facts(entry)) {
-        entry->public_account = NULL;
-        entry->public_memberships = NULL;
-        entry->public_repositories = NULL;
-        entry->public_releases = NULL;
+        entry->public_reader = NULL;
     }
     *owned = subject;
     return NAULA_OK;

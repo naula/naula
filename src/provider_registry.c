@@ -37,9 +37,10 @@ int naula_provider_tells_hiding(const naula_provider *provider) {
 }
 
 int naula_provider_offers_facts(const naula_provider *provider) {
-    return provider->size >= offsetof(naula_provider, public_releases) + sizeof provider->public_releases &&
-           provider->public_account != NULL && provider->public_memberships != NULL &&
-           provider->public_repositories != NULL && provider->public_releases != NULL;
+    return provider->size >= offsetof(naula_provider, public_reader) + sizeof provider->public_reader &&
+           provider->public_reader != NULL &&
+           provider->public_reader->size >=
+               offsetof(naula_public_reader, lookup) + sizeof provider->public_reader->lookup;
 }
 
 static int has_every_account_call(const naula_provider *provider) {

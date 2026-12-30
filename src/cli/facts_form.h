@@ -22,8 +22,11 @@ cJSON *facts_form_repository(const naula_public_repository *repository, int *out
 /** The newest first. Orders `releases`. */
 cJSON *facts_form_releases(naula_public_releases *releases, int *out_of_memory);
 
-/** By name. Orders `names`. */
+/** By name, each once. Orders `names`. */
 cJSON *facts_form_names(char **names, size_t count);
+
+/** A whole number with all its digits. */
+cJSON *facts_form_count(uint64_t count);
 
 void facts_form_order_repositories(naula_public_repository *repositories, size_t count);
 

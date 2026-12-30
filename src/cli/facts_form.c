@@ -1,5 +1,6 @@
 #include "facts_form.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -45,9 +46,9 @@ cJSON *facts_form_account(const naula_public_account *account, int *out_of_memor
     facts_form_add(form, "name", cJSON_CreateString(account->name), out_of_memory);
     facts_form_add(form, "kind", cJSON_CreateString(is_person ? "person" : "organization"), out_of_memory);
     facts_form_add(form, "address", cJSON_CreateString(account->address), out_of_memory);
-    facts_form_add(form, "title", text_or_unread(account->stated & NAULA_FACT_TITLE, account->title), out_of_memory);
+    facts_form_add(form, "title", text_or_unread(account->stated & NAULA_PUBLIC_TITLE, account->title), out_of_memory);
     facts_form_add(form, "description",
-                   text_or_unread(account->stated & NAULA_FACT_DESCRIPTION, account->description), out_of_memory);
+                   text_or_unread(account->stated & NAULA_PUBLIC_DESCRIPTION, account->description), out_of_memory);
     return form;
 }
 
@@ -68,16 +69,34 @@ void facts_form_order_repositories(naula_public_repository *repositories, size_t
 }
 
 cJSON *facts_form_names(char **names, size_t count) {
+    int out_of_memory = 0;
+    cJSON *list = cJSON_CreateArray();
     if (count > 1) {
         qsort(names, count, sizeof *names, compare_names);
     }
-    return count == 0 ? cJSON_CreateArray() : cJSON_CreateStringArray((const char *const *)names, (int)count);
+    for (size_t index = 0; index < count && !out_of_memory; index++) {
+        if (index == 0 || strcmp(names[index - 1], names[index]) != 0) {
+            facts_form_append(list, cJSON_CreateString(names[index]), &out_of_memory);
+        }
+    }
+    if (out_of_memory) {
+        cJSON_Delete(list);
+        return NULL;
+    }
+    return list;
+}
+
+/** @implNote cJSON writes a number of 16 digits rounded to 15. */
+cJSON *facts_form_count(uint64_t count) {
+    char digits[24];
+    snprintf(digits, sizeof digits, "%llu", (unsigned long long)count);
+    return cJSON_CreateRaw(digits);
 }
 
 cJSON *facts_form_repository(const naula_public_repository *repository, int *out_of_memory) {
     cJSON *form = cJSON_CreateObject();
-    int has_topics = (repository->stated & NAULA_FACT_TOPICS) != 0;
-    int has_stars = (repository->stated & NAULA_FACT_STARS) != 0;
+    int has_topics = (repository->stated & NAULA_PUBLIC_TOPICS) != 0;
+    int has_stars = (repository->stated & NAULA_PUBLIC_STARS) != 0;
     facts_form_add(form, "name", cJSON_CreateString(repository->repository.name), out_of_memory);
     facts_form_add(form, "address", cJSON_CreateString(repository->address), out_of_memory);
     facts_form_add(form, "visibility", cJSON_CreateString("public"), out_of_memory);
@@ -88,9 +107,9 @@ cJSON *facts_form_repository(const naula_public_repository *repository, int *out
                               : facts_form_unread(FACTS_NOT_STATED),
                    out_of_memory);
     facts_form_add(form, "description",
-                   text_or_unread(repository->stated & NAULA_FACT_DESCRIPTION, repository->description), out_of_memory);
+                   text_or_unread(repository->stated & NAULA_PUBLIC_DESCRIPTION, repository->description), out_of_memory);
     facts_form_add(form, "stars",
-                   has_stars ? cJSON_CreateNumber((double)repository->stars) : facts_form_unread(FACTS_NOT_STATED),
+                   has_stars ? facts_form_count(repository->stars) : facts_form_unread(FACTS_NOT_STATED),
                    out_of_memory);
     return form;
 }

@@ -8,7 +8,6 @@
 #include "check.h"
 #include "provider_github_hooks.h"
 
-#define TEXT_SIZE 65536
 #define ITEM_COUNT 8
 
 /** The next of a few buffers in turn, so several items can stand in one call. */
@@ -19,14 +18,17 @@ static char *next_item(void) {
 }
 
 void fact_answer(fact_routes *world, const char *path, int status, const char *format, ...) {
-    char *held = malloc(TEXT_SIZE);
-    CHECK(held != NULL && world->count < sizeof world->routes / sizeof world->routes[0]);
-    int at = snprintf(held, TEXT_SIZE, "%s", path) + 1;
     va_list arguments;
     va_start(arguments, format);
-    int length = vsnprintf(held + at, (size_t)(TEXT_SIZE - at), format, arguments);
+    size_t size = (size_t)vsnprintf(NULL, 0, format, arguments) + 1;
     va_end(arguments);
-    CHECK(length >= 0 && length < TEXT_SIZE - at);
+    size_t at = strlen(path) + 1;
+    char *held = malloc(at + size);
+    CHECK(held != NULL && world->count < sizeof world->routes / sizeof world->routes[0]);
+    memcpy(held, path, at);
+    va_start(arguments, format);
+    vsnprintf(held + at, size, format, arguments);
+    va_end(arguments);
     http_route *route = &world->routes[world->count];
     memset(route, 0, sizeof *route);
     route->path = held;
@@ -89,6 +91,17 @@ void fact_releases(fact_routes *world, unsigned number, const char *items) {
     char path[128];
     snprintf(path, sizeof path, "/repositories/%u/releases?per_page=100&page=1", number);
     fact_answer(world, path, 200, "[%s]", items);
+    fact_repository(world, number, 200, PUBLIC_REPO);
+}
+
+void fact_repository(fact_routes *world, unsigned number, int status, const char *who) {
+    char path[128];
+    snprintf(path, sizeof path, "/repositories/%u", number);
+    fact_answer(world, path, status, "%s", fact_repo(number, "someone", "something", "", 0, who));
+}
+
+void fact_say(fact_routes *world, const char *headers) {
+    world->routes[world->count - 1].extra_headers = headers;
 }
 
 void fact_start(fact_routes *world) {

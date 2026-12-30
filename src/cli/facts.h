@@ -16,6 +16,9 @@
 /** Not stated by the host, where a fact is written as unread for want of it. */
 #define FACTS_NOT_STATED "not_stated"
 
+/** More than a number in JSON can say exactly. */
+#define FACTS_TOO_LARGE "too_large"
+
 /**
  * Where the facts are asked: `host` NULL for the provider's own, `token` NULL for none, which changes how much may be asked
  * and never what is written.
@@ -39,9 +42,10 @@ typedef struct facts_request {
 
 /**
  * Writes `folder`/facts.json, whole or not at all: the same bytes for the same facts on the same day, whatever order the host
- * gives them in. A fact that could not be read is written as unread and said on `notices` with its reason. No account or repo
- * is named there that was not asked for and that the file lacks. An asked account that cannot be read refuses the whole, since
- * the file has no place for one without a kind and an address, and so does a spent request budget, `rate_limited`.
+ * gives them in. A fact that could not be read is written as unread and said on `notices` with its reason, which names only
+ * what was asked for and what is public. An asked account that cannot be read refuses the whole, since the file has no place
+ * for one without a kind and an address, and so does a spent request budget, `rate_limited`. A refusal says when an older
+ * facts.json is still there.
  */
 naula_status facts_write(const facts_host *host, const facts_request *request, const char *folder, FILE *notices,
                          naula_refusal *refusal);

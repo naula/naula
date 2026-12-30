@@ -8,7 +8,7 @@
 #include "provider_github_internal.h"
 
 #define RELEASE_PAGE_CAPACITY (32u * 1024u * 1024u)
-#define LARGEST_COUNT 9007199254740991.0
+#define LARGEST_COUNT 9007199254740991u
 
 static naula_status refuse_malformed(naula_refusal *refusal, const char *what) {
     return naula_forge_refuse_malformed(naula_github_flavor(), refusal, what);
@@ -65,7 +65,7 @@ static int take_flag(const cJSON *json, const char *member, int *flag) {
 
 static int take_count(const cJSON *json, const char *member, uint64_t *count) {
     const cJSON *item = cJSON_GetObjectItemCaseSensitive(json, member);
-    if (!cJSON_IsNumber(item) || item->valuedouble < 0 || item->valuedouble > LARGEST_COUNT ||
+    if (!cJSON_IsNumber(item) || item->valuedouble < 0 || item->valuedouble > (double)LARGEST_COUNT ||
         (double)(uint64_t)item->valuedouble != item->valuedouble) {
         return 0;
     }
@@ -93,10 +93,10 @@ static naula_status fill_account(const cJSON *json, naula_public_account *out, n
         status = take_address(json, &out->address, refusal);
     }
     if (status == NAULA_OK) {
-        status = take_text(json, "name", NAULA_FACT_TITLE, &out->stated, &out->title);
+        status = take_text(json, "name", NAULA_PUBLIC_TITLE, &out->stated, &out->title);
     }
     if (status == NAULA_OK) {
-        status = take_text(json, out->kind == NAULA_ACCOUNT_PERSON ? "bio" : "description", NAULA_FACT_DESCRIPTION,
+        status = take_text(json, out->kind == NAULA_ACCOUNT_PERSON ? "bio" : "description", NAULA_PUBLIC_DESCRIPTION,
                            &out->stated, &out->description);
     }
     return status;
@@ -143,32 +143,9 @@ naula_status naula_github_public_account(void *context, const char *host, const 
     return status;
 }
 
-/** A list that grows by one emptied item at a time. `items` holds `size` bytes for each. */
-typedef struct growing_list {
-    void *items;
-    size_t size;
-    size_t count;
-    size_t capacity;
-} growing_list;
-
-static void *next_item(growing_list *list) {
-    if (list->count == list->capacity) {
-        size_t capacity = list->capacity == 0 ? 32 : list->capacity * 2;
-        void *grown = naula_memory_reallocate(list->items, capacity * list->size);
-        if (grown == NULL) {
-            return NULL;
-        }
-        list->items = grown;
-        list->capacity = capacity;
-    }
-    void *item = (char *)list->items + list->count++ * list->size;
-    memset(item, 0, list->size);
-    return item;
-}
-
 /** Reads the list `users/{account}/{rest}` or `orgs/{account}/{rest}`; `what` names its items in a refusal. */
 static naula_status read_account_list(const char *host, const char *kind, const char *account, const char *rest,
-                                      const char *what, const char *token, github_take_item take, growing_list *list,
+                                      const char *what, const char *token, github_take_item take, forge_growing_list *list,
                                       naula_refusal *refusal) {
     char route[FORGE_ROUTE_SIZE];
     naula_status status = check_name(account, refusal);
@@ -181,7 +158,7 @@ static naula_status read_account_list(const char *host, const char *kind, const 
 }
 
 static naula_status take_organization(const cJSON *item, void *into, naula_refusal *refusal) {
-    char **name = next_item(into);
+    char **name = naula_forge_next_item(into);
     return name == NULL ? NAULA_OUT_OF_MEMORY
                         : take_needed(item, "login", "an organization with no name", name, refusal);
 }
@@ -189,13 +166,13 @@ static naula_status take_organization(const cJSON *item, void *into, naula_refus
 /** @implNote `users/{name}/orgs` lists the public memberships alone, whoever asks; `user/orgs` lists the hidden ones too. */
 naula_status naula_github_public_memberships(void *context, const char *host, const char *person, const char *token,
                                              char ***names, size_t *count, naula_refusal *refusal) {
-    growing_list list = {.size = sizeof(char *)};
+    forge_growing_list list = {.size = sizeof(char *)};
     (void)context;
     naula_status status = read_account_list(host, "users", person, "orgs?", "organizations", token, take_organization,
                                             &list, refusal);
     if (status != NAULA_OK) {
         naula_name_list_release(list.items, list.count);
-        list = (growing_list){0};
+        list = (forge_growing_list){0};
     }
     *names = list.items;
     *count = list.count;
@@ -218,7 +195,7 @@ static naula_status take_topics(const cJSON *json, naula_public_repository *out)
     if (!are_texts(topics)) {
         return NAULA_OK;
     }
-    out->stated |= NAULA_FACT_TOPICS;
+    out->stated |= NAULA_PUBLIC_TOPICS;
     out->topics = naula_memory_allocate(((size_t)cJSON_GetArraySize(topics) + 1) * sizeof *out->topics);
     if (out->topics == NULL) {
         return NAULA_OUT_OF_MEMORY;
@@ -235,7 +212,7 @@ static naula_status take_topics(const cJSON *json, naula_public_repository *out)
 
 static naula_status take_repository(const cJSON *item, void *into, naula_refusal *refusal) {
     int is_archived = 0;
-    naula_public_repository *out = next_item(into);
+    naula_public_repository *out = naula_forge_next_item(into);
     if (out == NULL) {
         return NAULA_OUT_OF_MEMORY;
     }
@@ -248,10 +225,10 @@ static naula_status take_repository(const cJSON *item, void *into, naula_refusal
         status = take_address(item, &out->address, refusal);
     }
     if (status == NAULA_OK) {
-        status = take_text(item, "description", NAULA_FACT_DESCRIPTION, &out->stated, &out->description);
+        status = take_text(item, "description", NAULA_PUBLIC_DESCRIPTION, &out->stated, &out->description);
     }
     if (status == NAULA_OK) {
-        out->stated |= take_count(item, "stargazers_count", &out->stars) ? NAULA_FACT_STARS : 0;
+        out->stated |= take_count(item, "stargazers_count", &out->stars) ? NAULA_PUBLIC_STARS : 0;
         status = take_topics(item, out);
     }
     return status;
@@ -261,14 +238,14 @@ naula_status naula_github_public_repositories(void *context, const char *host, c
                                               naula_account_kind kind, const char *token,
                                               naula_public_repository **out, size_t *count, naula_refusal *refusal) {
     int is_person = kind != NAULA_ACCOUNT_ORGANIZATION;
-    growing_list list = {.size = sizeof(naula_public_repository)};
+    forge_growing_list list = {.size = sizeof(naula_public_repository)};
     (void)context;
     naula_status status = read_account_list(host, is_person ? "users" : "orgs", account,
                                             is_person ? "repos?" : "repos?type=public&", "repositories", token,
                                             take_repository, &list, refusal);
     if (status != NAULA_OK) {
         naula_public_repository_list_release(list.items, list.count);
-        list = (growing_list){0};
+        list = (forge_growing_list){0};
     }
     *out = list.items;
     *count = list.count;
@@ -276,8 +253,9 @@ naula_status naula_github_public_repositories(void *context, const char *host, c
 }
 
 typedef struct release_reading {
-    growing_list list;
+    forge_growing_list list;
     uint64_t downloads;
+    int is_too_large;
 } release_reading;
 
 /** Whether `text` has the form of `2026-01-31T12:00:00Z`. */
@@ -295,7 +273,7 @@ static int is_moment(const char *text) {
     return 1;
 }
 
-static naula_status add_downloads(const cJSON *item, uint64_t *downloads, naula_refusal *refusal) {
+static naula_status add_downloads(const cJSON *item, release_reading *reading, naula_refusal *refusal) {
     const cJSON *assets = cJSON_GetObjectItemCaseSensitive(item, "assets");
     const cJSON *asset = NULL;
     if (!cJSON_IsArray(assets)) {
@@ -306,7 +284,8 @@ static naula_status add_downloads(const cJSON *item, uint64_t *downloads, naula_
         if (!take_count(asset, "download_count", &count)) {
             return refuse_malformed(refusal, "an asset that does not say how often it was downloaded");
         }
-        *downloads += count;
+        reading->is_too_large |= count > LARGEST_COUNT - reading->downloads;
+        reading->downloads += reading->is_too_large ? 0 : count;
     }
     return NAULA_OK;
 }
@@ -320,7 +299,7 @@ static naula_status take_release(const cJSON *item, void *into, naula_refusal *r
     if (is_draft) {
         return NAULA_OK;
     }
-    naula_public_release *out = next_item(&reading->list);
+    naula_public_release *out = naula_forge_next_item(&reading->list);
     if (out == NULL) {
         return NAULA_OUT_OF_MEMORY;
     }
@@ -333,13 +312,13 @@ static naula_status take_release(const cJSON *item, void *into, naula_refusal *r
     if (status == NAULA_OK) {
         status = take_address(item, &out->address, refusal);
     }
-    return status == NAULA_OK ? add_downloads(item, &reading->downloads, refusal) : status;
+    return status == NAULA_OK ? add_downloads(item, reading, refusal) : status;
 }
 
 naula_status naula_github_public_releases(void *context, const char *host, uint64_t number, const char *token,
                                           naula_public_releases *out, naula_refusal *refusal) {
     char route[FORGE_ROUTE_SIZE];
-    release_reading reading = {{.size = sizeof(naula_public_release)}, 0};
+    release_reading reading = {.list = {.size = sizeof(naula_public_release)}};
     (void)context;
     memset(out, 0, sizeof *out);
     if (number == 0) {
@@ -351,6 +330,7 @@ naula_status naula_github_public_releases(void *context, const char *host, uint6
     out->items = reading.list.items;
     out->count = reading.list.count;
     out->downloads = reading.downloads;
+    out->downloads_too_large = reading.is_too_large;
     if (status != NAULA_OK) {
         naula_public_releases_release(out);
     }

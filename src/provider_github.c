@@ -373,7 +373,7 @@ static naula_status take_repository(const cJSON *item, void *into, naula_refusal
 
 /** Reads `listing`, a route that ends where its next query member goes. */
 static naula_status read_pages(const char *host, const char *listing, const char *account, const char *token,
-                               forge_repository_list *list, naula_refusal *refusal) {
+                               forge_growing_list *list, naula_refusal *refusal) {
     github_list asked = {host, listing, token, "repositories", account, HISTORY_BODY_CAPACITY};
     return naula_github_read_list(&asked, take_repository, list, refusal);
 }
@@ -383,7 +383,7 @@ static naula_status read_pages(const char *host, const char *listing, const char
  * listed from `user/repos`, the one route that holds the private ones.
  */
 static naula_status read_user_pages(const char *host, const char *account, const char *token,
-                                    forge_repository_list *list, naula_refusal *refusal) {
+                                    forge_growing_list *list, naula_refusal *refusal) {
     char listing[ROUTE_SIZE / 2];
     github_person person;
     memset(&person, 0, sizeof person);
@@ -408,7 +408,7 @@ static naula_status read_user_pages(const char *host, const char *account, const
 
 static naula_status github_list_repos(void *context, const char *host, const char *account, const char *token,
                                       naula_repository **out, size_t *count, naula_refusal *refusal) {
-    forge_repository_list list = {NULL, 0, 0};
+    forge_growing_list list = {.size = sizeof(naula_repository)};
     char listing[ROUTE_SIZE / 2];
     naula_refusal absent;
     (void)context;
@@ -423,7 +423,7 @@ static naula_status github_list_repos(void *context, const char *host, const cha
     naula_status status = read_pages(host, listing, account, token, &list, &absent);
     if (status == NAULA_NOT_FOUND) {
         naula_repository_list_release(list.items, list.count);
-        list = (forge_repository_list){NULL, 0, 0};
+        list = (forge_growing_list){.size = sizeof(naula_repository)};
         status = read_user_pages(host, account, token, &list, refusal);
     } else if (status != NAULA_OK && refusal != NULL) {
         *refusal = absent;
@@ -511,6 +511,12 @@ static naula_status github_describe(void *context, uint32_t *supported, int *ano
     return NAULA_OK;
 }
 
+static const naula_public_reader github_public_reader = {
+    sizeof(naula_public_reader),      NULL,
+    naula_github_public_account,      naula_github_public_memberships,
+    naula_github_public_repositories, naula_github_public_releases,
+    github_lookup};
+
 static const naula_provider github_provider = {sizeof(naula_provider), "github",
                                                NULL,                   github_describe,
                                                github_lookup,          github_find,
@@ -526,10 +532,7 @@ static const naula_provider github_provider = {sizeof(naula_provider), "github",
                                                naula_github_read_checks,
                                                naula_github_rerun,
                                                naula_github_listing_may_hide,
-                                               naula_github_public_account,
-                                               naula_github_public_memberships,
-                                               naula_github_public_repositories,
-                                               naula_github_public_releases};
+                                               &github_public_reader};
 
 const naula_provider *naula_provider_github(void) {
     return &github_provider;

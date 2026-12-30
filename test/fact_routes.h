@@ -34,7 +34,14 @@ void fact_repos(fact_routes *world, const char *kind, const char *account, const
 const char *fact_release(unsigned number, const char *version, const char *published, const char *states,
                          unsigned downloads);
 
+/** The releases of a repo that is still public when it is asked for once more. */
 void fact_releases(fact_routes *world, unsigned number, const char *items);
+
+/** A repo asked for by its number. */
+void fact_repository(fact_routes *world, unsigned number, int status, const char *who);
+
+/** Sends `headers`, each with its line end, with the answer added last. */
+void fact_say(fact_routes *world, const char *headers);
 
 /** Starts the server and points the provider for GitHub at it. */
 void fact_start(fact_routes *world);

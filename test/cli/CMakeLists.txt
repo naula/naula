@@ -785,7 +785,9 @@ set_tests_properties(repo_file_edit_test PROPERTIES TIMEOUT 60)
 add_executable(facts_test facts_test.c ${PROJECT_SOURCE_DIR}/test/fact_routes.c ${PROJECT_SOURCE_DIR}/test/http_fixture.c
     ${PROJECT_SOURCE_DIR}/test/schema_json.c ${PROJECT_SOURCE_DIR}/test/schema_pattern.c
     ${PROJECT_SOURCE_DIR}/test/schema_validate.c
-    ${PROJECT_SOURCE_DIR}/src/cli/facts.c ${PROJECT_SOURCE_DIR}/src/cli/facts_form.c ${PROJECT_SOURCE_DIR}/src/cli/cli_text.c)
+    ${PROJECT_SOURCE_DIR}/src/cli/facts.c ${PROJECT_SOURCE_DIR}/src/cli/facts_form.c ${PROJECT_SOURCE_DIR}/src/cli/cli_text.c
+    ${PROJECT_SOURCE_DIR}/src/cli/cli_common.c ${PROJECT_SOURCE_DIR}/src/git.c ${PROJECT_SOURCE_DIR}/src/run.c
+    ${PROJECT_SOURCE_DIR}/${naula_run_platform_source})
 target_include_directories(facts_test PRIVATE ${PROJECT_SOURCE_DIR}/src/cli ${PROJECT_SOURCE_DIR}/test
     ${download_SOURCE_DIR}/src)
 target_link_libraries(facts_test PRIVATE naula_test_hooks naula_allocator_counting $<$<PLATFORM_ID:Windows>:ws2_32>)
