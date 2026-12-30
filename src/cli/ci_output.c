@@ -6,7 +6,7 @@
 #include "repo_file_internal.h"
 #include "repo_file_rules.h"
 
-static const char *const PROTECTED_FILES[] = {"ci.json", "ci.lua", "repo.json", ".gitlab-ci.yml", NULL};
+static const char *const PROTECTED_FILES[] = {"ci.json", "repo.json", ".gitlab-ci.yml", NULL};
 static const char *const PROTECTED_FOLDERS[] = {".github", ".forgejo", ".gitea", ".git", NULL};
 
 static char lowercase(char character) {

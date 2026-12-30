@@ -45,6 +45,7 @@ static naula_status write_or_check(const char *repository, ci_action action, nau
     naula_status status = ci_file_read(repository, &file, refusal);
     if (status == NAULA_OK && action == CI_CHECK) {
         printf("ci.json is right, jobs: %zu\n", file.job_count);
+        fflush(stdout);
     }
     if (status == NAULA_OK) {
         status = ci_hosts_find(repository, &hosts, refusal);

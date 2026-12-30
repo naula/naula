@@ -253,7 +253,7 @@ A C library and command line that lays out, identifies and renames git repos fro
 - **Running a project's jobs** (`ci`, `src/cli/ci_file.h`): `ci.json` beside repo.json names each job, what starts it,
   its commands as lists of words no shell reads, the hosts it reads from and, in `writes`, the files it may leave behind;
   `schema/ci.schema.json` describes it, and a member it does not know is refused. A `*` in `writes` stands for characters
-  of one name, never a `/`. No job may write what says what runs (ci.json, ci.lua, repo.json, `.gitlab-ci.yml`, and
+  of one name, never a `/`. No job may write what says what runs (ci.json, repo.json, `.gitlab-ci.yml`, and
   anything below `.github`, `.forgejo`, `.gitea` or `.git`), and one with `writes` never runs on a pull request.
   `ci run <job>` runs it here, its output shown as it comes, and ends with the exit code of the first command that
   fails. For a job with `writes` it then compares the folder with how it stood before, in an index of its own below the
