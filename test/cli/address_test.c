@@ -907,6 +907,103 @@ static void a_repo_no_provider_was_asked_of_is_only_warned(void) {
     git(app.folder, "remote", "set-url", "origin", "https://forge.invalid/alpha/nowhere", NULL);
     expect_exit(naula("update", "--repo", app.folder, NULL), 1, "a host naula knows that does not show the repo");
     expect_output("private-address", 1, "may hide that it is public under another name");
+    expect_output("the host of this repo knows no such repo", 1, "what the host answered");
+    expect_output("create it there first, or correct the remote", 1, "with the way out");
+    git(app.folder, "remote", "remove", "origin", NULL);
+    write_text(file, "{\"format\":4,\"name\":\"app\",\"homes\":[{\"provider\":\"forge\",\"account\":\"gamma\"}]}\n");
+    expect_exit(naula("add", "forge:201", "--repo", app.folder, NULL), 1, "a home stated where no repo is yet");
+    expect_output("the host of this repo knows no such repo", 1, "the same is said of it");
+    expect_output("create it there first, or correct the remote", 1, "with the same way out");
+}
+
+/** `lib` states its new name and a second home, which `is_silent` or else has no such repo. */
+static void state_a_second_home(int is_silent) {
+    commit_file("lib", "repo.json",
+                "{\"format\":4,\"name\":\"secretname\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"},"
+                "{\"provider\":\"forge\",\"account\":\"secretacct\"}]}\n");
+    if (is_silent) {
+        bare_clone("lib", "second");
+        serve(202, "secretacct", "secretname", "second", NULL);
+        served(202)->timed_out = 1;
+        served(202)->is_private = 1;
+    }
+    bare_clone("lib", "renamed");
+    path_in(served(201)->path, "renamed");
+}
+
+static void expect_no_new_name(const char *command, const char *argument, const char *folder) {
+    naula(command, argument, folder, NULL);
+    expect_output("secretname", 0, command);
+    expect_output("secretacct", 0, command);
+}
+
+static void expect_no_second_home_named(int is_silent) {
+    static const char *const commands[] = {"check", "siblings", "update", "adopt"};
+    for (int own_is_private = 0; own_is_private < 2; own_is_private++) {
+        start_case();
+        pinned_app app;
+        make_app_of_a_renamed_private_lib(&app);
+        clone_app(&app);
+        served(301)->is_private = own_is_private;
+        state_a_second_home(is_silent);
+        write_app(&app, "4", WITH_NUMBER(OTHER_NAME), ",\"path\":\"siblings/lib\"");
+        for (size_t index = 0; index < sizeof commands / sizeof commands[0]; index++) {
+            expect_no_new_name(commands[index], "--repo", app.folder);
+        }
+        snprintf(app.pin, sizeof app.pin, "%s", "1111111111111111111111111111111111111111");
+        write_app(&app, "4", WITH_NUMBER(OTHER_NAME), ",\"path\":\"siblings/again\"");
+        expect_no_new_name("siblings", "--repo", app.folder);
+        expect_output(is_silent ? "forge:0 home-unheard: " : "forge:0 unverifiable: ", 1, "its code and number are said");
+        naula("add", "forge:201", "--repo", app.folder, NULL);
+        expect_output("secretname", 0, "add");
+        expect_output("secretacct", 0, "add");
+    }
+}
+
+static void a_private_repos_second_home_is_never_named(void) {
+    expect_no_second_home_named(0);
+}
+
+static void a_private_repos_silent_second_home_is_never_named(void) {
+    expect_no_second_home_named(1);
+}
+
+static void a_private_repos_failed_run_is_told_without_its_address(void) {
+    start_case();
+    pinned_app app;
+    make_app_of_a_renamed_private_lib(&app);
+    clone_app(&app);
+    served(301)->is_private = 1;
+    snprintf(served(201)->checks, sizeof served(201)->checks, "%s",
+             "{\"*\":[[{\"workflow\":\".github/workflows/test.yml\",\"branch\":\"main\",\"event\":\"push\","
+             "\"state\":\"failed\",\"url\":\"" SECRET_NAME "/runs/1\"}]]}");
+    commit_file("lib", ".github/workflows/test.yml", "on: push\n");
+    bare_clone("lib", "newer");
+    path_in(served(201)->path, "newer");
+    naula("update", "--repo", app.folder, NULL);
+    expect_output("did not pass CI (failed", 1, "that it failed is said");
+    expect_output("secretname", 0, "where its host shows the run is not");
+}
+
+static void a_stamp_never_names_a_private_second_home(void) {
+    start_case();
+    pinned_app app;
+    make_app(&app, WITH_NUMBER(OWN_ADDRESS));
+    commit_file("app", "repo.json",
+                "{\"format\":4,\"name\":\"app\",\"homes\":[{\"provider\":\"forge\",\"account\":\"gamma\"},"
+                "{\"provider\":\"forge\",\"account\":\"delta\"}]}\n");
+    clone_app(&app);
+    bare_clone("app", "mirror");
+    serve(302, "delta", "app", "mirror", NULL);
+    served(302)->is_private = 1;
+    git(app.folder, "config", "--add", "remote.origin.naula-at", "forge:301", NULL);
+    git(app.folder, "config", "--add", "remote.origin.naula-at", "forge:302", NULL);
+    expect_exit(naula("stamp", app.folder, NULL), 0, "both homes answer");
+    snprintf(served(302)->account, sizeof served(302)->account, "secretacct");
+    served(301)->timed_out = 1;
+    expect_exit(naula("stamp", app.folder, NULL), 1, "no home to stamp");
+    expect_output("forge:302 number-changed: ", 1, "the verdict is said");
+    expect_output("secretacct", 0, "without the account its host has for it");
 }
 
 static void what_a_home_refused_is_said_of_an_unchecked_pin(void) {
@@ -1085,6 +1182,10 @@ static const struct {
     {"a_checkout_at_another_commit_is_not_taken_for_the_pin", a_checkout_at_another_commit_is_not_taken_for_the_pin},
     {"no_refusal_tells_a_private_repos_new_name", no_refusal_tells_a_private_repos_new_name},
     {"a_repo_no_provider_was_asked_of_is_only_warned", a_repo_no_provider_was_asked_of_is_only_warned},
+    {"a_private_repos_second_home_is_never_named", a_private_repos_second_home_is_never_named},
+    {"a_private_repos_silent_second_home_is_never_named", a_private_repos_silent_second_home_is_never_named},
+    {"a_private_repos_failed_run_is_told_without_its_address", a_private_repos_failed_run_is_told_without_its_address},
+    {"a_stamp_never_names_a_private_second_home", a_stamp_never_names_a_private_second_home},
     {"what_a_home_refused_is_said_of_an_unchecked_pin", what_a_home_refused_is_said_of_an_unchecked_pin},
     {"a_rewritten_dependency_holds_up_no_other", a_rewritten_dependency_holds_up_no_other},
     {"a_folder_made_in_between_is_never_taken_away", a_folder_made_in_between_is_never_taken_away},

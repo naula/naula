@@ -11,10 +11,11 @@ static int is_denial(const naula_refusal *refusal) {
 
 /** What kept a resolution without a refusal from giving a home to ask: the first home that was not heard, if any. */
 static void hear_verdict(const naula_resolution *resolution, naula_refusal *heard) {
+    char told[CLI_TOLD_SIZE];
     for (size_t index = 0; index < resolution->verdict_count; index++) {
         const naula_verdict *verdict = &resolution->verdicts[index];
         if (strcmp(verdict->code, "home-unheard") == 0) {
-            naula_refuse(heard, verdict->code, NULL, "%s", verdict->detail);
+            naula_refuse(heard, verdict->code, NULL, "%s", cli_verdict_told(verdict, told));
             return;
         }
     }

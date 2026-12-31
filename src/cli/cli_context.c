@@ -571,36 +571,33 @@ naula_status cli_refuse_without_org(const naula_resolution *resolution, const ch
     return NAULA_UNREACHABLE;
 }
 
-static void print_verdict(const naula_verdict *verdict, const char *detail) {
-    char *text = naula_place_text(&verdict->home);
-    cli_print_plain_lines_format(stderr, "  %s %s: %s\n", text == NULL ? "(home)" : text, verdict->code, detail);
-    naula_memory_release(text);
+static void print_verdict(const naula_verdict *verdict, const char *place, const char *detail) {
+    cli_print_plain_lines_format(stderr, "  %s %s: %s\n", place == NULL ? "(home)" : place, verdict->code, detail);
 }
 
 void cli_print_verdicts(const naula_resolution *resolution) {
     for (size_t index = 0; index < resolution->verdict_count; index++) {
-        print_verdict(&resolution->verdicts[index], resolution->verdicts[index].detail);
+        char *place = naula_place_text(&resolution->verdicts[index].home);
+        print_verdict(&resolution->verdicts[index], place, resolution->verdicts[index].detail);
+        naula_memory_release(place);
     }
 }
 
-static int tells_a_new_name(const naula_verdict *verdict) {
-    return strcmp(verdict->code, "rename-pending") == 0 || strcmp(verdict->code, "move-pending") == 0 ||
-           strcmp(verdict->code, "number-changed") == 0;
-}
-
-static int is_on_a_public_home(const naula_resolution *resolution, const naula_verdict *verdict) {
-    for (size_t home = 0; home < resolution->home_count; home++) {
-        if (is_verdict_on(verdict, &resolution->homes[home])) {
-            return resolution->repositories[home].visibility == NAULA_VISIBILITY_PUBLIC;
-        }
+const char *cli_verdict_told(const naula_verdict *verdict, char told[CLI_TOLD_SIZE]) {
+    if (verdict->visibility == NAULA_VISIBILITY_PUBLIC) {
+        return verdict->detail;
     }
-    return 0;
+    snprintf(told, CLI_TOLD_SIZE, "%s%sits host does not call it public; naula resolve says more", verdict->cause,
+             verdict->cause[0] == '\0' ? "" : ": ");
+    return told;
 }
 
-void cli_print_dependency_verdicts(const naula_resolution *resolution) {
+void cli_print_public_verdicts(const naula_resolution *resolution) {
     for (size_t index = 0; index < resolution->verdict_count; index++) {
         const naula_verdict *verdict = &resolution->verdicts[index];
-        int is_told = !tells_a_new_name(verdict) || is_on_a_public_home(resolution, verdict);
-        print_verdict(verdict, is_told ? verdict->detail : "its host calls it otherwise; naula resolve says how");
+        char told[CLI_TOLD_SIZE];
+        char *place = verdict->home.kind == NAULA_HOME_PROVIDER ? naula_place_text(&verdict->home) : NULL;
+        print_verdict(verdict, place, cli_verdict_told(verdict, told));
+        naula_memory_release(place);
     }
 }

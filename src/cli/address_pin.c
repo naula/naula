@@ -118,7 +118,7 @@ static naula_status locate_by_number(cli_context *context, const naula_dependenc
         *url = naula_memory_duplicate_text(serving->clone_url);
         status = *url == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
     } else if (status != NAULA_OUT_OF_MEMORY) {
-        cli_print_dependency_verdicts(&resolution);
+        cli_print_public_verdicts(&resolution);
     }
     naula_resolution_release(&resolution);
     return status;

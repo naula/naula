@@ -97,7 +97,7 @@ static naula_status add_by_home(cli_context *context, naula_repo_file *file, con
         *line = cli_format("add %s as %s at %s\n", reference.id, naula_repo_file_import_name(&resolution.file), tip);
         status = *line == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
     } else {
-        cli_print_dependency_verdicts(&resolution);
+        cli_print_public_verdicts(&resolution);
     }
     naula_resolution_release(&resolution);
     cli_reference_release(&reference);

@@ -11,6 +11,12 @@
 #define FIX                                                                                                           \
     "take that entry out, or make the repo it names public; the file of a repo its host calls private may hold it"
 
+#define UNHEARD_FIX "run it again once the host of this repo answers, or take that entry out"
+
+#define NO_SUCH_REPO_FIX                                                                                              \
+    "create it there first, or correct the remote or the home repo.json states; a repo the host hides from this "      \
+    "credential needs one that sees it"
+
 typedef struct address_search {
     cli_context *context;
     private_address_visitor visit;
@@ -74,29 +80,32 @@ naula_status private_address_each(cli_context *context, const naula_repo_file *f
 
 /** Weighs one place of the repo: a provider naula lacks is not asked, and says neither. */
 static void weigh_place(cli_context *context, const naula_place *place, naula_visibility *visibility, size_t *private_count,
-                        int *is_unanswered) {
+                        private_address_silence *silence) {
     naula_refusal ignored = cli_fresh_refusal();
     if (naula_providers_find(context->providers, place->provider, &ignored) == NULL) {
         return;
     }
     naula_visibility each = private_address_visibility(context, place);
     *private_count += each == NAULA_VISIBILITY_PRIVATE;
-    *is_unanswered |= each == NAULA_VISIBILITY_UNKNOWN;
+    *silence = each == NAULA_VISIBILITY_UNKNOWN ? PRIVATE_ADDRESS_UNHEARD : *silence;
     *visibility = each == NAULA_VISIBILITY_PUBLIC ? each : *visibility;
 }
 
 naula_status private_address_own_visibility(cli_context *context, const char *repository, const naula_repo_file *file,
-                                            naula_visibility *visibility, int *is_unanswered, naula_refusal *refusal) {
+                                            naula_visibility *visibility, private_address_silence *silence,
+                                            naula_refusal *refusal) {
     checkout_places places;
     memset(&places, 0, sizeof places);
     naula_status status = checkout_places_read(context, repository, file, &places, refusal);
     size_t private_count = 0;
     *visibility = NAULA_VISIBILITY_UNKNOWN;
-    *is_unanswered = places.unheard != NULL || (places.count == 0 && places.is_unshown);
+    *silence = places.unheard != NULL                    ? PRIVATE_ADDRESS_UNHEARD
+               : places.count == 0 && places.is_unshown ? PRIVATE_ADDRESS_NO_SUCH_REPO
+                                                        : PRIVATE_ADDRESS_ANSWERED;
     for (size_t index = 0; status == NAULA_OK && index < places.count; index++) {
-        weigh_place(context, &places.items[index], visibility, &private_count, is_unanswered);
+        weigh_place(context, &places.items[index], visibility, &private_count, silence);
     }
-    if (private_count > 0 && private_count == places.count && !*is_unanswered) {
+    if (private_count > 0 && private_count == places.count && *silence == PRIVATE_ADDRESS_ANSWERED) {
         *visibility = NAULA_VISIBILITY_PRIVATE;
     }
     checkout_places_release(&places);
@@ -124,19 +133,29 @@ static void take_private(void *data, const char *entry, naula_visibility visibil
     }
 }
 
+static naula_status refuse_entry(const char *entry, naula_visibility own, private_address_silence silence,
+                                 naula_refusal *refusal) {
+    int is_public = own == NAULA_VISIBILITY_PUBLIC;
+    int is_no_repo = silence == PRIVATE_ADDRESS_NO_SUCH_REPO;
+    naula_refuse(refusal, "private-address", is_public ? FIX : is_no_repo ? NO_SUCH_REPO_FIX : UNHEARD_FIX,
+                 "%s is the address of a private repo, and %s", entry,
+                 is_public    ? "this repo is public"
+                 : is_no_repo ? "the host of this repo knows no such repo"
+                              : "the host of this repo did not say whether it is public");
+    return NAULA_REFUSED;
+}
+
 naula_status private_address_refuse(cli_context *context, const char *repository, const naula_repo_file *file,
                                     naula_refusal *refusal) {
     naula_visibility own;
-    int is_unanswered = 0;
-    naula_status status = private_address_own_visibility(context, repository, file, &own, &is_unanswered, refusal);
-    private_entries found = {"", 0, own == NAULA_VISIBILITY_UNKNOWN && !is_unanswered};
+    private_address_silence silence;
+    naula_status status = private_address_own_visibility(context, repository, file, &own, &silence, refusal);
+    private_entries found = {"", 0, own == NAULA_VISIBILITY_UNKNOWN && silence == PRIVATE_ADDRESS_ANSWERED};
     if (status == NAULA_OK && own != NAULA_VISIBILITY_PRIVATE) {
         status = private_address_each(context, file, take_private, &found);
     }
     if (status != NAULA_OK || found.count == 0 || found.is_warned) {
         return status;
     }
-    naula_refuse(refusal, "private-address", FIX, "%s is the address of a private repo, and %s", found.first,
-                 own == NAULA_VISIBILITY_PUBLIC ? "this repo is public" : "the host of this repo did not say whether it is public");
-    return NAULA_REFUSED;
+    return refuse_entry(found.first, own, silence, refusal);
 }

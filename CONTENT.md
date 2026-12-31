@@ -306,7 +306,7 @@ A C library and command line that lays out, identifies and renames git repos fro
   `ci write` and `ci check` judge the file, find the kinds of host the repo has a home on, at most 16, and end with
   `ci-no-writer`, since no host has a writer yet.
 - **A shared workflow** (`src/cli/ci_shared.h`, `schema/ci-shared.schema.json`): `shared` in ci.json names a file of
-  another repo by id, place, commit and path, and a job says `use` with its name instead of `run`, `writes` and
+  another repo by id, commit, path and an `at` like a dependency's, and a job says `use` with its name instead of `run`, `writes` and
   `minutes`. The file describes one job and its `inputs`, each a whole value of a kind (`word`, `words`, `commands`,
   `systems`, `number`) that `with` gives; it cannot say when it runs, take a right, or use another one. Besides texts
   its words may be `{ "source": "build/page" }`, a path in a checkout of its own repo at that commit, and `{ "given":
@@ -317,6 +317,9 @@ A C library and command line that lays out, identifies and renames git repos fro
   only `ci check` sees, since `ci run` asks no other repo unless a command names a `source`: that is checked out fresh in
   naula's cache before the first command, since git may do afterwards what a command set up, and removed at the end.
   Every file in it arrives as committed, whatever its repo's `.gitattributes` says, so a `.bat` needs its CRLF in the commit.
+  Its commit is taken as a dependency's pin is, from the first address that serves it, and no host is asked for it;
+  `ci write` and `ci check` then ask the confirmed home and refuse a commit it has on no branch (`commit-not-on-home`),
+  or warn that this was not checked (`pin-unchecked`).
   Everything that runs jobs reads them by `ci_graph_read` (`src/cli/ci_graph.h`).
 - **What a person reads** (`cli_print_plain`): in text, `status`, `update --chain`, every refusal and what the layout
   commands say of a repo, a folder or a step print what came from a host, a repo, git or a path with `?` for each
@@ -566,7 +569,9 @@ A C library and command line that lays out, identifies and renames git repos fro
   `add`, `adopt` and `update` refuse to write a private repo's address into a public repo's file (`private-address`),
   and into that of a repo whose host naula knows and did not say, before a line is printed; with no such host to ask, as
   before the first push, they warn and go on. No message tells what a private repo is called now: a dependency goes by
-  its id or its entry, and what git says of an address is told without it. `check` calls the first an error
+  its id or its entry, what git says of an address is told without it, and of a home its host does not call public a
+  verdict gives the number and the codes alone (`cli_verdict_told`), as does a CI run of it; `naula resolve` says all.
+  Where the host knows no such repo the refusal says to create it first or to correct the remote. `check` calls the first an error
   and the second a warning, and warns where a host did not show the repo asked for (`private-unchecked`), naming the
   entry and never the address. What format 4 derives is left out: an `importName` equal to `name`,
   `homes` exactly as the org holding the first home's account places it, and a dependency `path` that is

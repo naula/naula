@@ -373,8 +373,16 @@ const naula_repository *cli_serving_repository(const naula_resolution *resolutio
 /** The verdicts of a resolution as lines on standard error, for a refused one. */
 void cli_print_verdicts(const naula_resolution *resolution);
 
-/** The same for a dependency, without what its host calls it now unless the host says that it is public. */
-void cli_print_dependency_verdicts(const naula_resolution *resolution);
+#define CLI_TOLD_SIZE 256
+
+/**
+ * What of a verdict's `detail` anyone may read, since a line of naula may end in a public log: all of it for a home its
+ * host calls public, and for any other the code of what its host refused, as the rest may hold a private name.
+ */
+const char *cli_verdict_told(const naula_verdict *verdict, char told[CLI_TOLD_SIZE]);
+
+/** The same lines with what anyone may read of each alone, a home without a number being called `(home)`. */
+void cli_print_public_verdicts(const naula_resolution *resolution);
 
 /**
  * Refuses a repo held as an org whose resolution carries no `org`: `home-unheard` when no admitted home was heard

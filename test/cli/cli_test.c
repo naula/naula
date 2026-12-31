@@ -9112,7 +9112,7 @@ static void update_leaves_a_pin_where_a_home_was_not_heard(void) {
     static const two_homes_case cases[] = {
         {NULL, TIMES_OUT, "on: push\n", "passed CI could not be read: forge:502: timed_out: ", 0, 1},
         {NULL, TIMES_OUT, "on: schedule\n", "passed CI could not be read: forge:502: timed_out: ", 0, 1},
-        {NULL, FORBIDDEN, "on: schedule\n", "forbidden; give a token that reaches the repository", 0, 1}};
+        {NULL, FORBIDDEN, "on: schedule\n", "naula resolve says more; give a token that reaches the repository", 0, 1}};
     run_two_homes_cases(cases, sizeof cases / sizeof cases[0]);
 }
 
@@ -9182,7 +9182,7 @@ static void update_leaves_a_pin_where_a_spent_host_may_know_more(void) {
     expect_exit(naula("update", "--repo", app, NULL), 1, "one host spent beside one without CI");
     here.environment[0] = NULL;
     expect_output("passed CI could not be read: forge@mirror.example:502: rate_limited: ", 1, "the spent home is named");
-    expect_output("resets at 2026-12-05T13:00:00Z", 1, "with what its host said");
+    expect_output("rate_limited: its host does not call it public", 1, "with the code of what its host said");
     expect_app_holds(app, tip, 0, "the pin stays");
 }
 

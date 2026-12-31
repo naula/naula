@@ -148,10 +148,11 @@ static naula_status weigh_nested(cli_context *context, nested_files *files, cons
 static naula_status name_host_reason(cli_context *context, const naula_dependency *dependency, naula_refusal *why) {
     naula_resolution resolution;
     naula_refusal said = cli_fresh_refusal();
+    char told[CLI_TOLD_SIZE];
     naula_status status = pin_resolve(context, dependency, &resolution, &said);
     for (size_t index = 0; !pin_is_spent(status, &said) && index < resolution.verdict_count; index++) {
         if (strcmp(resolution.verdicts[index].code, "home-unheard") == 0) {
-            naula_refuse(&said, "home-unheard", NULL, "%s", resolution.verdicts[index].detail);
+            naula_refuse(&said, "home-unheard", NULL, "%s", cli_verdict_told(&resolution.verdicts[index], told));
             break;
         }
     }

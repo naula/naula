@@ -66,6 +66,7 @@ typedef struct candidate {
     char boundary[NAULA_COMMIT_SIZE];
     char code[64];
     char detail[NAULA_RESOLVE_DETAIL_SIZE];
+    char cause[64];
     const char *fix;
     char expects[256];
 } candidate;
@@ -137,6 +138,10 @@ naula_refusal naula_resolver_fresh_refusal(void);
 
 /** Sets a candidate's verdict code and detail. */
 void naula_candidate_settle(candidate *subject, const char *code, const char *format, ...);
+
+/** The same over what a reader answered: `detail` is `before` and the refusal, and `cause` the refusal's code. */
+void naula_candidate_settle_refused(candidate *subject, const char *code, const char *before,
+                                    const naula_refusal *refusal);
 
 /** `place` as people write it, with the account for a home known only by account. */
 void naula_candidate_text(const candidate *subject, char *out, size_t size);

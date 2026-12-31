@@ -17,13 +17,20 @@ typedef void (*private_address_visitor)(void *context, const char *entry, naula_
 naula_status private_address_each(cli_context *context, const naula_repo_file *file, private_address_visitor visit,
                                   void *visitor);
 
+/** Why a host that was asked for the repo itself did not say who may read it. */
+typedef enum private_address_silence {
+    PRIVATE_ADDRESS_ANSWERED,
+    PRIVATE_ADDRESS_NO_SUCH_REPO,
+    PRIVATE_ADDRESS_UNHEARD
+} private_address_silence;
+
 /**
  * Who may read the repo checked out at `repository`, by every place its remote and its homes name: public where one
- * of them is, private only where every one is, and unknown else. `*is_unanswered` says that a host naula knows was asked
+ * of them is, private only where every one is, and unknown else. `*silence` says whether a host naula knows was asked
  * and did not say.
  */
 naula_status private_address_own_visibility(cli_context *context, const char *repository, const naula_repo_file *file,
-                                            naula_visibility *visibility, int *is_unanswered,
+                                            naula_visibility *visibility, private_address_silence *silence,
                                             naula_refusal *refusal);
 
 /**

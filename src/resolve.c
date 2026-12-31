@@ -104,6 +104,8 @@ static naula_status collect_verdicts(const resolver *subject, naula_resolution *
         verdict->spent = home->spent;
         snprintf(verdict->code, sizeof verdict->code, "%s", home->code);
         snprintf(verdict->detail, sizeof verdict->detail, "%s", home->detail);
+        snprintf(verdict->cause, sizeof verdict->cause, "%s", home->cause);
+        verdict->visibility = (int)home->repository.visibility;
         if (strcmp(home->code, "number-changed") == 0 && home->expects[0] != '\0') {
             snprintf(verdict->expects, sizeof verdict->expects, "%s", home->expects);
             snprintf(verdict->answers, sizeof verdict->answers, "%s", home->repository.account);

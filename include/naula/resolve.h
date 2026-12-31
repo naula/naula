@@ -51,7 +51,9 @@ typedef enum naula_trust_start {
  * a home whose host answered not found or refused the credential: it is gone, or private to this reader. `spent` is 1
  * for a home whose host refused the read because its request budget is spent. A home whose host answers an account other
  * than the one the version states names both, `answers` and `expects`, and the `branch` it serves; each is empty
- * otherwise. Read each only when `size` covers it. First shape ends at `detail`. An array the library allocates, as
+ * otherwise. `visibility` is the naula_visibility the host gives the home, unknown where it did not answer, and `cause`
+ * the code its host refused the read with, empty for none. `detail` may hold a name the host shows to this reader alone.
+ * Read each only when `size` covers it. First shape ends at `detail`. An array the library allocates, as
  * `resolution->verdicts`, grows only with a pin bump: an element's `size` does not make it readable by a build that knows a smaller one.
  */
 typedef struct naula_verdict {
@@ -66,6 +68,8 @@ typedef struct naula_verdict {
     char answers[256];
     char expects[256];
     char branch[256];
+    int visibility;
+    char cause[64];
 } naula_verdict;
 
 /**

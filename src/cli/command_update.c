@@ -326,7 +326,7 @@ static naula_status update_one(update_run *run, size_t index, naula_refusal *ref
         naula_refuse(refusal, "true-tip-unreadable", NULL, "%s",
                      is_stale ? "no home serving its true tip answered" : "its homes do not agree on one newest commit, as shown");
         if (!is_stale) {
-            cli_print_dependency_verdicts(&resolution);
+            cli_print_public_verdicts(&resolution);
         }
         status = NAULA_UNREACHABLE;
     }
@@ -346,7 +346,7 @@ static naula_status update_one(update_run *run, size_t index, naula_refusal *ref
         run->is_incomplete = 1;
         status = NAULA_OK;
     } else if (status != NAULA_OK && status != NAULA_OUT_OF_MEMORY) {
-        cli_print_dependency_verdicts(&resolution);
+        cli_print_public_verdicts(&resolution);
     }
     naula_resolution_release(&resolution);
     return status;
