@@ -3324,6 +3324,7 @@ static void sync_fails_for_a_missing_repo_its_account_does_not_confirm_gone(void
 }
 
 static void make_alpha_placed_by_transfer(char *root);
+static size_t count_text(const char *text, const char *wanted);
 static void make_alpha_and_beta(char alpha[65]);
 
 static void hint_folder(char *out, size_t capacity) {
@@ -3610,6 +3611,120 @@ static void sync_converges_after_a_home_refused_the_rename(void) {
     size_t written = strlen(here.log);
     expect_exit(naula("sync", "--root", root, NULL), 0, "a converged repo");
     CHECK(strlen(here.log) == written);
+}
+
+static void file_of_three_homes(char *out, const char *name) {
+    snprintf(out, TEXT_SIZE,
+             "{\"format\":4,\"name\":\"%s\",\"importName\":\"%s\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"},"
+             "{\"provider\":\"forge\",\"account\":\"mirror\"},{\"provider\":\"forge\",\"account\":\"second\"}],"
+             "\"topics\":[\"tools\"]}\n",
+             name, name);
+}
+
+/** `app` of alpha with the mirrors 502 and 503, each home as its file wants it. */
+static void make_app_with_two_mirrors(char *root) {
+    make_alpha_docs(NULL);
+    char file[TEXT_SIZE];
+    file_of_three_homes(file, "app");
+    const char *files[] = {"repo.json", file, NULL};
+    make_repo("app", files);
+    bare_clone("app", "app-mirror.git");
+    bare_clone("app", "app-second.git");
+    serve(501, "alpha", "app", "app", "\"tools\"");
+    serve(502, "mirror", "app", "app-mirror.git", "\"tools\"");
+    serve(503, "second", "app", "app-second.git", "\"tools\"");
+    init_root(root);
+}
+
+/** Syncs while somebody moves `moving` to a stranger once the last read of the plan is answered. */
+static void sync_while_a_home_moves(const char *root, unsigned moving) {
+    char moved[100];
+    snprintf(moved, sizeof moved, "NAULA_TEST_FORGE_MOVED_AFTER=read_metadata 503 %u stranger", moving);
+    here.environment[0] = moved;
+    naula("sync", "--root", root, "--accept-home", "forge:mirror", "--accept-home", "forge:second", NULL);
+    here.environment[0] = NULL;
+    expect_exit(here.last.exit_code, 1, "a sync while a home moves");
+    CHECK(count_text(here.last.output, "warning home-moved: ") >= 1);
+    check_text(served(moving)->account, "stranger", "it moved");
+}
+
+static void expect_only_the_moved_home_was_left_out(void) {
+    CHECK(count_text(here.last.output, "warning home-moved: ") == 1);
+    expect_output("forge:502 was in account mirror", 1, "the home is named");
+}
+
+static void a_home_that_moved_after_the_plan_takes_no_push(void) {
+    start_case();
+    char root[1024];
+    char before[65];
+    char after[65];
+    make_app_with_two_mirrors(root);
+    commit_file("app", "newer.txt", "newer\n");
+    revision(served(502)->path, "refs/heads/main", before);
+    sync_while_a_home_moves(root, 502);
+    revision(served(502)->path, "refs/heads/main", after);
+    check_text(after, before, "the stranger's repo takes nothing");
+    expect_same_branch(served(501)->path, served(503)->path, 1, "the other mirror caught up");
+    expect_only_the_moved_home_was_left_out();
+}
+
+static void a_home_that_moved_after_the_plan_takes_no_rename(void) {
+    start_case();
+    char root[1024];
+    char file[TEXT_SIZE];
+    make_app_with_two_mirrors(root);
+    file_of_three_homes(file, "app2");
+    commit_file("app", "repo.json", file);
+    sync_while_a_home_moves(root, 502);
+    check_text(served(502)->name, "app", "the stranger's repo keeps its name");
+    CHECK(log_holds("rename 501 app2") == 1 && log_holds("rename 503 app2") == 1);
+    expect_same_branch(served(501)->path, served(502)->path, 0, "and takes no push after it");
+    expect_only_the_moved_home_was_left_out();
+}
+
+static void a_home_that_moved_after_the_plan_takes_no_settings(void) {
+    start_case();
+    char root[1024];
+    make_app_with_two_mirrors(root);
+    for (unsigned number = 501; number <= 503; number++) {
+        snprintf(served(number)->topics, sizeof served(number)->topics, "\"old\"");
+    }
+    sync_while_a_home_moves(root, 502);
+    CHECK(log_holds("topics 502 1") == 0);
+    CHECK(log_holds("topics 501 1") == 1 && log_holds("topics 503 1") == 1);
+    expect_only_the_moved_home_was_left_out();
+}
+
+/** The branches a push sends come from the serving home, so one a stranger holds by now gives none of them. */
+static void a_serving_home_that_moved_after_the_plan_gives_no_branches(void) {
+    start_case();
+    char root[1024];
+    make_app_with_two_mirrors(root);
+    commit_file("app", "newer.txt", "newer\n");
+    sync_while_a_home_moves(root, 501);
+    expect_same_branch(served(501)->path, served(502)->path, 0, "the first mirror takes nothing");
+    expect_same_branch(served(501)->path, served(503)->path, 0, "nor does the second");
+    expect_output("forge:501 was in account alpha", 1, "the serving home is named");
+}
+
+static void a_home_that_moved_after_the_plan_is_not_transferred(void) {
+    start_case();
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    char root[1024];
+    char file[TEXT_SIZE];
+    make_orgs(alpha, beta_app, gamma);
+    init_root(root);
+    expect_exit(naula("hold", "forge:201", "--root", root, NULL), 0, "hold beta");
+    app_file(file, "tool", "beta", ",\"topics\":[\"tools\"]");
+    commit_file("alpha-tool", "repo.json", file);
+    here.environment[0] = "NAULA_TEST_FORGE_MOVED_AFTER=read_metadata 102 102 stranger";
+    expect_exit(naula("sync", "--root", root, NULL), 1, "a sync while the tool moves");
+    here.environment[0] = NULL;
+    expect_output("warning home-moved: forge:102 was in account alpha", 1, "the tool is named");
+    CHECK(log_holds("transfer 102 beta") == 0 && log_holds("topics 102 1") == 0);
+    check_text(served(102)->account, "stranger", "the stranger keeps it");
 }
 
 /** Clones the bare repo `bare` into `work`, commits `name` holding `text` there and pushes it back. */
@@ -15055,6 +15170,12 @@ static const test_entry tests[] = {
     {"sync_moves_nothing_when_our_repo_beside_a_fork_of_its_name_is_made_a_copy",
      sync_moves_nothing_when_our_repo_beside_a_fork_of_its_name_is_made_a_copy},
     {"sync_converges_after_a_home_refused_the_rename", sync_converges_after_a_home_refused_the_rename},
+    {"a_home_that_moved_after_the_plan_takes_no_push", a_home_that_moved_after_the_plan_takes_no_push},
+    {"a_home_that_moved_after_the_plan_takes_no_rename", a_home_that_moved_after_the_plan_takes_no_rename},
+    {"a_home_that_moved_after_the_plan_takes_no_settings", a_home_that_moved_after_the_plan_takes_no_settings},
+    {"a_serving_home_that_moved_after_the_plan_gives_no_branches",
+     a_serving_home_that_moved_after_the_plan_gives_no_branches},
+    {"a_home_that_moved_after_the_plan_is_not_transferred", a_home_that_moved_after_the_plan_is_not_transferred},
     {"resolve_prints_tip_and_admitted_as_json", resolve_prints_tip_and_admitted_as_json},
     {"sync_reconciles_from_the_true_tip_and_catches_up_stale_homes",
      sync_reconciles_from_the_true_tip_and_catches_up_stale_homes},

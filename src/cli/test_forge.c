@@ -34,6 +34,8 @@
  * `NAULA_TEST_FORGE_RATE_LIMITED` is set every read past the number it names is refused `rate_limited`, as a host whose
  * budget ran out answers; while `NAULA_TEST_FORGE_SPENT_AT` names a number, the first read of that number is refused so. So
  * is every one while the file `NAULA_TEST_FORGE_SPENT_WHILE` names is there, until `NAULA_TEST_FORGE_RESET`. While
+ * `NAULA_TEST_FORGE_MOVED_AFTER` is `<operation> <number> <moved> <account>`, somebody moves the repo `moved` to that
+ * account by hand once the run's first such read is answered. While
  * `NAULA_TEST_FORGE_TOKEN_HIDES` is set the credential says it may not see every repo, and while
  * `NAULA_TEST_FORGE_HIDING_SILENT` is set it answers nothing about that; while `NAULA_TEST_FORGE_NO_ROLES` is set the forge
  * tells no account's role. `NAULA_TEST_FORGE_WITHOUT_CHECKS` makes it a provider built before a commit's checks could be
@@ -90,6 +92,42 @@ static const cJSON *by_number(uint64_t number, naula_refusal *refusal, naula_sta
     return NULL;
 }
 
+static naula_status keep(const char *format, ...);
+static naula_status set_member(cJSON *repo, const char *name, cJSON *made);
+
+static uint64_t moves_by_hand;
+static char moves_to[64];
+
+/** Whether this read is the one after which somebody moves a repo by hand, which the next call then finds. */
+static void watch_for_the_move(const char *operation, uint64_t number) {
+    static int is_seen;
+    char wanted_operation[32];
+    char account[64];
+    unsigned long long wanted = 0;
+    unsigned long long moved = 0;
+    char *given = cli_environment("NAULA_TEST_FORGE_MOVED_AFTER");
+    if (given != NULL && !is_seen &&
+        sscanf(given, "%31s %llu %llu %63s", wanted_operation, &wanted, &moved, account) == 4 &&
+        wanted == number && strcmp(wanted_operation, operation) == 0) {
+        is_seen = 1;
+        moves_by_hand = moved;
+        snprintf(moves_to, sizeof moves_to, "%s", account);
+    }
+    naula_memory_release(given);
+}
+
+static void move_by_hand(void) {
+    uint64_t number = moves_by_hand;
+    moves_by_hand = 0;
+    cJSON *repo = NULL;
+    cJSON_ArrayForEach(repo, cJSON_GetObjectItemCaseSensitive(forge, "repos")) {
+        if (number != 0 && number_of(repo, "number") == number) {
+            set_member(repo, "account", cJSON_CreateString(moves_to));
+            keep("by hand %llu %s", (unsigned long long)number, moves_to);
+        }
+    }
+}
+
 static void note_read(const char *operation, const char *subject, uint64_t number) {
     char *reads = cli_environment("NAULA_TEST_FORGE_READS");
     if (reads != NULL) {
@@ -104,6 +142,8 @@ static void note_read(const char *operation, const char *subject, uint64_t numbe
 
 /** Counts one read and refuses it while the forge's budget is spent. */
 static naula_status take_read(const char *operation, const char *subject, uint64_t number, naula_refusal *refusal) {
+    move_by_hand();
+    watch_for_the_move(operation, number);
     note_read(operation, subject, number);
     static unsigned taken;
     char *spent = cli_environment("NAULA_TEST_FORGE_RATE_LIMITED");
@@ -450,6 +490,7 @@ static naula_status keep(const char *format, ...) {
 }
 
 static cJSON *writable(uint64_t number, naula_refusal *refusal, naula_status *status) {
+    move_by_hand();
     return (cJSON *)by_number(number, refusal, status);
 }
 
