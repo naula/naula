@@ -231,7 +231,7 @@ static naula_status carried_since(const chain *chain, const chain_repo *target, 
     before.size = sizeof before;
     *is_so = 0;
     naula_status status = history->read_file(history->context, home, pin, "repo.json", &bytes, &length, refusal);
-    if (status == NAULA_OK && naula_repo_file_parse(bytes, length, &before, &ignored) == NAULA_OUT_OF_MEMORY) {
+    if (status == NAULA_OK && naula_repo_file_parse_past(bytes, length, &before, &ignored) == NAULA_OUT_OF_MEMORY) {
         status = NAULA_OUT_OF_MEMORY;
     } else if (status == NAULA_REFUSED && strcmp(refusal->code, "missing_file_or_ref") == 0) {
         status = NAULA_OK;

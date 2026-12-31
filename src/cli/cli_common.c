@@ -10,12 +10,19 @@
 #include "naula/git.h"
 #include "naula/memory.h"
 
-static const char usage_text[] =
+#define CONCEALED "its address"
+#define WORD_ENDS " \t\r\n'\""
+
+static const char commands_text[] =
     "usage: naula <command> [options]\n"
-    "  init <folder> <top org home>         make a root and lay its orgs out\n"
+    "  init <folder> <top org home>         make a root that holds an org; naula sync then lays it out\n"
     "  hold <org home>                      hold another org in this root, then sync\n"
     "  release <org>                        stop holding an org, then sync\n"
     "  sync [<org>] [--dry-run]             bring hosts to each repo.json, clone, relink; --dry-run only says it\n"
+    "                                       sync, hold, release and clone show what they change and ask first; --yes says\n"
+    "                                       yes beforehand, as a run without a terminal must\n"
+    "  organize [--dry-run]                 write folder rules that keep each repo where it lies now, after asking\n"
+    "  where <repo>                         name the folder rule that places a repo, and the facts it saw\n"
     "  clone <home | id --at <place>...>    clone a repo into its repos/<12 hex> folder\n"
     "  resolve <id> --at <place>...         print the homes that speak for an id\n"
     "  check [--repo <dir>] [--home <place>] [--ref <ref>] [--previous <commit>]   the gate a change passes,\n"
@@ -23,11 +30,13 @@ static const char usage_text[] =
     "  siblings [--repo <dir>]              clone every dependency at its commit into siblings/\n"
     "  new <org> <name> [--project <p>] [--private]   create a repo with its file, every home and its link;\n"
     "                                       --private makes it private whatever its org's visibility\n"
-    "  adopt [<sub-org>] [--repo <dir>] [--fork-id <hex>]   write repo.json format 3 for a repo in place; with a\n"
+    "  adopt [<sub-org>] [--repo <dir>] [--fork-id <hex>]   write repo.json format 4 for a repo in place; with a\n"
     "                                       sub-org, list it in that sub-org's members\n"
     "  add <home | url> [--repo <dir>]      add a dependency with its id, at, importName and commit\n"
     "  update [<dependency>...] [--dry-run] move dependencies to the newest commit of their development branch that passed\n"
     "                                       its CI, name every home in at, and turn copied entries into nested\n"
+    "  update --addresses [--dry-run]       give every place in repo.json the address its provider answers, and write\n"
+    "                                       a file of an older format in format 4\n"
     "  update --chain [<repo>...] [--land] [--json]   show in which order a change goes through the repos beneath the\n"
     "                                       root, those named and what depends on them, or all; with --land, carry it\n"
     "                                       through: push each update on a branch, wait for its CI, move development\n"
@@ -43,17 +52,26 @@ static const char usage_text[] =
     "  ci commit <job> --files <folder> [--repo <dir>]   commit the files of that folder to the default branch of origin\n"
     "                                       and push them; the checkout stays as it is\n"
     "  ci write | ci check [--repo <dir>]   write the file each git host needs from ci.json, or refuse one that is not\n"
-    "                                       what write would make\n"
+    "                                       what write would make\n";
+
+/** Apart from the commands, as C promises no literal longer than 4095 characters. */
+static const char options_text[] =
     "A home is a place: github:<number>, gitea@<host>:<number>, web:<domain> or a git url.\n"
     "Options: --root <folder>, --json (resolve, check, repos, stamp, status, update --chain),\n"
     "  --offline, --accept-rewrite <commit>,\n"
     "  --accept-home <provider>[@<host>]:<account> (sync, new: write to a home in an account no held org owns),\n"
     "  --accept-org <org> (sync: apply an org change no listed key signed), --accept-number <number>,\n"
+    "  --accept-commit <commit> (update: take this newer commit of a dependency no provider confirms),\n"
     "  --accept-account <provider>[@<host>]:<account> (sync: move an org into the account its new name gives).\n"
     "  Exit 0 done, 1 refused, 2 usage; ci run also with the code of a command that failed.\n";
 
+static void print_usage(FILE *stream) {
+    fputs(commands_text, stream);
+    fputs(options_text, stream);
+}
+
 void cli_usage(void) {
-    fputs(usage_text, stdout);
+    print_usage(stdout);
 }
 
 int cli_usage_error(const char *command, const char *format, ...) {
@@ -63,7 +81,7 @@ int cli_usage_error(const char *command, const char *format, ...) {
     vfprintf(stderr, format, arguments);
     fputc('\n', stderr);
     va_end(arguments);
-    fputs(usage_text, stderr);
+    print_usage(stderr);
     return CLI_USAGE;
 }
 
@@ -111,6 +129,7 @@ static const option_spec value_options[] = {
     {"--fork-id", CLI_ALLOW_FORK_ID},
     {"--files", CLI_ALLOW_FILES},
     {"--accept-number", CLI_ALLOW_ACCEPT},
+    {"--accept-commit", CLI_ALLOW_ACCEPT_COMMIT},
 };
 
 static int push(const char **list, size_t *count, const char *value) {
@@ -130,6 +149,11 @@ static int read_number(const char *text, uint64_t *number) {
     unsigned long long value = strtoull(text, &end, 10);
     *number = (uint64_t)value;
     return errno == 0 && end != NULL && *end == '\0';
+}
+
+static int is_whole_commit(const char *text) {
+    size_t length = strspn(text, "0123456789abcdef");
+    return text[length] == '\0' && (length == 40 || length == 64);
 }
 
 static int take_value(const char *command, const char *name, const char *value, cli_arguments *arguments) {
@@ -160,6 +184,11 @@ static int take_value(const char *command, const char *name, const char *value, 
         stored = push(arguments->accept_org, &arguments->accept_org_count, value);
     } else if (strcmp(name, "--accept-account") == 0) {
         stored = push(arguments->accept_account, &arguments->accept_account_count, value);
+    } else if (strcmp(name, "--accept-commit") == 0) {
+        if (!is_whole_commit(value)) {
+            return cli_usage_error(command, "--accept-commit takes a whole commit id, not %s", value) == 0;
+        }
+        stored = push(arguments->accept_commit, &arguments->accept_commit_count, value);
     } else {
         uint64_t number = 0;
         if (!read_number(value, &number)) {
@@ -197,12 +226,20 @@ static int take_word(const char *command, int count, char **values, int *index, 
         arguments->dry_run = 1;
         return 1;
     }
+    if (strcmp(word, "--yes") == 0 && (allowed & CLI_ALLOW_YES)) {
+        arguments->yes = 1;
+        return 1;
+    }
     if (strcmp(word, "--all") == 0 && (allowed & CLI_ALLOW_ALL)) {
         arguments->all = 1;
         return 1;
     }
     if (strcmp(word, "--chain") == 0 && (allowed & CLI_ALLOW_CHAIN)) {
         arguments->chain = 1;
+        return 1;
+    }
+    if (strcmp(word, "--addresses") == 0 && (allowed & CLI_ALLOW_ADDRESSES)) {
+        arguments->addresses = 1;
         return 1;
     }
     if (strcmp(word, "--land") == 0 && (allowed & CLI_ALLOW_CHAIN)) {
@@ -274,6 +311,41 @@ void cli_git_refusal(const char *const *arguments, const naula_run_result *resul
     }
     naula_refuse(refusal, "git-failed", "run the same git command by hand to see why", "git %s exited %d: %.*s",
                  arguments[0], result->exit_code, (int)(length > 700 ? 700 : length), result->error);
+}
+
+/** What of `url` git may print without its scheme: `account/name` or a folder, "" for none. */
+static void path_of_url(const char *url, char *path, size_t size) {
+    const char *authority = url == NULL ? NULL : strstr(url, "://");
+    const char *slash = authority == NULL ? NULL : strchr(authority + 3, '/');
+    snprintf(path, size, "%s", slash == NULL ? "" : slash + 1);
+    size_t length = strlen(path);
+    if (length > 4 && strcmp(path + length - 4, ".git") == 0) {
+        path[length - 4] = '\0';
+    }
+}
+
+static int starts_address(const char *detail, const char *at, const char *path) {
+    int is_start = at == detail || strchr(WORD_ENDS, at[-1]) != NULL;
+    const char *scheme = is_start ? strstr(at, "://") : NULL;
+    return (scheme != NULL && (size_t)(scheme - at) < strcspn(at, WORD_ENDS)) ||
+           (path[0] != '\0' && strncmp(at, path, strlen(path)) == 0);
+}
+
+void cli_refusal_conceal(naula_refusal *refusal, const char *url) {
+    char told[sizeof refusal->detail];
+    char path[sizeof refusal->detail];
+    size_t length = 0;
+    path_of_url(url, path, sizeof path);
+    for (const char *at = refusal->detail; *at != '\0' && length + sizeof CONCEALED < sizeof told;) {
+        if (starts_address(refusal->detail, at, path)) {
+            length += (size_t)snprintf(told + length, sizeof told - length, "%s", CONCEALED);
+            at += strcspn(at, WORD_ENDS);
+        } else {
+            told[length++] = *at++;
+        }
+    }
+    told[length] = '\0';
+    memcpy(refusal->detail, told, length + 1);
 }
 
 naula_status cli_git(const char *repository, const char *const *arguments, naula_run_result *result,

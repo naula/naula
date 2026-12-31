@@ -9,7 +9,8 @@
 #include "repo_file_rules.h"
 
 static const char *const REFERENCE_FIX =
-    "write { \"id\": \"git:<hex>\", \"at\": [ \"<provider>:<number>\" ] }, or { \"url\": \"https://...\" } alone";
+    "write { \"id\": \"git:<hex>\", \"at\": [ { \"url\": \"https://...\", \"number\": \"<provider>:<number>\" } ] }, or "
+    "{ \"url\": \"https://...\" } alone";
 static const char *const ORG_NAME_FIX = "use lowercase words joined by single hyphens or dots, for example \"spisor\"";
 static const char *const PROJECT_FIX = "describe each project in one line, keyed by a lowercase project folder name";
 
@@ -48,17 +49,44 @@ static naula_status read_id(const cJSON *id, const member_path *path, naula_refe
     return reference->id == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
 }
 
-static naula_status read_place(const cJSON *text, const member_path *path, naula_place *place,
+/** A place as an object, or as the text a file of the past holds, which repo_file.c refuses in the current format. */
+static naula_status read_place(const cJSON *json, const member_path *path, naula_place *place,
                                naula_refusal *refusal) {
     place->size = sizeof *place;
-    if (!cJSON_IsString(text) || text->valuestring == NULL) {
-        return repo_file_refuse(refusal, path, REFERENCE_FIX, "is not a string");
+    int is_text = cJSON_IsString(json) && json->valuestring != NULL;
+    naula_status status = is_text ? NAULA_OK : repo_file_check_schema_members(json, path, REPO_FILE_PLACE, refusal);
+    if (status != NAULA_OK) {
+        return status;
     }
     naula_refusal inner;
     memset(&inner, 0, sizeof inner);
     inner.size = sizeof inner;
-    naula_status status = naula_place_parse(text->valuestring, place, &inner);
+    status = is_text ? naula_place_parse(json->valuestring, place, &inner) : naula_place_from_json(json, place, &inner);
     return status == NAULA_OK ? NAULA_OK : refuse_with_inner(status, &inner, path, REFERENCE_FIX, refusal);
+}
+
+static int is_same_text(const char *one, const char *other) {
+    return one != NULL && other != NULL && strcmp(one, other) == 0;
+}
+
+/** Refuses the place at `index` where one before it has its address, or what confirms it, already. */
+static naula_status refuse_repeated_place(const naula_reference *reference, size_t index, const member_path *path,
+                                          naula_refusal *refusal) {
+    const naula_place *place = &reference->at[index];
+    char *text = naula_place_text(place);
+    naula_status status = text == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+    for (size_t before = 0; status == NAULA_OK && before < index; before++) {
+        char *other = naula_place_text(&reference->at[before]);
+        if (other == NULL) {
+            status = NAULA_OUT_OF_MEMORY;
+        } else if (is_same_text(other, text) || is_same_text(reference->at[before].url, place->url)) {
+            status = repo_file_refuse(refusal, path, "name each place once, its number beside its address",
+                                      "repeats the number or the address of a place listed before it");
+        }
+        naula_memory_release(other);
+    }
+    naula_memory_release(text);
+    return status;
 }
 
 static naula_status read_at(const cJSON *at, const member_path *path, naula_reference *reference,
@@ -76,6 +104,9 @@ static naula_status read_at(const cJSON *at, const member_path *path, naula_refe
     for (const cJSON *place = at->child; place != NULL; place = place->next, index++) {
         member_path place_path = member_path_index(path, index);
         naula_status status = read_place(place, &place_path, &reference->at[index], refusal);
+        if (status == NAULA_OK && cJSON_IsObject(place)) {
+            status = refuse_repeated_place(reference, index, &place_path, refusal);
+        }
         if (status != NAULA_OK) {
             return status;
         }
@@ -89,8 +120,7 @@ static naula_status read_url(const cJSON *url, const member_path *path, naula_re
         return repo_file_refuse(refusal, path, REFERENCE_FIX, "is not a string");
     }
     if (!naula_home_is_git_url(url->valuestring)) {
-        return repo_file_refuse(refusal, path, NAULA_HOME_PLACE_FIX, "\"%.200s\" is not an https or ssh git url",
-                                url->valuestring);
+        return repo_file_refuse(refusal, path, REFERENCE_FIX, NAULA_HOME_ADDRESS_FAULT);
     }
     reference->url = naula_memory_duplicate_text(url->valuestring);
     return reference->url == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;

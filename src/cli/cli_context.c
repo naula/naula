@@ -11,6 +11,7 @@
 #include <sys/stat.h>
 #endif
 
+#include "address_pin.h"
 #include "cli.h"
 #include "disk.h"
 #include "naula/home.h"
@@ -435,6 +436,9 @@ naula_status cli_context_open(const cli_arguments *arguments, cli_context *conte
         status = cli_history_open(context->cache_directory, context->providers, context->credentials,
                                   &context->history, refusal);
     }
+    if (status == NAULA_OK && arguments->offline) {
+        cli_history_stay_offline(context->history);
+    }
     if (status == NAULA_OK) {
         naula_session_options options;
         memset(&options, 0, sizeof options);
@@ -491,11 +495,26 @@ naula_status cli_resolve(cli_context *context, const naula_reference *reference,
     return cli_resolve_trusting(context, reference, NULL, resolution, refusal);
 }
 
+static naula_status address_homes(naula_resolution *resolution) {
+    naula_status status = NAULA_OK;
+    for (size_t index = 0; status == NAULA_OK && index < resolution->home_count; index++) {
+        naula_place *home = &resolution->homes[index];
+        char *address = NULL;
+        status = address_of_repository(&resolution->repositories[index], &address);
+        if (address != NULL) {
+            naula_memory_release(home->url);
+            home->url = address;
+        }
+    }
+    return status;
+}
+
 naula_status cli_resolve_trusting(cli_context *context, const naula_reference *reference, const char *trusted,
                                   naula_resolution *resolution, naula_refusal *refusal) {
     memset(resolution, 0, sizeof *resolution);
     resolution->size = sizeof *resolution;
-    return naula_resolve(context->session, reference, trusted, resolution, refusal);
+    naula_status status = naula_resolve(context->session, reference, trusted, resolution, refusal);
+    return status == NAULA_OK ? address_homes(resolution) : status;
 }
 
 size_t cli_serving_home(const naula_resolution *resolution) {
@@ -507,19 +526,26 @@ size_t cli_serving_home(const naula_resolution *resolution) {
     return resolution->home_count;
 }
 
+int cli_is_named_unasked(const naula_resolution *resolution, size_t home) {
+    return resolution->homes[home].url != NULL && resolution->repositories[home].visibility != NAULA_VISIBILITY_PRIVATE;
+}
+
 const naula_repository *cli_serving_repository(const naula_resolution *resolution) {
     size_t index = cli_serving_home(resolution);
     return index < resolution->home_count ? &resolution->repositories[index] : NULL;
 }
 
+static int is_verdict_on(const naula_verdict *verdict, const naula_place *place) {
+    return verdict->home.kind == place->kind && verdict->home.number == place->number &&
+           verdict->home.kind == NAULA_HOME_PROVIDER && strcmp(verdict->home.provider, place->provider) == 0 &&
+           (verdict->home.host == NULL) == (place->host == NULL) &&
+           (verdict->home.host == NULL || strcmp(verdict->home.host, place->host) == 0);
+}
+
 int cli_serves_true_tip(const naula_resolution *resolution, size_t home) {
     for (size_t index = 0; index < resolution->verdict_count; index++) {
         const naula_verdict *verdict = &resolution->verdicts[index];
-        const naula_place *place = &resolution->homes[home];
-        if (verdict->home.kind == place->kind && verdict->home.number == place->number &&
-            verdict->home.kind == NAULA_HOME_PROVIDER && strcmp(verdict->home.provider, place->provider) == 0 &&
-            (verdict->home.host == NULL) == (place->host == NULL) &&
-            (verdict->home.host == NULL || strcmp(verdict->home.host, place->host) == 0)) {
+        if (is_verdict_on(verdict, &resolution->homes[home])) {
             return strcmp(verdict->code, "admitted") == 0 || strcmp(verdict->code, "rename-pending") == 0 ||
                    strcmp(verdict->code, "move-pending") == 0;
         }
@@ -545,11 +571,33 @@ naula_status cli_refuse_without_org(const naula_resolution *resolution, const ch
     return NAULA_UNREACHABLE;
 }
 
+static void print_verdict(const naula_verdict *verdict, const char *place, const char *detail) {
+    cli_print_plain_lines_format(stderr, "  %s %s: %s\n", place == NULL ? "(home)" : place, verdict->code, detail);
+}
+
 void cli_print_verdicts(const naula_resolution *resolution) {
     for (size_t index = 0; index < resolution->verdict_count; index++) {
+        char *place = naula_place_text(&resolution->verdicts[index].home);
+        print_verdict(&resolution->verdicts[index], place, resolution->verdicts[index].detail);
+        naula_memory_release(place);
+    }
+}
+
+const char *cli_verdict_told(const naula_verdict *verdict, char told[CLI_TOLD_SIZE]) {
+    if (verdict->visibility == NAULA_VISIBILITY_PUBLIC) {
+        return verdict->detail;
+    }
+    snprintf(told, CLI_TOLD_SIZE, "%s%sits host does not call it public; naula resolve says more", verdict->cause,
+             verdict->cause[0] == '\0' ? "" : ": ");
+    return told;
+}
+
+void cli_print_public_verdicts(const naula_resolution *resolution) {
+    for (size_t index = 0; index < resolution->verdict_count; index++) {
         const naula_verdict *verdict = &resolution->verdicts[index];
-        char *text = naula_place_text(&verdict->home);
-        cli_print_plain_lines_format(stderr, "  %s %s: %s\n", text == NULL ? "(home)" : text, verdict->code, verdict->detail);
-        naula_memory_release(text);
+        char told[CLI_TOLD_SIZE];
+        char *place = verdict->home.kind == NAULA_HOME_PROVIDER ? naula_place_text(&verdict->home) : NULL;
+        print_verdict(verdict, place, cli_verdict_told(verdict, told));
+        naula_memory_release(place);
     }
 }

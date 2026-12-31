@@ -150,7 +150,7 @@ static write_answer write_to(const gitea_target *at, opened *repository, const c
 naula_status naula_gitea_rename(void *context, const char *host, uint64_t number, const char *name, const char *token,
                                 naula_refusal *refusal) {
     gitea_target at = {context, host, number, token};
-    opened repository = {naula_gitea_fresh_repository(), ""};
+    opened repository = {naula_repository_fresh(), ""};
     naula_status status = open_for_write(&at, name, &repository, refusal);
     if (status == NAULA_OK) {
         write_answer answer =
@@ -171,7 +171,7 @@ naula_status naula_gitea_rename(void *context, const char *host, uint64_t number
 naula_status naula_gitea_transfer(void *context, const char *host, uint64_t number, const char *account,
                                   const char *token, naula_refusal *refusal) {
     gitea_target at = {context, host, number, token};
-    opened repository = {naula_gitea_fresh_repository(), ""};
+    opened repository = {naula_repository_fresh(), ""};
     naula_status status = open_for_write(&at, account, &repository, refusal);
     if (status == NAULA_OK) {
         write_answer answer = write_to(&at, &repository, "POST", "/transfer",
@@ -191,7 +191,7 @@ naula_status naula_gitea_transfer(void *context, const char *host, uint64_t numb
 naula_status naula_gitea_archive(void *context, const char *host, uint64_t number, const char *token,
                                  naula_refusal *refusal) {
     gitea_target at = {context, host, number, token};
-    opened repository = {naula_gitea_fresh_repository(), ""};
+    opened repository = {naula_repository_fresh(), ""};
     naula_status status = open_for_write(&at, NULL, &repository, refusal);
     if (status == NAULA_OK) {
         write_answer answer =
@@ -256,7 +256,7 @@ static naula_status read_by_name(const gitea_target *at, const opened *repositor
 naula_status naula_gitea_read_metadata(void *context, const char *host, uint64_t number, const char *token,
                                        naula_metadata *out, naula_refusal *refusal) {
     gitea_target at = {context, host, number, token};
-    opened repository = {naula_gitea_fresh_repository(), ""};
+    opened repository = {naula_repository_fresh(), ""};
     cJSON *json = NULL;
     cJSON *topics = NULL;
     if (number == 0 || out == NULL || !naula_forge_metadata_covers_first_shape(out)) {
@@ -306,7 +306,7 @@ naula_status naula_gitea_write_metadata(void *context, const char *host, uint64_
                                         const naula_metadata *wanted, const char *token, uint32_t *applied,
                                         naula_refusal *refusal) {
     gitea_target at = {context, host, number, token};
-    opened repository = {naula_gitea_fresh_repository(), ""};
+    opened repository = {naula_repository_fresh(), ""};
     forge_metadata_bodies bodies;
     *applied = 0;
     naula_status status = naula_forge_metadata_bodies(&at.edition->flavor, &metadata_names, wanted, &bodies, refusal);

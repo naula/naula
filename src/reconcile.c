@@ -209,7 +209,7 @@ static naula_status file_at(const char *repository, const char *commit, naula_re
     }
     if (result.exit_code == 0) {
         naula_refusal ignored = fresh_refusal();
-        status = naula_repo_file_parse((const uint8_t *)result.output, result.output_length, file, &ignored);
+        status = naula_repo_file_parse_past((const uint8_t *)result.output, result.output_length, file, &ignored);
         *present = status == NAULA_OK;
         status = status == NAULA_OUT_OF_MEMORY ? status : NAULA_OK;
     }
@@ -525,7 +525,7 @@ static naula_status examine(reconciler *subject, const naula_provider *provider,
     status = provider->read_file(provider->context, host, number, branch, "repo.json", token, &bytes, &length, refusal);
     if (status == NAULA_OK) {
         naula_refusal ignored = fresh_refusal();
-        naula_status parsed = naula_repo_file_parse(bytes, length, &found->file, &ignored);
+        naula_status parsed = naula_repo_file_parse_past(bytes, length, &found->file, &ignored);
         found->has_file = parsed == NAULA_OK;
         status = parsed == NAULA_OUT_OF_MEMORY ? parsed : NAULA_OK;
     } else if (status == NAULA_REFUSED && strcmp(refusal->code, "missing_file_or_ref") == 0) {
@@ -1256,7 +1256,7 @@ static naula_status read_wanted(reconciler *subject, naula_refusal *refusal) {
     int present = 0;
     status = file_at(subject->repository, subject->tip, &subject->file, &present, refusal);
     if (status == NAULA_OK && !present) {
-        naula_refuse(refusal, "true-file-invalid", "push a valid repo.json of format 3 through the helper",
+        naula_refuse(refusal, "true-file-invalid", "push a valid repo.json of format 4 through the helper",
                      "the true tip holds no valid repo.json naula reads");
         status = NAULA_REFUSED;
     }
@@ -1593,25 +1593,56 @@ static void members_text(uint32_t members, char *out, size_t capacity) {
 
 typedef enum write_kind { WRITE_RENAME, WRITE_TRANSFER, WRITE_CREATE, WRITE_PUSH, WRITE_METADATA } write_kind;
 
+static void write_text(const reconciler *subject, const planned_home *home, write_kind kind, uint32_t members,
+                       char line[LINE_SIZE]) {
+    if (kind == WRITE_RENAME) {
+        snprintf(line, LINE_SIZE, "rename %s %s to %s", home->label, home->found.repository.name, subject->file.name);
+    } else if (kind == WRITE_TRANSFER) {
+        snprintf(line, LINE_SIZE, "transfer %s from %s to %s", home->label, home->old_account, home->wanted->account);
+    } else if (kind == WRITE_CREATE) {
+        snprintf(line, LINE_SIZE, "create %s", home->label);
+    } else if (kind == WRITE_PUSH) {
+        snprintf(line, LINE_SIZE, "push %s", home->label);
+    } else {
+        char named[80];
+        members_text(members, named, sizeof named);
+        snprintf(line, LINE_SIZE, "metadata %s%s", home->label, named);
+    }
+}
+
 /**
  * The one line said for a planned write: a real run says it once the host took the write, a dry run says it with
  * `would ` before it instead of sending the write.
  */
 static void say_write(const reconciler *subject, const planned_home *home, write_kind kind, uint32_t members_said) {
-    const char *prefix = subject->dry_run ? "would " : "";
-    if (kind == WRITE_RENAME) {
-        say(subject, "%srename %s %s to %s", prefix, home->label, home->found.repository.name, subject->file.name);
-    } else if (kind == WRITE_TRANSFER) {
-        say(subject, "%stransfer %s from %s to %s", prefix, home->label, home->old_account, home->wanted->account);
-    } else if (kind == WRITE_CREATE) {
-        say(subject, "%screate %s", prefix, home->label);
-    } else if (kind == WRITE_PUSH) {
-        say(subject, "%spush %s", prefix, home->label);
-    } else {
-        char members[80];
-        members_text(members_said, members, sizeof members);
-        say(subject, "%smetadata %s%s", prefix, home->label, members);
+    char line[LINE_SIZE];
+    write_text(subject, home, kind, members_said, line);
+    say(subject, "%s%s", subject->dry_run ? "would " : "", line);
+}
+
+static int is_planned(const planned_writes *writes, write_kind kind) {
+    const int planned[] = {writes->rename, writes->transfer, writes->create, writes->push, writes->metadata != 0};
+    return planned[kind];
+}
+
+static naula_status tell_planned(const reconciler *subject, naula_refusal *refusal) {
+    const naula_reconcile_options *options = subject->options;
+    if (options == NULL || options->size < offsetof(naula_reconcile_options, planned) + sizeof options->planned ||
+        options->planned == NULL) {
+        return NAULA_OK;
     }
+    naula_status status = NAULA_OK;
+    for (size_t index = 0; index < subject->planned_count; index++) {
+        const planned_home *home = &subject->planned[index];
+        for (int kind = WRITE_RENAME; status == NAULA_OK && kind <= WRITE_METADATA; kind++) {
+            char line[LINE_SIZE];
+            if (is_planned(&home->writes, (write_kind)kind)) {
+                write_text(subject, home, (write_kind)kind, home->writes.metadata, line);
+                status = options->planned(options->context, line, refusal);
+            }
+        }
+    }
+    return status;
 }
 
 static void rename_home(reconciler *subject, planned_home *home) {
@@ -2143,7 +2174,10 @@ static naula_status prepare(reconciler *subject, naula_refusal *refusal) {
     if (status == NAULA_OK) {
         status = check_literal_consumers(subject, refusal);
     }
-    return status == NAULA_OK ? check_names_free(subject, refusal) : status;
+    if (status == NAULA_OK) {
+        status = check_names_free(subject, refusal);
+    }
+    return status == NAULA_OK ? tell_planned(subject, refusal) : status;
 }
 
 naula_status naula_reconcile(naula_session *session, const char *repository, const naula_reconcile_options *options,

@@ -3,7 +3,7 @@
 #include "naula/memory.h"
 #include "sync_internal.h"
 
-/** Refuses a folder that is already a root; the folder itself is made only once the first plan is accepted. */
+/** Refuses a folder that is already a root; the folder itself is made only once its orgs can be laid out. */
 static naula_status refuse_existing_root(const char *root, naula_refusal *refusal) {
     int exists = 0;
     naula_status status = sync_holds_root(root, &exists);
@@ -43,10 +43,12 @@ int cli_command_init(int count, char **values) {
     if (status == NAULA_OK) {
         request.write_root_file = 1;
         request.trust_first_use = SYNC_TRUST_NEW_ROOT;
+        request.founds_only = 1;
         status = sync_run(&context, &request, &refusal);
     }
     if (status == NAULA_OK) {
-        status = sync_refuse_put_back(&request.put_back, &refusal);
+        cli_print_plain_lines_format(stdout, "made %s a root; nothing was moved or cloned: naula sync shows what it would "
+                                     "lay out there, and asks\n", request.root);
     }
     sync_request_release(&request);
     cli_context_close(&context);

@@ -484,23 +484,33 @@ static int send_one(org_run *run, planned_move *planned, const char *what, move_
     return 1;
 }
 
+static void write_text(const naula_org_move *move, move_write write, size_t repo, char what[LINE_SIZE]) {
+    if (write == WRITE_CREATE_ACCOUNT) {
+        snprintf(what, LINE_SIZE, "created account %s", move->to_account);
+    } else if (write == WRITE_RENAME_ACCOUNT) {
+        snprintf(what, LINE_SIZE, "renamed account %s to %s", move->from_account, move->to_account);
+    } else {
+        snprintf(what, LINE_SIZE, "transferred %s (%llu) from %s to %s", move->names[repo],
+                 (unsigned long long)move->numbers[repo], move->from_account, move->to_account);
+    }
+}
+
 static void run_move(org_run *run, planned_move *planned, naula_refusal *refusal) {
     const naula_org_move *move = planned->move;
     char what[LINE_SIZE];
     int going = 1;
     if (planned->create_account) {
-        snprintf(what, sizeof what, "created account %s", move->to_account);
+        write_text(move, WRITE_CREATE_ACCOUNT, 0, what);
         going = send_one(run, planned, what, WRITE_CREATE_ACCOUNT, 0);
         planned->create_account = 0;
     }
     if (going && planned->rename_account) {
-        snprintf(what, sizeof what, "renamed account %s to %s", move->from_account, move->to_account);
+        write_text(move, WRITE_RENAME_ACCOUNT, 0, what);
         going = send_one(run, planned, what, WRITE_RENAME_ACCOUNT, 0);
     }
     for (size_t index = 0; going && !planned->rename_account && index < move->repo_count; index++) {
         if (planned->moves_repo[index]) {
-            snprintf(what, sizeof what, "transferred %s (%llu) from %s to %s", move->names[index],
-                     (unsigned long long)move->numbers[index], move->from_account, move->to_account);
+            write_text(move, WRITE_TRANSFER, index, what);
             going = send_one(run, planned, what, WRITE_TRANSFER, move->numbers[index]);
         }
     }
@@ -509,6 +519,47 @@ static void run_move(org_run *run, planned_move *planned, naula_refusal *refusal
         return;
     }
     run->report->moves_waiting++;
+}
+
+static naula_status tell_write(const org_run *run, const naula_org_move *move, move_write write, size_t repo,
+                               naula_refusal *refusal) {
+    char what[LINE_SIZE];
+    char line[LINE_SIZE + 64];
+    write_text(move, write, repo, what);
+    snprintf(line, sizeof line, "%s on %s", what, move->provider);
+    return run->options->planned(run->options->context, line, refusal);
+}
+
+static naula_status tell_move(const org_run *run, const planned_move *planned, naula_refusal *refusal) {
+    const naula_org_move *move = planned->move;
+    naula_status status = NAULA_OK;
+    if (planned->create_account) {
+        status = tell_write(run, move, WRITE_CREATE_ACCOUNT, 0, refusal);
+    }
+    if (status == NAULA_OK && planned->rename_account) {
+        status = tell_write(run, move, WRITE_RENAME_ACCOUNT, 0, refusal);
+    }
+    for (size_t index = 0; status == NAULA_OK && !planned->rename_account && index < move->repo_count; index++) {
+        if (planned->moves_repo[index]) {
+            status = tell_write(run, move, WRITE_TRANSFER, index, refusal);
+        }
+    }
+    return status;
+}
+
+static naula_status tell_planned(const org_run *run, naula_refusal *refusal) {
+    const naula_reconcile_options *options = run->options;
+    if (options->size < offsetof(naula_reconcile_options, planned) + sizeof options->planned ||
+        options->planned == NULL) {
+        return NAULA_OK;
+    }
+    naula_status status = NAULA_OK;
+    for (size_t index = 0; status == NAULA_OK && index < run->count; index++) {
+        if (run->planned[index].state == MOVE_RUNS) {
+            status = tell_move(run, &run->planned[index], refusal);
+        }
+    }
+    return status;
 }
 
 static naula_status preflight(org_run *run, naula_refusal *refusal) {
@@ -612,6 +663,9 @@ naula_status naula_reconcile_org(naula_session *session, const char *root, const
     if (status == NAULA_OK) {
         memset(run.planned, 0, (run.count + 1) * sizeof *run.planned);
         status = preflight(&run, refusal);
+    }
+    if (status == NAULA_OK) {
+        status = tell_planned(&run, refusal);
     }
     if (status == NAULA_OK && options->dry_run) {
         run.journal = cJSON_CreateObject();

@@ -210,7 +210,7 @@ static naula_status read_state(const char *repository, const char *commit, gated
     naula_refusal ignored;
     memset(&ignored, 0, sizeof ignored);
     ignored.size = sizeof ignored;
-    status = naula_repo_file_parse((const uint8_t *)result.output, result.output_length, state->file, &ignored);
+    status = naula_repo_file_parse_past((const uint8_t *)result.output, result.output_length, state->file, &ignored);
     naula_run_result_release(&result);
     if (status == NAULA_OUT_OF_MEMORY) {
         return status;

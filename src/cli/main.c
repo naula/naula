@@ -24,7 +24,8 @@ static const cli_command commands[] = {
     {"new", cli_command_new},         {"adopt", cli_command_adopt}, {"add", cli_command_add},
     {"retire", cli_command_retire}, {"repos", cli_command_repos}, {"org", cli_command_org},
     {"stamp", cli_command_stamp},     {"status", cli_command_status},
-    {"update", cli_command_update},   {"ci", cli_command_ci},
+    {"update", cli_command_update},   {"where", cli_command_where},
+    {"organize", cli_command_organize}, {"ci", cli_command_ci},
 };
 
 #if defined(_WIN32)

@@ -15,7 +15,8 @@
 #define ID_B "git:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 #define ID_C "git:cccccccccccccccccccccccccccccccccccccccc"
 #define ID_D "git:dddddddddddddddddddddddddddddddddddddddd"
-#define PARENT_REFERENCE "\"parent\":{\"id\":\"git:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"at\":[\"github:1\"]}"
+#define PLACE(number) "{ \"url\": \"https://github.com/x/r" number "\", \"number\": \"github:" number "\" }"
+#define PARENT_REFERENCE "\"parent\":{\"id\":\"git:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"at\":[" PLACE("1") "]}"
 
 static naula_status parse_text(const char *text, naula_repo_file *file) {
     memset(file, 0, sizeof *file);
@@ -120,7 +121,7 @@ static void suborg_in_parent_gets_homes_in_the_parent_account(void) {
 }
 
 static const char *const OWN_FOREBAY =
-    "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"forebay\"," PARENT_REFERENCE ","
+    "{\"format\":4,\"name\":\"docs\",\"org\":{\"name\":\"forebay\"," PARENT_REFERENCE ","
     "\"accounts\":[{\"provider\":\"github\"},{\"provider\":\"forgejo\",\"host\":\"codeberg.org\",\"in\":\"parent\"}]}}";
 
 static void in_parent_outside_the_parents_own_file_is_unauthorized(void) {
@@ -131,15 +132,15 @@ static void in_parent_outside_the_parents_own_file_is_unauthorized(void) {
     if (parse_text(OWN_FOREBAY, &own) != NAULA_OK) {
         return;
     }
-    parse_text("{\"format\":2,\"name\":\"organization\",\"org\":{\"name\":\"spisor\",\"accounts\":[{\"provider\":"
+    parse_text("{\"format\":4,\"name\":\"organization\",\"org\":{\"name\":\"spisor\",\"accounts\":[{\"provider\":"
                "\"github\"},{\"provider\":\"forgejo\",\"host\":\"codeberg.org\"}],\"suborgs\":{\"forebay\":{}}}}",
                &silent);
-    parse_text("{\"format\":2,\"name\":\"organization\",\"org\":{\"name\":\"spisor\",\"accounts\":[{\"provider\":"
+    parse_text("{\"format\":4,\"name\":\"organization\",\"org\":{\"name\":\"spisor\",\"accounts\":[{\"provider\":"
                "\"github\"},{\"provider\":\"forgejo\",\"host\":\"codeberg.org\"}],\"suborgs\":{\"forebay\":{"
                "\"accounts\":[{\"provider\":\"github\",\"in\":\"parent\"},{\"provider\":\"forgejo\",\"host\":"
                "\"codeberg.org\"}]}}}}",
                &other_provider);
-    parse_text("{\"format\":2,\"name\":\"organization\",\"org\":{\"name\":\"spisor\",\"accounts\":[{\"provider\":"
+    parse_text("{\"format\":4,\"name\":\"organization\",\"org\":{\"name\":\"spisor\",\"accounts\":[{\"provider\":"
                "\"github\"},{\"provider\":\"forgejo\",\"host\":\"codeberg.org\"}],\"suborgs\":{\"forebay\":{"
                "\"accounts\":[{\"provider\":\"forgejo\",\"host\":\"codeberg.org\",\"in\":\"parent\"}]}}}}",
                &granting);
@@ -236,7 +237,7 @@ static void a_provider_attested_account_outranks_the_list(void) {
 
 static void a_repo_in_two_lists_is_member_contested(void) {
     naula_repo_file file;
-    if (parse_text("{\"format\":2,\"name\":\"organization\",\"org\":{\"name\":\"spisor\",\"accounts\":[{\"provider\":"
+    if (parse_text("{\"format\":4,\"name\":\"organization\",\"org\":{\"name\":\"spisor\",\"accounts\":[{\"provider\":"
                    "\"github\"}],\"suborgs\":{\"forebay\":{\"members\":[\"" ID_A "\"]},"
                    "\"harbour\":{\"members\":[\"" ID_B
                    "\",\"" ID_A "\"]}}}}",
@@ -337,7 +338,7 @@ static void dropping_a_repo_from_members_never_drops_the_parents_naming(void) {
     if (parse_fixture("suborg-in-parent", &listed) != NAULA_OK) {
         return;
     }
-    if (parse_text("{\"format\":2,\"name\":\"organization\",\"org\":{\"name\":\"spisor\",\"accounts\":[{\"provider\":"
+    if (parse_text("{\"format\":4,\"name\":\"organization\",\"org\":{\"name\":\"spisor\",\"accounts\":[{\"provider\":"
                    "\"github\"},{\"provider\":\"forgejo\",\"host\":\"codeberg.org\"}],"
                    "\"naming\":{\"retired\":[\"cairn\"]},"
                    "\"suborgs\":{\"forebay\":{\"accounts\":[{\"provider\":\"github\"},"
@@ -362,7 +363,7 @@ static void dropping_a_repo_from_members_never_drops_the_parents_naming(void) {
 
 static void a_name_held_by_parent_and_suborg_is_refused_when_they_share_an_account(void) {
     naula_repo_file file;
-    if (parse_text("{\"format\":2,\"name\":\"organization\",\"org\":{\"name\":\"spisor\",\"accounts\":[{\"provider\":"
+    if (parse_text("{\"format\":4,\"name\":\"organization\",\"org\":{\"name\":\"spisor\",\"accounts\":[{\"provider\":"
                    "\"github\"},{\"provider\":\"forgejo\",\"host\":\"codeberg.org\"}],\"naming\":{\"unique\":false},"
                    "\"suborgs\":{\"forebay\":{\"accounts\":[{\"provider\":\"github\"},"
                    "{\"provider\":\"forgejo\",\"host\":"

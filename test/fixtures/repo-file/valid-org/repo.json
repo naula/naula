@@ -1,5 +1,5 @@
 {
-  "format": 3,
+  "format": 4,
   "name": "docs",
   "importName": "docs",
   "homes": [
@@ -13,7 +13,10 @@
     "parent": {
       "id": "git:8cd1eb2f40e5c0c2a4e3a1f0b6d7c8e9f0a1b2c3",
       "at": [
-        "github:1000000001"
+        {
+          "url": "https://github.com/x/r1000000001",
+          "number": "github:1000000001"
+        }
       ]
     },
     "accounts": [
@@ -63,7 +66,10 @@
       {
         "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
         "at": [
-          "github:1222336612"
+          {
+            "url": "https://github.com/x/r1222336612",
+            "number": "github:1222336612"
+          }
         ]
       }
     ],
@@ -95,7 +101,10 @@
           {
             "id": "git:4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f",
             "at": [
-              "github:12"
+              {
+                "url": "https://github.com/x/r12",
+                "number": "github:12"
+              }
             ]
           }
         ]

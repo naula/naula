@@ -329,7 +329,7 @@ static void a_file_no_job_makes_any_more_is_refused_and_kept(void) {
 
 static void nothing_is_written_where_one_host_has_no_writer(void) {
     make_site(NUMBERS);
-    put("repo.json", "{\"format\":3,\"name\":\"site\",\"homes\":[{\"provider\":\"github\",\"account\":\"invented\"},"
+    put("repo.json", "{\"format\":4,\"name\":\"site\",\"homes\":[{\"provider\":\"github\",\"account\":\"invented\"},"
                      "{\"provider\":\"gitea\",\"host\":\"git.example.org\",\"account\":\"invented\"}]}");
     expect_refused("write", "ci-no-writer", "for gitea");
     expect_refused("check", "ci-no-writer", "for gitea");

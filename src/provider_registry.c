@@ -36,6 +36,18 @@ int naula_provider_tells_hiding(const naula_provider *provider) {
            provider->listing_may_hide != NULL;
 }
 
+int naula_provider_completes_facts(const naula_provider *provider) {
+    return provider->size >= offsetof(naula_provider, complete_facts) + sizeof provider->complete_facts &&
+           provider->complete_facts != NULL;
+}
+
+int naula_provider_offers_facts(const naula_provider *provider) {
+    return provider->size >= offsetof(naula_provider, public_reader) + sizeof provider->public_reader &&
+           provider->public_reader != NULL &&
+           provider->public_reader->size >=
+               offsetof(naula_public_reader, lookup) + sizeof provider->public_reader->lookup;
+}
+
 int naula_provider_writes_ci(const naula_provider *provider) {
     return provider->size >= offsetof(naula_provider, ci_made) + sizeof provider->ci_made && provider->ci_files != NULL &&
            provider->ci_made != NULL;

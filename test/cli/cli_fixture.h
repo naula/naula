@@ -21,8 +21,13 @@
 #define FIXTURE_CREDENTIAL "NAULA_TEST_FORGE_TOKEN=fixture"
 #define NO_CREDENTIAL "NAULA_TEST_FORGE_TOKEN="
 
+/** A place of the forge's repo `number` as a compact file writes it, and as naula writes it on a line. */
+#define AT(number) "{\"url\":\"https://forge.invalid/n/" number "\",\"number\":\"forge:" number "\"}"
+#define AT_LINE(number) "{ \"url\": \"https://forge.invalid/n/" number "\", \"number\": \"forge:" number "\" }"
+
 #define TEXT_SIZE 4096
 #define FORGE_LIMIT 32
+#define ADDRESS_LIMIT 4
 #define CHECKS_SIZE 2048
 #define CASE_VARIABLES 9
 
@@ -44,9 +49,19 @@ typedef struct forge_repo {
     int is_private;
     /** The repo's `checks` object as test_forge.c describes it, empty for a repo without any. */
     char checks[CHECKS_SIZE];
+    /** The members that tell the repo's facts as test_forge.c reads them, each followed by a comma. */
+    char facts[256];
     int checks_forbidden;
     int refuse_rerun;
+    /** The address the forge answers for the repo, empty for `https://forge.invalid/n/<number>`. */
+    char address[128];
 } forge_repo;
+
+/** A repository of the case that answers at an address no number of the forge has now. */
+typedef struct forge_address {
+    char address[128];
+    char path[1024];
+} forge_address;
 
 /** What the forge answers `account_role` for an account: owner, member, none, absent, timed_out, rate_limited or forbidden. */
 typedef struct forge_role {
@@ -58,6 +73,8 @@ typedef struct forge_role {
 typedef struct test_case {
     char folder[1024];
     forge_repo repos[FORGE_LIMIT];
+    forge_address addresses[ADDRESS_LIMIT];
+    size_t address_count;
     size_t repo_count;
     forge_role roles[8];
     size_t role_count;
@@ -92,7 +109,10 @@ forge_repo *find_served(unsigned number);
 forge_repo *served(unsigned number);
 void read_forge(void);
 size_t log_holds(const char *entry);
+/** Runs the command, with `--yes` where it would ask, unless it is a dry run or the case sets NAULA_TEST_ANSWER. */
 int naula(const char *first, ...);
+/** `naula init`, then `naula sync` of the root it made, whose output `here.last` holds; init alone where that fails. */
+int init_and_sync(const char *root, const char *home);
 /** Runs `arguments[0]`, another program of naula's, with the case's forge and cache as naula() does. */
 int run_program(const char *const *arguments);
 void expect_exit(int code, int expected, const char *label);
@@ -100,6 +120,9 @@ void expect_output(const char *text, int wanted, const char *label);
 void app_file(char *out, const char *name, const char *account, const char *extra);
 void make_orgs(char alpha_root[65], char beta_app_root[65], char gamma_root[65]);
 void init_root(char *root);
+
+/** Puts `rules`, the elements of a JSON array, into the root's file as its only folder rules. */
+void set_folder_rules(const char *root, const char *rules);
 void expect_path(const char *root, const char *relative, int wanted_link, const char *label);
 void expect_absent(const char *root, const char *relative, const char *label);
 void checkout_of(const char *hex, char *relative, const char *org);

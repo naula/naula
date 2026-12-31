@@ -1055,7 +1055,7 @@ static void a_shared_workflow_is_committed_by_its_resolved_form(void) {
     hand_over_page();
     put(runner, "ci.json",
         "{\"format\":1,\"naula\":\"" COMMIT "\",\"shared\":{\"flow\":{\"id\":\"git:" COMMIT "\","
-        "\"at\":[\"web:flows.example.invalid\"],\"commit\":\"" COMMIT "\",\"path\":\"flow.json\"}},"
+        "\"at\":[{\"url\":\"https://flows.example.invalid/flow.git\",\"domain\":\"flows.example.invalid\"}],\"commit\":\"" COMMIT "\",\"path\":\"flow.json\"}},"
         "\"jobs\":{\"page\":{\"on\":{\"manual\":true},\"use\":\"flow\"}}}");
     expect_refused(commit_handed(), "ci-resolved-missing", "ci.resolved.json");
 }

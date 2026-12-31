@@ -7,13 +7,14 @@
 #include "naula/json.h"
 #include "naula/memory.h"
 #include "repo_file_internal.h"
+#include "root_file_internal.h"
 #include "shape.h"
 
 #define ROOT_FILE_NAME ".naula.json"
 
 static const char *const ROOT_FILE_FIX = "write .naula.json as naula hold and naula release do: an object with top, "
-                                         "and optionally added, dropped, extra and quiet";
-static const char *const ROOT_MEMBERS[] = {"top", "added", "dropped", "extra", "quiet", NULL};
+                                         "and optionally added, dropped, extra, quiet and folders";
+static const char *const ROOT_MEMBERS[] = {"top", "added", "dropped", "extra", "quiet", "folders", NULL};
 static const char *const REFERENCE_MEMBERS[] = {"id", "url", "at", NULL};
 static const char *const EXTRA_MEMBERS[] = {"repo", "org", NULL};
 
@@ -64,6 +65,7 @@ void naula_root_file_release(naula_root_file *file) {
     if (covers_quiet(file)) {
         naula_root_quiet_release(file->quiet, file->quiet_count);
     }
+    root_folders_release(file);
     start(file);
 }
 
@@ -239,6 +241,7 @@ static naula_status read_quiet(const cJSON *json, const member_path *path, char 
 
 static int names_quiet_alone(const cJSON *json) {
     return cJSON_GetObjectItemCaseSensitive(json, "top") == NULL &&
+           cJSON_GetObjectItemCaseSensitive(json, "folders") == NULL &&
            cJSON_GetObjectItemCaseSensitive(json, "quiet") != NULL;
 }
 
@@ -268,6 +271,9 @@ static naula_status read_root_file(const cJSON *json, naula_root_file *file, nau
     }
     if (status == NAULA_OK) {
         status = read_extra(json, &path, file, refusal);
+    }
+    if (status == NAULA_OK) {
+        status = root_folders_read(json, &path, file, refusal);
     }
     return status;
 }
@@ -461,7 +467,7 @@ static cJSON *root_file_json(const naula_root_file *file) {
         cJSON *folder = cJSON_CreateString(file->quiet[index]);
         built = folder != NULL && cJSON_AddItemToArray(quiet, folder);
     }
-    if (!built) {
+    if (!built || !root_folders_add(json, file)) {
         cJSON_Delete(json);
         return NULL;
     }

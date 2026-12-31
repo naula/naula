@@ -83,8 +83,10 @@ typedef struct naula_apply_options {
  * died, refuses as `stale-lock` and is never taken over: it is removed by hand once no naula runs.
  *
  * - MAKE_FOLDER makes the one folder; its parent must exist.
- * - WRITE_FILE replaces the file through a temporary beside it; a file with other bytes is first copied, hex encoded,
- *   into the `intended` line as `previous`, so its old content survives.
+ * - WRITE_FILE replaces the file through a temporary beside it, and only one holding a text a journal of the root
+ *   planned for that path: any other was written by somebody else and is refused as `file-edited`, by a dry run too. What
+ *   is replaced is first copied, hex encoded, into the `intended` line as `previous`, so its old content survives.
+ * - REMOVE_FILE removes the file only while it holds exactly the step's `content`; any other stays, which is no fault.
  * - MOVE_CHECKOUT is one rename that never replaces and never copies: a process holding the folder stops the run
  *   with `folder-held`. The memory bank `<memory_banks>/<key of path>` is then renamed to the key of `target`; a
  *   bank already at the new key refuses the move before it is made, as `memory-bank-exists`.
@@ -151,10 +153,36 @@ typedef struct naula_layout_links {
 naula_status naula_layout_links_scan(const char *root, naula_layout_links *links, naula_refusal *refusal);
 void naula_layout_links_release(naula_layout_links *links);
 
+/** What a rule asks of a fact that is true or false, or answers to such a question; SILENT where it does not. */
+typedef enum naula_rule_flag { NAULA_RULE_SILENT = 0, NAULA_RULE_YES = 1, NAULA_RULE_NO = 2 } naula_rule_flag;
+
+/**
+ * One rule of `folders`: every condition it states must hold for a repo, NULL, an empty list or SILENT being none.
+ * `repo_names[i]` stands beside `repo_ids[i]` for the reader alone, and `name` takes `*` for any characters. Its answers
+ * are `folder`, a path below the folder of the repo's org or `.` for that folder itself, and `download`. Release with
+ * naula_folder_rule_release.
+ */
+typedef struct naula_folder_rule {
+    char **repo_ids;
+    char **repo_names;
+    size_t repo_count;
+    char *org;
+    char *name;
+    char *language;
+    char *topic;
+    naula_rule_flag fork;
+    naula_rule_flag archived;
+    char *folder;
+    naula_rule_flag download;
+} naula_folder_rule;
+
+void naula_folder_rule_release(naula_folder_rule *rule);
+
 /**
  * `<root>/.naula.json`: the top org, the orgs added and dropped against its `org.hold`, and `extra`, the single repos
  * kept from accounts no held org owns, `extra_orgs[i]` naming the org `extra[i]` is kept in, NULL for the top org.
- * `quiet` lists folders relative to the root that `naula status` folds away.
+ * `quiet` lists folders relative to the root that `naula status` folds away. `folders` are the rules for where a repo's
+ * link lies and whether it is cloned: for each of the two, the first that holds and answers it counts.
  * First shape ends at `extra_count`.
  */
 typedef struct naula_root_file {
@@ -169,6 +197,8 @@ typedef struct naula_root_file {
     char **extra_orgs;
     char **quiet;
     size_t quiet_count;
+    naula_folder_rule *folders;
+    size_t folder_count;
 } naula_root_file;
 
 /**

@@ -15,22 +15,30 @@
 #define FORGE_HISTORY_BODY_CAPACITY (8u * 1024u * 1024u)
 #define FORGE_INDEX_BODY_CAPACITY (4u * 1024u * 1024u)
 #define FORGE_NAME_LENGTH_LIMIT 100u
+#define FORGE_LARGEST_EXACT_INTEGER 9007199254740991.0
 
+/**
+ * `visibility_of` reads from a repository answer of the host who may read the repo: PUBLIC only for one anybody sees
+ * without signing in, UNKNOWN where a member that would tell is missing or not understood. NULL for a host that answers
+ * none.
+ */
 typedef struct forge_flavor {
     const char *label;
     const char *host_fix;
     const char *const *request_headers;
+    naula_visibility (*visibility_of)(const cJSON *repository);
 } forge_flavor;
 
 /**
  * A host's answer; `status` is the HTTP status of a refused answer, 0 when none arrived. `scopes` is what the host said
- * the token may do (`X-OAuth-Scopes`), NULL where it said nothing.
+ * the token may do (`X-OAuth-Scopes`), NULL where it said nothing. `has_next` is whether `Link` names a next page.
  */
 typedef struct forge_reply {
     uint8_t *body;
     size_t length;
     char *etag;
     char *scopes;
+    int has_next;
     long status;
 } forge_reply;
 
@@ -47,11 +55,16 @@ typedef struct forge_metadata_bodies {
     uint32_t edit_members;
 } forge_metadata_bodies;
 
-typedef struct forge_repository_list {
-    naula_repository *items;
+/** A list that grows by one item at a time. `items` holds `size` bytes for each. */
+typedef struct forge_growing_list {
+    void *items;
+    size_t size;
     size_t count;
     size_t capacity;
-} forge_repository_list;
+} forge_growing_list;
+
+/** The emptied next item, counted already, or NULL when memory ran out. It stays in its place until the next call. */
+void *naula_forge_next_item(forge_growing_list *list);
 
 typedef struct forge_check_list {
     naula_check *items;
@@ -198,9 +211,37 @@ cJSON *naula_forge_parse_release(const forge_flavor *flavor, const forge_reply *
 int naula_forge_read_exact_number(const cJSON *object, const char *member, uint64_t *number);
 const char *naula_forge_text_member(const cJSON *object, const char *member);
 
-int naula_forge_covers_first_shape(const naula_repository *out);
-naula_status naula_forge_fill_repository(const forge_flavor *flavor, const cJSON *json, naula_repository *out,
-                                         naula_refusal *refusal);
+
+/**
+ * Which of the description, the language and the topics an answer leaves open that its host may tell in another: those
+ * whose member it may lack (`missing`), and those it may write empty although the repo has one (`empty`). They stay unread;
+ * of the others, a gap says there is none. Every repo is a fork or not, private or not and of some size, so a gap there is
+ * always unread.
+ */
+typedef struct forge_silence {
+    uint32_t missing;
+    uint32_t empty;
+} forge_silence;
+
+/** @implNote GitHub's definition lets a listed repository lack what a lookup always tells, so there a gap says nothing. */
+extern const forge_silence naula_forge_silence_of_a_listing;
+
+/** Fills `out` from a repository answer. A fact of another type than its host documents is unread and refuses nothing. */
+naula_status naula_forge_fill_repository(const forge_flavor *flavor, const cJSON *json, const forge_silence *silence,
+                                         naula_repository *out, naula_refusal *refusal);
+
+/** The facts of naula_forge_fill_repository alone, into an `out` without any. */
+naula_status naula_forge_fill_facts(const forge_flavor *flavor, const cJSON *json, const forge_silence *silence,
+                                    naula_repository *out);
+
+/** What `private` alone says. */
+naula_visibility naula_forge_visibility_of_private(const cJSON *repository);
+
+/**
+ * States the topics a host lists, and leaves them unread where `list` is none of text. Null is a list without entries, as
+ * Gitea writes one.
+ */
+naula_status naula_forge_fill_topics(const cJSON *list, naula_repository *out);
 
 /** Whether a repository answer belongs to account/name, which a host that follows renames with a redirect may not. */
 int naula_forge_answers_to_the_name(const cJSON *json, const char *account, const char *name);
@@ -229,7 +270,11 @@ const cJSON *naula_forge_release_asset(const forge_flavor *flavor, const cJSON *
 naula_status naula_forge_keep_release_index(const forge_flavor *flavor, forge_reply *reply, const cJSON *asset,
                                             naula_release_index *out, naula_refusal *refusal);
 
-naula_status naula_forge_append_page(const forge_flavor *flavor, forge_repository_list *list, const forge_reply *reply,
+/** Appends the one repository `json` describes. */
+naula_status naula_forge_append_repository(const forge_flavor *flavor, forge_growing_list *list, const cJSON *json,
+                                           naula_refusal *refusal);
+
+naula_status naula_forge_append_page(const forge_flavor *flavor, forge_growing_list *list, const forge_reply *reply,
                                      size_t *page_count, naula_refusal *refusal);
 
 #endif

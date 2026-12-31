@@ -5,6 +5,9 @@
 
 const forge_flavor *naula_github_flavor(void);
 
+/** Who may read the repo of an answer, UNKNOWN too for what is no repo. */
+naula_visibility naula_github_visibility_of(const cJSON *repository);
+
 /** One request to the API root the host names; method NULL is GET and body NULL sends none. */
 naula_status naula_github_request(const char *host, const char *method, const char *route, const char *token,
                                   const cJSON *body, size_t capacity, forge_reply *reply, naula_refusal *refusal);
@@ -62,6 +65,36 @@ naula_status naula_github_rename_account(void *context, const char *host, const 
 
 naula_status naula_github_read_checks(void *context, const char *host, uint64_t number, const char *commit,
                                       const char *token, naula_check **out, size_t *count, naula_refusal *refusal);
+/** A list the host answers page by page: `route` ends where its page goes, a refusal calls it "the `what` of `owner`". */
+typedef struct github_list {
+    const char *host;
+    const char *route;
+    const char *token;
+    const char *what;
+    const char *owner;
+    size_t page_capacity;
+} github_list;
+
+typedef naula_status (*github_take_item)(const cJSON *item, void *into, naula_refusal *refusal);
+
+/**
+ * Hands every item of the list to `take`, each told apart by its `id`. Pages are counted by place, so an item added or gone
+ * while they are read can move another past the reader without a word: every full page but the last is read again, and a list
+ * that changed is refused `listing_changed`. What `take` was given of a refused list is not to be used.
+ */
+naula_status naula_github_read_list(const github_list *list, github_take_item take, void *into,
+                                    naula_refusal *refusal);
+
+naula_status naula_github_public_account(void *context, const char *host, const char *account,
+                                         naula_account_kind kind, const char *token, naula_public_account *out,
+                                         naula_refusal *refusal);
+naula_status naula_github_public_memberships(void *context, const char *host, const char *person, const char *token,
+                                             char ***names, size_t *count, naula_refusal *refusal);
+naula_status naula_github_public_repositories(void *context, const char *host, const char *account,
+                                              naula_account_kind kind, const char *token,
+                                              naula_public_repository **out, size_t *count, naula_refusal *refusal);
+naula_status naula_github_public_releases(void *context, const char *host, uint64_t number, const char *token,
+                                          naula_public_releases *out, naula_refusal *refusal);
 naula_status naula_github_rerun(void *context, const char *host, uint64_t number, uint64_t check, const char *token,
                                 naula_refusal *refusal);
 

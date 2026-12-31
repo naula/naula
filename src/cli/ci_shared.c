@@ -14,8 +14,8 @@ static const member_file SHARED_FILE = {
     "and minutes; when it runs, and with which rights, only the repo that uses it says"};
 
 static const char *const ENTRY_FIX =
-    "name the workflow's repo by its git id and a place, its full commit and the path of the file in it, for example "
-    "{ \"id\": \"git:<root commit>\", \"at\": [\"<provider>:<number>\"], \"commit\": \"<commit>\", \"path\": \"test.json\" }";
+    "name the workflow's repo by its git id and an address, its full commit and the path of the file in it, for example "
+    "{ \"id\": \"git:<root commit>\", \"at\": [{ \"url\": \"https://<host>/<path>\", \"number\": \"<provider>:<number>\" }], \"commit\": \"<commit>\", \"path\": \"test.json\" }";
 static const char *const VALUE_FIX =
     "give each input one whole value of its kind: a text for a word, a list of texts for words or systems, a list of "
     "commands, or a whole number";
@@ -46,6 +46,9 @@ naula_status ci_shared_read_entry(const cJSON *json, const member_path *path, ci
     naula_status status = repo_file_check_members(json, path, members, refusal);
     for (size_t index = 0; status == NAULA_OK && members[index] != NULL; index++) {
         status = repo_file_require(json, path, members[index], ENTRY_FIX, refusal);
+    }
+    if (status == NAULA_OK) {
+        status = repo_file_check_place_forms(json, path, 0, refusal);
     }
     if (status == NAULA_OK) {
         status = repo_file_read_reference(json, path, &shared->reference, refusal);

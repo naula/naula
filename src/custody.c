@@ -126,7 +126,7 @@ static naula_status names_this_id(const resolver *subject, const naula_repo_file
 
 /**
  * The version at `commit` as `home` serves it, read once in a run: NULL when the commit holds no repo.json that is a
- * format 2 or 3 file of this id. A read that fails for any other reason is answered, so no version is skipped unread.
+ * file of format 2 or later of this id. A read that fails for any other reason is answered, so no version is skipped unread.
  */
 naula_status naula_custody_version(resolver *subject, size_t home, const char *commit, const naula_repo_file **file,
                                    naula_refusal *refusal) {
@@ -150,7 +150,7 @@ naula_status naula_custody_version(resolver *subject, size_t home, const char *c
     status = keep_version(subject, commit, &kept);
     if (status == NAULA_OK && !absent) {
         naula_refusal ignored = naula_resolver_fresh_refusal();
-        naula_status parsed = naula_repo_file_parse(bytes, length, &kept->file, &ignored);
+        naula_status parsed = naula_repo_file_parse_past(bytes, length, &kept->file, &ignored);
         int ours = 0;
         status = parsed == NAULA_OUT_OF_MEMORY ? parsed : NAULA_OK;
         if (status == NAULA_OK && parsed == NAULA_OK) {
@@ -162,7 +162,12 @@ naula_status naula_custody_version(resolver *subject, size_t home, const char *c
             kept->file.size = sizeof kept->file;
         }
     }
-    naula_memory_release(bytes);
+    if (kept != NULL && kept->parsed) {
+        kept->bytes = bytes;
+        kept->length = length;
+    } else {
+        naula_memory_release(bytes);
+    }
     *file = status == NAULA_OK && kept != NULL && kept->parsed ? &kept->file : NULL;
     return status;
 }

@@ -184,6 +184,46 @@ static void a_place_reads_as_its_normal_text(void) {
     check_place_text(NAULA_HOME_URL, NULL, NULL, 0, "https://Git.Example.org/A/b.git", "https://Git.Example.org/A/b.git");
 }
 
+static void expect_address(const char *address, int is_plain) {
+    char json[256];
+    naula_home home;
+    naula_refusal refusal;
+    snprintf(json, sizeof json, "{ \"url\": \"%s\" }", address);
+    naula_status status = parse_home(json, &home, &refusal);
+    if ((status == NAULA_OK) != is_plain) {
+        fprintf(stderr, "%s is %s\n", address, is_plain ? "refused" : "accepted");
+        check_failures++;
+    }
+    CHECK(strstr(refusal.detail, "secret") == NULL);
+    naula_home_release(&home);
+}
+
+static void an_address_is_a_plain_https_or_ssh_one(void) {
+    static const char *const plain[] = {
+        "https://github.com/acme/tool", "https://github.com/acme/tool.git", "https://git.example.org:8443/a/b.git",
+        "https://[2001:db8::1]:8443/a/b.git", "https://host.invalid/caf%C3%A9", "ssh://git@github.com/acme/tool.git",
+        "ssh://github.com/acme/tool", "ssh://git@git.example.org:2222/~me/tool.git",
+    };
+    static const char *const other[] = {
+        "ext::sh -c touch% /tmp/x", "ext::https://host.invalid/a", "-uhttps://host.invalid/a", "--upload-pack=x",
+        "https://-oProxyCommand=x/a", "ssh://-oProxyCommand=x/a", "ssh://-oProxyCommand@host.invalid/a",
+        "https://me@host.invalid/a", "https://me:secret@host.invalid/a", "ssh://git:secret@host.invalid/a",
+        "https://host.invalid@other.invalid/a", "https://host.invalid/a\\nb", "https://host.invalid/a\\tb",
+        "https://host.invalid/a\\u001b[2J", "https://host.invalid/a\\u007f", "https://host.invalid/a%0Ab",
+        "https://host.invalid/a%00", "https://host.invalid/a%7f", "https://host.invalid/a%zz", "https://host.invalid/a%2",
+        "https://host.invalid/a b", "https://host.invalid/a?token=secret", "https://host.invalid/a#b",
+        "https://host.invalid/a\\\\b", "https://host.invalid", "https://host.invalid/", "https:///a",
+        "https://host.invalid:/a", "https://host.invalid:123456/a", "https://[::1/a", "https://[]/a",
+        "http://host.invalid/a", "file:///a", "git://host.invalid/a", "git@host.invalid:a/b.git", "host.invalid/a", "",
+    };
+    for (size_t index = 0; index < sizeof plain / sizeof plain[0]; index++) {
+        expect_address(plain[index], 1);
+    }
+    for (size_t index = 0; index < sizeof other / sizeof other[0]; index++) {
+        expect_address(other[index], 0);
+    }
+}
+
 int main(void) {
     naula_json_use_allocator();
     a_place_reads_as_its_normal_text();
@@ -197,5 +237,6 @@ int main(void) {
     a_hosted_place_parses();
     a_web_place_and_a_url_place_parse();
     a_place_without_a_readable_number_is_refused();
+    an_address_is_a_plain_https_or_ssh_one();
     return check_summary("home_test");
 }

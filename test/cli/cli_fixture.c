@@ -191,18 +191,25 @@ void write_forge(void) {
                                    "%s{\"number\":%u,\"account\":\"%s\",\"name\":\"%s\",\"path\":\"%s\",\"archived\":%s,"
                                    "\"timed_out\":%s,\"gone\":%s,\"forbidden\":%s,\"contents_forbidden\":%s,\"refuse_rename\":%s,\"topics_shown_for_reads\":%u,"
                                    "\"fork_parent\":%u,\"private\":%s,\"refuse_transfer\":%s,\"topics\":[%s],"
-                                   "\"checks_forbidden\":%s,\"refuse_rerun\":%s,\"checks\":%s}",
+                                   "%s\"checks_forbidden\":%s,\"refuse_rerun\":%s,\"checks\":%s%s%s%s}",
                                    index == 0 ? "" : ",", repo->number, repo->account, repo->name, repo->path,
                                    repo->archived ? "true" : "false", repo->timed_out ? "true" : "false",
                                    repo->gone ? "true" : "false", repo->forbidden ? "true" : "false",
                                    repo->contents_forbidden ? "true" : "false", repo->refuse_rename ? "true" : "false",
                                    repo->topics_shown_for_reads, repo->fork_parent,
                                    repo->is_private ? "true" : "false", repo->refuse_transfer ? "true" : "false",
-                                   repo->topics, repo->checks_forbidden ? "true" : "false",
+                                   repo->topics, repo->facts, repo->checks_forbidden ? "true" : "false",
                                    repo->refuse_rerun ? "true" : "false",
-                                   repo->checks[0] == '\0' ? "{}" : repo->checks);
+                                   repo->checks[0] == '\0' ? "{}" : repo->checks,
+                                   repo->address[0] == '\0' ? "" : ",\"address\":\"", repo->address,
+                                   repo->address[0] == '\0' ? "" : "\"");
     }
-    length += (size_t)snprintf(text + length, sizeof text - length, "],\"accounts\":[");
+    length += (size_t)snprintf(text + length, sizeof text - length, "],\"addresses\":{");
+    for (size_t index = 0; index < here.address_count; index++) {
+        length += (size_t)snprintf(text + length, sizeof text - length, "%s\"%s\":\"%s\"", index == 0 ? "" : ",",
+                                   here.addresses[index].address, here.addresses[index].path);
+    }
+    length += (size_t)snprintf(text + length, sizeof text - length, "},\"accounts\":[");
     for (size_t index = 0; index < here.role_count; index++) {
         length += (size_t)snprintf(text + length, sizeof text - length, "%s{\"account\":\"%s\",\"role\":\"%s\"}",
                                    index == 0 ? "" : ",", here.roles[index].account, here.roles[index].role);
@@ -292,7 +299,6 @@ size_t log_holds(const char *entry) {
     return count;
 }
 
-/** Runs the naula program with the case's forge and cache; the answer stays in `here.last` until the next run. */
 /** Whether one of the case's own variables sets the variable `entry` (`NAME=value`) names, so it takes its place. */
 static int names_variable(const char **entries, const char *entry) {
     size_t length = strcspn(entry, "=");
@@ -304,19 +310,40 @@ static int names_variable(const char **entries, const char *entry) {
     return 0;
 }
 
+static int asks_first(const char *command) {
+    static const char *const asking[] = {"sync", "hold", "release", "clone", "organize"};
+    for (size_t index = 0; index < sizeof asking / sizeof asking[0]; index++) {
+        if (strcmp(command, asking[index]) == 0) {
+            return !names_variable(here.environment, "NAULA_TEST_ANSWER=");
+        }
+    }
+    return 0;
+}
+
 int naula(const char *first, ...) {
-    const char *arguments[24] = {NAULA_PROGRAM, first};
+    const char *arguments[25] = {NAULA_PROGRAM, first};
     size_t count = 2;
+    int needs_yes = asks_first(first);
     va_list more;
     va_start(more, first);
     for (const char *each = va_arg(more, const char *); each != NULL && count < 23; each = va_arg(more, const char *)) {
         arguments[count++] = each;
+        needs_yes = needs_yes && strcmp(each, "--dry-run") != 0;
     }
     va_end(more);
+    if (needs_yes) {
+        arguments[count++] = "--yes";
+    }
     arguments[count] = NULL;
     return run_program(arguments);
 }
 
+int init_and_sync(const char *root, const char *home) {
+    int made = naula("init", root, home, NULL);
+    return made == 0 ? naula("sync", "--root", root, NULL) : made;
+}
+
+/** The answer stays in `here.last` until the next run. */
 int run_program(const char *const *arguments) {
     write_forge();
     char forge[1100];
@@ -367,7 +394,7 @@ void expect_output(const char *text, int wanted, const char *label) {
 
 void app_file(char *out, const char *name, const char *account, const char *extra) {
     snprintf(out, TEXT_SIZE,
-             "{\"format\":3,\"name\":\"%s\",\"importName\":\"%s\",\"homes\":[{\"provider\":\"forge\",\"account\":\"%s\"}]%s}\n",
+             "{\"format\":4,\"name\":\"%s\",\"importName\":\"%s\",\"homes\":[{\"provider\":\"forge\",\"account\":\"%s\"}]%s}\n",
              name, name, account, extra == NULL ? "" : extra);
 }
 
@@ -375,7 +402,7 @@ void app_file(char *out, const char *name, const char *account, const char *extr
 void make_orgs(char alpha_root[65], char beta_app_root[65], char gamma_root[65]) {
     const char *alpha_docs[] = {
         "repo.json",
-        "{\"format\":2,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"}],"
+        "{\"format\":4,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"}],"
         "\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\",\"account\":\"alpha\"}],\"rules\":\"RULES.md\","
         "\"projects\":{\"tools\":\"Programs.\"}}}\n",
         "RULES.md", "alpha rules\n", NULL};
@@ -389,8 +416,8 @@ void make_orgs(char alpha_root[65], char beta_app_root[65], char gamma_root[65])
     make_repo("alpha-tool", tool_files);
     char beta_docs[TEXT_SIZE];
     snprintf(beta_docs, sizeof beta_docs,
-             "{\"format\":2,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
-             "\"beta\"}],\"org\":{\"name\":\"beta\",\"parent\":{\"id\":\"git:%s\",\"at\":[\"forge:101\"]},"
+             "{\"format\":4,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
+             "\"beta\"}],\"org\":{\"name\":\"beta\",\"parent\":{\"id\":\"git:%s\",\"at\":[" AT("101") "]},"
              "\"accounts\":[{\"provider\":\"forge\",\"account\":\"beta\"}],\"rules\":\"RULES.md\"}}\n",
              alpha_root);
     const char *beta_docs_files[] = {"repo.json", beta_docs, "RULES.md", "beta rules\n", NULL};
@@ -416,7 +443,24 @@ void make_orgs(char alpha_root[65], char beta_app_root[65], char gamma_root[65])
 
 void init_root(char *root) {
     path_in(root, "root");
-    expect_exit(naula("init", root, "forge:101", NULL), 0, "init");
+    expect_exit(init_and_sync(root, "forge:101"), 0, "init");
+}
+
+void set_folder_rules(const char *root, const char *rules) {
+    char path[1100];
+    static char text[TEXT_SIZE * 2];
+    snprintf(path, sizeof path, "%s/.naula.json", root);
+    read_text(path, text, sizeof text);
+    cJSON *file = cJSON_Parse(text);
+    snprintf(text, sizeof text, "[%s]", rules);
+    cJSON *folders = cJSON_Parse(text);
+    CHECK(file != NULL && folders != NULL);
+    cJSON_DeleteItemFromObjectCaseSensitive(file, "folders");
+    cJSON_AddItemToObject(file, "folders", folders);
+    char *written = cJSON_Print(file);
+    write_text(path, written);
+    cJSON_free(written);
+    cJSON_Delete(file);
 }
 
 void expect_path(const char *root, const char *relative, int wanted_link, const char *label) {
@@ -504,7 +548,7 @@ void homes_file(char *out, const char *name, const char *first, const char *seco
         size_t length = strlen(homes);
         snprintf(homes + length, sizeof homes - length, ",{\"provider\":\"forge\",\"account\":\"%s\"}", second);
     }
-    snprintf(out, TEXT_SIZE, "{\"format\":3,\"name\":\"%s\",\"importName\":\"%s\",\"homes\":[%s]%s}\n", name, name,
+    snprintf(out, TEXT_SIZE, "{\"format\":4,\"name\":\"%s\",\"importName\":\"%s\",\"homes\":[%s]%s}\n", name, name,
              homes, extra == NULL ? "" : extra);
 }
 

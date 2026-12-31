@@ -8,6 +8,7 @@
 typedef struct judge {
     const naula_place *home;
     const char *branch;
+    int is_public;
     naula_status status;
     naula_refusal refusal;
 } judge;
@@ -19,7 +20,8 @@ typedef struct judges {
 
 /**
  * What the homes say of one commit together. `url` is the check the verdict hangs on, and `failed_at` the first one that
- * failed, or its home where the host gives it no address. Each is NULL for none.
+ * failed, or its home where the host gives it no address. Each is NULL for none, and an address of a home its host does
+ * not call public counts as none, since it holds the repo's name.
  */
 typedef struct answer {
     commit_verdict verdict;
@@ -72,6 +74,7 @@ static naula_status add_unheard_judges(const cli_context *context, const naula_r
         const naula_verdict *verdict = &resolution->verdicts[index];
         judge *each = &found->items[found->count];
         naula_refusal ignored = cli_fresh_refusal();
+        char told[CLI_TOLD_SIZE];
         int tells = 0;
         if (verdict->home.kind != NAULA_HOME_PROVIDER || !is_unheard(verdict)) {
             continue;
@@ -85,10 +88,11 @@ static naula_status add_unheard_judges(const cli_context *context, const naula_r
         }
         each->home = &verdict->home;
         each->branch = NULL;
+        each->is_public = verdict->visibility == NAULA_VISIBILITY_PUBLIC;
         each->status = NAULA_UNREACHABLE;
         each->refusal = cli_fresh_refusal();
         naula_refuse(&each->refusal, verdict->spent ? "rate_limited" : verdict->hidden ? "forbidden" : "home-unheard",
-                     "give a token that reaches the repository", "%s", verdict->detail);
+                     "give a token that reaches the repository", "%s", cli_verdict_told(verdict, told));
         found->count++;
     }
     return NAULA_OK;
@@ -110,6 +114,7 @@ static naula_status find_judges(const cli_context *context, const naula_resoluti
         }
         each->home = &resolution->homes[index];
         each->branch = NULL;
+        each->is_public = resolution->repositories[index].visibility == NAULA_VISIBILITY_PUBLIC;
         each->refusal = cli_fresh_refusal();
         each->status = passed_commit_host_tells(context, each->home, &tells, &each->refusal);
         if (each->status == NAULA_OK && tells) {
@@ -179,6 +184,10 @@ static naula_status ask(cli_context *context, judges *asked, const char *commit,
         char *url = NULL;
         if (each->status == NAULA_OK) {
             each->status = commit_verdict_read(context, each->home, commit, each->branch, &said, &url, &each->refusal);
+        }
+        if (!each->is_public) {
+            naula_memory_release(url);
+            url = NULL;
         }
         if (each->status == NAULA_OK) {
             status = weigh_answer(given, each->home, said, url);

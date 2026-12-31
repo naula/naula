@@ -544,7 +544,7 @@ int cli_command_new(int count, char **values) {
         status = NAULA_REFUSED;
     }
     if (status == NAULA_OK) {
-        status = sync_refuse_put_back(&run.request.put_back, &refusal);
+        status = sync_refuse_unfinished(&run.request, &refusal);
     }
     naula_place_release(&run.first_home);
     naula_memory_release(run.scratch);

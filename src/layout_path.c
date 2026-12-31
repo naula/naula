@@ -5,7 +5,7 @@
 #include "windows_name.h"
 
 static const char *const RESERVED_NAMES[] = {"repos",   "archive",     "CLAUDE.md",      "CLAUDE.local.md",
-                                             ".claude", ".naula.json", ".naula-journal", NULL};
+                                             ".claude", ".naula.json", ".naula-journal", "repo.json", NULL};
 
 static char folded(char character) {
     return character >= 'A' && character <= 'Z' ? (char)(character - 'A' + 'a') : character;

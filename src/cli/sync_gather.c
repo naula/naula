@@ -161,6 +161,7 @@ void sync_model_release(sync_model *model) {
         naula_memory_release(model->passed[index].why);
     }
     naula_memory_release(model->passed);
+    sync_listings_release(model);
     cli_paths_release(&model->movable);
     cli_paths_release(&model->stale_records);
     cli_paths_release(&model->true_folders);
@@ -383,7 +384,7 @@ static naula_status read_listed_file(cli_context *context, sync_model *model, sy
         return status;
     }
     naula_refusal parsed = cli_fresh_refusal();
-    status = naula_repo_file_parse(bytes, length, file, &parsed);
+    status = naula_repo_file_parse_past(bytes, length, file, &parsed);
     naula_memory_release(bytes);
     if (status == NAULA_OUT_OF_MEMORY) {
         return status;
@@ -948,8 +949,11 @@ static naula_status list_account(cli_context *context, const sync_request *reque
     for (size_t index = 0; status == NAULA_OK && index < count; index++) {
         status = gather_listed(context, request, model, provider, account, &listed[index], accounts, refusal);
     }
-    naula_repository_list_release(listed, count);
-    return status;
+    if (status != NAULA_OK) {
+        naula_repository_list_release(listed, count);
+        return status;
+    }
+    return sync_keep_listing(model, account, listed, count);
 }
 
 int sync_model_holds(const sync_model *model, const naula_id *id) {
@@ -1034,7 +1038,7 @@ static naula_status add_checkout(sync_model *model, const char *path) {
         naula_repo_file file;
         memset(&file, 0, sizeof file);
         file.size = sizeof file;
-        if (naula_repo_file_parse(bytes, length, &file, &refusal) == NAULA_OK && file.id != NULL) {
+        if (naula_repo_file_parse_past(bytes, length, &file, &refusal) == NAULA_OK && file.id != NULL) {
             stated = copy_text(file.id);
         }
         naula_repo_file_release(&file);

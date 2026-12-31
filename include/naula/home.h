@@ -29,7 +29,11 @@ typedef struct naula_home {
     char *url;
 } naula_home;
 
-/** A provider number (`provider`, `host` or NULL, `number`), a web `domain`, or a git `url`. First shape ends at `url`. */
+/**
+ * A provider number (`provider`, `host` or NULL, `number`), a web `domain`, or a git `url`, which `kind` tells. A numbered
+ * place and a domain hold the `url` git fetches them from too, NULL where none is known, as in a file of the past and on
+ * the command line. It never tells two places apart. First shape ends at `url`.
+ */
 typedef struct naula_place {
     uint32_t size;
     uint32_t kind;
@@ -47,7 +51,13 @@ naula_status naula_home_from_json(const cJSON *json, naula_home *home, naula_ref
 naula_status naula_place_parse(const char *text, naula_place *place, naula_refusal *refusal);
 
 /**
- * A place in the normal text form an `at` is kept in: `github:7`, `gitea@git.example.com:12`, `web:naula.dev` or the
+ * Reads an item of `at`: `{ "url", "number" }`, `{ "url", "domain" }` or `{ "url" }`. A `url` that is no plain https or
+ * ssh address is refused, and no refusal repeats it, since it may hold a login.
+ */
+naula_status naula_place_from_json(const cJSON *json, naula_place *place, naula_refusal *refusal);
+
+/**
+ * A place in the normal text form it is known by: `github:7`, `gitea@git.example.com:12`, `web:naula.dev` or the
  * url as written, the host and domain lowercased and GitHub's own host left out, since a GitHub place may write it or
  * not. Release it with naula_memory_release; NULL only when memory runs out.
  */

@@ -2,6 +2,7 @@
 #define NAULA_PROVIDER_GITEA_INTERNAL_H
 
 #include "forge_common.h"
+#include "repository_internal.h"
 
 typedef struct gitea_edition {
     const char *word;
@@ -26,8 +27,6 @@ typedef struct missing_answer {
 /** One request to https://<host>/api/v1/<route>; method NULL is GET and body NULL sends none. */
 naula_status naula_gitea_request(const gitea_target *at, const char *method, const char *route, const cJSON *body,
                                  size_t capacity, forge_reply *reply, naula_refusal *refusal);
-
-naula_repository naula_gitea_fresh_repository(void);
 
 /** Looks the target's number up, refusing an answer for another number. */
 naula_status naula_gitea_lookup(const gitea_target *at, naula_repository *out, naula_refusal *refusal);

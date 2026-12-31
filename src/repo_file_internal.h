@@ -85,6 +85,9 @@ naula_status repo_file_read_membership(const cJSON *json, const member_path *pat
 naula_status repo_file_read_reference(const cJSON *object, const member_path *path, naula_reference *reference,
                                       naula_refusal *refusal);
 
+/** Refuses any `at` below `value` whose places are not of the present form, or with `is_past` not of the one before. */
+naula_status repo_file_check_place_forms(const cJSON *value, const member_path *path, int is_past, naula_refusal *refusal);
+
 naula_org_declaration *repo_file_new_org(void);
 void repo_file_release_reference(naula_reference *reference);
 void repo_file_release_org(naula_org_declaration *org);

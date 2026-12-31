@@ -409,7 +409,7 @@ static naula_status read_listed(cli_context *context, const naula_place *place, 
     }
     if (status == NAULA_OK) {
         naula_refusal parsed = cli_fresh_refusal();
-        status = naula_repo_file_parse(bytes, length, file, &parsed);
+        status = naula_repo_file_parse_past(bytes, length, file, &parsed);
         *found = status == NAULA_OK;
         int format_one = status != NAULA_OK && strcmp(parsed.code, "repo-file-format-one") == 0;
         status = status == NAULA_OUT_OF_MEMORY ? status : *found || format_one ? NAULA_OK : NAULA_MALFORMED;

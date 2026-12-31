@@ -1,5 +1,5 @@
 {
-  "format": 3,
+  "format": 4,
   "name": "naula",
   "importName": "naula",
   "homes": [
@@ -28,15 +28,24 @@
     {
       "id": "git:dd92836cca7c292258635112ecfe1acb7b4f6ecd",
       "at": [
-        "github:1222336612"
+        {
+          "url": "https://github.com/x/r1222336612",
+          "number": "github:1222336612"
+        }
       ],
       "commit": "32866ac44fbf250f2509e42687d61db489e9da8e"
     },
     {
       "id": "git:4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f/plugins/runtime",
       "at": [
-        "gitea@git.example.com:12",
-        "web:naula.dev"
+        {
+          "url": "https://git.example.com/x/r12",
+          "number": "gitea@git.example.com:12"
+        },
+        {
+          "url": "https://naula.dev/repo.git",
+          "domain": "naula.dev"
+        }
       ],
       "commit": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
       "path": "siblings/library/siblings/runtime"

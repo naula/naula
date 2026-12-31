@@ -25,6 +25,7 @@ static naula_status counted_lookup(void *context, const char *host, uint64_t num
     memset(out, 0, sizeof *out);
     out->size = sizeof *out;
     out->number = number;
+    out->visibility = NAULA_VISIBILITY_PUBLIC;
     out->account = naula_memory_duplicate_text("alpha");
     out->name = naula_memory_duplicate_text(lookups == 1 ? "before" : "after");
     return out->account == NULL || out->name == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
@@ -115,7 +116,7 @@ static const naula_provider counted = {
     offsetof(naula_provider, account_role), "counted", NULL, counted_describe, counted_lookup, counted_find,
     counted_read_file, counted_contains, counted_commit, counted_list, counted_release_index, counted_create,
     counted_rename, counted_transfer, counted_archive, counted_read_metadata, counted_write_metadata, NULL, NULL, NULL,
-    NULL, NULL, NULL, NULL, NULL, NULL,
+    NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
 };
 
 static void look_up(const naula_provider *provider, const char *host, char *name, size_t capacity) {
@@ -126,6 +127,7 @@ static void look_up(const naula_provider *provider, const char *host, char *name
     memset(&refusal, 0, sizeof refusal);
     refusal.size = sizeof refusal;
     CHECK(provider->lookup(provider->context, host, 7, NULL, &repository, &refusal) == NAULA_OK);
+    CHECK(repository.visibility == NAULA_VISIBILITY_PUBLIC);
     snprintf(name, capacity, "%s", repository.name == NULL ? "" : repository.name);
     naula_repository_release(&repository);
 }

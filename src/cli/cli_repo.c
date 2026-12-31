@@ -3,8 +3,10 @@
 
 #include "cli.h"
 #include "disk.h"
+#include "git_address.h"
 #include "naula/git.h"
 #include "naula/memory.h"
+#include "repo_file_references.h"
 
 #define ANSWER_LIMIT_MILLISECONDS (5u * 60u * 1000u)
 
@@ -59,11 +61,36 @@ naula_status cli_read_repo_file(const char *repository, naula_repo_file *file, n
     return status;
 }
 
+naula_status cli_read_repo_bytes(const char *repository, cli_repo_bytes *read, naula_refusal *refusal) {
+    char *path = cli_join(repository, "repo.json");
+    naula_status status = path == NULL ? NAULA_OUT_OF_MEMORY : cli_read_file(path, &read->bytes, &read->length, refusal);
+    naula_memory_release(path);
+    return status;
+}
+
+naula_status cli_write_repo_file_over(const char *repository, const naula_repo_file *file, const cli_repo_bytes *read,
+                                      int *changed, naula_refusal *refusal) {
+    cli_repo_bytes now = {NULL, 0};
+    naula_status status = cli_read_repo_bytes(repository, &now, refusal);
+    if (status == NAULA_OK && (now.length != read->length || memcmp(now.bytes, read->bytes, now.length) != 0)) {
+        naula_refuse(refusal, "repo-file-changed", "run it again", "repo.json was changed while naula worked on it");
+        status = NAULA_REFUSED;
+    }
+    naula_memory_release(now.bytes);
+    return status == NAULA_OK ? cli_write_repo_file(repository, file, changed, refusal) : status;
+}
+
 naula_status cli_write_repo_file(const char *repository, const naula_repo_file *file, int *changed,
                                  naula_refusal *refusal) {
     char *text = NULL;
     size_t length = 0;
     *changed = 0;
+    char place[REPO_FILE_PLACE_NAME_SIZE];
+    if (repo_file_find_no_address(file, place, sizeof place)) {
+        naula_refuse(refusal, "address-unknown", "name another home of it, or run again once its host gives one",
+                     "%s has no address, and repo.json holds no place without one", place);
+        return NAULA_REFUSED;
+    }
     naula_status status = naula_repo_file_write(file, &text, &length);
     if (status != NAULA_OK) {
         if (status != NAULA_OUT_OF_MEMORY) {
@@ -102,9 +129,9 @@ naula_status cli_write_repo_file(const char *repository, const naula_repo_file *
 
 naula_status cli_remote_tip(const char *url, const char *branch, char tip[65], naula_refusal *refusal) {
     tip[0] = '\0';
-    if (!cli_clone_url_is_allowed(url)) {
-        naula_refuse(refusal, "clone-url-refused", "ask the host for an https url",
-                     "%s is not a url naula hands to git", url == NULL ? "(none)" : url);
+    if (!cli_clone_url_is_allowed(url) && (url == NULL || !git_address_is_plain(url))) {
+        naula_refuse(refusal, "clone-url-refused", "ask the host for an https or ssh url",
+                     "it has no url naula hands to git");
         return NAULA_REFUSED;
     }
     char *ref = branch == NULL ? naula_memory_duplicate_text("HEAD") : cli_format("refs/heads/%s", branch);
@@ -122,13 +149,15 @@ naula_status cli_remote_tip(const char *url, const char *branch, char tip[65], n
         status = NAULA_REFUSED;
     }
     if (status != NAULA_OK) {
+        cli_refusal_conceal(refusal, url);
         return status;
     }
     size_t length = strspn(result.output, "0123456789abcdef");
     if (length == 40 || length == 64) {
         snprintf(tip, 65, "%.*s", (int)length, result.output);
     } else {
-        naula_refuse(refusal, "branch-missing", "push the branch first", "%s holds no branch %s", url, branch == NULL ? "HEAD" : branch);
+        naula_refuse(refusal, "branch-missing", "push the branch first", "it holds no branch %s",
+                     branch == NULL ? "HEAD" : branch);
         status = NAULA_REFUSED;
     }
     naula_run_result_release(&result);
@@ -137,6 +166,11 @@ naula_status cli_remote_tip(const char *url, const char *branch, char tip[65], n
 
 const char *cli_dependency_label(const naula_dependency *dependency) {
     return dependency->reference.id != NULL ? dependency->reference.id : dependency->reference.url;
+}
+
+void cli_refusal_name(naula_refusal *refusal, const naula_dependency *dependency) {
+    naula_refusal said = *refusal;
+    naula_refuse(refusal, said.code, said.fix, "%s: %s", cli_dependency_label(dependency), said.detail);
 }
 
 naula_status cli_remote_urls(const char *repository, char **urls, size_t *count, naula_refusal *refusal) {

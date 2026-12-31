@@ -4,7 +4,7 @@
 #include <stddef.h>
 
 /**
- * An ECMA-262 pattern, as JSON Schema's `pattern` reads one, held to the subset schema/repo.schema.json writes:
+ * An ECMA-262 pattern, as JSON Schema's `pattern` reads one, held to the subset the schemas in schema/ write:
  * `^`, `$`, ASCII literals, classes with ranges, `\d \t \n \r \v \f`, `\xHH` up to 7F and escaped
  * metacharacters, groups, `(?:)`, `(?=)`, `(?!)`, `|`, and greedy `* + ? {n} {n,} {n,m}`. It matches bytes, so a class
  * admitting bytes above 7F (a negated one) is refused unless it repeats as `*` or `+`, where bytes and code points

@@ -83,13 +83,13 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         update_judges_each_home_on_its_own_development_branch
         update_moves_by_another_host_where_one_is_spent
         update_leaves_a_pin_where_a_spent_host_may_know_more
-        update_names_a_host_that_is_spent_after_the_checks
+        update_needs_no_host_after_the_checks
         update_moves_a_repo_whose_file_was_never_naulas
         update_counts_the_commits_of_the_branchs_own_line
         update_names_the_commit_whose_nested_names_fail
         update_never_takes_a_tip_that_dropped_its_ci
         update_never_takes_a_commit_whose_file_cannot_be_read
-        update_asks_a_home_that_is_gone_no_more_than_resolving_does
+        update_asks_a_home_that_is_gone_once_more_than_resolving_does
         update_asks_a_spent_host_once_and_leaves_the_rest
         update_says_why_a_copy_stays sync_is_a_no_op_on_a_laid_out_root
         hold_adds_an_org_and_lays_it_out init_keeps_the_quiet_list_of_a_root_not_yet_made release_removes_an_orgs_links_but_never_a_dirty_clone
@@ -264,6 +264,9 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         sync_reads_the_whole_history_where_the_commits_alone_are_broken
         init_never_asks_a_shallow_repo_for_the_commits_it_lacks
         sync_reads_the_whole_history_where_the_commits_alone_are_too_slow
+        sync_reads_the_commits_alone_again_after_a_git_was_killed
+        a_git_killed_over_the_config_leaves_no_host_in_the_commits_store
+        sync_reads_a_whole_history_again_after_a_git_was_killed
         sync_never_gives_a_hand_made_clone_of_an_archived_repo_to_a_live_fork
         repos_never_answers_from_an_earlier_fetch_where_the_home_is_now_shallow
         sync_never_gives_an_archived_repos_checkout_to_a_live_fork_in_its_account
@@ -276,7 +279,7 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         init_skips_an_unadopted_fork_in_a_second_account_of_its_org
         init_skips_an_archived_fork_in_a_second_account_of_its_org
         init_skips_an_unadopted_fork_whose_account_is_listed_first
-        init_refuses_one_unadopted_id_in_two_accounts_of_its_org
+        one_unadopted_id_in_two_accounts_of_its_org_is_refused
         repos_lists_a_copy_in_another_account_with_its_verdict repos_leaves_out_an_account_the_org_does_not_hold
         repos_holds_an_archive_account_its_owner_vouches_for owning_one_of_the_two_accounts_confirms_nothing
         an_org_also_served_by_a_stranger_captures_no_owned_account
@@ -538,6 +541,48 @@ endif()
 file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/shape")
 add_test(NAME root_shape_test COMMAND root_shape_test)
 set_tests_properties(root_shape_test PROPERTIES TIMEOUT 1800 ENVIRONMENT "${NAULA_CLI_ENVIRONMENT}")
+
+# What an address may be believed for, one case to a test, in case folders of their own.
+set(NAULA_ADDRESS_SCRATCH "${CMAKE_CURRENT_BINARY_DIR}/address")
+file(MAKE_DIRECTORY "${NAULA_ADDRESS_SCRATCH}")
+add_executable(address_test address_test.c cli_fixture.c)
+add_dependencies(address_test naula_cli_test)
+target_include_directories(address_test PRIVATE ${PROJECT_SOURCE_DIR}/src ${PROJECT_SOURCE_DIR}/test)
+target_link_libraries(address_test PRIVATE naula_git naula naula_allocator)
+target_compile_definitions(address_test PRIVATE NAULA_PROGRAM="$<TARGET_FILE:naula_cli_test>"
+    NAULA_TEST_SCRATCH="${NAULA_ADDRESS_SCRATCH}" NAULA_CMAKE="${CMAKE_COMMAND}")
+naula_strict_warnings(address_test)
+if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
+    target_compile_options(address_test PRIVATE -Wno-format-truncation -Wno-restrict)
+endif()
+foreach(name IN ITEMS a_pin_comes_from_an_address_and_no_host_is_asked a_mirror_that_lacks_the_pin_is_passed_over
+        a_pin_no_address_has_is_refused a_pin_of_a_renamed_repo_is_found_by_its_number
+        a_new_owner_of_a_deleted_name_is_never_followed two_addresses_that_agree_are_no_proof
+        an_address_without_a_number_waits_for_a_yes a_yes_covers_one_commit_and_no_other
+        a_number_that_answers_another_address_is_followed another_repo_at_the_written_address_is_an_error
+        a_private_repos_address_never_enters_a_public_file a_public_repo_of_an_unknown_home_is_only_warned
+        the_old_form_is_refused_in_a_repos_own_file the_old_form_is_read_in_a_past_commit
+        an_address_that_hides_something_never_reaches_git every_number_is_asked_for_its_address
+        a_number_that_is_silent_leaves_the_old_form_whole addresses_alone_pass_the_check_while_one_serves_the_pin
+        a_private_home_is_never_offered add_and_adopt_write_and_read_the_present_form_only
+        what_was_checked_is_what_is_checked_out a_strangers_commit_is_an_error_where_the_number_answers
+        a_pin_no_host_answers_for_is_said_to_be_unchecked every_writer_asks_whether_a_url_is_private
+        a_private_repos_new_name_is_never_printed one_public_home_makes_the_repo_public
+        a_private_address_is_found_without_its_number a_repo_the_credential_does_not_see_is_said_to_be_unchecked
+        one_home_is_listed_once a_number_that_moves_to_an_address_listed_already_leaves_one_entry
+        offline_reaches_no_address a_pin_every_address_denies_is_an_error
+        a_commit_of_another_repo_is_refused_from_any_address a_yes_takes_only_a_later_commit_of_the_repo
+        a_yes_without_a_use_refuses_the_rest a_silent_address_leaves_the_update_open
+        a_number_of_a_provider_naula_lacks_confirms_nothing a_domain_is_no_address_alone
+        the_newest_commit_is_that_of_the_development_branch the_place_pushed_to_tells_whether_the_repo_is_public a_checkout_at_another_commit_is_not_taken_for_the_pin
+        no_refusal_tells_a_private_repos_new_name a_repo_no_provider_was_asked_of_is_only_warned
+        a_private_repos_second_home_is_never_named a_private_repos_silent_second_home_is_never_named a_private_repos_failed_run_is_told_without_its_address
+        a_stamp_never_names_a_private_second_home two_repos_of_one_private_account_are_told_without_it
+        what_a_home_refused_is_said_of_an_unchecked_pin a_rewritten_dependency_holds_up_no_other
+        a_folder_made_in_between_is_never_taken_away files_a_dependency_brought_along_are_left_alone an_ssh_url_dependency_never_reaches_git)
+    add_test(NAME address/${name} COMMAND address_test ${name})
+    set_tests_properties(address/${name} PROPERTIES TIMEOUT 300 ENVIRONMENT "${NAULA_CLI_ENVIRONMENT}")
+endforeach()
 
 # naula status, by its functions and as the program, in case folders of its own.
 set(NAULA_STATUS_SCRATCH "${CMAKE_CURRENT_BINARY_DIR}/status")
@@ -836,6 +881,23 @@ add_test(NAME commit_checks_test COMMAND commit_checks_test)
 set_tests_properties(commit_checks_test PROPERTIES TIMEOUT 600
     ENVIRONMENT "${NAULA_CLI_ENVIRONMENT};NAULA_TEST_FORGE=${NAULA_VERDICT_SCRATCH}/c0/forge.json;NAULA_CACHE=${NAULA_VERDICT_SCRATCH}/c0/cache")
 
+# The facts of a root's repos, gathered in the test's own process.
+set(NAULA_FACTS_SCRATCH "${CMAKE_CURRENT_BINARY_DIR}/facts")
+file(MAKE_DIRECTORY "${NAULA_FACTS_SCRATCH}")
+add_executable(repo_facts_test repo_facts_test.c cli_fixture.c)
+add_dependencies(repo_facts_test naula_cli_test)
+target_include_directories(repo_facts_test PRIVATE ${PROJECT_SOURCE_DIR}/test)
+target_link_libraries(repo_facts_test PRIVATE naula_cli_testing naula_allocator_counting)
+target_compile_definitions(repo_facts_test PRIVATE NAULA_PROGRAM="$<TARGET_FILE:naula_cli_test>"
+    NAULA_TEST_SCRATCH="${NAULA_FACTS_SCRATCH}" NAULA_CMAKE="${CMAKE_COMMAND}")
+naula_strict_warnings(repo_facts_test)
+if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
+    target_compile_options(repo_facts_test PRIVATE -Wno-format-truncation -Wno-restrict)
+endif()
+add_test(NAME repo_facts_test COMMAND repo_facts_test)
+set_tests_properties(repo_facts_test PROPERTIES TIMEOUT 300
+    ENVIRONMENT "${NAULA_CLI_ENVIRONMENT};NAULA_TEST_FORGE=${NAULA_FACTS_SCRATCH}/c0/forge.json;NAULA_TEST_FORGE_READS=${NAULA_FACTS_SCRATCH}/c0/reads.txt;NAULA_CACHE=${NAULA_FACTS_SCRATCH}/c0/cache;NAULA_SECRETS=${NAULA_FACTS_SCRATCH}/c0/secrets;NAULA_TEST_FORGE_TOKEN=fixture")
+
 # What keeps a clone where it is, judged in the test's own process so each allocation can be made to fail.
 set(NAULA_MOVING_SCRATCH "${CMAKE_CURRENT_BINARY_DIR}/moving")
 file(MAKE_DIRECTORY "${NAULA_MOVING_SCRATCH}")
@@ -880,6 +942,23 @@ naula_strict_warnings(repo_file_edit_test)
 add_test(NAME repo_file_edit_test COMMAND repo_file_edit_test)
 set_tests_properties(repo_file_edit_test PROPERTIES TIMEOUT 60)
 
+list(TRANSFORM naula_run_platform_source PREPEND ${PROJECT_SOURCE_DIR}/ OUTPUT_VARIABLE facts_run_platform_source)
+# Against the library with its test hooks, which send the provider for GitHub to the fixture.
+add_executable(facts_test facts_test.c ${PROJECT_SOURCE_DIR}/test/fact_routes.c ${PROJECT_SOURCE_DIR}/test/http_fixture.c
+    ${PROJECT_SOURCE_DIR}/test/schema_json.c ${PROJECT_SOURCE_DIR}/test/schema_pattern.c
+    ${PROJECT_SOURCE_DIR}/test/schema_validate.c
+    ${PROJECT_SOURCE_DIR}/src/cli/facts.c ${PROJECT_SOURCE_DIR}/src/cli/facts_form.c ${PROJECT_SOURCE_DIR}/src/cli/cli_text.c
+    ${PROJECT_SOURCE_DIR}/src/cli/cli_common.c ${PROJECT_SOURCE_DIR}/src/git.c ${PROJECT_SOURCE_DIR}/src/run.c
+    ${facts_run_platform_source})
+target_include_directories(facts_test PRIVATE ${PROJECT_SOURCE_DIR}/src/cli ${PROJECT_SOURCE_DIR}/test
+    ${download_SOURCE_DIR}/src)
+target_link_libraries(facts_test PRIVATE naula_test_hooks naula_allocator_counting $<$<PLATFORM_ID:Windows>:ws2_32>)
+target_compile_definitions(facts_test PRIVATE NAULA_TEST_SCRATCH="${CMAKE_CURRENT_BINARY_DIR}"
+    NAULA_FACTS_SCHEMA="${PROJECT_SOURCE_DIR}/schema/facts.schema.json")
+naula_strict_warnings(facts_test)
+add_test(NAME facts_test COMMAND facts_test)
+set_tests_properties(facts_test PROPERTIES TIMEOUT 300)
+
 add_executable(raw_printing_test raw_printing_test.c)
 target_include_directories(raw_printing_test PRIVATE ${PROJECT_SOURCE_DIR}/src ${PROJECT_SOURCE_DIR}/test)
 target_link_libraries(raw_printing_test PRIVATE naula naula_allocator)
@@ -914,3 +993,63 @@ if(WIN32)
             ENVIRONMENT_MODIFICATION "NAULA_TEST_PERSONS_GIT=set:${persons_folder}/git.exe;PATH=path_list_prepend:${persons_folder}")
     endif()
 endif()
+
+# What a command asks a person before it changes anything, and where the folder rules of a root put a repo.
+foreach(suite IN ITEMS asking folders)
+    add_executable(${suite}_test ${suite}_test.c cli_fixture.c)
+    add_dependencies(${suite}_test naula_cli_test)
+    target_include_directories(${suite}_test PRIVATE ${PROJECT_SOURCE_DIR}/src ${PROJECT_SOURCE_DIR}/test)
+    target_link_libraries(${suite}_test PRIVATE naula_git naula naula_allocator)
+    target_compile_definitions(${suite}_test PRIVATE NAULA_PROGRAM="$<TARGET_FILE:naula_cli_test>"
+        NAULA_TEST_SCRATCH="${CMAKE_CURRENT_BINARY_DIR}/${suite}" NAULA_CMAKE="${CMAKE_COMMAND}")
+    file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/${suite}")
+    naula_strict_warnings(${suite}_test)
+    if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
+        target_compile_options(${suite}_test PRIVATE -Wno-format-truncation -Wno-restrict)
+    endif()
+endforeach()
+set(asking_cases init_lays_nothing_out sync_without_a_terminal_needs_yes a_no_changes_nothing
+    a_yes_carries_out_what_was_shown nothing_to_change_asks_nothing hold_release_and_clone_ask_too
+    the_size_of_the_clones_is_said_first
+    only_a_clear_yes_is_a_yes
+    the_end_of_the_input_is_a_no
+    a_preview_that_ends_in_a_refusal_still_asks
+    a_link_alone_is_asked_about
+    what_stays_is_said_once
+    a_disk_changed_after_the_answer_stops_the_run
+    a_repo_new_after_nothing_was_shown_stops_the_run
+    a_host_changed_after_nothing_was_shown_is_not_written_to
+    a_rules_file_edited_after_the_answer_is_never_replaced a_link_gone_after_the_answer_is_not_made_again_unsaid
+    what_a_renamed_org_leaves_is_shown_before_it_goes a_no_says_what_the_run_before_it_left_was_finished)
+set(folders_cases the_first_rule_that_answers_counts a_new_rule_moves_the_link_and_takes_the_empty_folder
+    an_unread_fact_leaves_its_repo_alone a_repo_not_downloaded_is_left_out_and_never_removed
+    a_folder_that_cannot_be_leaves_its_repo_alone_out a_repo_named_to_clone_is_cloned_where_its_rule_says
+    a_new_repo_lies_where_its_rule_says what_was_shown_is_what_is_done where_names_the_rule_and_the_facts
+    where_without_rules_names_the_orgs_folder organize_keeps_every_repo_where_it_lies
+    organize_asks_before_it_writes organize_names_what_it_cannot_place organize_adds_what_is_new
+    organize_says_nothing_of_an_archived_repo
+    a_folder_too_long_for_a_disk_leaves_its_repo_alone_out
+    a_folder_named_like_a_repo_leaves_that_repo_its_link
+    a_new_repo_named_like_a_folder_of_links_is_left_out_alone
+    a_repo_that_lost_its_link_is_not_said_to_keep_it
+    a_checkout_whose_folder_cannot_be_stays_where_it_is
+    a_repo_whose_place_is_taken_keeps_its_link
+    an_unread_fact_of_a_download_leaves_its_repo_alone
+    no_folder_is_asked_for_an_archived_repo
+    organize_lists_no_repo_with_several_links
+    organize_names_a_live_repo_among_more_archived)
+foreach(suite IN ITEMS asking folders)
+    foreach(name IN LISTS ${suite}_cases)
+        add_test(NAME ${suite}/${name} COMMAND ${suite}_test ${name})
+        set_tests_properties(${suite}/${name} PROPERTIES TIMEOUT 300 ENVIRONMENT "${NAULA_CLI_ENVIRONMENT}")
+    endforeach()
+endforeach()
+
+foreach(name IN ITEMS folder_rules_test folder_lists_test)
+    add_executable(${name} ${name}.c)
+    target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/test)
+    target_link_libraries(${name} PRIVATE naula_cli_testing naula_allocator_counting)
+    naula_strict_warnings(${name})
+    add_test(NAME ${name} COMMAND ${name})
+    set_tests_properties(${name} PROPERTIES TIMEOUT 60)
+endforeach()

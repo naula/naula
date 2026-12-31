@@ -7,6 +7,7 @@
 #include "naula/org.h"
 #include "resolve_internal.h"
 #include "sync_internal.h"
+#include "sync_shown.h"
 
 #define HELD_ORG_LIMIT 64
 #define HELD_ACCOUNT_LIMIT 128
@@ -31,6 +32,10 @@ struct sync_held {
 static void print_line(void *context, const char *line) {
     (void)context;
     cli_print_plain_lines_format(stdout, "%s\n", line);
+}
+
+static naula_status hear_write(void *context, const char *line, naula_refusal *refusal) {
+    return sync_shown_hear_write(context, line, refusal);
 }
 
 static int same_text(const char *left, const char *right) {
@@ -156,11 +161,14 @@ naula_status cli_reconcile(cli_context *context, const char *repository, const n
     options.derive_homes = derive_for_reconcile;
     options.named_accounts = named;
     options.named_account_count = named_count;
+    options.planned = hear_write;
     options.context = context;
     cli_history_forget_fetches(context->history);
     memset(report, 0, sizeof *report);
     report->size = sizeof *report;
-    return naula_reconcile(context->session, repository, &options, report, refusal);
+    naula_status status = naula_reconcile(context->session, repository, &options, report, refusal);
+    context->host_changes += report->changed;
+    return status;
 }
 
 /**
@@ -485,7 +493,7 @@ int sync_read_checkout_file(const char *path, naula_repo_file *file) {
     memset(file, 0, sizeof *file);
     file->size = sizeof *file;
     int read = name != NULL && cli_read_file(name, &bytes, &length, &ignored) == NAULA_OK &&
-               naula_repo_file_parse(bytes, length, file, &ignored) == NAULA_OK;
+               naula_repo_file_parse_past(bytes, length, file, &ignored) == NAULA_OK;
     naula_memory_release(bytes);
     naula_memory_release(name);
     return read;
@@ -631,7 +639,7 @@ static void say_layout_only(const layout_only_accounts *accounts) {
     }
 }
 
-naula_status sync_push_half(cli_context *context, const sync_request *request, int *incomplete) {
+naula_status sync_push_half(cli_context *context, const sync_request *request, int *incomplete, naula_refusal *refusal) {
     *incomplete = 0;
     sync_held *held = sync_held_gather(context, request);
     if (held == NULL) {
@@ -660,19 +668,22 @@ naula_status sync_push_half(cli_context *context, const sync_request *request, i
             continue;
         }
         naula_reconcile_report report;
-        naula_refusal refusal = cli_fresh_refusal();
+        naula_refusal heard = cli_fresh_refusal();
         repo_absence absence = ABSENCE_UNPROVEN;
         naula_status reconciled = cli_reconcile(context, path, held->homes, held->count, held->named, held->named_count,
-                                                &report, &refusal);
+                                                &report, &heard);
         if (reconciled == NAULA_OUT_OF_MEMORY) {
             status = reconciled;
-        } else if (reconciled != NAULA_OK && strcmp(refusal.code, "org-change-pending") == 0) {
-            cli_print_plain_lines_format(stdout, "note org-change-pending: %s: %s\n", path, refusal.detail);
-        } else if (reconciled != NAULA_OK && strcmp(refusal.code, "no-home-found") == 0 &&
+        } else if (reconciled != NAULA_OK && strcmp(heard.code, "changed-since-shown") == 0) {
+            *refusal = heard;
+            status = reconciled;
+        } else if (reconciled != NAULA_OK && strcmp(heard.code, "org-change-pending") == 0) {
+            cli_print_plain_lines_format(stdout, "note org-change-pending: %s: %s\n", path, heard.detail);
+        } else if (reconciled != NAULA_OK && strcmp(heard.code, "no-home-found") == 0 &&
                    ((status = find_absence(context, held, request, path, &absence)) != NAULA_OK ||
                     note_absence(path, absence))) {
             continue;
-        } else if (reconciled != NAULA_OK && strcmp(refusal.code, "unadopted") != 0) {
+        } else if (reconciled != NAULA_OK && strcmp(heard.code, "unadopted") != 0) {
             *incomplete = 1;
             int one_of_them = 0;
             if (report.unheld_account[0] != '\0') {
@@ -681,9 +692,9 @@ naula_status sync_push_half(cli_context *context, const sync_request *request, i
             if (one_of_them && count_layout_only(layout_only, report.unheld_account)) {
                 continue;
             }
-            cli_print_plain_lines_format(stderr, "naula: %s: %s: %s\n", path, refusal.code, refusal.detail);
-            if (refusal.fix != NULL) {
-                cli_print_plain_lines_format(stderr, "  fix: %s\n", refusal.fix);
+            cli_print_plain_lines_format(stderr, "naula: %s: %s: %s\n", path, heard.code, heard.detail);
+            if (heard.fix != NULL) {
+                cli_print_plain_lines_format(stderr, "  fix: %s\n", heard.fix);
             }
         }
     }
