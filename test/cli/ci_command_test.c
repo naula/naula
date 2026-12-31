@@ -285,9 +285,9 @@ static void the_remotes_name_the_hosts_where_the_file_does_not(void) {
     expect_exit(naula("ci", "write", "--repo", repo, NULL), 1, "no home");
     expect_text(here.last.error, "ci-no-host", 1, "the refusal's code");
     git(repo, "remote", "add", "origin", "https://github.com/invented/site.git", NULL);
-    expect_no_writer("write", "github");
+    expect_exit(naula("ci", "write", "--repo", repo, NULL), 0, "write");
     write_site("repo.json", "{\"format\":4,\"name\":\"site\"}");
-    expect_no_writer("check", "github");
+    expect_exit(naula("ci", "check", "--repo", repo, NULL), 0, "check");
 }
 
 /** A program git starts for the job's setting would leave ran.txt beside the repo. */
@@ -546,10 +546,9 @@ static void text_of_the_repo_reaches_the_terminal_plain(void) {
     char page[1100];
     snprintf(page, sizeof page, "%s/page", repo);
     remove_folder(page);
-    expect_run(0);
+    expect_refused("ci-output-unnamed", "page/a?b.svg");
     expect_text(here.last.output, "say a?b", 1, "the command");
     expect_text(here.last.output, "write notes.txt \"\"", 1, "a command with an empty word");
-    expect_text(here.last.output, "wrote page/a?b.svg", 1, "the file");
 }
 
 /** Text from the repo that ends a line could write a second one that reads as naula's own. */
@@ -1275,7 +1274,8 @@ static void other_words_are_a_usage_error(void) {
     expect_exit(naula("ci", NULL), 2, "naula ci");
     expect_exit(naula("ci", "run", "--repo", repo, NULL), 2, "naula ci run");
     expect_exit(naula("ci", "check", "page", "--repo", repo, NULL), 2, "naula ci check page");
-    expect_exit(naula("ci", "commit", "page", "--repo", repo, NULL), 2, "naula ci commit");
+    expect_exit(naula("ci", "commit", "page", "--repo", repo, NULL), 2, "naula ci commit without --files");
+    expect_exit(naula("ci", "write", "--files", "x", "--repo", repo, NULL), 2, "naula ci write --files");
 }
 
 typedef struct named_case {

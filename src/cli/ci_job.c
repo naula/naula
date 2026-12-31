@@ -20,8 +20,8 @@ static const char *const WRITES_FIX =
     "list each file once by its path in the repo, for example \"page/*.svg\", where * stands for any characters of one "
     "name";
 static const char *const PROTECTED_FIX =
-    "name the files one by one, none of them ci.json, repo.json, .gitlab-ci.yml or below .github, .forgejo, "
-    ".gitea or .git, which say what runs";
+    "name the files one by one, none of them ci.json, ci.resolved.json, repo.json, below .git or where a git host reads its "
+    "CI from, which say what runs";
 static const char *const PULL_FIX = "take pull out, or give the pull request a job of its own without writes";
 static const char *const MINUTES_FIX = "write how many minutes the job may run, a whole number from 1 to 7200";
 

@@ -550,7 +550,10 @@ static const naula_provider github_provider = {sizeof(naula_provider), "github",
                                                naula_github_rerun,
                                                naula_github_listing_may_hide,
                                                &github_public_reader,
-                                               NULL};
+                                               NULL,
+                                               naula_github_ci_files,
+                                               naula_github_ci_made,
+                                               naula_github_ci_protected};
 
 const naula_provider *naula_provider_github(void) {
     return &github_provider;

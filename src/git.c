@@ -22,7 +22,7 @@ static const char *const git_environment[] = {
     "GIT_CONFIG_KEY_*", "GIT_CONFIG_VALUE_*", "GIT_CONFIG_PARAMETERS", "GIT_EXEC_PATH", "GIT_SSH", "GIT_SSH_VARIANT",
     "GIT_PROXY_COMMAND", "GIT_TEMPLATE_DIR", "GIT_DEFAULT_HASH", "GIT_REPLACE_REF_BASE", "GIT_NO_REPLACE_OBJECTS=1",
     "GIT_GRAFT_FILE", "GIT_SHALLOW_FILE", "GIT_QUARANTINE_PATH", "GIT_ALLOW_PROTOCOL", "GIT_SSL_NO_VERIFY",
-    NULL};
+    "NAULA_CI_TOKEN", NULL};
 
 void naula_git_environment(naula_git_environment_entries *entries) {
     size_t count = 0;

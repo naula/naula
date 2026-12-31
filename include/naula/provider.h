@@ -255,6 +255,38 @@ typedef struct naula_public_reader {
 } naula_public_reader;
 
 /**
+ * What a host's file has to say of one job of ci.json. `writes` says a second job commits files it made, `minutes` how long
+ * its commands may run, 0 where that is the host's to say.
+ */
+typedef struct naula_ci_job {
+    const char *name;
+    int push_default;
+    int push_development;
+    int pull;
+    int tag;
+    int manual;
+    const char *schedule;
+    int writes;
+    int minutes;
+} naula_ci_job;
+
+/** The jobs of one ci.json and the whole commit of naula that runs them. */
+typedef struct naula_ci_graph {
+    const char *naula;
+    const naula_ci_job *jobs;
+    size_t job_count;
+} naula_ci_graph;
+
+/** One file a host reads its CI from, by its path in the repo. */
+typedef struct naula_ci_file {
+    char *path;
+    char *bytes;
+    size_t length;
+} naula_ci_file;
+
+void naula_ci_file_list_release(naula_ci_file *files, size_t count);
+
+/**
  * `describe` answers the NAULA_OP_ bits this provider supports; a call to an operation it lacks is refused. `word` and
  * `context` outlive the registration. Bytes answered by read_file are released with naula_memory_release. First
  * shape ends at `release_index`; the writes, `create` to `write_metadata`, were appended and are read only when
@@ -312,6 +344,15 @@ typedef struct naula_public_reader {
  *
  * An element of a list is as long as its `size` says, which for a provider built before the facts is shorter than
  * naula's: a registry made to remember or to rehearse answers every list in naula's own size.
+ *
+ * `ci_files`, `ci_made` and `ci_protected` were appended after that. `ci_files` answers the files the host needs to run the
+ * jobs of `graph`, the same bytes for the same graph, released with naula_ci_file_list_release. It asks no host and takes
+ * no context. A job it cannot express safely is refused, so is a text of the graph that could mean something to the file's
+ * own language. The job that runs a repo's programs may read only; the one that commits is a job of its own which runs
+ * `naula ci commit` and no program of the repo. `ci_made` is a path with stars that names every file `ci_files` ever
+ * makes, so one that no job makes any more is found. A provider that writes none leaves both NULL
+ * (naula_provider_writes_ci). `ci_protected`, NULL or a list that ends with NULL, names what the host reads its CI from, a
+ * file or a folder at the top of the repo: no job may write there (naula_provider_ci_protected).
  */
 typedef struct naula_provider {
     uint32_t size;
@@ -361,6 +402,9 @@ typedef struct naula_provider {
     const naula_public_reader *public_reader;
     naula_status (*complete_facts)(void *context, const char *host, const char *token, naula_repository *repository,
                                    naula_refusal *refusal);
+    naula_status (*ci_files)(const naula_ci_graph *graph, naula_ci_file **out, size_t *count, naula_refusal *refusal);
+    const char *ci_made;
+    const char *const *ci_protected;
 } naula_provider;
 
 /** Whether provider's size covers the writes, so its write members may be read. */
@@ -380,6 +424,15 @@ int naula_provider_completes_facts(const naula_provider *provider);
 
 /** Whether provider answers public facts, so the calls of its `public_reader` may be made. */
 int naula_provider_offers_facts(const naula_provider *provider);
+
+/** Whether provider writes the host's CI files, so `ci_files` may be called and `ci_made` read. */
+int naula_provider_writes_ci(const naula_provider *provider);
+
+/** What of a repo the host reads its CI from, never NULL: a list that ends with NULL. */
+const char *const *naula_provider_ci_protected(const naula_provider *provider);
+
+/** The built-in provider at `index`, counted from 0, NULL past the last. */
+const naula_provider *naula_provider_built_in(size_t index);
 
 typedef struct naula_providers naula_providers;
 

@@ -149,6 +149,8 @@ static void a_refusal_names_the_member_and_the_fix(void) {
     expect_refusal(JOB_START "\"run\":[[\"a\"]],\"needs\":\"b\"}}}", "ci-file-invalid", "jobs.page: \"needs\"", "ci.json");
     expect_refusal(JOB_START "\"run\":[[\"a\"]],\"writes\":[\"A.md\",\"*.json\"]}}}", "ci-file-invalid",
                    "jobs.page.writes[1]", "one by one");
+    expect_refusal(JOB_START "\"run\":[[\"a\"]],\"writes\":[\"ci.resolved.json\"]}}}", "ci-file-invalid",
+                   "jobs.page.writes[0]", "");
 }
 
 static void every_failed_allocation_is_answered(void) {
@@ -171,7 +173,8 @@ static void every_failed_allocation_is_answered(void) {
 static void a_star_stays_inside_one_name(void) {
     CHECK(ci_output_names("page/*.svg", "page/a.svg"));
     CHECK(ci_output_names("page/*.svg", "page/.svg"));
-    CHECK(ci_output_names("page/*.svg", "page/a b.svg.svg"));
+    CHECK(ci_output_names("page/*.svg", "page/a-b.svg.svg"));
+    CHECK(!ci_output_names("page/*.svg", "page/a b.svg"));
     CHECK(ci_output_names("*/a*c/*", "x/abcabc/y"));
     CHECK(ci_output_names("PAGE.md", "PAGE.md"));
     CHECK(!ci_output_names("PAGE.md", "page.md"));

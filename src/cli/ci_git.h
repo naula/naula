@@ -12,4 +12,12 @@
 naula_status ci_git_run(const char *repository, const char *const *arguments, naula_run_result *result,
                         naula_refusal *refusal);
 
+/** ci_git_run for a git that has to exit with 0, and is refused with its words where it does not. */
+naula_status ci_git_answer(const char *repository, const char *const *arguments, naula_run_result *result,
+                           naula_refusal *refusal);
+
+/** ci_git_answer for a git that reads `input`. */
+naula_status ci_git_answer_to(const char *repository, const char *const *arguments, const char *input, size_t length,
+                              naula_run_result *result, naula_refusal *refusal);
+
 #endif

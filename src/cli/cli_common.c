@@ -46,10 +46,13 @@ static const char commands_text[] =
     "  stamp [<checkout>] [--json]          print the coordinates a release is published under, as key=value lines\n"
     "  status [<folder>] [--all] [--json]   show every repo beneath the root with work only on this disk or out of\n"
     "                                       date; asks no host and changes nothing\n"
-    "  ci run <job> [--repo <dir>]          run a job of ci.json here as a git host would, and hold the files it made to\n"
-    "                                       its writes; ends with the exit code of the command that failed\n"
+    "  ci run <job> [--repo <dir>] [--files <new folder>]   run a job of ci.json here as a git host would, and hold the\n"
+    "                                       files it made to its writes; ends with the exit code of the command that\n"
+    "                                       failed; --files also copies them there for a commit elsewhere\n"
+    "  ci commit <job> --files <folder> [--repo <dir>]   commit the files of that folder to the default branch of origin\n"
+    "                                       and push them; the checkout stays as it is\n"
     "  ci write | ci check [--repo <dir>]   write the file each git host needs from ci.json, or refuse one that is not\n"
-    "                                       what write would make; this naula has no host's writer yet\n";
+    "                                       what write would make\n";
 
 /** Apart from the commands, as C promises no literal longer than 4095 characters. */
 static const char options_text[] =
@@ -124,6 +127,7 @@ static const option_spec value_options[] = {
     {"--accept-account", CLI_ALLOW_ACCEPT},
     {"--project", CLI_ALLOW_PROJECT},
     {"--fork-id", CLI_ALLOW_FORK_ID},
+    {"--files", CLI_ALLOW_FILES},
     {"--accept-number", CLI_ALLOW_ACCEPT},
     {"--accept-commit", CLI_ALLOW_ACCEPT_COMMIT},
 };
@@ -170,6 +174,8 @@ static int take_value(const char *command, const char *name, const char *value, 
         arguments->project = value;
     } else if (strcmp(name, "--fork-id") == 0) {
         arguments->fork_id = value;
+    } else if (strcmp(name, "--files") == 0) {
+        arguments->files = value;
     } else if (strcmp(name, "--accept-rewrite") == 0) {
         stored = push(arguments->accept_rewrite, &arguments->accept_rewrite_count, value);
     } else if (strcmp(name, "--accept-home") == 0) {
@@ -358,7 +364,7 @@ int cli_clone_url_is_allowed(const char *url) {
         return 0;
     }
 #if defined(NAULA_TEST_HOOKS)
-    if (strncmp(url, "file://", 7) == 0) {
+    if (strncmp(url, "file://", 7) == 0 || strncmp(url, "http://127.0.0.1:", 17) == 0) {
         return 1;
     }
 #endif

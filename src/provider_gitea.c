@@ -728,13 +728,17 @@ static naula_status gitea_describe(void *context, uint32_t *supported, int *anon
     return NAULA_OK;
 }
 
+/** Both words name them all: Forgejo reads what Gitea does, and either reads .github where its own folder is missing. */
+static const char *const gitea_ci_protected[] = {".gitea", ".forgejo", ".github", NULL};
+
 #define GITEA_PROVIDER(word, edition)                                                                               \
     {sizeof(naula_provider), word,                 (void *)&(edition),   gitea_describe,                            \
      gitea_lookup,           gitea_find,           gitea_read_file,      gitea_contains,                            \
      gitea_commit,     gitea_list_repos,     gitea_release_index,  naula_gitea_create,                        \
      naula_gitea_rename,     naula_gitea_transfer, naula_gitea_archive,  naula_gitea_read_metadata,                 \
      naula_gitea_write_metadata, naula_gitea_account_role, naula_gitea_create_account,                          \
-     naula_gitea_rename_account, naula_gitea_read_checks, naula_gitea_rerun, NULL, NULL, gitea_complete_facts}
+     naula_gitea_rename_account, naula_gitea_read_checks, naula_gitea_rerun, NULL, NULL, gitea_complete_facts, NULL, NULL,     \
+     gitea_ci_protected}
 
 static const naula_provider gitea_provider = GITEA_PROVIDER("gitea", gitea_edition_gitea);
 static const naula_provider forgejo_provider = GITEA_PROVIDER("forgejo", gitea_edition_forgejo);
