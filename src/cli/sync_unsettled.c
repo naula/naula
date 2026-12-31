@@ -43,7 +43,7 @@ static naula_status states_where_it_is(cli_context *context, const naula_verdict
     naula_repo_file file;
     memset(&file, 0, sizeof file);
     file.size = sizeof file;
-    status = naula_repo_file_parse(bytes, length, &file, &ignored);
+    status = naula_repo_file_parse_past(bytes, length, &file, &ignored);
     naula_home answered = {sizeof answered, NAULA_HOME_PROVIDER, verdict->home.provider, verdict->home.host,
                            (char *)verdict->answers, NULL, NULL};
     for (size_t index = 0; status == NAULA_OK && index < file.home_count; index++) {

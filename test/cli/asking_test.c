@@ -345,8 +345,9 @@ static void rename_beta(void) {
     expect_exit(naula("init", root, "forge:101", NULL), 0, "init");
     expect_exit(naula("hold", "forge:201", "--root", root, NULL), 0, "hold beta");
     snprintf(renamed, sizeof renamed,
-             "{\"format\":2,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
-             "\"beta\"}],\"org\":{\"name\":\"delta\",\"parent\":{\"id\":\"git:%s\",\"at\":[\"forge:101\"]},"
+             "{\"format\":4,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
+             "\"beta\"}],\"org\":{\"name\":\"delta\",\"parent\":{\"id\":\"git:%s\",\"at\":["
+             "{\"url\":\"https://forge.invalid/n/101\",\"number\":\"forge:101\"}]},"
              "\"accounts\":[{\"provider\":\"forge\",\"account\":\"beta\"}],\"rules\":\"RULES.md\"}}\n",
              alpha);
     commit_file("beta-docs", "repo.json", renamed);

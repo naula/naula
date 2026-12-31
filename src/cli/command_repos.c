@@ -174,7 +174,7 @@ static naula_status read_listed_file(repos_run *run, const naula_place *place, c
     naula_repo_file file;
     memset(&file, 0, sizeof file);
     file.size = sizeof file;
-    status = naula_repo_file_parse(bytes, length, &file, &refusal);
+    status = naula_repo_file_parse_past(bytes, length, &file, &refusal);
     naula_memory_release(bytes);
     if (status == NAULA_OK) {
         listing->name = file.name == NULL ? NULL : naula_memory_duplicate_text(file.name);

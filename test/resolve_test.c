@@ -896,6 +896,25 @@ static void places_naming_one_home_share_one_record(void) {
     naula_place_release(&place);
 }
 
+static void an_address_never_changes_the_record(void) {
+    static const char *const text[1] = {"github:7"};
+    char bare[NAULA_CACHE_ANCHOR_SIZE];
+    char addressed[NAULA_CACHE_ANCHOR_SIZE];
+    naula_place place;
+    memset(&place, 0, sizeof place);
+    place.size = sizeof place;
+    anchor_of(text, 1, bare);
+    CHECK(naula_place_parse(text[0], &place, NULL) == NAULA_OK);
+    place.url = naula_memory_duplicate_text("https://github.com/intisy/one.git");
+    CHECK(naula_cache_anchor(&place, 1, addressed) == NAULA_OK);
+    check_text(addressed, bare, "a number with its address");
+    naula_memory_release(place.url);
+    place.url = naula_memory_duplicate_text("https://github.com/intisy/two.git");
+    CHECK(naula_cache_anchor(&place, 1, addressed) == NAULA_OK);
+    check_text(addressed, bare, "and with another one");
+    naula_place_release(&place);
+}
+
 static void an_edited_at_keeps_its_lineage(void) {
     char cache[512];
     naula_resolution resolution;
@@ -1860,6 +1879,7 @@ int main(void) {
     a_number_that_answered_gone_is_asked_again();
     a_dead_at_starts_from_the_new_home_the_record_keeps();
     places_naming_one_home_share_one_record();
+    an_address_never_changes_the_record();
     an_edited_at_keeps_its_lineage();
     says_where_trust_started();
     a_first_shape_resolution_is_never_written_past();

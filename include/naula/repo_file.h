@@ -2,8 +2,8 @@
 #define NAULA_REPO_FILE_H
 
 /**
- * repo.json, format 3, which naula writes; format 2, the same file with no standards, is still read. Every struct here
- * is read only up to its `size`; the caller sets the outer `size` and the parser sets every nested one. Adoption is
+ * repo.json, format 4, the one a repo's own file is in. Formats 2 and 3 name a place by text with no address and are read
+ * in commits of the past alone, by naula_repo_file_parse_past. Every struct here is read only up to its `size`; the caller sets the outer `size` and the parser sets every nested one. Adoption is
  * gradual: a repo with no repo.json is unadopted, which only the caller can see, so naula_repo_file_parse never answers
  * NAULA_NOT_FOUND and that answer stays free to mean "no file".
  */
@@ -259,7 +259,7 @@ char *const *naula_org_members(const naula_org_declaration *org, size_t *count);
 const naula_reference *naula_org_standards(const naula_org_declaration *org, size_t *count);
 
 /**
- * `format` is the format the bytes were in, 2 or 3; the writer always writes 3. `import_name` is NULL where the file
+ * `format` is the format the bytes were in. `import_name` is NULL where the file
  * leaves `importName` out, which means it equals `name`: read it through naula_repo_file_import_name. `id` is set only
  * for a fork taking its own identity or a repo that is `local:`. `access` is kept opaque so a rewrite never drops it.
  * `org` is written in one of two shapes: a declaration, read into `org`, or `{ "memberOf": <reference> }`, read into
@@ -298,14 +298,21 @@ const naula_owned_standard *naula_repo_file_standards(const naula_repo_file *fil
 const naula_implementation *naula_repo_file_implementations(const naula_repo_file *file, size_t *count);
 
 /**
- * Reads formats 2 and 3. Bytes that are not JSON answer NAULA_MALFORMED (`repo-file-not-json`); a format 1 file is
- * refused as `repo-file-format-one`, a format 2 file naming a standard, owned or implemented, as `repo-file-format`,
- * and a member out of shape as `repo-file-invalid` with the member's path in `detail`.
+ * Reads format 4, which every reader of a repo's own current file calls. Bytes that are not JSON answer NAULA_MALFORMED (`repo-file-not-json`); a format 1 file is
+ * refused as `repo-file-format-one`, a format 2 or 3 one as `repo-file-format-past`, and a member out of shape as `repo-file-invalid` with the member's path in `detail`.
  */
 naula_status naula_repo_file_parse(const uint8_t *bytes, size_t length, naula_repo_file *file, naula_refusal *refusal);
 
 /**
- * Writes `file` as format 3: members in the order of the format's table, two-space indent, LF, a trailing newline.
+ * naula_repo_file_parse for a file as a commit or a host holds it, which cannot be rewritten: formats 2 and 3 are read
+ * too, and their places have no `url`. A format 2 file naming a standard is refused as `repo-file-format`.
+ */
+naula_status naula_repo_file_parse_past(const uint8_t *bytes, size_t length, naula_repo_file *file,
+                                        naula_refusal *refusal);
+
+/**
+ * Writes `file` as format 4: members in the order of the format's table, two-space indent, LF, a trailing newline. A
+ * file with a place that has no address was read by naula_repo_file_parse_past and is written as format 3 again.
  * Writing what was read changes no byte only for a file already in that canonical form: a number in `access` is
  * written back in its shortest exact form, so `1.0` becomes `1` and a large integer may gain an exponent. Answers
  * NAULA_REFUSED for a struct smaller than its first shape or one setting both `org` and `member_of`, and

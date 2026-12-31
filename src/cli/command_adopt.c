@@ -1,10 +1,13 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "address_pin.h"
 #include "check_internal.h"
 #include "cli.h"
 #include "naula/git.h"
 #include "naula/memory.h"
+#include "pin_confirm.h"
+#include "private_address.h"
 #include "repo_file_internal.h"
 #include "sync_internal.h"
 
@@ -153,6 +156,7 @@ static naula_status convert_dependency(adoption *run, naula_dependency *dependen
         return NAULA_OK;
     }
     char *derived = NULL;
+    char *address = NULL;
     naula_status status = cli_derive_id(&run->context, &reference->at[0], &derived, refusal);
     const char *segments = strchr(reference->id, '/');
     char *id = status == NAULA_OK ? cli_format("%s%s", derived, segments == NULL ? "" : segments) : NULL;
@@ -168,9 +172,15 @@ static naula_status convert_dependency(adoption *run, naula_dependency *dependen
                                           refusal);
     }
     if (status == NAULA_OK) {
+        status = address_of_repository(&repository, &address);
+    }
+    if (status == NAULA_OK) {
         naula_memory_release(reference->id);
         reference->id = id;
         id = NULL;
+        naula_memory_release(reference->at[0].url);
+        reference->at[0].url = address;
+        address = NULL;
     } else if (status != NAULA_OUT_OF_MEMORY) {
         naula_refusal heard = *refusal;
         naula_refuse(refusal, "dependency-unconverted", "fix the dependency's id or commit by hand, then run again",
@@ -178,6 +188,7 @@ static naula_status convert_dependency(adoption *run, naula_dependency *dependen
                      heard.code, heard.detail);
     }
     naula_repository_release(&repository);
+    naula_memory_release(address);
     naula_memory_release(id);
     naula_memory_release(derived);
     return status;
@@ -194,7 +205,7 @@ static naula_status refuse_an_undeclared_org(const adoption *run, naula_refusal 
     naula_refuse(refusal, "org-undeclared",
                  "write the org member by hand (name, accounts, rules, projects, and parent unless it is the top org), "
                  "then run naula adopt again",
-                 "the format 1 file declares projects, which format 3 holds in an org, and adopt never invents one");
+                 "the format 1 file declares projects, which format 4 holds in an org, and adopt never invents one");
     return NAULA_REFUSED;
 }
 
@@ -362,7 +373,7 @@ static char *import_name_at_commit(adoption *run, const naula_dependency *depend
     file.size = sizeof file;
     naula_refusal parsed = cli_fresh_refusal();
     char *name = NULL;
-    naula_status parse = naula_repo_file_parse(bytes, length, &file, &parsed);
+    naula_status parse = naula_repo_file_parse_past(bytes, length, &file, &parsed);
     naula_memory_release(bytes);
     if (parse == NAULA_OK) {
         name = naula_memory_duplicate_text(naula_repo_file_import_name(&file));
@@ -420,7 +431,7 @@ static naula_status leave_out_derivable_homes(adoption *run) {
     return status;
 }
 
-/** What format 3 derives is not written: an import name equal to the name, derivable homes, a default path. */
+/** What format 4 derives is not written: an import name equal to the name, derivable homes, a default path. */
 static naula_status leave_out_derivable(adoption *run, naula_refusal *refusal) {
     if (run->file.import_name != NULL && run->file.name != NULL && strcmp(run->file.import_name, run->file.name) == 0) {
         naula_memory_release(run->file.import_name);
@@ -445,11 +456,7 @@ static naula_status copy_home(const naula_home *from, naula_home *to) {
 }
 
 static naula_status convert(adoption *run, naula_refusal *refusal) {
-    naula_status status = cli_context_open(run->arguments, &run->context, refusal);
-    run->context_open = status == NAULA_OK;
-    if (status == NAULA_OK) {
-        status = refuse_an_undeclared_org(run, refusal);
-    }
+    naula_status status = refuse_an_undeclared_org(run, refusal);
     if (status == NAULA_OK) {
         status = take_homes_and_name(run, refusal);
     }
@@ -502,8 +509,9 @@ static naula_status read_existing(adoption *run, int *adopted, naula_refusal *re
 }
 
 /**
- * `naula adopt`: writes repo.json format 3 in the working tree and commits nothing. A file already in format 2 or 3
- * is only written again in its canonical format 3 form, so a second run changes no byte.
+ * `naula adopt`: writes repo.json format 4 in the working tree and commits nothing. A file already in format 4 is only
+ * written again in its canonical form, so a second run changes no byte; one of format 2 or 3 is refused, since its places
+ * have no address yet.
  */
 /** Refuses `org-change-pending` while the org whose members list would change waits on an org change (spec 7.6). */
 static naula_status refuse_a_pending_org(adoption *run, const char *root, const char *declaring_id,
@@ -542,10 +550,6 @@ static naula_status list_in_suborg(adoption *run, const char *suborg, naula_refu
         return NAULA_REFUSED;
     }
     naula_status status = NAULA_OK;
-    if (!run->context_open) {
-        status = cli_context_open(run->arguments, &run->context, refusal);
-        run->context_open = status == NAULA_OK;
-    }
     if (status == NAULA_OK && run->root[0] == 0) {
         status = naula_git_first_parent_root(run->repository, run->branch, run->root, refusal);
     }
@@ -609,12 +613,22 @@ int cli_command_adopt(int count, char **values) {
     if (status == NAULA_OK) {
         status = read_existing(&run, &adopted, &refusal);
     }
+    if (status == NAULA_OK) {
+        status = cli_context_open(&arguments, &run.context, &refusal);
+        run.context_open = status == NAULA_OK;
+    }
     if (status == NAULA_OK && adopted && arguments.fork_id != NULL) {
         status = take_fork_id(&run, &refusal);
     } else if (status == NAULA_OK && !adopted) {
         status = convert(&run, &refusal);
     }
     int changed = 0;
+    if (status == NAULA_OK) {
+        status = private_address_refuse(&run.context, run.repository, &run.file, &refusal);
+    }
+    if (status == NAULA_OK) {
+        status = pin_confirm_every(&run.context, &run.file, 0, &refusal);
+    }
     if (status == NAULA_OK) {
         status = cli_write_repo_file(run.repository, &run.file, &changed, &refusal);
     }

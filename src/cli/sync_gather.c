@@ -384,7 +384,7 @@ static naula_status read_listed_file(cli_context *context, sync_model *model, sy
         return status;
     }
     naula_refusal parsed = cli_fresh_refusal();
-    status = naula_repo_file_parse(bytes, length, file, &parsed);
+    status = naula_repo_file_parse_past(bytes, length, file, &parsed);
     naula_memory_release(bytes);
     if (status == NAULA_OUT_OF_MEMORY) {
         return status;
@@ -1038,7 +1038,7 @@ static naula_status add_checkout(sync_model *model, const char *path) {
         naula_repo_file file;
         memset(&file, 0, sizeof file);
         file.size = sizeof file;
-        if (naula_repo_file_parse(bytes, length, &file, &refusal) == NAULA_OK && file.id != NULL) {
+        if (naula_repo_file_parse_past(bytes, length, &file, &refusal) == NAULA_OK && file.id != NULL) {
             stated = copy_text(file.id);
         }
         naula_repo_file_release(&file);

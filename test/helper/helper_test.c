@@ -629,12 +629,12 @@ static const char *account_now(unsigned number) {
  */
 static void make_signed_alpha(char *root, char *checkout) {
     start_case();
-    const char *docs = "{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":"
+    const char *docs = "{\"format\":4,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":"
                        "\"forge\",\"rename\":\"transfer\"}]}}\n";
     const char *docs_files[] = {"repo.json", docs, NULL};
     make_repo("alpha-docs", docs_files);
     serve(101, "alpha", "docs", "alpha-docs", NULL);
-    const char *tool_files[] = {"repo.json", "{\"format\":2,\"name\":\"tool\"}\n", NULL};
+    const char *tool_files[] = {"repo.json", "{\"format\":4,\"name\":\"tool\"}\n", NULL};
     make_repo("alpha-tool", tool_files);
     serve(102, "alpha", "tool", "alpha-tool", NULL);
     init_root(root);
@@ -683,7 +683,7 @@ static void sign_the_rename(const char *root, const char *checkout) {
     snprintf(path, sizeof path, "%s/repo.json", checkout);
     FILE *file = fopen(path, "wb");
     if (file != NULL) {
-        fputs("{\"format\":2,\"name\":\"docs\",\"org\":{\"name\":\"omega\",\"accounts\":[{\"provider\":\"forge\","
+        fputs("{\"format\":4,\"name\":\"docs\",\"org\":{\"name\":\"omega\",\"accounts\":[{\"provider\":\"forge\","
               "\"rename\":\"transfer\"}]}}\n",
               file);
         fclose(file);
@@ -745,7 +745,7 @@ static void a_change_signed_by_a_listed_key_runs_after_his_push_without_asking(v
 
     naula_run_result_release(&here.last);
     make_signed_alpha(root, checkout);
-    const char *taken_files[] = {"repo.json", "{\"format\":2,\"name\":\"tool\"}\n", NULL};
+    const char *taken_files[] = {"repo.json", "{\"format\":4,\"name\":\"tool\"}\n", NULL};
     make_repo("omega-tool", taken_files);
     serve(103, "omega", "tool", "omega-tool", NULL);
     applied_state(before);
@@ -867,14 +867,14 @@ static void helper_refuses_a_rename_check_refuses(void) {
     make_app_root(NULL, 0, root, checkout, hex);
     revision(served(501)->path, "refs/heads/main", before);
     commit_in(checkout, "repo.json",
-              "{\"format\":2,\"name\":\"app-two\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"}]}\n");
+              "{\"format\":4,\"name\":\"app-two\",\"homes\":[{\"provider\":\"forge\",\"account\":\"alpha\"}]}\n");
     expect_git(git_through_helper(checkout, "push", "origin", "main", NULL), 0, "a rename losing its import name");
     expect_output("import-name-would-change", 1, "refused with check's code");
     expect_output("\"importName\": \"app\"", 1, "with check's line");
     revision(served(501)->path, "refs/heads/main", after);
     check_text(after, before, "nothing reached the home");
     commit_in(checkout, "repo.json",
-              "{\"format\":2,\"name\":\"app-two\",\"importName\":\"app\",\"homes\":[{\"provider\":\"forge\",\"account\":"
+              "{\"format\":4,\"name\":\"app-two\",\"importName\":\"app\",\"homes\":[{\"provider\":\"forge\",\"account\":"
               "\"alpha\"}]}\n");
     expect_git(git_through_helper(checkout, "push", "--quiet", "origin", "main", NULL), 1,
                "the rename keeping its import name");
@@ -911,7 +911,7 @@ static void helper_refuses_a_repo_file_that_does_not_parse(void) {
     char checkout[1200];
     char hex[65];
     make_app_root(NULL, 0, root, checkout, hex);
-    commit_in(checkout, "repo.json", "{\"format\":2,\"name\":\n");
+    commit_in(checkout, "repo.json", "{\"format\":4,\"name\":\n");
     expect_push_refused(checkout, "repo-file-not-json", "a push of a repo.json that does not parse");
 }
 
@@ -930,7 +930,7 @@ static void helper_refuses_a_rename_the_orgs_naming_refuses(void) {
     serve(101, "alpha", "docs", "alpha-docs", NULL);
     make_app_root_beside_docs(NULL, 0, root, checkout, hex);
     commit_in(checkout, "repo.json",
-              "{\"format\":2,\"name\":\"app-libs\",\"importName\":\"app\",\"homes\":[{\"provider\":\"forge\","
+              "{\"format\":4,\"name\":\"app-libs\",\"importName\":\"app\",\"homes\":[{\"provider\":\"forge\","
               "\"account\":\"alpha\"}]}\n");
     expect_push_refused(checkout, "name-abbreviation", "a rename to an abbreviation the org states");
 }
@@ -973,7 +973,7 @@ static void implementing_app(char *out, const char *root, const char *version, c
         snprintf(pin, sizeof pin, ",\"pinned\":\"%s\"", pinned);
     }
     snprintf(members, sizeof members,
-             ",\"implements\":[{\"id\":\"git:%s\",\"at\":[\"forge:301\"],"
+             ",\"implements\":[{\"id\":\"git:%s\",\"at\":[" AT("301") "],"
              "\"standards\":[{\"name\":\"kit\",\"version\":%s%s}]}]"
              "%s",
              root, version, pin, extra == NULL ? "" : extra);
@@ -1080,7 +1080,7 @@ static void a_push_missing_a_required_standard_is_refused_on_the_working_branch(
     snprintf(org, sizeof org,
              ",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\",\"account\":\"alpha\"}],"
              "\"rules\":\"RULES.md\",\"projects\":{\"tools\":\"Programs.\"},\"standards\":[{\"id\":\"git:%s\","
-             "\"at\":[\"forge:301\"]}]}",
+             "\"at\":[" AT("301") "]}]}",
              standard_root);
     char docs[TEXT_SIZE];
     homes_file(docs, "docs", "alpha", NULL, org);
@@ -1108,7 +1108,7 @@ static void commit_self_implementing(const char *checkout, const char *root, con
     char members[1024];
     char file[TEXT_SIZE];
     snprintf(members, sizeof members,
-             ",\"standards\":[%s],\"implements\":[{\"id\":\"git:%s\",\"at\":[\"forge:501\"],\"standards\":[%s]}]", owned,
+             ",\"standards\":[%s],\"implements\":[{\"id\":\"git:%s\",\"at\":[" AT("501") "],\"standards\":[%s]}]", owned,
              root, items);
     homes_file(file, "app", "alpha", NULL, members);
     commit_in(checkout, "repo.json", file);
@@ -1121,7 +1121,7 @@ static void require_standards_of_app(const char *root) {
     snprintf(org, sizeof org,
              ",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\",\"account\":\"alpha\"}],"
              "\"rules\":\"RULES.md\",\"projects\":{\"tools\":\"Programs.\"},\"standards\":[{\"id\":\"git:%s\","
-             "\"at\":[\"forge:501\"]}]}",
+             "\"at\":[" AT("501") "]}]}",
              root);
     homes_file(docs, "docs", "alpha", NULL, org);
     commit_file("alpha-docs", "repo.json", docs);

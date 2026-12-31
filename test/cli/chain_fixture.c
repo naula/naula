@@ -77,7 +77,7 @@ void pin(char *out, size_t size, const char *name, unsigned number, const char *
     folder_of(name, path);
     root_commit(path, root);
     tip_of(name, tip);
-    snprintf(out, size, "{\"id\":\"git:%s\",\"at\":[\"forge:%u\"],\"commit\":\"%s\"%s}", root, number, tip,
+    snprintf(out, size, "{\"id\":\"git:%s\",\"at\":[" AT("%u") "],\"commit\":\"%s\"%s}", root, number, number, tip,
              more == NULL ? "" : more);
 }
 

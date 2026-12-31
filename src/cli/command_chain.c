@@ -241,6 +241,7 @@ static int is_silent(const naula_verdict *verdict) {
 }
 
 naula_status chain_unheard_home(const naula_resolution *resolution, char **words) {
+    char told[CLI_TOLD_SIZE];
     *words = NULL;
     for (size_t index = 0; index < resolution->verdict_count; index++) {
         const naula_verdict *verdict = &resolution->verdicts[index];
@@ -248,7 +249,7 @@ naula_status chain_unheard_home(const naula_resolution *resolution, char **words
             continue;
         }
         char *place = verdict->home.number == 0 ? cli_format("a home") : naula_place_text(&verdict->home);
-        *words = place == NULL ? NULL : cli_format("%s was not heard: %s", place, verdict->detail);
+        *words = place == NULL ? NULL : cli_format("%s was not heard: %s", place, cli_verdict_told(verdict, told));
         naula_memory_release(place);
         return *words == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
     }

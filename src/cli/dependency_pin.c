@@ -4,9 +4,30 @@
 
 #include "naula/memory.h"
 
+static naula_place *place_at(naula_reference *reference, const char *address) {
+    for (size_t index = 0; address != NULL && index < reference->at_count; index++) {
+        if (reference->at[index].url != NULL && strcmp(reference->at[index].url, address) == 0) {
+            return &reference->at[index];
+        }
+    }
+    return NULL;
+}
+
+/** Puts `home` in the place of `there`, an entry of its address alone; one with a number is another repo's and stays. */
+static void confirm_there(naula_place *there, naula_place *home, int *is_wider) {
+    if (there->kind != NAULA_HOME_URL) {
+        naula_place_release(home);
+        return;
+    }
+    naula_place_release(there);
+    *there = *home;
+    *is_wider = 1;
+}
+
 naula_status pin_widen(naula_dependency *dependency, const naula_resolution *resolution, int *is_wider) {
     for (size_t home = 0; home < resolution->home_count; home++) {
-        if (cli_reference_names(&dependency->reference, &resolution->homes[home])) {
+        if (!cli_is_named_unasked(resolution, home) ||
+            cli_reference_names(&dependency->reference, &resolution->homes[home])) {
             continue;
         }
         naula_reference single;
@@ -16,6 +37,12 @@ naula_status pin_widen(naula_dependency *dependency, const naula_resolution *res
         single.at = &resolution->homes[home];
         single.at_count = 1;
         naula_status status = cli_reference_copy(&single, &copied);
+        naula_place *there = status == NAULA_OK ? place_at(&dependency->reference, copied.at[0].url) : NULL;
+        if (there != NULL) {
+            confirm_there(there, &copied.at[0], is_wider);
+            naula_memory_release(copied.at);
+            continue;
+        }
         naula_place *grown = status != NAULA_OK ? NULL
                                                 : naula_memory_reallocate(dependency->reference.at,
                                                                           (dependency->reference.at_count + 1) * sizeof *grown);
@@ -121,10 +148,11 @@ static naula_status weigh_nested(cli_context *context, nested_files *files, cons
 static naula_status name_host_reason(cli_context *context, const naula_dependency *dependency, naula_refusal *why) {
     naula_resolution resolution;
     naula_refusal said = cli_fresh_refusal();
+    char told[CLI_TOLD_SIZE];
     naula_status status = pin_resolve(context, dependency, &resolution, &said);
     for (size_t index = 0; !pin_is_spent(status, &said) && index < resolution.verdict_count; index++) {
         if (strcmp(resolution.verdicts[index].code, "home-unheard") == 0) {
-            naula_refuse(&said, "home-unheard", NULL, "%s", resolution.verdicts[index].detail);
+            naula_refuse(&said, "home-unheard", NULL, "%s", cli_verdict_told(&resolution.verdicts[index], told));
             break;
         }
     }

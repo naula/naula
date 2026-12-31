@@ -23,8 +23,9 @@
  * "number", "account", "name", "path", "default_branch"?, "archived"?, "fork_parent"?, "gone"?, "topics"?, "timed_out"?,
  * "forbidden"?, "contents_forbidden"?, "refuse_rename"?, "refuse_transfer"?, "topics_shown_for_reads"?, "private"?,
  * "description"?, "language"?, "fork"?, "size"?, "language_apart"?, "completion_forbidden"?, "checks"?,
- * "checks_forbidden"?, "refuse_rerun"? } ], "log"?: [] }`, each served from the local git repository at `path`. The facts are read as GitHub's
- * are; `language_apart` has a lookup show an empty language whatever there is, as Gitea's does.
+ * "checks_forbidden"?, "refuse_rerun"?, "address"? } ], "log"?: [], "addresses"?: { "<address>": "<path>" } }`, each served
+ * from the local git repository at `path`. The facts are read as GitHub's are; `language_apart` has a lookup show an empty
+ * language whatever there is, as Gitea's does.
  * Every write it takes is applied to the file and appended to `log`, and a repo it creates is a bare repository beside the
  * file. A run's listing numbered `NAULA_TEST_LIST_FAILS_AT` (from 1) times out, and so does every find of the
  * `<account>/<name>` `NAULA_TEST_FIND_TIMES_OUT_FOR` names. Every read it answers appends one line `<operation> <subject>`
@@ -44,7 +45,8 @@
  * happened. What was read and rerun is kept in `<forge>.checks`, a line each, so each program a test starts goes on where
  * the last one stopped. A check without a `number` gets one from its place, so one keeps its number by keeping its place
  * from list to list; `number` 0 is another reporter's. It lets a test drive the naula program end to end with no host, and
- * exists only in a test build.
+ * exists only in a test build. `addresses` serves the repository at a path from an address no number has, and an address
+ * neither names answers nothing, so no test reaches a network.
  */
 static cJSON *forge;
 static char *forge_path;
@@ -130,6 +132,38 @@ static char *copy(const char *text) {
 static char *clone_url_of(const cJSON *repo) {
     const char *path = text_of(repo, "path");
     return path == NULL ? NULL : cli_format("file://%s%s", path[0] == '/' ? "" : "/", path);
+}
+
+#define ADDRESS_START "https://forge.invalid/n/"
+
+/** `address`, or `https://forge.invalid/n/<number>`, which stays the repo's through a rename as a redirect would. */
+static char *address_of(const cJSON *repo) {
+    const char *address = text_of(repo, "address");
+    return address != NULL ? copy(address)
+                           : cli_format(ADDRESS_START "%llu", (unsigned long long)number_of(repo, "number"));
+}
+
+char *cli_test_forge_address(uint64_t number) {
+    const cJSON *repo = NULL;
+    cJSON_ArrayForEach(repo, repos_of()) {
+        if (number_of(repo, "number") == number) {
+            return address_of(repo);
+        }
+    }
+    return NULL;
+}
+
+char *cli_test_forge_fetch_url(const char *address) {
+    const char *path = text_of(cJSON_GetObjectItemCaseSensitive(forge, "addresses"), address);
+    const cJSON *repo = NULL;
+    cJSON_ArrayForEach(repo, repos_of()) {
+        int is_silent = flag_of(repo, "gone") || flag_of(repo, "timed_out");
+        char *own = path != NULL || is_silent ? NULL : address_of(repo);
+        path = own != NULL && strcmp(own, address) == 0 ? text_of(repo, "path") : path;
+        naula_memory_release(own);
+    }
+    path = path == NULL ? "/no/such/repository" : path;
+    return cli_format("file://%s%s", path[0] == '/' ? "" : "/", path);
 }
 
 static const forge_silence told_whole = {0, 0};
@@ -1041,7 +1075,11 @@ int cli_test_forge_repo_for_url(const char *url, char **account, char **name) {
     const cJSON *repo = NULL;
     cJSON_ArrayForEach(repo, repos_of()) {
         char *clone_url = clone_url_of(repo);
-        int same = clone_url != NULL && strcmp(clone_url, url) == 0 && !flag_of(repo, "gone");
+        char *address = address_of(repo);
+        int same = ((clone_url != NULL && strcmp(clone_url, url) == 0) ||
+                    (address != NULL && strcmp(address, url) == 0)) &&
+                   !flag_of(repo, "gone");
+        naula_memory_release(address);
         naula_memory_release(clone_url);
         if (same) {
             *account = copy(text_of(repo, "account"));

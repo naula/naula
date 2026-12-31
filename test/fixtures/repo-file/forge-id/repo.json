@@ -1,5 +1,5 @@
 {
-  "format": 3,
+  "format": 4,
   "name": "naula",
   "importName": "naula",
   "homes": [
@@ -12,7 +12,10 @@
     {
       "id": "github:1",
       "at": [
-        "github:1"
+        {
+          "url": "https://github.com/x/r1",
+          "number": "github:1"
+        }
       ],
       "commit": "32866ac44fbf250f2509e42687d61db489e9da8e"
     }

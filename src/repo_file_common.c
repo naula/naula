@@ -13,7 +13,7 @@
 #include "shape.h"
 
 static const member_file REPO_FILE = {"repo.json", "repo-file-invalid",
-                                      "remove the member, or spell it as repo.json format 3 does"};
+                                      "remove the member, or spell it as repo.json format 4 does"};
 static const char *const TOPIC_FIX = "list at most " REPO_FILE_TEXT_OF(REPO_FILE_TOPIC_COUNT_LIMIT)
                                      " different topics of lowercase letters, digits and hyphens, "
                                      REPO_FILE_TEXT_OF(REPO_FILE_TOPIC_LENGTH_LIMIT) " characters each";

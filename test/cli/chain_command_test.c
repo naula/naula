@@ -256,7 +256,7 @@ static void clones_and_forks_of_one_repo_are_one(void) {
 
 /** Where the files leave their homes to their org, only the remotes say where each checkout is from. */
 static void a_fork_of_a_repo_that_states_no_home_is_no_entry_of_its_own(void) {
-    const char *files[] = {"repo.json", "{\"format\":3,\"name\":\"bare\",\"importName\":\"bare\"}\n", NULL};
+    const char *files[] = {"repo.json", "{\"format\":4,\"name\":\"bare\",\"importName\":\"bare\"}\n", NULL};
     start_case();
     make_repo("forge/bare", files);
     serve(410, "org", "bare", "forge/bare", NULL);
@@ -272,7 +272,7 @@ static void a_fork_of_a_repo_that_states_no_home_is_no_entry_of_its_own(void) {
 
 /** The fork is a second remote of the one checkout, as a person working on a pull request has it. */
 static void a_fork_beside_the_origin_is_passed_over(void) {
-    const char *files[] = {"repo.json", "{\"format\":3,\"name\":\"bare\",\"importName\":\"bare\"}\n", NULL};
+    const char *files[] = {"repo.json", "{\"format\":4,\"name\":\"bare\",\"importName\":\"bare\"}\n", NULL};
     char path[1100];
     char url[1100];
     start_case();
@@ -289,7 +289,7 @@ static void a_fork_beside_the_origin_is_passed_over(void) {
 
 /** Nothing says which of two repos that are no fork of each other is the real one, so neither is guessed. */
 static void two_repos_of_one_id_are_never_chosen_from(void) {
-    const char *files[] = {"repo.json", "{\"format\":3,\"name\":\"bare\",\"importName\":\"bare\"}\n", NULL};
+    const char *files[] = {"repo.json", "{\"format\":4,\"name\":\"bare\",\"importName\":\"bare\"}\n", NULL};
     start_case();
     make_repo("forge/bare", files);
     serve(410, "org", "bare", "forge/bare", NULL);
@@ -599,7 +599,7 @@ static void what_check_would_refuse_is_listed(void) {
     folder_of("kit", path);
     root_commit(path, root);
     snprintf(kit, sizeof kit,
-             ",\"implements\":[{\"id\":\"git:%s\",\"at\":[\"forge:406\"],"
+             ",\"implements\":[{\"id\":\"git:%s\",\"at\":[" AT("406") "],"
              "\"standards\":[{\"name\":\"kit\",\"version\":1}]}]",
              root);
     pin(base, sizeof base, "base", 401, NULL);
@@ -619,7 +619,7 @@ static void what_check_would_refuse_is_listed(void) {
 
 /** Only a checkout with a repo.json and a remote counts, and one in the archive is folded away. */
 static void what_is_no_repo_of_the_root_is_passed_over(void) {
-    const char *loose[] = {"repo.json", "{\"format\":3,\"name\":\"loose\",\"importName\":\"loose\"}\n", NULL};
+    const char *loose[] = {"repo.json", "{\"format\":4,\"name\":\"loose\",\"importName\":\"loose\"}\n", NULL};
     const char *plain[] = {"a.txt", "a\n", NULL};
     make_diamond();
     make_repo("root/loose", loose);
@@ -843,11 +843,11 @@ static void a_repo_with_a_silent_home_is_unread(void) {
 /** One entry pinning `name` at its newest commit, found at both of its homes. */
 static void pin_mirrored(char *out, size_t size, const char *name, unsigned number, unsigned mirror) {
     char one[512];
-    char at[40];
-    char both[60];
+    char at[128];
+    char both[256];
     pin(one, sizeof one, name, number, NULL);
-    snprintf(at, sizeof at, "[\"forge:%u\"]", number);
-    snprintf(both, sizeof both, "[\"forge:%u\",\"forge:%u\"]", number, mirror);
+    snprintf(at, sizeof at, "[" AT("%u") "]", number, number);
+    snprintf(both, sizeof both, "[" AT("%u") "," AT("%u") "]", number, number, mirror, mirror);
     char *found = strstr(one, at);
     CHECK(found != NULL);
     if (found != NULL) {
@@ -1088,7 +1088,7 @@ static void ci_at_another_home_lands_nothing(void) {
     pin(base, sizeof base, "base", 401, NULL);
     depend(list, sizeof list, base, NULL);
     snprintf(file, sizeof file,
-             "{\"format\":3,\"name\":\"left\",\"importName\":\"left\","
+             "{\"format\":4,\"name\":\"left\",\"importName\":\"left\","
              "\"homes\":[{\"provider\":\"quiet\",\"account\":\"org\"},"
              "{\"provider\":\"forge\",\"account\":\"mirror\"}]%s}\n",
              list);
@@ -1221,7 +1221,7 @@ static void a_folder_git_cannot_read_is_a_warning(void) {
     path_in(path, "root/broken/.git");
     write_text(path, "gitdir: nowhere\n");
     path_in(path, "root/broken/repo.json");
-    write_text(path, "{\"format\":3,\"name\":\"broken\"}\n");
+    write_text(path, "{\"format\":4,\"name\":\"broken\"}\n");
     expect_exit(plan("base", NULL, NULL), 0, "a broken .git");
     const char *named = here.last.error == NULL ? NULL : strstr(here.last.error, "warning: broken: ");
     CHECK(named != NULL && strstr(named + 1, "warning: broken: ") == NULL);
@@ -1237,9 +1237,9 @@ static void a_folder_git_cannot_read_is_a_warning(void) {
 #define LEFT "forge:402"
 #define IDENTITY "[user]\n\tname = Fixture\n\temail = fixture@example.invalid\n"
 #define ODD_FILE                                                                                                      \
-    "{\n   \"format\": 3,\n   \"name\": \"left\",  \"importName\": \"left\",\n   \"homes\": [ {\"provider\":"           \
+    "{\n   \"format\": 4,\n   \"name\": \"left\",  \"importName\": \"left\",\n   \"homes\": [ {\"provider\":"           \
     "\"forge\",\"account\":\"org\"} ],\n\n   \"dependencies\": [\n      { \"commit\": \"<PIN>\",\n        \"id\": "     \
-    "\"<ID>\", \"at\": [\"forge:401\"] }\n   ]\n}"
+    "\"<ID>\", \"at\": [" AT("401") "] }\n   ]\n}"
 
 /** Puts `value` wherever `mark` stands in `text`. */
 static void fill_in(char *text, size_t size, const char *mark, const char *value) {
@@ -1730,7 +1730,7 @@ static void a_leftover_whose_name_is_not_its_content_stops(void) {
     expect_in_the_way(earlier, "more of repo.json than the pins in its one commit");
     amend_leftover(earlier, NULL, "repo.json", "\"homes\"", "  \"homes\"");
     expect_in_the_way(earlier, "bytes naula would not have written");
-    amend_leftover(earlier, NULL, "repo.json", "\"forge:401\"", "\"forge:401\", \"forge:499\"");
+    amend_leftover(earlier, NULL, "repo.json", AT("401"), AT("401") ", " AT("499"));
     fork_repo(499, "base", "base-fork", 401);
     expect_in_the_way(earlier, "a home nobody admits in its one commit");
 }
@@ -1780,7 +1780,7 @@ static void a_submodule_moved_in_a_leftover_stops(void) {
     expect_in_the_way(earlier, "a submodule moved beside the pin");
 }
 
-#define SAME_REPO(commit, more) "{\"id\":\"<ID>\",\"at\":[\"forge:401\"],\"commit\":\"" commit "\"" more "}"
+#define SAME_REPO(commit, more) "{\"id\":\"<ID>\",\"at\":[" AT("401") "],\"commit\":\"" commit "\"" more "}"
 
 /** Four entries of one repo: one moves, one its task holds, one is ahead of the pin and one beside the branch. */
 static void an_entry_that_stays_stays_in_every_run(void) {
@@ -1919,7 +1919,7 @@ static void every_admitted_home_is_named_beside_a_moved_pin(void) {
     snprintf(object, sizeof object, "%s:repo.json", branch);
     const char *show[] = {"git", "cat-file", "blob", object, NULL};
     if (run_in(path, show, NULL, &result)) {
-        expect_text(result.output, "\"at\":[\"forge:401\", \"forge:411\"]", 1, "both homes");
+        expect_text(result.output, "\"at\":[" AT("401") ", " AT_LINE("411") "]", 1, "both homes");
         naula_run_result_release(&result);
     }
     go_on("left");
@@ -2491,7 +2491,7 @@ static void a_repo_that_would_fail_is_listed_there_alone(void) {
     folder_of("kit", path);
     root_commit(path, root);
     snprintf(kit, sizeof kit,
-             ",\"implements\":[{\"id\":\"git:%s\",\"at\":[\"forge:406\"],"
+             ",\"implements\":[{\"id\":\"git:%s\",\"at\":[" AT("406") "],"
              "\"standards\":[{\"name\":\"kit\",\"version\":1}]}]",
              root);
     pin(base, sizeof base, "base", 401, ",\"path\":\"siblings/a\"");

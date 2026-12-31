@@ -98,7 +98,7 @@ static naula_status stated_id_of(cli_context *context, const naula_place *place,
     naula_repo_file file;
     memset(&file, 0, sizeof file);
     file.size = sizeof file;
-    status = naula_repo_file_parse(bytes, length, &file, refusal);
+    status = naula_repo_file_parse_past(bytes, length, &file, refusal);
     naula_memory_release(bytes);
     if (status != NAULA_OK && strcmp(refusal->code, "repo-file-format-one") == 0) {
         naula_repo_file_release(&file);

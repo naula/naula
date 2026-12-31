@@ -19,7 +19,8 @@
 #define COMMIT "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 #define PIN "0123456789abcdef0123456789abcdef01234567"
 #define START                                                                                                      \
-    "{\"format\":1,\"naula\":\"" COMMIT "\",\"shared\":{\"page\":{\"id\":\"git:" COMMIT "\",\"at\":[\"forge:201\"]," \
+    "{\"format\":1,\"naula\":\"" COMMIT "\",\"shared\":{\"page\":{\"id\":\"git:" COMMIT "\",\"at\":["    \
+    "{\"url\":\"https://forge.invalid/n/201\",\"number\":\"forge:201\"}],"                                               \
     "\"commit\":\"" PIN "\",\"path\":\"flows/page.json\"}},\"jobs\":{"
 #define USE(with) START "\"page\":{\"on\":{\"push\":[\"default\"]},\"use\":\"page\"" with "}}}"
 

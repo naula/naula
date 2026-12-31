@@ -36,9 +36,8 @@ static void settle_one(resolver *subject, candidate *home, const candidate *riva
     home->admitted = 0;
     home->fix = CONTESTED_FIX;
     naula_candidate_settle(home, "id-contested",
-                           "it and %s are two repos of %s account %s serving %s, and one account holds one repo of an "
-                           "id",
-                           text, home->place.provider, home->repository.account, subject->id_text);
+                           "it and %s are two repos of one %s account serving %s, and one account holds one repo of an id",
+                           text, home->place.provider, subject->id_text);
     subject->contested = 1;
 }
 

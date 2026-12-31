@@ -19,6 +19,10 @@ static int covers_resolution(const naula_resolution *resolution) {
     return resolution->size >= offsetof(naula_resolution, cache_problem) + sizeof resolution->cache_problem;
 }
 
+static int covers_file_bytes(const naula_resolution *resolution) {
+    return resolution->size >= offsetof(naula_resolution, file_length) + sizeof resolution->file_length;
+}
+
 static void set_trust_start(naula_resolution *resolution, naula_trust_start start) {
     if (resolution->size >= offsetof(naula_resolution, trust_start) + sizeof resolution->trust_start) {
         resolution->trust_start = start;
@@ -62,6 +66,9 @@ void naula_resolution_release(naula_resolution *resolution) {
     }
     naula_memory_release(resolution->repositories);
     naula_repo_file_release(&resolution->file);
+    if (covers_file_bytes(resolution)) {
+        naula_memory_release(resolution->file_bytes);
+    }
     for (size_t index = 0; resolution->verdicts != NULL && index < resolution->verdict_count; index++) {
         naula_place_release(&resolution->verdicts[index].home);
     }
@@ -98,6 +105,8 @@ static naula_status collect_verdicts(const resolver *subject, naula_resolution *
         verdict->spent = home->spent;
         snprintf(verdict->code, sizeof verdict->code, "%s", home->code);
         snprintf(verdict->detail, sizeof verdict->detail, "%s", home->detail);
+        snprintf(verdict->cause, sizeof verdict->cause, "%s", home->cause);
+        verdict->visibility = home->repository.visibility;
         if (strcmp(home->code, "number-changed") == 0 && home->expects[0] != '\0') {
             snprintf(verdict->expects, sizeof verdict->expects, "%s", home->expects);
             snprintf(verdict->answers, sizeof verdict->answers, "%s", home->repository.account);
@@ -176,6 +185,11 @@ static void take_file(resolver *subject, naula_resolution *resolution) {
             memset(&read->file, 0, sizeof read->file);
             read->file.size = sizeof read->file;
             read->parsed = 0;
+            if (covers_file_bytes(resolution)) {
+                resolution->file_bytes = read->bytes;
+                resolution->file_length = read->length;
+                read->bytes = NULL;
+            }
             return;
         }
     }
@@ -433,12 +447,30 @@ static naula_status answer_stale(const resolver *subject, naula_resolution *reso
     return collect_verdicts(subject, resolution);
 }
 
-static naula_status status_for(const resolver *subject, const candidate *decisive) {
-    int every_at_gone = subject->at_count > 0;
+/** The first place of `at` a host can be asked for: an address alone is asked nothing, so it hides no other's answer. */
+static const candidate *decisive_home(const resolver *subject) {
     for (size_t index = 0; index < subject->at_count; index++) {
-        every_at_gone &= subject->candidates[index]->reach == REACH_GONE;
+        if (subject->candidates[index]->place.kind != NAULA_HOME_URL) {
+            return subject->candidates[index];
+        }
     }
-    if (every_at_gone) {
+    return subject->at_count > 0 ? subject->candidates[0] : NULL;
+}
+
+static int is_every_home_gone(const resolver *subject) {
+    size_t gone_count = 0;
+    for (size_t index = 0; index < subject->at_count; index++) {
+        const candidate *home = subject->candidates[index];
+        if (home->place.kind != NAULA_HOME_URL && home->reach != REACH_GONE) {
+            return 0;
+        }
+        gone_count += home->reach == REACH_GONE;
+    }
+    return gone_count > 0;
+}
+
+static naula_status status_for(const resolver *subject, const candidate *decisive) {
+    if (is_every_home_gone(subject)) {
         return NAULA_NOT_FOUND;
     }
     if (decisive->reach == REACH_UNHEARD) {
@@ -447,13 +479,13 @@ static naula_status status_for(const resolver *subject, const candidate *decisiv
     return NAULA_REFUSED;
 }
 
-/** Nothing to start from: the first home `at` names decides the refusal. */
+/** Nothing to start from: decisive_home gives the refusal. */
 static naula_status answer_unstarted(const resolver *subject, naula_resolution *resolution, naula_refusal *refusal) {
     naula_status status = collect_verdicts(subject, resolution);
     if (status != NAULA_OK) {
         return status;
     }
-    const candidate *decisive = subject->at_count > 0 ? subject->candidates[0] : NULL;
+    const candidate *decisive = decisive_home(subject);
     if (decisive == NULL || decisive->code[0] == '\0') {
         naula_refuse(refusal, "unresolvable", REFERENCE_FIX, "no home of `at` serves %s", subject->id_text);
         return NAULA_REFUSED;
@@ -703,6 +735,7 @@ static void release_resolver(resolver *subject) {
     naula_cache_release_texts(subject->at_texts, subject->at_text_count);
     for (size_t index = 0; index < subject->version_count; index++) {
         naula_repo_file_release(&subject->versions[index]->file);
+        naula_memory_release(subject->versions[index]->bytes);
         naula_memory_release(subject->versions[index]);
     }
     naula_memory_release(subject->versions);

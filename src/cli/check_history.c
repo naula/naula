@@ -64,7 +64,7 @@ int check_git_file_at(const char *repository, const char *commit, naula_repo_fil
     }
     naula_refusal refusal = cli_fresh_refusal();
     int parsed =
-        naula_repo_file_parse((const uint8_t *)result.output, result.output_length, file, &refusal) == NAULA_OK;
+        naula_repo_file_parse_past((const uint8_t *)result.output, result.output_length, file, &refusal) == NAULA_OK;
     naula_run_result_release(&result);
     if (!parsed) {
         naula_repo_file_release(file);

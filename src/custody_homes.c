@@ -24,6 +24,13 @@ void naula_candidate_settle(candidate *subject, const char *code, const char *fo
     va_start(arguments, format);
     vsnprintf(subject->detail, sizeof subject->detail, format, arguments);
     va_end(arguments);
+    subject->cause[0] = '\0';
+}
+
+void naula_candidate_settle_refused(candidate *subject, const char *code, const char *before,
+                                    const naula_refusal *refusal) {
+    naula_candidate_settle(subject, code, "%s%s: %s", before, refusal->code, refusal->detail);
+    snprintf(subject->cause, sizeof subject->cause, "%s", refusal->code);
 }
 
 int naula_resolver_equals_ignoring_case(const char *left, const char *right) {
@@ -224,13 +231,13 @@ static naula_status settle_failure(candidate *subject, naula_status status, cons
     subject->spent = refused_as(refusal, "rate_limited");
     if (status == NAULA_NOT_FOUND) {
         subject->reach = REACH_GONE;
-        naula_candidate_settle(subject, "dead-skipped", "%s: %s", refusal->code, refusal->detail);
+        naula_candidate_settle_refused(subject, "dead-skipped", "", refusal);
     } else if (status == NAULA_TIMED_OUT || status == NAULA_UNREACHABLE) {
         subject->reach = REACH_UNHEARD;
-        naula_candidate_settle(subject, "home-unheard", "%s: %s", refusal->code, refusal->detail);
+        naula_candidate_settle_refused(subject, "home-unheard", "", refusal);
     } else {
         subject->reach = REACH_REFUSED;
-        naula_candidate_settle(subject, "unverifiable", "%s: %s", refusal->code, refusal->detail);
+        naula_candidate_settle_refused(subject, "unverifiable", "", refusal);
         subject->fix = refusal->fix;
     }
     return NAULA_OK;

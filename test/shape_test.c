@@ -86,7 +86,7 @@ static void release_root_file(void *subject) {
 }
 
 static void parse_repo_file(void *subject) {
-    static const char text[] = "{\"format\":2,\"id\":\"git:4b825dc642cb6eb9a060e54bf8d69288fbee4904\"}";
+    static const char text[] = "{\"format\":4,\"id\":\"git:4b825dc642cb6eb9a060e54bf8d69288fbee4904\"}";
     naula_refusal refusal = fresh_refusal();
     naula_repo_file *file = subject;
     naula_repo_file_parse((const uint8_t *)text, sizeof text - 1, file, &refusal);

@@ -34,7 +34,7 @@ static naula_status holds(const resolver *subject, size_t home, const char *ref,
     if (status == NAULA_TIMED_OUT || status == NAULA_UNREACHABLE) {
         asked->reach = REACH_UNHEARD;
         asked->failure = status;
-        naula_candidate_settle(asked, "home-unheard", "%s: %.200s", refusal.code, refusal.detail);
+        naula_candidate_settle_refused(asked, "home-unheard", "", &refusal);
     }
     if (status != NAULA_OK) {
         *held = 0;
@@ -114,8 +114,8 @@ static naula_status roots_at_the_id(resolver *subject, size_t home, const char *
         int unheard = status == NAULA_TIMED_OUT || status == NAULA_UNREACHABLE;
         asked->reach = unheard ? REACH_UNHEARD : REACH_REFUSED;
         asked->failure = status;
-        naula_candidate_settle(asked, unheard ? "home-unheard" : "unverifiable",
-                               "its first-parent root could not be read: %s: %.180s", refusal.code, refusal.detail);
+        naula_candidate_settle_refused(asked, unheard ? "home-unheard" : "unverifiable",
+                                       "its first-parent root could not be read: ", &refusal);
     }
     return NAULA_OK;
 }
@@ -314,8 +314,8 @@ static naula_status settle_unread_set(resolver *subject, naula_status status, co
     }
     candidate *holder = at(subject, subject->holder);
     holder->reach = status == NAULA_TIMED_OUT || status == NAULA_UNREACHABLE ? REACH_UNHEARD : REACH_REFUSED;
-    naula_candidate_settle(holder, holder->reach == REACH_UNHEARD ? "home-unheard" : "unverifiable",
-                           "the history it serves could not be read: %s: %s", refusal->code, refusal->detail);
+    naula_candidate_settle_refused(holder, holder->reach == REACH_UNHEARD ? "home-unheard" : "unverifiable",
+                                   "the history it serves could not be read: ", refusal);
     subject->holder = NAULA_NO_CANDIDATE;
     return NAULA_OK;
 }
@@ -462,7 +462,7 @@ static naula_status gather_successors(resolver *subject, size_t *tips, size_t *c
             if (status == NAULA_TIMED_OUT || status == NAULA_UNREACHABLE) {
                 home->reach = REACH_UNHEARD;
                 home->failure = status;
-                naula_candidate_settle(home, "home-unheard", "its history could not be read: %.180s", refusal.detail);
+                naula_candidate_settle_refused(home, "home-unheard", "its history could not be read: ", &refusal);
                 continue;
             }
             if (status != NAULA_OK && status != NAULA_OUT_OF_MEMORY) {

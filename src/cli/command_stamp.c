@@ -64,7 +64,7 @@ static naula_status resolve_url(stamp_run *run, naula_refusal *refusal) {
         status = cli_resolve(&run->context, &reference, &run->resolution, refusal);
     }
     if (status != NAULA_OK) {
-        cli_print_verdicts(&run->resolution);
+        cli_print_public_verdicts(&run->resolution);
         if (status == NAULA_OUT_OF_MEMORY) {
             return status;
         }
@@ -72,7 +72,7 @@ static naula_status resolve_url(stamp_run *run, naula_refusal *refusal) {
     }
     const naula_repository *serving = cli_serving_repository(&run->resolution);
     if (serving == NULL || !cli_clone_url_is_allowed(serving->clone_url)) {
-        cli_print_verdicts(&run->resolution);
+        cli_print_public_verdicts(&run->resolution);
         return refuse_unresolved(run, NULL, "no admitted home serving the true tip answered an https url", refusal);
     }
     run->repository_url = serving->clone_url;

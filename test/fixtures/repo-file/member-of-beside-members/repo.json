@@ -1,5 +1,5 @@
 {
-  "format": 3,
+  "format": 4,
   "name": "old-tool",
   "importName": "old-tool",
   "homes": [
@@ -12,7 +12,10 @@
     "memberOf": {
       "id": "git:5a0c1e2f3b4d5e6f708192a3b4c5d6e7f8091a2b",
       "at": [
-        "github:1000000000"
+        {
+          "url": "https://github.com/x/r1000000000",
+          "number": "github:1000000000"
+        }
       ]
     },
     "name": "intisy"

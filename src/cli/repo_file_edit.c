@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "naula/memory.h"
+#include "repo_file_references.h"
 
 /** Text to put in place of the bytes from `start` to `end`, which are none where it is only added. */
 typedef struct splice {
@@ -106,17 +107,29 @@ static char *extend(char *text, const char *more, size_t length) {
 }
 
 static char *add_place(char *text, const char *separator, size_t separator_length, const naula_place *place) {
-    char *written = naula_place_text(place);
-    if (written == NULL) {
+    char *line = repo_file_place_line(place);
+    if (line == NULL) {
         naula_memory_release(text);
         return NULL;
     }
     text = extend(text, separator, separator_length);
-    text = extend(text, "\"", 1);
-    text = extend(text, written, strlen(written));
-    text = extend(text, "\"", 1);
-    naula_memory_release(written);
+    text = extend(text, line, strlen(line));
+    naula_memory_release(line);
     return text;
+}
+
+/** Writes anew each place at `list` that `wanted` says more of, as a number beside the address written there. */
+static naula_status edit_homes(splices *made, const char *list, const naula_reference *written,
+                               const naula_reference *wanted) {
+    const char *item = next_item(list);
+    naula_status status = NAULA_OK;
+    for (size_t index = 0; status == NAULA_OK && item != NULL && index < written->at_count; index++) {
+        if (written->at[index].kind != wanted->at[index].kind) {
+            status = add_splice(made, item, skip_value(item), repo_file_place_line(&wanted->at[index]));
+        }
+        item = item_after(item);
+    }
+    return status;
 }
 
 /** Adds the homes `wanted` holds beyond the `written` ones after the last of the list at `list`. */
@@ -156,9 +169,13 @@ static naula_status edit_entry(splices *made, const char *entry, const naula_dep
         const char *commit = find_member(entry, "commit");
         status = commit == NULL ? NAULA_REFUSED : add_splice(made, commit, skip_value(commit), quote(wanted->commit));
     }
+    const char *list = find_member(entry, "at");
+    if (status != NAULA_OK || list == NULL || wanted->reference.at_count < written->reference.at_count) {
+        return status;
+    }
+    status = edit_homes(made, list, &written->reference, &wanted->reference);
     if (status == NAULA_OK && wanted->reference.at_count > written->reference.at_count) {
-        const char *list = find_member(entry, "at");
-        status = list == NULL ? NAULA_REFUSED : add_homes(made, list, &wanted->reference, written->reference.at_count);
+        status = add_homes(made, list, &wanted->reference, written->reference.at_count);
     }
     return status;
 }
@@ -251,7 +268,10 @@ naula_status repo_file_move_pins(const uint8_t *bytes, size_t length, const naul
     }
     memcpy(text, bytes, length);
     text[length] = '\0';
-    naula_status status = naula_repo_file_parse(bytes, length, &written, refusal);
+    char place[REPO_FILE_PLACE_NAME_SIZE];
+    naula_status status = repo_file_find_no_address(wanted, place, sizeof place)
+                              ? refuse_unwritable(refusal)
+                              : naula_repo_file_parse(bytes, length, &written, refusal);
     if (status == NAULA_OK) {
         status = edit_entries(&made, text, &written, wanted);
         status = status == NAULA_REFUSED ? refuse_unwritable(refusal) : status;

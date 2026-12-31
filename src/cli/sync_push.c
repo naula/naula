@@ -493,7 +493,7 @@ int sync_read_checkout_file(const char *path, naula_repo_file *file) {
     memset(file, 0, sizeof *file);
     file->size = sizeof *file;
     int read = name != NULL && cli_read_file(name, &bytes, &length, &ignored) == NAULA_OK &&
-               naula_repo_file_parse(bytes, length, file, &ignored) == NAULA_OK;
+               naula_repo_file_parse_past(bytes, length, file, &ignored) == NAULA_OK;
     naula_memory_release(bytes);
     naula_memory_release(name);
     return read;

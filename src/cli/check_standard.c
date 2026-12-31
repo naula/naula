@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "check_address.h"
 #include "check_run.h"
 #include "cli.h"
 #include "naula/memory.h"
@@ -213,6 +214,7 @@ static void judge_resolved_implementation(const check_standard_scope *scope, siz
     char label[48];
     snprintf(label, sizeof label, "implements[%zu]", index);
     check_at_narrow(scope->findings, label, entry->reference.id, &entry->reference, resolution);
+    check_addresses(scope->findings, scope->context, label, &entry->reference, resolution);
     if (!heard_in_full(resolution)) {
         check_add(scope->findings, unproven_level(scope), "standard-unverifiable", UNHEARD_FIX,
                   "implements[%zu] (%s): not every home of the standard was heard serving its true tip, so the "
@@ -251,7 +253,7 @@ void check_implementations(const check_standard_scope *scope, const naula_repo_f
 
 static void standards_in(const uint8_t *bytes, size_t length, pin_read *read) {
     naula_refusal ignored = cli_fresh_refusal();
-    naula_status parsed = naula_repo_file_parse(bytes, length, &read->file, &ignored);
+    naula_status parsed = naula_repo_file_parse_past(bytes, length, &read->file, &ignored);
     read->status = parsed == NAULA_OUT_OF_MEMORY ? parsed : NAULA_OK;
 }
 

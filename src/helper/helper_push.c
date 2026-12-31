@@ -53,7 +53,7 @@ static naula_status read_tip(const helper *session, const char *revision, pushed
         tip->unreadable = cli_fresh_refusal();
         tip->present = result.exit_code == 0;
         tip->has_file = tip->present &&
-                        naula_repo_file_parse((const uint8_t *)result.output, result.output_length, &tip->file,
+                        naula_repo_file_parse_past((const uint8_t *)result.output, result.output_length, &tip->file,
                                               &tip->unreadable) == NAULA_OK;
         naula_run_result_release(&result);
     }
