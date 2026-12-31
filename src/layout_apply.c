@@ -16,6 +16,8 @@ static const char *const HELD_FIX = "close every program, shell and session work
 static const char *const DISK_FIX = "check the folder's permissions and free space, then run naula sync again to "
                                     "resume";
 static const char *const BANK_FIX = "merge or remove one of the two memory banks by hand, then run naula sync again";
+static const char *const EDITED_FIX = "move what it says into the rules file of its org and remove it, then run naula "
+                                      "sync again";
 static const char *const CHANGE_MOUNT_FIX = "unmount what is mounted at or above the path under the root, then run "
                                             "naula sync again to resume";
 static const char *const CHANGE_UNVERIFIABLE_FIX = "make the change by hand once nothing is mounted above the path, or "
@@ -154,7 +156,8 @@ static naula_status refuse_input(naula_refusal *refusal, const char *why, size_t
 }
 
 int layout_is_step_kind(uint32_t kind) {
-    return (kind >= NAULA_MAKE_FOLDER && kind <= NAULA_REMOVE_LINK) || kind == NAULA_REPORT || kind == NAULA_REMOVE_FOLDER;
+    return (kind >= NAULA_MAKE_FOLDER && kind <= NAULA_REMOVE_LINK) ||
+           (kind >= NAULA_REPORT && kind <= NAULA_REMOVE_FILE);
 }
 
 static naula_status check_step(const char *root, const naula_layout_step *step, size_t index,
@@ -176,8 +179,8 @@ static naula_status check_step(const char *root, const naula_layout_step *step, 
     if (needs_target(step->kind) && !is_usable_path(root, step->target)) {
         return refuse_input(refusal, "has a target that is not a clean absolute path below the root", index);
     }
-    if (step->kind == NAULA_WRITE_FILE && step->content == NULL) {
-        return refuse_input(refusal, "writes a file without content", index);
+    if ((step->kind == NAULA_WRITE_FILE || step->kind == NAULA_REMOVE_FILE) && step->content == NULL) {
+        return refuse_input(refusal, "writes or removes a file without content", index);
     }
     return NAULA_OK;
 }
@@ -376,6 +379,49 @@ static char *hex_of(const uint8_t *bytes, size_t length) {
 }
 
 /** A file with other bytes is kept, hex encoded, for its `intended` line before it is replaced. */
+static naula_status read_file(applier *applying, const char *path, uint8_t **bytes, size_t *length) {
+    unsigned long error = 0;
+    naula_status status = disk_file_read(path, bytes, length, &error);
+    return status == NAULA_REFUSED || status == NAULA_NOT_FOUND
+               ? apply_refuse_disk(applying->refusal, "path-unreadable", DISK_FIX, "cannot read", path, error)
+               : status;
+}
+
+static int is_text(const uint8_t *bytes, size_t length, const char *text) {
+    return length == strlen(text) && memcmp(bytes, text, length) == 0;
+}
+
+static naula_status file_holds(applier *applying, const naula_layout_step *step, int *held) {
+    uint8_t *bytes = NULL;
+    size_t length = 0;
+    naula_status status = read_file(applying, step->path, &bytes, &length);
+    *held = status == NAULA_OK && is_text(bytes, length, step->content);
+    naula_memory_release(bytes);
+    return status;
+}
+
+/** Whether the file holds the step's text already; refused where it holds one naula did not write. */
+static naula_status judge_file(applier *applying, const naula_layout_step *step, int *held, char **previous) {
+    uint8_t *bytes = NULL;
+    size_t length = 0;
+    int is_own = 0;
+    naula_status status = read_file(applying, step->path, &bytes, &length);
+    *held = status == NAULA_OK && is_text(bytes, length, step->content);
+    if (status == NAULA_OK && !*held) {
+        status = journal_planned_text(applying->root, step->path, bytes, length, &is_own);
+    }
+    if (status == NAULA_OK && !*held && !is_own) {
+        status = refuse_kind(applying, "file-edited", EDITED_FIX, step->path,
+                             "holds a text naula did not write, which it never replaces");
+    }
+    if (status == NAULA_OK && !*held && previous != NULL) {
+        *previous = hex_of(bytes, length);
+        status = *previous == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+    }
+    naula_memory_release(bytes);
+    return status;
+}
+
 static naula_status decide_file(applier *applying, const naula_layout_step *step, decision *decided) {
     reach where = {DISK_MISSING, 0};
     naula_status status = reach_of(applying, step->path, &where);
@@ -392,24 +438,16 @@ static naula_status decide_file(applier *applying, const naula_layout_step *step
         decided->change = 1;
         return where.parent_missing ? refuse_missing_parent(applying, step->path) : NAULA_OK;
     }
-    uint8_t *bytes = NULL;
-    size_t length = 0;
-    unsigned long error = 0;
-    status = disk_file_read(step->path, &bytes, &length, &error);
-    if (status == NAULA_REFUSED || status == NAULA_NOT_FOUND) {
-        return apply_refuse_disk(applying->refusal, "path-unreadable", DISK_FIX, "cannot read", step->path, error);
-    }
-    if (status != NAULA_OK) {
-        return status;
-    }
-    size_t wanted = strlen(step->content);
-    if (length != wanted || memcmp(bytes, step->content, wanted) != 0) {
-        decided->change = 1;
-        decided->previous = hex_of(bytes, length);
-        status = decided->previous == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
-    }
-    naula_memory_release(bytes);
+    int held = 0;
+    status = judge_file(applying, step, &held, &decided->previous);
+    decided->change = status == NAULA_OK && !held;
     return status;
+}
+
+static naula_status decide_remove_file(applier *applying, const naula_layout_step *step, decision *decided) {
+    reach where = {DISK_MISSING, 0};
+    naula_status status = reach_of(applying, step->path, &where);
+    return status == NAULA_OK && where.last == DISK_FILE ? file_holds(applying, step, &decided->change) : status;
 }
 
 static naula_status decide_bank(applier *applying, const naula_layout_step *step, decision *decided) {
@@ -615,6 +653,8 @@ static naula_status decide(applier *applying, const naula_layout_step *step, int
         return decide_remove_link(applying, step, decided);
     case NAULA_REMOVE_FOLDER:
         return decide_remove_folder(applying, step, decided);
+    case NAULA_REMOVE_FILE:
+        return decide_remove_file(applying, step, decided);
     default:
         return NAULA_OK;
     }
@@ -697,6 +737,18 @@ static naula_status perform_make_link(applier *applying, const naula_layout_step
     return refuse_change(applying, status, "cannot make the link", step->path, error);
 }
 
+static naula_status perform_remove_file(applier *applying, const naula_layout_step *step) {
+    unsigned long error = 0;
+    int holding = 0;
+    naula_status status = disk_file_remove_if_holding(applying->root, below_root(applying, step->path),
+                                                      (const uint8_t *)step->content, strlen(step->content),
+                                                      DISK_FOR_PLAN_STEP, &holding, &error);
+    if (status == NAULA_OK && !holding) {
+        return refuse_kind(applying, "file-edited", EDITED_FIX, step->path, "was edited while naula ran, so it stays");
+    }
+    return refuse_change(applying, status, "cannot remove", step->path, error);
+}
+
 /** The error is read only after the call that sets it has returned, never in the same argument list. */
 static naula_status perform(applier *applying, const naula_layout_step *step, const decision *decided) {
     unsigned long error = 0;
@@ -722,6 +774,8 @@ static naula_status perform(applier *applying, const naula_layout_step *step, co
     case NAULA_REMOVE_FOLDER:
         status = disk_folder_remove(applying->root, below_root(applying, step->path), DISK_FOR_PLAN_STEP, &error);
         return refuse_change(applying, status, "cannot remove the empty folder", step->path, error);
+    case NAULA_REMOVE_FILE:
+        return perform_remove_file(applying, step);
     default:
         return NAULA_OK;
     }
@@ -959,44 +1013,44 @@ static void end_applier(applier *applying, naula_status status) {
     applying->lock = NULL;
 }
 
-static naula_status file_holds(applier *applying, const naula_layout_step *step, int *held) {
-    uint8_t *bytes = NULL;
-    size_t length = 0;
-    unsigned long error = 0;
-    naula_status status = disk_file_read(step->path, &bytes, &length, &error);
-    if (status == NAULA_REFUSED || status == NAULA_NOT_FOUND) {
-        return apply_refuse_disk(applying->refusal, "path-unreadable", DISK_FIX, "cannot read", step->path, error);
-    }
-    size_t wanted = strlen(step->content);
-    *held = status == NAULA_OK && length == wanted && memcmp(bytes, step->content, wanted) == 0;
-    naula_memory_release(bytes);
-    return status;
-}
-
 static const naula_layout_step *removal_of(const naula_layout_plan *plan, const char *path) {
     for (size_t index = 0; index < plan->step_count; index++) {
         const naula_layout_step *step = &plan->steps[index];
-        if ((step->kind == NAULA_REMOVE_LINK || step->kind == NAULA_REMOVE_FOLDER) && apply_same_path(step->path, path)) {
+        int takes_away = step->kind == NAULA_REMOVE_LINK || step->kind == NAULA_REMOVE_FOLDER ||
+                         step->kind == NAULA_REMOVE_FILE || step->kind == NAULA_MOVE_CHECKOUT;
+        if (takes_away && apply_same_path(step->path, path)) {
             return step;
         }
     }
     return NULL;
 }
 
+/** Whether `removal`, which is of no folder, takes away the thing of `kind` at its path. */
+static naula_status takes_whole(applier *applying, const naula_layout_step *removal, disk_kind kind, int *goes) {
+    if (removal->kind == NAULA_REMOVE_FILE && kind == DISK_FILE) {
+        return file_holds(applying, removal, goes);
+    }
+    *goes = (removal->kind == NAULA_REMOVE_LINK && kind == DISK_LINK) ||
+            (removal->kind == NAULA_MOVE_CHECKOUT && kind == DISK_FOLDER);
+    return NAULA_OK;
+}
+
 /**
- * Whether the plan's own removals take away what is at `path`: a link it removes, or a folder it removes that holds
- * nothing but such. It goes no deeper than the plan removes folders.
+ * Whether the plan takes away what is at `path`: a link or file it removes, a checkout it moves, or a folder it removes
+ * that holds nothing but such. It goes no deeper than the plan removes folders.
  */
 static naula_status will_be_gone(applier *applying, const naula_layout_plan *plan, const char *path, int *goes) {
     disk_kind kind = DISK_MISSING;
     const naula_layout_step *removal = removal_of(plan, path);
     naula_status status = kind_of(applying, path, &kind);
-    *goes = status == NAULA_OK && removal != NULL &&
-            (kind == DISK_LINK ? removal->kind == NAULA_REMOVE_LINK
-                               : kind == DISK_FOLDER && removal->kind == NAULA_REMOVE_FOLDER);
-    if (!*goes || kind == DISK_LINK) {
+    *goes = 0;
+    if (status != NAULA_OK || removal == NULL) {
         return status;
     }
+    if (removal->kind != NAULA_REMOVE_FOLDER || kind != DISK_FOLDER) {
+        return takes_whole(applying, removal, kind, goes);
+    }
+    *goes = 1;
     char **names = NULL;
     size_t count = 0;
     status = names_in(applying, path, &names, &count);
@@ -1013,7 +1067,7 @@ static naula_status will_be_gone(applier *applying, const naula_layout_plan *pla
 static naula_status step_is_held(applier *applying, const naula_layout_plan *plan, const naula_layout_step *step,
                                  int *held) {
     *held = 0;
-    if (step->kind == NAULA_REMOVE_FOLDER) {
+    if (step->kind == NAULA_REMOVE_FOLDER || step->kind == NAULA_REMOVE_FILE) {
         int goes = 0;
         naula_status judged = will_be_gone(applying, plan, step->path, &goes);
         *held = !goes;
@@ -1029,7 +1083,7 @@ static naula_status step_is_held(applier *applying, const naula_layout_plan *pla
         *held = kind == DISK_FOLDER;
         return NAULA_OK;
     case NAULA_WRITE_FILE:
-        return kind == DISK_FILE ? file_holds(applying, step, held) : NAULA_OK;
+        return kind == DISK_FILE ? judge_file(applying, step, held, NULL) : NAULA_OK;
     case NAULA_MAKE_LINK:
         return kind == DISK_LINK ? link_points_at(applying, step->path, step->target, held) : NAULA_OK;
     case NAULA_REPORT:

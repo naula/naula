@@ -17,6 +17,8 @@ static const char *words_of(const naula_layout_step *step) {
         return "move";
     case NAULA_REMOVE_LINK:
         return "unlink";
+    case NAULA_REMOVE_FILE:
+        return "remove";
     case NAULA_REMOVE_FOLDER:
         return "remove the empty folder";
     default:
@@ -71,6 +73,10 @@ naula_status sync_shown_hear_write(cli_context *context, const char *line, naula
     }
     cli_print_plain_lines_format(stdout, "new since it was shown: %s\n", line);
     return refuse_change(refusal);
+}
+
+naula_status sync_shown_refuse_new(const cli_paths *shown, const cli_paths *now, naula_refusal *refusal) {
+    return say_missing("new since it was shown", now, shown) == 0 ? NAULA_OK : refuse_change(refusal);
 }
 
 naula_status sync_shown_compare(const cli_paths *shown, const cli_paths *now, naula_refusal *refusal) {

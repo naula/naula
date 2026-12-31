@@ -139,6 +139,11 @@ naula_status journal_read(const char *path, journal_contents *contents, naula_re
 naula_status journal_reopen(const char *root, const char *path, int ends_mid_line, journal *journal,
                             naula_refusal *refusal);
 void journal_contents_release(journal_contents *contents);
+/**
+ * Whether a journal of `root` planned to give the file at `path` exactly `bytes`, so naula wrote them. A journal that
+ * cannot be read tells nothing, and one written before the root moved counts by the path below its own root.
+ */
+naula_status journal_planned_text(const char *root, const char *path, const uint8_t *bytes, size_t length, int *planned);
 
 /** A clone moved from `from` to `to` while its memory bank stayed at `bank_from`; `is_taken`: `bank_to` is there too. */
 typedef struct journal_bank_left {

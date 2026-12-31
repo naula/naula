@@ -1372,19 +1372,75 @@ static char *only_journal(void) {
     return path;
 }
 
-static void an_overwritten_claude_file_keeps_its_old_content(void) {
-    fresh("overwrite");
-    write_text(at("CLAUDE.md"), "hand written\nrules kept here\n");
+static naula_status apply_rules_text(const char *text, int is_dry) {
+    naula_apply_options options = options_for(banks);
+    options.dry_run = is_dry;
     plan_start();
-    plan_add(NAULA_WRITE_FILE, at("CLAUDE.md"), NULL, "@docs/RULES.md\n");
-    CHECK(apply_plan() == NAULA_OK);
+    plan_add(NAULA_WRITE_FILE, at("CLAUDE.md"), NULL, text);
+    return naula_layout_apply(&plans.plan, &options, &refusal);
+}
+
+static void a_text_naula_wrote_is_replaced_and_kept_in_the_journal(void) {
+    fresh("overwrite");
+    CHECK(apply_rules_text("@old/RULES.md\n", 0) == NAULA_OK);
+    CHECK(apply_rules_text("@docs/RULES.md\n", 0) == NAULA_OK);
     CHECK(file_holds(at("CLAUDE.md"), "@docs/RULES.md\n"));
     char *journal_file = only_journal();
     char *previous = journal_file == NULL ? NULL : previous_in_journal(journal_file);
-    CHECK(previous != NULL && strcmp(previous, "hand written\nrules kept here\n") == 0);
+    CHECK(previous != NULL && strcmp(previous, "@old/RULES.md\n") == 0);
     free(previous);
     free(journal_file);
     finish("overwrite");
+}
+
+static void a_text_somebody_wrote_is_never_replaced(void) {
+    static const char *const OWN_TEXTS[] = {"hand written\nrules kept here\n", "@my/RULES.md\n", "",
+                                            "@old/RULES.md\nmore\n"};
+    for (size_t index = 0; index < sizeof OWN_TEXTS / sizeof OWN_TEXTS[0]; index++) {
+        fresh("own-text");
+        CHECK(apply_rules_text("@old/RULES.md\n", 0) == NAULA_OK);
+        write_text(at("CLAUDE.md"), OWN_TEXTS[index]);
+        for (int is_dry = 1; is_dry >= 0; is_dry--) {
+            CHECK(refused_with(apply_rules_text("@docs/RULES.md\n", is_dry), "file-edited"));
+            CHECK(strstr(refusal.detail, "CLAUDE.md") != NULL);
+        }
+        CHECK(file_holds(at("CLAUDE.md"), OWN_TEXTS[index]));
+        CHECK(unfinished_journal() == NULL);
+        finish("own-text");
+    }
+}
+
+/** An org folder all is taken out of: a clone that moves and the import; with `text` in place of the import. */
+static void plan_a_left_folder(const char *text) {
+    fresh("left-folder");
+    make_folder(at("left"));
+    make_folder(at("left/repos"));
+    make_folder(at("repos"));
+    make_checkout(at("left/repos/" HEX), "checkout");
+    write_text(at("left/CLAUDE.md"), text);
+    make_folder(at("apps"));
+    make_folder(at("apps/web"));
+    make_link(at("apps/web/name"), at("repos"));
+    record_link(at("apps/web/name"), at("repos"));
+    plan_start();
+    plan_add(NAULA_REMOVE_LINK, at("apps/web/name"), at("repos"), NULL);
+    plan_add(NAULA_MOVE_CHECKOUT, at("left/repos/" HEX), at("repos/" HEX), NULL);
+    plan_add(NAULA_REMOVE_FILE, at("left/CLAUDE.md"), NULL, "@docs/RULES.md\n");
+    plan_add(NAULA_REMOVE_FOLDER, at("left/repos"), NULL, NULL);
+    plan_add(NAULA_REMOVE_FOLDER, at("left"), NULL, NULL);
+}
+
+static void a_file_is_removed_only_while_it_holds_what_the_plan_names(void) {
+    plan_a_left_folder("@docs/RULES.md\n");
+    expect_told_and_done(5);
+    CHECK(kind_at(at("left")) == 0);
+    plan_a_left_folder("edited\n");
+    expect_told_and_done(3);
+    CHECK(file_holds(at("left/CLAUDE.md"), "edited\n") && kind_at(at("left/repos")) == 0);
+    plan_start();
+    plan_add(NAULA_REMOVE_FILE, at("left/CLAUDE.md"), NULL, NULL);
+    CHECK(refused_with(apply_plan(), "apply-input-invalid"));
+    finish("left-folder");
 }
 
 static void a_write_through_a_link_at_the_file_is_refused(void) {
@@ -1422,7 +1478,6 @@ static void a_step_outside_the_root_or_on_naulas_files_is_refused(void) {
 static void dry_run_changes_nothing(void) {
     fresh("dry");
     make_checkout(at("old"), "checkout");
-    write_text(at("CLAUDE.md"), "old");
     char *before = snapshot("dry");
     plan_start();
     plan_add(NAULA_MAKE_FOLDER, at("repos"), NULL, NULL);
@@ -1718,6 +1773,27 @@ static void root_file_with_rules_survives_every_failed_allocation(void) {
     finish("root-file-folders-memory");
 }
 
+/**
+ * A CLAUDE.md an earlier run wrote, with its journal. The run is made once and its files are put back after that, since
+ * the scene is laid out for every boundary and allocation and each run waits for the disk.
+ */
+static void leave_an_earlier_run(void) {
+    static char journal_file[PATH_SIZE];
+    static char *journal = NULL;
+    if (journal == NULL) {
+        CHECK(apply_rules_text("@old/RULES.md\n", 0) == NAULA_OK);
+        char *found = only_journal();
+        CHECK(found != NULL);
+        compose(journal_file, found, NULL);
+        journal = read_text(found);
+        free(found);
+        return;
+    }
+    make_folder(at(".naula-journal"));
+    write_text(journal_file, journal);
+    write_text(at("CLAUDE.md"), "@old/RULES.md\n");
+}
+
 /** Everything a resumed run must converge on: a link and its folder removed, a move with its bank, a file, links. */
 static void lay_out_the_crash_scene(void) {
     fresh("crash");
@@ -1726,7 +1802,7 @@ static void lay_out_the_crash_scene(void) {
     make_folder(at("emptied"));
     make_link(at("emptied/stale"), at("target-x"));
     record_link(at("emptied/stale"), at("target-x"));
-    write_text(at("CLAUDE.md"), "hand written");
+    leave_an_earlier_run();
     char bank[PATH_SIZE];
     compose(bank, bank_of(at("old")), NULL);
     make_folder(bank);
@@ -1735,6 +1811,7 @@ static void lay_out_the_crash_scene(void) {
     write_text(memory, "remembered");
     make_link(at("other"), at("target-x"));
     record_link(at("other"), at("target-x"));
+    write_text(at("left.md"), "@docs/RULES.md\n");
     plan_start();
     plan_add(NAULA_REMOVE_LINK, at("emptied/stale"), at("target-x"), NULL);
     plan_add(NAULA_REMOVE_FOLDER, at("emptied"), NULL, NULL);
@@ -1744,6 +1821,7 @@ static void lay_out_the_crash_scene(void) {
     plan_add(NAULA_WRITE_FILE, at("CLAUDE.md"), NULL, "@docs/RULES.md\n");
     plan_add(NAULA_MAKE_LINK, at("org/name"), at("org/repos/" HEX), NULL);
     plan_add(NAULA_MAKE_LINK, at("other"), at("org/repos/" HEX), NULL);
+    plan_add(NAULA_REMOVE_FILE, at("left.md"), NULL, "@docs/RULES.md\n");
     plan_add(NAULA_REPORT, at("org/x"), NULL, "a note");
 }
 
@@ -1754,7 +1832,7 @@ static void a_resume_after_a_crash_at_every_boundary_converges(void) {
     unsigned long boundaries = naula_apply_test_boundaries();
     char *expected = snapshot("crash");
     CHECK(strstr(expected, "link /root/org/name") != NULL);
-    CHECK(strstr(expected, "/root/emptied") == NULL);
+    CHECK(strstr(expected, "/root/emptied") == NULL && strstr(expected, "left.md") == NULL);
     CHECK(boundaries > 20);
     for (unsigned long stop = 1; stop <= boundaries; stop++) {
         lay_out_the_crash_scene();
@@ -3386,7 +3464,7 @@ static void a_plan_change_below_a_mount_it_cannot_tell_apart_is_refused(void) {
         } else if (change == 1) {
             plan_add(NAULA_MAKE_LINK, at("org/made-link"), at("repos"), NULL);
         } else {
-            plan_add(NAULA_WRITE_FILE, at("org/file.txt"), NULL, "new");
+            plan_add(NAULA_WRITE_FILE, at("org/new.txt"), NULL, "new");
         }
         naula_disk_test_mount_ids(0, 0);
         naula_status status = apply_plan();
@@ -3828,7 +3906,10 @@ static const named_test TESTS[] = {
     {"the_record_is_refused_when_it_or_the_root_is_a_link", the_record_is_refused_when_it_or_the_root_is_a_link},
     {"a_scanned_link_is_made_by_naula_only_while_it_points_at_the_recorded_target", a_scanned_link_is_made_by_naula_only_while_it_points_at_the_recorded_target},
     {"a_vanished_recorded_link_is_forgotten_by_the_scan", a_vanished_recorded_link_is_forgotten_by_the_scan},
-    {"an_overwritten_claude_file_keeps_its_old_content", an_overwritten_claude_file_keeps_its_old_content},
+    {"a_text_naula_wrote_is_replaced_and_kept_in_the_journal", a_text_naula_wrote_is_replaced_and_kept_in_the_journal},
+    {"a_text_somebody_wrote_is_never_replaced", a_text_somebody_wrote_is_never_replaced},
+    {"a_file_is_removed_only_while_it_holds_what_the_plan_names",
+     a_file_is_removed_only_while_it_holds_what_the_plan_names},
     {"a_write_through_a_link_at_the_file_is_refused", a_write_through_a_link_at_the_file_is_refused},
     {"a_step_outside_the_root_or_on_naulas_files_is_refused", a_step_outside_the_root_or_on_naulas_files_is_refused},
     {"dry_run_changes_nothing", dry_run_changes_nothing},

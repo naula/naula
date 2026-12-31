@@ -149,17 +149,21 @@ static int makes_link_at(const naula_layout_plan *plan, const char *path) {
     return 0;
 }
 
-static naula_status add_step(naula_layout_plan *plan, uint32_t kind, const char *path, const char *target) {
+naula_status sync_add_step(naula_layout_plan *plan, uint32_t kind, const char *path, const char *target,
+                           const char *content) {
     naula_layout_step step;
     memset(&step, 0, sizeof step);
     step.size = sizeof step;
     step.kind = kind;
     step.path = naula_memory_duplicate_text(path);
     step.target = target == NULL ? NULL : naula_memory_duplicate_text(target);
-    int is_whole = step.path != NULL && (target == NULL || step.target != NULL);
+    step.content = content == NULL ? NULL : naula_memory_duplicate_text(content);
+    int is_whole = step.path != NULL && (target == NULL || step.target != NULL) &&
+                   (content == NULL || step.content != NULL);
     naula_status status = is_whole ? take_step(plan, &step) : NAULA_OUT_OF_MEMORY;
     naula_memory_release(step.path);
     naula_memory_release(step.target);
+    naula_memory_release(step.content);
     return status;
 }
 
@@ -169,7 +173,7 @@ static naula_status put_folders_back(const sync_put_back *put_back, const char *
     for (size_t index = put_back->done.step_count; status == NAULA_OK && index > 0; index--) {
         const naula_layout_step *removed = &put_back->done.steps[index - 1];
         if (removed->kind == NAULA_REMOVE_FOLDER && layout_path_strictly_encloses(removed->path, link)) {
-            status = add_step(next, NAULA_MAKE_FOLDER, removed->path, NULL);
+            status = sync_add_step(next, NAULA_MAKE_FOLDER, removed->path, NULL, NULL);
         }
     }
     return status;
@@ -185,7 +189,7 @@ naula_status sync_put_links_back(const sync_put_back *put_back, naula_layout_pla
         }
         status = put_folders_back(put_back, removed->path, next);
         if (status == NAULA_OK) {
-            status = add_step(next, NAULA_MAKE_LINK, removed->path, removed->target);
+            status = sync_add_step(next, NAULA_MAKE_LINK, removed->path, removed->target, NULL);
         }
     }
     return status;

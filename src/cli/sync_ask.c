@@ -23,7 +23,10 @@ static int is_at_a_terminal(void) {
     return is_stated || cli_is_at_a_terminal();
 }
 
-/** Puts NAULA_TEST_AFTER_ANSWER_FROM in the place of NAULA_TEST_AFTER_ANSWER_TO, a change nobody was shown. */
+/**
+ * Puts NAULA_TEST_AFTER_ANSWER_FROM in the place of NAULA_TEST_AFTER_ANSWER_TO, or without the first removes the link
+ * there, a change nobody was shown.
+ */
 static void change_something_for_test(void) {
     char *from = cli_environment("NAULA_TEST_AFTER_ANSWER_FROM");
     char *to = cli_environment("NAULA_TEST_AFTER_ANSWER_TO");
@@ -31,8 +34,11 @@ static void change_something_for_test(void) {
     size_t length = 0;
     naula_refusal ignored = cli_fresh_refusal();
     char *name = to == NULL ? NULL : strrchr(to, '/');
-    if (from != NULL && name != NULL && cli_read_file(from, &bytes, &length, &ignored) == NAULA_OK) {
-        unsigned long error = 0;
+    unsigned long error = 0;
+    if (from == NULL && name != NULL) {
+        *name = '\0';
+        disk_link_remove(to, name + 1, DISK_FOR_NAULA_FILE, &error);
+    } else if (name != NULL && cli_read_file(from, &bytes, &length, &ignored) == NAULA_OK) {
         *name = '\0';
         disk_file_replace(to, name + 1, bytes, length, DISK_FOR_NAULA_FILE, &error);
         cli_test_forge_read_again();
@@ -85,6 +91,19 @@ static void read_answer(char answer[ANSWER_SIZE]) {
     answer[strcspn(answer, "\r\n")] = '\0';
 }
 
+static naula_status refuse_unconfirmed(const sync_request *request, naula_refusal *refusal) {
+    static const char *const FIX = "run it again and answer y";
+    if (request->finished_changes == 0) {
+        naula_refuse(refusal, "not-confirmed", FIX, "nothing was changed");
+    } else {
+        naula_refuse(refusal, "not-confirmed", FIX,
+                     "the run that stopped partway before this one was finished first, %zu change%s, each named above; "
+                     "nothing else was changed",
+                     request->finished_changes, request->finished_changes == 1 ? "" : "s");
+    }
+    return NAULA_REFUSED;
+}
+
 naula_status sync_confirm(const cli_arguments *arguments, const sync_request *request, naula_refusal *refusal) {
     if (arguments->yes || request->changes == 0) {
         return NAULA_OK;
@@ -96,8 +115,7 @@ naula_status sync_confirm(const cli_arguments *arguments, const sync_request *re
     if (strcmp(answer, "y") == 0 || strcmp(answer, "yes") == 0) {
         return NAULA_OK;
     }
-    naula_refuse(refusal, "not-confirmed", "run it again and answer y", "nothing was changed");
-    return NAULA_REFUSED;
+    return refuse_unconfirmed(request, refusal);
 }
 
 naula_status sync_preview(const cli_arguments *arguments, sync_request *request, naula_refusal *refusal) {

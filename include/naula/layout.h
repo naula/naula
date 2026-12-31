@@ -178,7 +178,8 @@ typedef enum naula_layout_step_kind {
     NAULA_MOVE_CHECKOUT = 4,
     NAULA_REMOVE_LINK = 5,
     NAULA_REPORT = 7,
-    NAULA_REMOVE_FOLDER = 8
+    NAULA_REMOVE_FOLDER = 8,
+    NAULA_REMOVE_FILE = 9
 } naula_layout_step_kind;
 
 /**
@@ -194,7 +195,9 @@ typedef enum naula_layout_step_kind {
  *   is a reparse point or symlink whose target is exactly the recorded one, and never falls back to removing a folder.
  * - REMOVE_FOLDER removes the folder at `path` only where it is empty, and leaves it where anything is in it. It is one
  *   a removed link lay in, and nothing the plan makes or keeps needs it.
- * - WRITE_FILE gives the file at `path` exactly `content`.
+ * - REMOVE_FILE removes the file at `path` only while it holds exactly `content`. naula_layout_plan_make makes none; a
+ *   caller that knows what naula wrote there adds it.
+ * - WRITE_FILE gives the file at `path` exactly `content`, and replaces only a text naula wrote there itself.
  * - MAKE_LINK makes `path` a link to `target`, replacing only a link.
  * - REPORT names what the layout left alone: `code`, the repo or org at `path`, another one involved at `target` or
  *   NULL, and `content` saying why. `unadopted`, `not-held`, `path-outside-root` and `suborg-declares-itself` are

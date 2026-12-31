@@ -82,6 +82,7 @@ typedef struct sync_request {
     cli_paths shown_writes;
     cli_paths shown_layout;
     size_t changes;
+    size_t finished_changes;
     size_t left_out;
     sync_look look;
 } sync_request;
@@ -335,7 +336,10 @@ naula_status sync_put_links_back(const sync_put_back *put_back, naula_layout_pla
  */
 naula_status sync_say_clones(const sync_model *model, char *const *checkouts, int is_dry);
 
-/** Finishes the run an unfinished journal of the root records; a dry run is refused where there is one. */
+/**
+ * Finishes the run an unfinished journal of the root records, counting what that changed in `finished_changes`; a dry run
+ * is refused where there is one.
+ */
 naula_status sync_resume_unfinished(sync_request *request, naula_refusal *refusal);
 
 /** Gives the last plan, once applied, the moves of those before it, as what reads it wants every move of the run. */
@@ -350,6 +354,10 @@ naula_status sync_correct_records(sync_model *model, naula_refusal *refusal);
  * the repo has stays where nothing else needs its place.
  */
 naula_status sync_weigh_the_disk(const char *root, naula_layout_plan *plan, naula_refusal *refusal);
+
+/** Adds a step to the end of the plan, `target` and `content` NULL where its kind has none. */
+naula_status sync_add_step(naula_layout_plan *plan, uint32_t kind, const char *path, const char *target,
+                           const char *content);
 
 /** Takes the step at `index` out of the plan. */
 void sync_drop_step(naula_layout_plan *plan, size_t index);
@@ -525,12 +533,14 @@ naula_status sync_run(cli_context *context, sync_request *request, naula_refusal
 void sync_rules_files_release(sync_request *request);
 
 /**
- * After `plan` is applied: every org folder its checkouts all moved out of, for another org folder, and that the plan
- * no longer lays anything out in, loses the CLAUDE.md naula wrote there, its empty `repos` and, once empty, itself;
- * anything else in it stays and is named. `request->rules_files` holds what the plan wrote.
+ * Has the plan clear every org folder all checkouts leave for another org folder, and that it lays nothing out in: the
+ * CLAUDE.md there while it holds what the plan writes in the new folder, `repos` and the folder itself, each only once
+ * empty. Moves of this run that are done already, in `request->put_back`, count as the plan's own.
  */
-naula_status sync_clear_left_org_folders(const sync_request *request, const naula_layout_plan *plan,
-                                         naula_refusal *refusal);
+naula_status sync_plan_left_org_folders(const sync_request *request, naula_layout_plan *plan);
+
+/** Names each org folder the applied plan was to remove and that something naula did not make still holds. */
+void sync_say_kept_org_folders(const naula_layout_plan *plan);
 
 /** The root a command acts on: `--root`, or the nearest folder above the working one holding `.naula.json`. */
 naula_status sync_find_root(const cli_arguments *arguments, char **root, naula_refusal *refusal);

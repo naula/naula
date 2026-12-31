@@ -219,15 +219,15 @@ static void what_stays_is_said_once(void) {
     CHECK(times_said("left-alone category-invalid") == 1);
 }
 
-/** Has the next run find `from` in the place of `to` once it has its answer. */
+/** Has the next run find `from` in the place of `to` once it has its answer, or for NULL the link there gone. */
 static void change_after_the_answer(const char *from, const char *to) {
     static char source[1200];
     static char target[1200];
-    snprintf(source, sizeof source, "NAULA_TEST_AFTER_ANSWER_FROM=%s", from);
+    snprintf(source, sizeof source, "NAULA_TEST_AFTER_ANSWER_FROM=%s", from == NULL ? "" : from);
     snprintf(target, sizeof target, "NAULA_TEST_AFTER_ANSWER_TO=%s", to);
     here.environment[0] = SAYS_YES;
-    here.environment[1] = source;
-    here.environment[2] = target;
+    here.environment[1] = target;
+    here.environment[2] = from == NULL ? NULL : source;
 }
 
 static void a_disk_changed_after_the_answer_stops_the_run(void) {
@@ -243,6 +243,7 @@ static void a_disk_changed_after_the_answer_stops_the_run(void) {
     expect_absent(root, "repos", "nothing is cloned");
     expect_absent(root, "docs", "nothing is linked");
     here.environment[1] = NULL;
+    here.environment[2] = NULL;
     expect_exit(sync_root(), 0, "a sync that shows it as it is now");
     expect_path(root, "docs", 1, "the rest is laid out");
 }
@@ -297,6 +298,90 @@ static void a_host_changed_after_nothing_was_shown_is_not_written_to(void) {
     check_text(here.log, log, "nothing is written to the host");
 }
 
+static void a_rules_file_edited_after_the_answer_is_never_replaced(void) {
+    static const char OWN_NOTES[] = "an hour of work\n";
+    char from[1100];
+    char to[1100];
+    char text[TEXT_SIZE];
+    make_settled_root();
+    path_in(from, "own-notes.md");
+    write_text(from, OWN_NOTES);
+    snprintf(to, sizeof to, "%s/CLAUDE.md", root);
+    change_after_the_answer(from, to);
+    expect_exit(sync_root(), 1, "a sync whose rules file was edited after nothing was shown");
+    expect_refusal("CLAUDE.md", "it names the file");
+    read_text(to, text, sizeof text);
+    check_text(text, OWN_NOTES, "the text somebody wrote");
+    here.environment[1] = NULL;
+    here.environment[2] = NULL;
+    expect_exit(sync_root(), 1, "a sync that finds the edited file");
+    here.environment[0] = NULL;
+    expect_exit(sync_root(), 1, "a sync with --yes that finds it");
+    expect_refusal("file-edited", "it refuses to replace it");
+    read_text(to, text, sizeof text);
+    check_text(text, OWN_NOTES, "the text after every run");
+}
+
+static void a_link_gone_after_the_answer_is_not_made_again_unsaid(void) {
+    char to[1100];
+    make_settled_root();
+    snprintf(to, sizeof to, "%s/tool", root);
+    change_after_the_answer(NULL, to);
+    expect_exit(sync_root(), 1, "a sync whose link went after nothing was shown");
+    expect_refusal("changed-since-shown", "it says why it stops");
+    expect_output("new since it was shown: link ", 1, "and what it would make");
+    expect_absent(root, "tool", "the link");
+}
+
+/** beta is held and laid out, then renamed delta by its own repo.json. */
+static void rename_beta(void) {
+    char alpha[65];
+    char beta_app[65];
+    char gamma_thing[65];
+    char renamed[TEXT_SIZE];
+    start_case();
+    make_orgs(alpha, beta_app, gamma_thing);
+    path_in(root, "root");
+    expect_exit(naula("init", root, "forge:101", NULL), 0, "init");
+    expect_exit(naula("hold", "forge:201", "--root", root, NULL), 0, "hold beta");
+    snprintf(renamed, sizeof renamed,
+             "{\"format\":2,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
+             "\"beta\"}],\"org\":{\"name\":\"delta\",\"parent\":{\"id\":\"git:%s\",\"at\":[\"forge:101\"]},"
+             "\"accounts\":[{\"provider\":\"forge\",\"account\":\"beta\"}],\"rules\":\"RULES.md\"}}\n",
+             alpha);
+    commit_file("beta-docs", "repo.json", renamed);
+}
+
+static void what_a_renamed_org_leaves_is_shown_before_it_goes(void) {
+    static const char *const LEFT[] = {"beta/CLAUDE.md", "beta/repos", "beta"};
+    char line[1200];
+    rename_beta();
+    expect_exit(naula("sync", "--root", root, "--accept-org", "beta", "--dry-run", NULL), 0, "a dry run of the rename");
+    for (size_t index = 0; index < 3; index++) {
+        snprintf(line, sizeof line, "would remove %s%s/%s", index == 0 ? "" : "the empty folder ", root, LEFT[index]);
+        expect_output(line, 1, "it says what goes");
+    }
+    CHECK(times_said("would remove ") == 3);
+    here.environment[0] = SAYS_YES;
+    expect_exit(naula("sync", "--root", root, "--accept-org", "beta", NULL), 0, "the rename, shown and confirmed");
+    expect_absent(root, "beta", "the folder the org left");
+    expect_path(root, "delta/CLAUDE.md", 0, "the rules in the new folder");
+}
+
+static void a_no_says_what_the_run_before_it_left_was_finished(void) {
+    char lock[1100];
+    make_root();
+    here.environment[0] = "NAULA_TEST_DIE_AFTER_CHANGES=3";
+    expect_exit(sync_root(), 70, "a sync killed partway");
+    snprintf(lock, sizeof lock, "%s/.naula-journal/lock", root);
+    CHECK(remove(lock) == 0);
+    here.environment[0] = SAYS_NO;
+    expect_exit(sync_root(), 1, "a sync that finishes it first and is answered with no");
+    expect_refusal("not-confirmed", "the no is taken");
+    expect_refusal("was finished", "it says what was done all the same");
+    expect_text(here.last.error, "nothing was changed", 0, "and not that nothing was");
+}
+
 typedef struct named_test {
     const char *name;
     void (*run)(void);
@@ -318,6 +403,10 @@ static const named_test tests[] = {
     {"a_disk_changed_after_the_answer_stops_the_run", a_disk_changed_after_the_answer_stops_the_run},
     {"a_repo_new_after_nothing_was_shown_stops_the_run", a_repo_new_after_nothing_was_shown_stops_the_run},
     {"a_host_changed_after_nothing_was_shown_is_not_written_to", a_host_changed_after_nothing_was_shown_is_not_written_to},
+    {"a_rules_file_edited_after_the_answer_is_never_replaced", a_rules_file_edited_after_the_answer_is_never_replaced},
+    {"a_link_gone_after_the_answer_is_not_made_again_unsaid", a_link_gone_after_the_answer_is_not_made_again_unsaid},
+    {"what_a_renamed_org_leaves_is_shown_before_it_goes", what_a_renamed_org_leaves_is_shown_before_it_goes},
+    {"a_no_says_what_the_run_before_it_left_was_finished", a_no_says_what_the_run_before_it_left_was_finished},
 };
 
 int main(int count, char **values) {

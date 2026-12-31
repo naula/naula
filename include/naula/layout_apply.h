@@ -83,8 +83,10 @@ typedef struct naula_apply_options {
  * died, refuses as `stale-lock` and is never taken over: it is removed by hand once no naula runs.
  *
  * - MAKE_FOLDER makes the one folder; its parent must exist.
- * - WRITE_FILE replaces the file through a temporary beside it; a file with other bytes is first copied, hex encoded,
- *   into the `intended` line as `previous`, so its old content survives.
+ * - WRITE_FILE replaces the file through a temporary beside it, and only one holding a text a journal of the root
+ *   planned for that path: any other was written by somebody else and is refused as `file-edited`, by a dry run too. What
+ *   is replaced is first copied, hex encoded, into the `intended` line as `previous`, so its old content survives.
+ * - REMOVE_FILE removes the file only while it holds exactly the step's `content`; any other stays, which is no fault.
  * - MOVE_CHECKOUT is one rename that never replaces and never copies: a process holding the folder stops the run
  *   with `folder-held`. The memory bank `<memory_banks>/<key of path>` is then renamed to the key of `target`; a
  *   bank already at the new key refuses the move before it is made, as `memory-bank-exists`.

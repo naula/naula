@@ -15,4 +15,7 @@ naula_status sync_shown_hear_write(cli_context *context, const char *line, naula
 /** Refuses what the run is about to do to the disk as `changed-since-shown`, naming each difference to what was shown. */
 naula_status sync_shown_compare(const cli_paths *shown, const cli_paths *now, naula_refusal *refusal);
 
+/** The same once part of what was shown is done, so only what was not shown is a difference. */
+naula_status sync_shown_refuse_new(const cli_paths *shown, const cli_paths *now, naula_refusal *refusal);
+
 #endif

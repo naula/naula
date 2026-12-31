@@ -395,8 +395,9 @@ A C library and command line that lays out, identifies and renames git repos fro
   leaves the showing and the question out, and a run without a terminal needs it (`yes-needed`). The root's lock is held
   from the showing to the end. The run after it plans anew and is held to what was shown: it refuses
   `changed-since-shown`, naming each difference, before it sends a write to a host or changes the root in a way that was
-  not said, also where nothing was to change. A write that was shown and confirmed may already have been sent when a
-  later difference stops the run. `--yes` shows nothing, so nothing is compared.
+  not said, also where nothing was to change. Only what the disk does not hold yet is said and compared. A write that
+  was shown and confirmed may already have been sent when a later difference stops the run. `--yes` shows nothing, so
+  nothing is compared.
 - **What a refused layout command leaves:** `init`, `hold`, `release`, `sync` and `clone` read every home first, and
   a repo of a held account that gets no definite answer (unreachable, refused, without its branch,
   with an invalid `repo.json`, unconfirmed) refuses the whole run as `repos-unread`, naming each, before any link,
@@ -474,6 +475,10 @@ A C library and command line that lays out, identifies and renames git repos fro
   there, read and removed through one walk from the root; one someone edited is left and named. An org's `CLAUDE.md`
   imports its rules through the link of the repo holding them: its declaring repo, or the repo `rules` names, which
   counts only when it is homed in an account the org holds (`rules-repo-foreign` otherwise, and no `CLAUDE.md`).
+  That file is replaced only while it holds a text a journal of the root planned for it: any other is somebody's own and
+  refuses the run by name (`file-edited`), with `--yes` too, before anything of the root changes and again right before
+  the write. The folder an org leaves loses that import, its empty `repos` and then itself as steps of the plan, so they
+  are said and compared like every other.
 - **`siblings`** resolves every dependency and checks that a branch of a home serving its true tip holds its commit before the first
   clone, so a refused dependency clones nothing; a clone that then fails (a disk error, a folder git will not clone
   into) leaves the siblings already cloned. A link or reparse point anywhere in `siblings/<path>` below the repo, the
