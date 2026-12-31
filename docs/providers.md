@@ -111,6 +111,13 @@ docs.gitea.com/api (rename-org, org-create, org-get-user-permissions), the merge
   `NAULA_OP_ACCOUNT_ROLE` alone of the three, and `create_account` and `rename_account` refuse
   `unsupported_operation` with the fix to do it on the website.
 
+## The file that runs jobs, on every provider
+
+No host has a writer of it yet. Whoever adds one sees to it that the machine has a folder for naula's cache: a job with
+`writes` takes its lock there, and `naula ci run` refuses it as `no-cache-folder` where neither `NAULA_CACHE` nor the user's
+folder is set (`HOME` or `XDG_CACHE_HOME`, on Windows `LOCALAPPDATA`). GitHub's own machines set `HOME`; a runner started as a service or in a bare container may not, and there the
+file sets `NAULA_CACHE` to a folder of the runner that is not in the checkout.
+
 ## A commit's checks, on every provider
 
 `read_checks` and `rerun` are appended after the account calls and offered only when the provider's `size` covers `rerun`

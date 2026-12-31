@@ -58,7 +58,7 @@ naula_strict_warnings(naula)
 
 # The git-driving half: linked by the command line and the helper, never by naula.
 if(WIN32)
-    set(naula_run_platform_source src/run_windows.c)
+    set(naula_run_platform_source src/run_windows.c src/run_batch_windows.c)
 else()
     set(naula_run_platform_source src/run_posix.c)
 endif()
@@ -86,7 +86,12 @@ set(NAULA_CLI_SOURCES src/cli/cli_common.c src/cli/cli_text.c src/cli/cli_platfo
     src/cli/checkout_places.c src/cli/chain_probe.c src/cli/chain_read.c src/cli/chain_plan.c src/cli/chain_moves.c
     src/cli/chain_print.c src/cli/command_chain.c src/cli/dependency_pin.c src/cli/repo_file_edit.c
     src/cli/chain_clone.c src/cli/chain_prepare.c src/cli/chain_decide.c
-    src/cli/chain_ground.c src/cli/chain_land.c src/cli/chain_report.c)
+    src/cli/chain_ground.c src/cli/chain_land.c src/cli/chain_report.c
+    src/cli/ci_file.c src/cli/ci_schedule.c src/cli/ci_output.c src/cli/ci_scope.c src/cli/ci_texts.c
+    src/cli/ci_command.c src/cli/ci_job.c src/cli/ci_shared.c src/cli/ci_resolved.c src/cli/ci_graph.c
+    src/cli/ci_source.c src/cli/ci_environment.c src/cli/ci_changes.c src/cli/ci_git.c src/cli/folder_scan.c
+    src/cli/ignore_pattern.c src/cli/ignore_rules.c src/cli/ci_run.c
+    src/cli/ci_hosts.c src/cli/command_ci.c)
 list(TRANSFORM NAULA_CLI_SOURCES PREPEND ${CMAKE_CURRENT_SOURCE_DIR}/)
 set(NAULA_HELPER_SOURCES src/helper/git_remote_naula.c src/helper/helper_protocol.c src/helper/helper_resolve.c
     src/helper/helper_transfer.c src/helper/helper_push.c src/helper/helper_after.c src/helper/helper_refs.c
@@ -142,7 +147,7 @@ include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/allocation_check.cmake)
 naula_refuse_plain_allocation(${CMAKE_CURRENT_SOURCE_DIR}/src)
 
 include(GNUInstallDirs)
-install(FILES schema/repo.schema.json DESTINATION ${CMAKE_INSTALL_DATADIR}/naula)
+install(FILES schema/repo.schema.json schema/ci.schema.json DESTINATION ${CMAKE_INSTALL_DATADIR}/naula)
 if(NAULA_COMMAND_LINE)
     install(TARGETS naula_command git_remote_naula RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 endif()

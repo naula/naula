@@ -8,11 +8,13 @@
 
 #include "disk.h"
 #include "disk_windows_internal.h"
+#include "download/sha256.h"
 #include "naula/memory.h"
 #include "wide_path.h"
 #include "windows_name.h"
 
 #define FILE_LIMIT (16 * 1024 * 1024)
+#define HASH_BUFFER_SIZE (64 * 1024)
 #define WRITE_CHUNK 65536u
 
 struct disk_appender {
@@ -861,6 +863,55 @@ static naula_status read_handle(HANDLE file, uint8_t **bytes, size_t *length, un
     (*bytes)[total] = 0;
     *length = total;
     return NAULA_OK;
+}
+
+static naula_status hash_handle(HANDLE file, uint8_t digest[DISK_HASH_SIZE], unsigned long *error) {
+    uint8_t *buffer = naula_memory_allocate(HASH_BUFFER_SIZE);
+    download_sha256 hash;
+    naula_status status = NAULA_OK;
+    DWORD got = 1;
+    if (buffer == NULL) {
+        return NAULA_OUT_OF_MEMORY;
+    }
+    download_sha256_start(&hash);
+    while (status == NAULA_OK && got > 0) {
+        status = ReadFile(file, buffer, HASH_BUFFER_SIZE, &got, NULL) ? NAULA_OK : refused(error);
+        if (status == NAULA_OK) {
+            download_sha256_add(&hash, buffer, got);
+        }
+    }
+    download_sha256_finish(&hash, digest);
+    naula_memory_release(buffer);
+    return status;
+}
+
+naula_status disk_file_hash(const char *path, uint8_t digest[DISK_HASH_SIZE], int *is_executable, unsigned long *error) {
+    wchar_t *wide = NULL;
+    BY_HANDLE_FILE_INFORMATION information;
+    *is_executable = 0;
+    *error = 0;
+    naula_status status = wide_path(path, &wide);
+    if (status != NAULA_OK) {
+        return status;
+    }
+    HANDLE file = CreateFileW(wide, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
+                              OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_SEQUENTIAL_SCAN, NULL);
+    DWORD code = GetLastError();
+    naula_memory_release(wide);
+    if (file == INVALID_HANDLE_VALUE) {
+        *error = code;
+        return code == ERROR_FILE_NOT_FOUND || code == ERROR_PATH_NOT_FOUND ? NAULA_NOT_FOUND : NAULA_REFUSED;
+    }
+    if (!GetFileInformationByHandle(file, &information)) {
+        status = refused(error);
+    } else if (information.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY)) {
+        *error = ERROR_FILE_INVALID;
+        status = NAULA_REFUSED;
+    } else {
+        status = hash_handle(file, digest, error);
+    }
+    CloseHandle(file);
+    return status;
 }
 
 naula_status disk_file_read(const char *path, uint8_t **bytes, size_t *length, unsigned long *error) {
