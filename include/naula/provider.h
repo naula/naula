@@ -84,6 +84,9 @@ typedef enum naula_fact_state { NAULA_FACT_UNREAD = 0, NAULA_FACT_ABSENT = 1, NA
  * unread, as every one of a zeroed struct is. So are all facts from a provider built before them, for nobody asked
  * its host. No topics at all is a list the host states, an empty one. `size_bytes` is the size the host counts, in
  * its own steps of 1024 bytes.
+ *
+ * `is_whole`, appended after the facts, is 1 on an entry of a list that states all a lookup of its number would, whether
+ * the repo is archived and what it is a fork of included, so it may stand for one. A provider that does not say leaves 0.
  */
 typedef struct naula_repository {
     uint32_t size;
@@ -104,6 +107,7 @@ typedef struct naula_repository {
     int64_t size_bytes;
     uint32_t stated;
     uint32_t absent;
+    int is_whole;
 } naula_repository;
 
 naula_fact_state naula_repository_fact_state(const naula_repository *repository, naula_repository_fact fact);
@@ -353,6 +357,11 @@ void naula_ci_file_list_release(naula_ci_file *files, size_t count);
  * makes, so one that no job makes any more is found. A provider that writes none leaves both NULL
  * (naula_provider_writes_ci). `ci_protected`, NULL or a list that ends with NULL, names what the host reads its CI from, a
  * file or a folder at the top of the repo: no job may write there (naula_provider_ci_protected).
+ *
+ * `read_known_file`, appended after that, is `read_file` for a caller the host already answered a lookup of `number` in
+ * this run: the bytes are not followed by another lookup, while a 404 is settled by one as ever. A provider offers it only
+ * where it reads by number, so the bytes are that repository's whatever its name is by now
+ * (naula_provider_reads_known_files).
  */
 typedef struct naula_provider {
     uint32_t size;
@@ -405,6 +414,8 @@ typedef struct naula_provider {
     naula_status (*ci_files)(const naula_ci_graph *graph, naula_ci_file **out, size_t *count, naula_refusal *refusal);
     const char *ci_made;
     const char *const *ci_protected;
+    naula_status (*read_known_file)(void *context, const char *host, uint64_t number, const char *ref, const char *path,
+                                    const char *token, uint8_t **bytes, size_t *length, naula_refusal *refusal);
 } naula_provider;
 
 /** Whether provider's size covers the writes, so its write members may be read. */
@@ -421,6 +432,9 @@ int naula_provider_tells_hiding(const naula_provider *provider);
 
 /** Whether provider can ask for the facts its other answers leave unread, so `complete_facts` may be called. */
 int naula_provider_completes_facts(const naula_provider *provider);
+
+/** Whether provider reads a file of a repository already looked up in one request, so `read_known_file` may be called. */
+int naula_provider_reads_known_files(const naula_provider *provider);
 
 /** Whether provider answers public facts, so the calls of its `public_reader` may be made. */
 int naula_provider_offers_facts(const naula_provider *provider);
@@ -467,16 +481,27 @@ naula_status naula_providers_rehearse(naula_providers *providers);
 
 /**
  * Makes every registered provider remember, for the life of the registry, what its host answered: a lookup, a find,
- * an account's role and a file read at a full commit id are answered again from memory (a listing is always asked
- * again, so an org move's preflight sees the account as it stands, and so are a commit's checks), and any write through
- * any provider forgets every answer it remembered. A host that answers `rate_limited` is asked nothing more, and every
- * later read there is given that refusal. Call it after naula_providers_rehearse, so a rehearsed write forgets too. A
- * provider registered afterwards is refused, `providers-rehearsed`.
+ * an account's role and a file are answered again from memory, and so is the lookup of a repo a listing told all of
+ * (`is_whole`). A listing is always asked again, so an org move's preflight sees the account as it stands, and so are a
+ * commit's checks; only what a host has is remembered, so a repo or file it lacks is asked for again. Any write through a
+ * provider forgets every answer that provider remembered. A host that answers `rate_limited` is asked nothing more, and
+ * every later read there is given that refusal. Call it before naula_providers_rehearse: a rehearsed write changes
+ * nothing at a host, so what the host answered then stays remembered below it. A provider registered afterwards is
+ * refused, `providers-rehearsed`.
  *
  * @implNote One run asks the same questions many times over (measured: one sync of a two-repo org looked one number up
  * 53 times), and a host's request budget is shared by every run in an hour.
  */
 naula_status naula_providers_remember(naula_providers *providers);
+
+/** Forgets every remembered answer, for a write no provider carried, as a git push is. Nothing where none remembers. */
+void naula_providers_forget(naula_providers *providers);
+
+/**
+ * Forgets what others can change under a run most easily, or what it did not ask for itself: the files read by branch, and
+ * the lookups a listing answered. What a run then decides a write by is asked of the host again.
+ */
+void naula_providers_forget_passing(naula_providers *providers);
 
 /** GitHub and GitHub Enterprise: host NULL or github.com is api.github.com, another host is https://<host>/api/v3. */
 const naula_provider *naula_provider_github(void);

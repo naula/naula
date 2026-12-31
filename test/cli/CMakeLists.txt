@@ -441,6 +441,10 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         new_in_a_suborg_commits_its_id_to_members
         new_names_what_it_made_when_the_members_commit_fails
         a_settled_sync_asks_a_host_each_question_once
+        a_dry_run_asks_a_host_nothing_twice
+        a_real_sync_asks_again_around_a_write
+        a_repo_listed_in_part_is_looked_up
+        a_push_looks_its_home_up_again_right_before_it
         ci_and_check_name_what_a_waiting_org_move_would_move
         a_sync_by_the_old_name_follows_the_rename_it_carries
         an_accepted_toggle_keeps_the_moved_repos_held

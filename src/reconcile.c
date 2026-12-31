@@ -1804,6 +1804,7 @@ static void push_home(reconciler *subject, planned_home *home) {
                               NULL};
         status = naula_git_push(subject->repository, repository.clone_url, push, NULL, &result, &refusal);
     }
+    naula_providers_forget(subject->session->providers);
     char *text = place_text(home->wanted->provider, home->wanted->host, home->found.number);
     if (status == NAULA_OK && result.exit_code == 0) {
         home->wrote = 1;
@@ -1873,6 +1874,24 @@ static uint32_t differing_members(const naula_metadata *wanted, const naula_meta
     return differing;
 }
 
+/**
+ * Answers `differing` from the lookup that found the home, or 0 where that leaves open a member the file states. Settings
+ * are left to read_metadata: a lookup counts a repo its org's members alone see as private, where the setting says public.
+ */
+static int differs_by_the_lookup(const naula_metadata *wanted, const naula_repository *looked_up, uint32_t *differing) {
+    const uint32_t told = NAULA_METADATA_DESCRIPTION | NAULA_METADATA_TOPICS;
+    if ((wanted->present & ~told) != 0 ||
+        naula_repository_fact_state(looked_up, NAULA_FACT_DESCRIPTION) == NAULA_FACT_UNREAD ||
+        naula_repository_fact_state(looked_up, NAULA_FACT_TOPICS) == NAULA_FACT_UNREAD) {
+        return 0;
+    }
+    const naula_metadata shown = {sizeof shown,           looked_up->description, looked_up->topics,
+                                  looked_up->topic_count, NULL,                   NULL,
+                                  told};
+    *differing = differing_members(wanted, &shown);
+    return 1;
+}
+
 /** The members of the file's metadata the home does not show yet: every one it states when the host reads none. */
 static naula_status metadata_differing(const reconciler *subject, const planned_home *home, uint32_t *differing,
                                        naula_refusal *refusal) {
@@ -1882,6 +1901,9 @@ static naula_status metadata_differing(const reconciler *subject, const planned_
     home->provider->describe(home->provider->context, &supported, &anonymous);
     *differing = wanted->present;
     if (!(supported & NAULA_OP_READ_METADATA)) {
+        return NAULA_OK;
+    }
+    if (subject->dry_run && differs_by_the_lookup(wanted, &home->found.repository, differing)) {
         return NAULA_OK;
     }
     naula_metadata shown;
@@ -2087,7 +2109,20 @@ static void write_metadata(reconciler *subject, planned_home *home) {
     }
 }
 
+static int writes_any_home(const reconciler *subject) {
+    for (size_t index = 0; index < subject->planned_count; index++) {
+        if (is_written(&subject->planned[index].writes)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/** @implNote The plan stands on what this run heard; the lookup before each push hears where the home is at that moment. */
 static void write_hosts(reconciler *subject) {
+    if (!subject->dry_run && writes_any_home(subject)) {
+        naula_providers_forget(subject->session->providers);
+    }
     for (size_t index = 0; index < subject->planned_count; index++) {
         rename_home(subject, &subject->planned[index]);
     }

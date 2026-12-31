@@ -484,6 +484,43 @@ static void read_file_decodes_the_contents(void) {
     naula_memory_release(repository_body);
 }
 
+static size_t count_requests(char *requests) {
+    size_t count = 0;
+    for (const char *at = requests; at != NULL && (at = strstr(at, "GET /")) != NULL; at++) {
+        count++;
+    }
+    naula_memory_release(requests);
+    return count;
+}
+
+/** The number was looked up before, so only a file that is not there raises the question whether the repository still is. */
+static void a_known_file_is_read_in_one_request_and_a_missing_one_still_settled(void) {
+    char *contents = load("contents.json");
+    char *repository_body = load("repository.json");
+    http_route routes[3] = {route("/repositories/1296269/contents/README?ref=master", 200, contents),
+                            route("/repositories/1296269/contents/nope?ref=master", 404, NOT_FOUND_BODY),
+                            route(REPOSITORY_ROUTE, 200, repository_body)};
+    http_fixture *server = serve(routes, 3);
+    naula_refusal refusal = fresh_refusal();
+    uint8_t *bytes = NULL;
+    size_t length = 0;
+    CHECK(github()->read_known_file(NULL, NULL, NUMBER, "master", "README", NULL, &bytes, &length, &refusal) == NAULA_OK);
+    CHECK(length == 13 && bytes != NULL && memcmp(bytes, "Hello World!\n", 13) == 0);
+    naula_memory_release(bytes);
+    CHECK(count_requests(finish(server)) == 1);
+    server = serve(routes, 3);
+    CHECK(github()->read_known_file(NULL, NULL, NUMBER, "master", "nope", NULL, &bytes, &length, &refusal) == NAULA_REFUSED);
+    check_text(refusal.code, "missing_file_or_ref", "a missing file of a known repository");
+    CHECK(count_requests(finish(server)) == 2);
+    routes[2] = route(REPOSITORY_ROUTE, 404, NOT_FOUND_BODY);
+    server = serve(routes, 3);
+    CHECK(github()->read_known_file(NULL, NULL, NUMBER, "master", "nope", NULL, &bytes, &length, &refusal) ==
+          NAULA_NOT_FOUND);
+    naula_memory_release(finish(server));
+    naula_memory_release(contents);
+    naula_memory_release(repository_body);
+}
+
 static void read_file_reverifies_the_number(void) {
     char *contents = load("contents.json");
     http_route routes[2] = {route("/repositories/1296269/contents/README?ref=master", 200, contents),
@@ -644,6 +681,40 @@ static void list_repos_reads_every_page_of_an_organization(void) {
     naula_memory_release(finish(server));
     naula_memory_release(first);
     naula_memory_release(second);
+}
+
+#define LISTED(members)                                                                                      \
+    "{\"id\":1,\"name\":\"kit\",\"owner\":{\"login\":\"spisor\"},\"default_branch\":\"main\","                   \
+    "\"language\":null,\"topics\":[],\"size\":1" members "}"
+#define LISTED_ADDRESS ",\"clone_url\":\"https://github.com/spisor/kit.git\""
+
+/** An entry stands for a lookup only where it leaves nothing open: a gap is never read as public, live or no fork. */
+static void a_listed_repository_is_whole_only_without_a_gap(void) {
+    static const struct {
+        const char *item;
+        int is_whole;
+    } listed[] = {
+        {LISTED(LISTED_ADDRESS ",\"description\":null,\"private\":false,\"archived\":false,\"fork\":false"), 1},
+        {LISTED(LISTED_ADDRESS ",\"description\":null,\"archived\":false,\"fork\":false"), 0},
+        {LISTED(LISTED_ADDRESS ",\"description\":null,\"private\":false,\"fork\":false"), 0},
+        {LISTED(LISTED_ADDRESS ",\"description\":null,\"private\":false,\"archived\":false"), 0},
+        {LISTED(LISTED_ADDRESS ",\"description\":null,\"private\":false,\"archived\":false,\"fork\":true"), 0},
+        {LISTED(LISTED_ADDRESS ",\"private\":false,\"archived\":false,\"fork\":false"), 0},
+        {LISTED(",\"description\":null,\"private\":false,\"archived\":false,\"fork\":false"), 0},
+    };
+    for (size_t index = 0; index < sizeof listed / sizeof listed[0]; index++) {
+        char page[1024];
+        snprintf(page, sizeof page, "[%s]", listed[index].item);
+        http_route routes[1] = {route("/orgs/spisor/repos?per_page=100&page=1", 200, page)};
+        http_fixture *server = serve(routes, 1);
+        naula_refusal refusal = fresh_refusal();
+        naula_repository *repositories = NULL;
+        size_t count = 0;
+        CHECK(github()->list_repos(NULL, NULL, "spisor", NULL, &repositories, &count, &refusal) == NAULA_OK);
+        CHECK(count == 1 && repositories[0].is_whole == listed[index].is_whole);
+        naula_repository_list_release(repositories, count);
+        naula_memory_release(finish(server));
+    }
 }
 
 static void list_repos_falls_back_to_a_user_when_no_organization_has_the_name(void) {
@@ -1111,6 +1182,7 @@ int main(void) {
     an_unknown_branch_answered_422_in_a_live_repository_is_missing();
     a_failure_with_no_refusal_to_fill_does_not_crash();
     read_file_decodes_the_contents();
+    a_known_file_is_read_in_one_request_and_a_missing_one_still_settled();
     read_file_reverifies_the_number();
     read_file_refuses_a_folder_and_a_file_too_large_to_inline();
     read_file_encodes_the_path_and_the_ref();
@@ -1120,6 +1192,7 @@ int main(void) {
     commit_reads_its_id_and_first_parent_by_commit_or_branch();
     a_root_commit_has_no_parents();
     list_repos_reads_every_page_of_an_organization();
+    a_listed_repository_is_whole_only_without_a_gap();
     list_repos_falls_back_to_a_user_when_no_organization_has_the_name();
     list_repos_of_neither_an_organization_nor_a_user_is_not_found();
     list_repos_of_the_tokens_own_account_holds_its_private_ones();

@@ -308,6 +308,10 @@ by number: while it is live the 404 is refused `missing_commit_or_ref`, and only
 It is never read as "not contained", which the identity check would act on. A ref starting with `-` is refused before
 any request, as Gitea and Forgejo refuse it, so both providers refuse the same inputs.
 
+`read_file` reads `GET repositories/{id}/contents/{path}?ref=` and looks the number up after it. `read_known_file` is the
+same without that lookup, for a run that already looked the number up: the route is by number, so no other repository can
+answer it. A 404 is settled by a fresh lookup in both. Gitea and Forgejo read by owner and name and so offer none.
+
 `commit` reads `GET repositories/{id}/commits/{ref}`, `ref` a branch or a whole commit, and answers its `sha`, its first
 parent and how many parents it has; a 404 or a 422 on a live repository is refused `missing_commit_or_ref`. Custody
 reads a version's tip and walks first parents with it (spec 5.3), so it replaces the parent count this table held.

@@ -510,7 +510,7 @@ static naula_status finish(chain_run *run, size_t repo) {
  * @implNote Each way not to land counts as a failed push: a commit that passed is landed at every look, so a home that
  * answers the look and never the landing would keep the run going for good.
  */
-static naula_status land(chain_run *run, size_t repo, chain_ground ground) {
+static naula_status land(chain_run *run, size_t repo, chain_ground ground, cli_context *context) {
     chain_landing *landing = &run->landings[repo];
     chain_push pushed = CHAIN_PUSH_REFUSED;
     naula_refusal refusal = cli_fresh_refusal();
@@ -518,6 +518,9 @@ static naula_status land(chain_run *run, size_t repo, chain_ground ground) {
         return finish(run, repo);
     }
     naula_status status = chain_ground_land(run->cache, &landing->update, landing->commit, &pushed, &refusal);
+    if (context != NULL) {
+        cli_context_forget_hosts(context);
+    }
     if (status == NAULA_OUT_OF_MEMORY) {
         return status;
     }
@@ -603,7 +606,7 @@ static naula_status act(chain_run *run, size_t repo, const chain_wait *wait, cli
         case CHAIN_RERUN:
             return run_again(run, repo, context);
         case CHAIN_LAND:
-            return land(run, repo, wait->ground);
+            return land(run, repo, wait->ground, context);
         case CHAIN_START_AGAIN:
             return start_again(run, repo);
         case CHAIN_LEAVE_OUT:

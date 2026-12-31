@@ -112,10 +112,16 @@ A C library and command line that lays out, identifies and renames git repos fro
   A host's spent request budget is `rate_limited`, naming when it resets: naula asks its transport, `intisy/download`,
   for `X-RateLimit-Remaining`, `X-RateLimit-Reset` and `Retry-After` by name and reads what a 403 says, so one with no
   budget left, or of GitHub's secondary limit, is told from one refusing the token (`forbidden`).
-  The command line remembers, for one run, every lookup, find, account role and file read at a full commit id a host
-  answered (a listing is asked again, so an org move's preflight sees the account fresh, and so are a commit's checks),
-  forgets every answer at any write through a provider, and asks a host that answered `rate_limited` nothing more in
-  that run (a settled sync of a two-repo org asks 16 questions). A declaring repo whose file could not be read is
+  The command line remembers, for one run, every lookup, find, account role and file a host answered, and takes a repo a
+  listing told all of (`is_whole`) as looked up; a listing with a gap (a missing `private` or `archived`, a fork without
+  its parent) is no answer to a lookup. A listing is asked again, so an org move's preflight sees the account fresh, and so
+  are a commit's checks and whatever a host did not answer or does not have. Every answer is forgotten at any write
+  through a provider (`naula_providers_forget` for a git push, which none carries), and again before a real run sends its
+  first write to a repo's homes or plans an org's move. A dry run's rehearsed writes forget nothing: they stand above what
+  the hosts answered. A real run also forgets, before each repo, every fetch, every file read by branch and every lookup a
+  listing answered (`naula_providers_forget_passing`), and reads the metadata it compares; a dry run keeps them and
+  compares with what the lookup told. A host that answered `rate_limited` is asked nothing more in that run (a settled sync
+  of a two-repo org asks 11 questions, its dry run 9). A declaring repo whose file could not be read is
   `home-unheard`, never `not-an-org`.
 - **The resolver** (`naula/resolve.h`, `naula/session.h`, `naula/history.h`): from a dependency's `{ id, at }` to the
   homes that speak for that id. Trust starts at the numbers `at` holds, never at a name, and the answer is the homes
