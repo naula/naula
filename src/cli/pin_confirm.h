@@ -11,10 +11,6 @@
 naula_status pin_confirm(cli_context *context, const naula_dependency *dependency, const naula_resolution *resolution,
                          naula_refusal *refusal);
 
-/** pin_confirm, with that home's repo in `*holder`, which lives as long as the resolution. */
-naula_status pin_find_holder(cli_context *context, const naula_dependency *dependency, const naula_resolution *resolution,
-                             const naula_repository **holder, naula_refusal *refusal);
-
 /**
  * For a command about to write `file`, whose own entries are those from `first` on: refuses it over the first of them
  * whose confirmed home does not have the pin, and warns of such an entry before them. Warns `pin-unchecked` of each that

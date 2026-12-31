@@ -322,10 +322,12 @@ A C library and command line that lays out, identifies and renames git repos fro
   only `ci check` sees, since `ci run` asks no other repo unless a command names a `source`: that is checked out fresh in
   naula's cache before the first command, since git may do afterwards what a command set up, and removed at the end.
   Every file in it arrives as committed, whatever its repo's `.gitattributes` says, so a `.bat` needs its CRLF in the commit.
-  What it pins is run, so `ci write`, `ci check` and a `source` of `ci run` take its commit from a confirmed home alone,
-  never from an address without a number, whatever an earlier run was told. Any confirmed home at the true tip may have
-  it. They refuse where none has it on a branch (`commit-not-on-home`), where none answers (`home-unheard`,
-  `true-tip-unreadable`) and where no address has a number (`ci-source-unconfirmed`).
+  What it pins is run, so `ci write`, `ci check` and a `source` of `ci run` take its commit from the first
+  confirmed home that serves the true tip, never from an address without a number, whatever an earlier run was told. A
+  second home is not asked in its place, since an account someone took over could offer a commit there on a side branch,
+  and which homes there are is never taken from the pinned commit. They refuse where that home has the commit on no branch
+  (`commit-not-on-home`), where none answers (`home-unheard`, `true-tip-unreadable`) and where no address has a number
+  (`ci-source-unconfirmed`), and name a home that was not heard.
   Everything that runs jobs reads them by `ci_graph_read` (`src/cli/ci_graph.h`).
 - **What a person reads** (`cli_print_plain`): in text, `status`, `update --chain`, every refusal and what the layout
   commands say of a repo, a folder or a step print what came from a host, a repo, git or a path with `?` for each

@@ -2,13 +2,12 @@
 
 #include <string.h>
 
-#include "address_pin.h"
 #include "address_update.h"
 #include "chain_clone.h"
 #include "disk.h"
 #include "naula/git.h"
 #include "naula/memory.h"
-#include "pin_confirm.h"
+#include "resolve_internal.h"
 
 #define FOLDER_DIGITS 32
 #define ATTRIBUTES_FILE "info/attributes"
@@ -58,34 +57,129 @@ static naula_status refuse_unconfirmable(naula_refusal *refusal) {
     return NAULA_REFUSED;
 }
 
-/** What ci.json pins is run, so a home that does not answer refuses where one of repo.json is only warned of. */
-static naula_status find_holder(cli_context *context, const naula_dependency *dependency, const naula_resolution *resolution,
-                                const naula_repository **holder, naula_refusal *refusal) {
-    naula_refusal why = cli_fresh_refusal();
-    naula_status status = pin_find_holder(context, dependency, resolution, holder, &why);
-    if (status == NAULA_UNREACHABLE) {
-        naula_refuse(refusal, "true-tip-unreadable", "run again once a home serving the true tip answers",
-                     "counts as not asked: %s", why.detail);
-    } else if (status != NAULA_OK) {
-        *refusal = why;
+static int is_silent(const naula_verdict *verdict) {
+    return strcmp(verdict->code, "home-unheard") == 0 && verdict->home.kind == NAULA_HOME_PROVIDER;
+}
+
+static naula_status add_name(const naula_place *home, char **names) {
+    char *place = naula_place_text(home);
+    char *grown = place == NULL      ? NULL
+                  : *names == NULL ? cli_format("%s", place)
+                                   : cli_format("%s, %s", *names, place);
+    naula_memory_release(place);
+    naula_memory_release(*names);
+    *names = grown;
+    return grown == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+}
+
+/** The homes of the repo that did not answer, by number, or NULL where every one did. */
+static naula_status name_silent(const naula_resolution *resolution, char **names) {
+    naula_status status = NAULA_OK;
+    int has_unnumbered = 0;
+    *names = NULL;
+    for (size_t index = 0; status == NAULA_OK && index < resolution->verdict_count; index++) {
+        const naula_verdict *verdict = &resolution->verdicts[index];
+        if (is_silent(verdict) && verdict->home.number == 0) {
+            has_unnumbered = 1;
+        } else if (is_silent(verdict)) {
+            status = add_name(&verdict->home, names);
+        }
+    }
+    if (status == NAULA_OK && *names == NULL && has_unnumbered) {
+        *names = naula_memory_duplicate_text("a home whose number is not known");
+        status = *names == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
     }
     return status;
 }
 
-/** The url of a confirmed home that has the commit on a branch; no address of `at` is taken at its word. */
+/** Whether a number ci.json gives is at an account its repo.json does not state, which no waiting changes. */
+static int has_moved_away(const naula_dependency *dependency, const naula_resolution *resolution) {
+    for (size_t index = 0; index < resolution->verdict_count; index++) {
+        const naula_verdict *verdict = &resolution->verdicts[index];
+        for (size_t place = 0; place < dependency->reference.at_count; place++) {
+            if (strcmp(verdict->code, "number-changed") == 0 &&
+                dependency->reference.at[place].kind == NAULA_HOME_PROVIDER &&
+                dependency->reference.at[place].number == verdict->home.number) {
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
+static void refuse_unserved(const naula_dependency *dependency, const naula_resolution *resolution,
+                            naula_refusal *refusal) {
+    naula_refuse(refusal, "true-tip-unreadable",
+                 has_moved_away(dependency, resolution) ? NAULA_MOVED_BY_HAND_FIX
+                                                        : "run again once a home serving the true tip answers",
+                 "counts as not asked: %s has no home serving its true tip naula can fetch from in this run",
+                 cli_dependency_label(dependency));
+}
+
+static naula_status refuse_not_held(const naula_dependency *dependency, const naula_place *asked, const char *silent,
+                                    naula_refusal *refusal) {
+    char *place = naula_place_text(asked);
+    if (place == NULL) {
+        return NAULA_OUT_OF_MEMORY;
+    }
+    naula_refuse(refusal, "commit-not-on-home",
+                 silent == NULL ? "pin a commit that a branch of that home holds"
+                                : "pin a commit that a branch of that home holds, or run again once every home answers",
+                 "%s: no branch of %s, the first home that serves its true tip, holds %s%s%s",
+                 cli_dependency_label(dependency), place, dependency->commit, silent == NULL ? "" : "; not heard: ",
+                 silent == NULL ? "" : silent);
+    naula_memory_release(place);
+    return NAULA_REFUSED;
+}
+
+static void note_silent(const naula_dependency *dependency, const char *silent) {
+    if (silent != NULL) {
+        cli_print_plain_format(stderr, "note: %s of %s did not answer; another home has the commit", silent,
+                               cli_dependency_label(dependency));
+        fputc('\n', stderr);
+    }
+}
+
+/**
+ * Asks the first serving home alone: a second one may be an account someone took over, and a commit on a side branch of
+ * it would be shown by nothing.
+ */
+static naula_status ask_first_home(cli_context *context, const naula_dependency *dependency,
+                                   const naula_resolution *resolution, naula_refusal *refusal) {
+    const size_t home = cli_serving_home(resolution);
+    char *silent = NULL;
+    if (resolution->state != NAULA_CURRENT || home == resolution->home_count ||
+        !cli_clone_url_is_allowed(resolution->repositories[home].clone_url)) {
+        refuse_unserved(dependency, resolution, refusal);
+        return NAULA_UNREACHABLE;
+    }
+    naula_status status = name_silent(resolution, &silent);
+    if (status == NAULA_OK) {
+        status = cli_history_check_commit(context->history, resolution->repositories[home].clone_url, dependency->commit,
+                                          dependency->reference.id, refusal);
+        if (status == NAULA_OK) {
+            note_silent(dependency, silent);
+        } else if (status == NAULA_REFUSED && strcmp(refusal->code, "commit-not-on-home") == 0) {
+            status = refuse_not_held(dependency, &resolution->homes[home], silent, refusal);
+        }
+    }
+    naula_memory_release(silent);
+    return status;
+}
+
+/** The url of the confirmed home that has the commit; the pin is not trusted to say which homes the repo has. */
 static naula_status find_home(cli_context *context, const naula_dependency *dependency, char **url,
                               naula_refusal *refusal) {
     naula_resolution resolution;
-    const naula_repository *holder = NULL;
     if (!address_update_is_confirmable(context, &dependency->reference)) {
         return refuse_unconfirmable(refusal);
     }
-    naula_status status = cli_resolve_trusting(context, &dependency->reference, dependency->commit, &resolution, refusal);
+    naula_status status = cli_resolve(context, &dependency->reference, &resolution, refusal);
     if (status == NAULA_OK) {
-        status = find_holder(context, dependency, &resolution, &holder, refusal);
+        status = ask_first_home(context, dependency, &resolution, refusal);
     }
     if (status == NAULA_OK) {
-        *url = naula_memory_duplicate_text(holder->clone_url);
+        *url = naula_memory_duplicate_text(cli_serving_repository(&resolution)->clone_url);
         status = *url == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
     } else if (status != NAULA_OUT_OF_MEMORY) {
         cli_print_public_verdicts(&resolution);

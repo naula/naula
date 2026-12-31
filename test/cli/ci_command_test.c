@@ -1121,29 +1121,117 @@ static void a_shared_workflow_at_addresses_alone_is_refused(void) {
 #define NEXT_FLOW "{\"format\":1,\"job\":{\"run\":[" SHOW("{\"source\":\"words/hello.txt\"}") "]}}"
 #define SECOND_PLACE "{\"url\":\"https://forge.invalid/n/202\",\"number\":\"forge:202\"}"
 
-static void a_workflow_may_be_on_any_confirmed_home_and_on_no_other(void) {
-    static const char *const homes[] = {"{\"provider\":\"forge\",\"account\":\"alpha\"}",
-                                        "{\"provider\":\"forge\",\"account\":\"alpha\"},"
-                                        "{\"provider\":\"forge\",\"account\":\"delta\"}"};
+#define EVIL_PLACE "{\"url\":\"https://forge.invalid/n/666\",\"number\":\"forge:666\"}"
+#define HOME_AT(account) "{\"provider\":\"forge\",\"account\":\"" account "\"}"
+#define HOMES(list) "{\"format\":4,\"name\":\"flows\",\"homes\":[" list "]}\n"
+
+static void set_silent(unsigned number, int is_silent) {
+    find_served(number)->timed_out = is_silent;
+    write_forge();
+}
+
+static void forget_every_run(void) {
+    static unsigned count;
+    char cache[1024];
+    char away[1024];
+    char name[64];
+    path_in(cache, "cache");
+    snprintf(name, sizeof name, "cache-away-%u", count++);
+    path_in(away, name);
+    CHECK(rename(cache, away) == 0);
+}
+
+/** `flows` with these homes, and delta's copy 202 at the same tip that alone has `commit`, on its branch `next`. */
+static void make_second_home(const char *homes, char commit[65]) {
+    make_shared("", "\"run\":[" SAY("shared") "]", "");
+    commit_file("flows", "repo.json", homes);
+    copy_with_a_commit("second", "flow.json", NEXT_FLOW, commit);
+    serve(202, "delta", "flows", "second", NULL);
+    write_forge();
+    write_site_at(FLOW_PLACE "," SECOND_PLACE, commit, "flow.json", "");
+}
+
+static void a_second_home_does_not_answer_for_the_first(void) {
+    static const char *const homes[] = {HOMES(HOME_AT("alpha")), HOMES(HOME_AT("alpha") "," HOME_AT("delta"))};
     for (int is_stated = 0; is_stated < 2; is_stated++) {
-        char file[TEXT_SIZE];
         char commit[65];
-        make_shared("", "\"run\":[" SAY("shared") "]", "");
-        snprintf(file, sizeof file, "{\"format\":4,\"name\":\"flows\",\"homes\":[%s]}\n", homes[is_stated]);
-        commit_file("flows", "repo.json", file);
-        copy_with_a_commit("second", "flow.json", NEXT_FLOW, commit);
-        serve(202, "delta", "flows", "second", NULL);
-        write_forge();
-        write_site_at(FLOW_PLACE "," SECOND_PLACE, commit, "flow.json", "");
-        if (is_stated) {
-            write_resolved();
-            expect_run(0);
-            expect_text(here.last.output, "\nhello from the tip", 1, "a file of the commit the second home alone has");
-        } else {
-            expect_neither_written_nor_checked("commit-not-on-home", "no branch of the home holds");
-            CHECK(!site_has(RESOLVED));
-        }
+        make_second_home(homes[is_stated], commit);
+        expect_neither_written_nor_checked("commit-not-on-home", "no branch of forge:201, the first home");
+        expect_text(here.last.error, "not heard", 0, "every home answered");
+        CHECK(!site_has(RESOLVED));
     }
+}
+
+static void a_source_only_a_second_home_has_is_not_run(void) {
+    char commit[65];
+    make_second_home(HOMES(HOME_AT("alpha") "," HOME_AT("delta")), commit);
+    path_in(find_served(201)->path, "second");
+    write_forge();
+    write_resolved();
+    path_in(find_served(201)->path, "flows");
+    write_forge();
+    expect_nothing_is_run("commit-not-on-home");
+    expect_text(here.last.output, "hello", 0, "the second home's file");
+}
+
+static void a_silent_home_is_named(void) {
+    char commit[65];
+    make_second_home(HOMES(HOME_AT("alpha") "," HOME_AT("delta")), commit);
+    set_silent(202, 1);
+    expect_neither_written_nor_checked("commit-not-on-home", "not heard: forge:202");
+    expect_text(here.last.error, "not heard: forge:202,", 0, "a place without a number");
+    write_site_at(FLOW_PLACE "," SECOND_PLACE, flow_commit, "flow.json", "");
+    write_resolved();
+    expect_text(here.last.error, "note: forge:202 of ", 1, "the home that was not heard");
+    set_silent(202, 0);
+    expect_exit(naula("ci", "check", "--repo", repo, NULL), 1, "every home answers");
+    expect_text(here.last.error, "did not answer", 0, "every home answered");
+    forget_every_run();
+    set_silent(201, 1);
+    write_site_at(FLOW_PLACE "," SECOND_PLACE, commit, "flow.json", "");
+    write_resolved();
+    expect_text(here.last.error, "note: forge:201 of ", 1, "the first home was not heard");
+}
+
+/** The stranger's commit states the stranger as a home, which only the repo's own newest version may do. */
+static void a_pin_does_not_vouch_for_its_own_home(void) {
+    char evil[1024];
+    char flows[1024];
+    char tip[65];
+    make_shared("", "\"run\":[" SAY("started") "," SHOW("{\"source\":\"words/hello.txt\"}") "]", "");
+    path_in(flows, "flows");
+    path_in(evil, "evil");
+    git(NULL, "clone", "--quiet", flows, evil, NULL);
+    commit_file("evil", "words/hello.txt", "stolen\n");
+    commit_file("evil", "repo.json", HOMES(HOME_AT("alpha") "," HOME_AT("evil")));
+    revision(evil, "HEAD", tip);
+    serve(666, "evil", "flows", "evil", NULL);
+    write_site_at(FLOW_PLACE "," EVIL_PLACE, tip, "flow.json", "");
+    path_in(find_served(201)->path, "evil");
+    write_forge();
+    write_resolved();
+    path_in(find_served(201)->path, "flows");
+    write_forge();
+    forget_every_run();
+    expect_nothing_is_run("commit-not-on-home");
+    expect_text(here.last.output, "stolen", 0, "the stranger's file");
+    forget_every_run();
+    expect_neither_written_nor_checked("commit-not-on-home", "no branch of forge:201");
+}
+
+static void a_moved_workflow_repo_says_the_way_out(void) {
+    make_shared("", "\"run\":[" SAY("shared") "]", "");
+    write_resolved();
+    snprintf(find_served(201)->account, sizeof find_served(201)->account, "elsewhere");
+    write_forge();
+    expect_neither_written_nor_checked("true-tip-unreadable", "state the new account in its repo.json");
+    expect_text(here.last.error, "run again once", 0, "waiting does not help");
+    commit_file("flows", "repo.json", HOMES(HOME_AT("elsewhere")));
+    expect_neither_written_nor_checked("true-tip-unreadable", "move the repo back");
+    snprintf(find_served(201)->account, sizeof find_served(201)->account, "alpha");
+    write_forge();
+    expect_exit(naula("ci", "check", "--repo", repo, NULL), 1, "the way out");
+    expect_text(here.last.error, "ci-no-host", 1, "the workflow is no longer what is refused");
 }
 
 static void a_strangers_workflow_is_refused_where_the_number_answers(void) {
@@ -1260,7 +1348,11 @@ static const named_case tests[] = {
     CASE(a_shared_workflow_needs_its_home_to_answer),
     CASE(a_strangers_source_is_never_run),
     CASE(a_shared_workflow_at_addresses_alone_is_refused),
-    CASE(a_workflow_may_be_on_any_confirmed_home_and_on_no_other),
+    CASE(a_second_home_does_not_answer_for_the_first),
+    CASE(a_source_only_a_second_home_has_is_not_run),
+    CASE(a_silent_home_is_named),
+    CASE(a_pin_does_not_vouch_for_its_own_home),
+    CASE(a_moved_workflow_repo_says_the_way_out),
     CASE(a_strangers_workflow_is_refused_where_the_number_answers),
     CASE(no_refusal_tells_the_new_name_of_a_private_workflow_repo),
     CASE(other_words_are_a_usage_error),
