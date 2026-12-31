@@ -269,7 +269,10 @@ A C library and command line that lays out, identifies and renames git repos fro
   It commits nothing and writes nothing into the git folder. `--files <new folder>` also copies the files `writes` names
   there, with the commit the job started from and the list of those it left as they were. It refuses to start where a
   committed file a `*` names is not checked out (`ci-file-not-checked-out`), as in a sparse checkout, since that would look
-  like one the job removed. One run at a time in a checkout, else `ci-busy`; the lock lies
+  like one the job removed, or where a file `writes` names is not as the commit has it (`ci-file-changed-before`), since what
+  an earlier run or a person left there could not be told from the job's work. The bytes are compared (`src/cli/ci_clean.h`),
+  so no mark in the index hides one, and no filter is started: a file one converts is refused as `ci-file-filtered` where its
+  bytes are not the commit's, as with LFS. One run at a time in a checkout, else `ci-busy`; the lock lies
   in naula's cache, so two users of one checkout do not see each other's.
   Not seen: a file git ignored before the job, what lies outside the repo or inside `.git` (a job that commits moves HEAD),
   what a program the job left running writes later, an empty folder, an alternate stream of a file on Windows, and of a repo
@@ -296,7 +299,8 @@ A C library and command line that lays out, identifies and renames git repos fro
   that talks to it.
 - **The files of a git host** (`ci write`, `ci check`): `ci write` makes what each kind of host the repo has a home on, at most 16, needs
   to run ci.json's jobs, `ci check` refuses a file that is not that byte for byte, but for the carriage returns of a
-  Windows checkout, and names in one line the other files of that folder, which it does not judge. A host whose provider has no
+  Windows checkout, and names in one line the other files of that folder, which it does not judge. `minutes` holds for
+  the commands of a job; on GitHub a machine it hosts never gives a job more than 360. A host whose provider has no
   `ci_files` ends both with `ci-no-writer` before the file of any host is written, and a file named like a written one that no job
   makes is refused, never removed. `docs/providers.md` says what a writer owes; `test/live/ci.md` lists what only the
   host itself can show.

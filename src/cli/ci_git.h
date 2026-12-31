@@ -16,4 +16,8 @@ naula_status ci_git_run(const char *repository, const char *const *arguments, na
 naula_status ci_git_answer(const char *repository, const char *const *arguments, naula_run_result *result,
                            naula_refusal *refusal);
 
+/** ci_git_answer for a git that reads `input`. */
+naula_status ci_git_answer_to(const char *repository, const char *const *arguments, const char *input, size_t length,
+                              naula_run_result *result, naula_refusal *refusal);
+
 #endif

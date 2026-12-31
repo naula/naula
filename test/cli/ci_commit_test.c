@@ -19,6 +19,12 @@
 #define PART_OF_MANY (15L * 1024 * 1024)
 #define FILES_OF_THREE_BATCHES 85
 
+#if defined(_WIN32)
+#define LINK_A_CHART "[\"cmd\",\"/c\",\"mklink\",\"/J\",\"charts\\\\a.svg\",\"..\\\\runner\"]"
+#else
+#define LINK_A_CHART "[\"ln\",\"-s\",\"../../runner\",\"charts/a.svg\"]"
+#endif
+
 /** `site` is where the job ran, `runner` a checkout one commit deep that never ran it, `home` the bare repo both push to. */
 static char site[1024];
 static char runner[1024];
@@ -163,7 +169,8 @@ static void what_run_hands_over_commit_takes(void) {
     expect_exit(hand_over(), 0, "naula ci run page --files");
     expect_exit(commit_handed(), 0, "naula ci commit page --files");
     expect_paths("A\tcharts/.c.svg\nD\tcharts/a.svg\n");
-    put(site, "charts/a.svg", "a");
+    git(site, "checkout", "--quiet", "--", "charts/a.svg", NULL);
+    git(site, "clean", "--quiet", "--force", "charts", NULL);
     expect_exit(hand_over(), 1, "a folder that is there");
     expect_text(here.last.error, "ci-files-folder-taken", 1, "the refusal's code");
 }
@@ -181,11 +188,10 @@ static void a_link_the_job_leaves_is_no_removed_file(void) {
     unsigned long error = 0;
     char path[1100];
     make_home("[\"PAGE.md\",\"charts/*.svg\"]");
-    run_as_page("[\"" NAULA_CI_TOOL "\",\"say\",\"done\"]");
-    in_folder(path, site, "charts/a.svg");
-    CHECK(remove(path) == 0);
-    CHECK(disk_link_make(site, "charts/a.svg", runner, DISK_FOR_PLAN_STEP, &error) == NAULA_OK);
+    run_as_page("[\"" NAULA_CI_TOOL "\",\"remove\",\"charts/a.svg\"]," LINK_A_CHART);
     expect_exit(hand_over(), 1, "naula ci run page --files");
+    in_folder(path, site, "charts/a.svg");
+    CHECK(exists(path));
     CHECK(!exists(files));
     CHECK(disk_link_remove(site, "charts/a.svg", DISK_FOR_PLAN_STEP, &error) == NAULA_OK);
 }
@@ -460,11 +466,12 @@ static void a_huge_file_is_refused(void) {
 static void a_job_that_makes_too_much_hands_nothing_over(void) {
     char relative[64];
     make_home("[\"PAGE.md\",\"charts/*.svg\"]");
-    run_as_page("[\"" NAULA_CI_TOOL "\",\"say\",\"done\"]");
     for (int number = 0; number < 7; number++) {
         snprintf(relative, sizeof relative, "charts/%d.svg", number);
-        put_bytes(site, relative, PART_OF_MANY);
+        put_bytes(here_path("first"), relative, PART_OF_MANY);
     }
+    git(here_path("first"), "add", "charts", NULL);
+    run_as_page("[\"" NAULA_CI_TOOL "\",\"say\",\"done\"]");
     expect_exit(hand_over(), 1, "naula ci run page --files");
     expect_text(here.last.error, "ci-files-too-large", 1, "the refusal's code");
     remove_folder(site);
@@ -707,6 +714,113 @@ static void a_checkout_without_a_file_a_star_names_hands_nothing_over(void) {
     CHECK(!exists(files));
     git(site, "sparse-checkout", "set", "--no-cone", "/*", "!/PAGE.md", NULL);
     expect_exit(hand_over(), 0, "a file the job itself has to make");
+}
+
+static const char *site_path(const char *relative) {
+    static char path[1100];
+    in_folder(path, site, relative);
+    return path;
+}
+
+/** Expects the hand over refused before the job starts, with this file and code. */
+static void expect_not_started(const char *way, const char *code, const char *path) {
+    expect_exit(hand_over(), 1, way);
+    expect_text(here.last.error, code, 1, way);
+    expect_text(here.last.error, path, 1, way);
+    expect_text(here.last.output, "wrote PAGE.md", 0, way);
+    CHECK(!exists(files));
+}
+
+#define WRITES_PAGE "[\"" NAULA_CI_TOOL "\",\"write\",\"PAGE.md\",\"new\"]"
+
+/** What an earlier run left would be taken for what was there, and the change be lost without a word. */
+static void what_an_earlier_run_left_is_refused_before_the_job(void) {
+    make_home("[\"PAGE.md\",\"charts/*.svg\"]");
+    run_as_page(WRITES_PAGE);
+    expect_exit(naula("ci", "run", "page", "--repo", site, NULL), 0, "naula ci run page");
+    expect_not_started("a second run", "ci-file-changed-before", "PAGE.md");
+    expect_text(here.last.error, "commit it, or restore or remove it, then run again", 1, "the way out");
+    expect_exit(naula("ci", "run", "page", "--repo", site, NULL), 0, "naula ci run page again");
+    git(site, "checkout", "--quiet", "--", "PAGE.md", NULL);
+    expect_exit(hand_over(), 0, "the file restored");
+    expect_exit(commit_handed(), 0, "naula ci commit page --files");
+    expect_paths("M\tPAGE.md\n");
+}
+
+static void an_edit_of_the_person_is_refused_before_the_job(void) {
+    static const struct {
+        const char *way;
+        const char *path;
+        const char *words[3];
+        int is_put_back;
+    } edits[] = {
+        {"a changed file", "charts/a.svg", {NULL}, 0},
+        {"a staged file", "charts/a.svg", {"add", "charts/a.svg"}, 0},
+        {"a staged file whose bytes were put back", "charts/a.svg", {"add", "charts/a.svg"}, 1},
+        {"a file git is told to skip", "charts/a.svg", {"update-index", "--skip-worktree", "charts/a.svg"}, 0},
+        {"a file git is told to take for unchanged", "charts/a.svg", {"update-index", "--assume-unchanged", "charts/a.svg"}, 0},
+        {"an untracked file", "charts/new.svg", {NULL}, 0},
+        {"a staged new file", "charts/new.svg", {"add", "charts/new.svg"}, 0},
+        {"a file to be added later", "charts/new.svg", {"add", "--intent-to-add", "charts/new.svg"}, 0},
+        {"an ignored file", "charts/new.svg", {"config", "core.excludesFile", "../ignored"}, 0},
+    };
+    for (size_t index = 0; index < sizeof edits / sizeof edits[0]; index++) {
+        make_home("[\"PAGE.md\",\"charts/*.svg\"]");
+        run_as_page(WRITES_PAGE);
+        put(here.folder, "ignored", "*.svg\n");
+        put(site, edits[index].path, "z");
+        if (edits[index].words[0] != NULL) {
+            git(site, edits[index].words[0], edits[index].words[1], edits[index].words[2], NULL);
+        }
+        if (edits[index].is_put_back) {
+            put(site, edits[index].path, "a");
+        }
+        expect_not_started(edits[index].way, "ci-file-changed-before", edits[index].path);
+    }
+    make_home("[\"PAGE.md\",\"charts/*.svg\"]");
+    run_as_page(WRITES_PAGE);
+    CHECK(remove(site_path("charts/a.svg")) == 0);
+    put(site, "charts/a.svg/inner.txt", "x");
+    expect_not_started("a folder in the place of a file", "ci-file-changed-before", "charts/a.svg");
+}
+
+/** A checkout may hold other bytes than the commit does, and is then as it was laid down all the same. */
+static void line_ends_of_a_checkout_are_no_change(void) {
+    char path[1100];
+    char text[64];
+    make_home("[\"PAGE.md\",\"charts/*.svg\"]");
+    push_from_first(".gitattributes", "charts/a.svg text eol=crlf\n");
+    push_from_first("charts/a.svg", "one\ntwo\n");
+    run_as_page(WRITES_PAGE);
+    in_folder(path, site, "charts/a.svg");
+    read_text(path, text, sizeof text);
+    check_text(text, "one\r\ntwo\r\n", "the file as the checkout lays it down");
+    expect_exit(hand_over(), 0, "naula ci run page --files");
+    expect_exit(commit_handed(), 0, "naula ci commit page --files");
+    expect_paths("M\tPAGE.md\n");
+}
+
+/** Only the filter could tell whether such a file was changed, and an earlier job may have named the program it is. */
+static void a_filter_is_not_started_to_judge_a_file(void) {
+    static const char *const names[] = {"mark", "unspecified", "unset", "set"};
+    char command[1100];
+    char key[64];
+    char line[64];
+    for (size_t index = 0; index < sizeof names / sizeof names[0]; index++) {
+        make_home("[\"PAGE.md\",\"charts/*.svg\"]");
+        make_marker(command, sizeof command);
+        run_as_page(WRITES_PAGE);
+        snprintf(line, sizeof line, "*.svg filter=%s\n", names[index]);
+        put(site, ".git/info/attributes", line);
+        snprintf(key, sizeof key, "filter.%s.clean", names[index]);
+        git(site, "config", key, command, NULL);
+        put(site, "charts/a.svg", "z");
+        expect_not_started(names[index], "ci-file-filtered", "charts/a.svg");
+        expect_nothing_ran(names[index]);
+        put(site, "charts/a.svg", "a");
+        expect_exit(hand_over(), 0, "a file that is as its commit");
+        expect_nothing_ran(names[index]);
+    }
 }
 
 static void what_the_machine_sets_up_runs_nothing(void) {
@@ -1026,6 +1140,10 @@ static const named_case tests[] = {
     CASE(every_change_is_committed_from_the_checkout_the_job_ran_in),
     CASE(a_list_of_unchanged_files_that_contradicts_them_is_refused),
     CASE(a_checkout_without_a_file_a_star_names_hands_nothing_over),
+    CASE(what_an_earlier_run_left_is_refused_before_the_job),
+    CASE(an_edit_of_the_person_is_refused_before_the_job),
+    CASE(line_ends_of_a_checkout_are_no_change),
+    CASE(a_filter_is_not_started_to_judge_a_file),
     CASE(the_checkout_and_the_handed_files_stay_as_they_are),
     CASE(words_of_the_home_stay_on_one_line),
     CASE(a_job_without_writes_and_a_repo_without_a_remote_are_refused),

@@ -23,8 +23,8 @@ static int reports_error(const char *text) {
  * program to one before 2.36; a hook; and, for an index that leaves folders out, the transport to the repo a missing folder
  * is fetched from, which git before 2.45 stops for its protocol alone. The words git reports an error by are translated.
  */
-naula_status ci_git_run(const char *repository, const char *const *arguments, naula_run_result *result,
-                        naula_refusal *refusal) {
+static naula_status run_with(const char *repository, const char *const *arguments, const char *input, size_t length,
+                             naula_run_result *result, naula_refusal *refusal) {
     static const char *const variables[] = {"GIT_ALLOW_PROTOCOL=none", "GIT_NO_LAZY_FETCH=1", "LC_ALL=C", NULL};
     const char *command[WORD_LIMIT] = {"-c", "core.fsmonitor=", "-c", "core.hooksPath=/dev/null"};
     size_t count = 4;
@@ -33,8 +33,24 @@ naula_status ci_git_run(const char *repository, const char *const *arguments, na
     }
     command[count] = NULL;
     naula_status status =
-        naula_git_run_with_variables(repository, command, variables, NULL, 0, NULL, result, refusal);
+        naula_git_run_with_variables(repository, command, variables, input, length, NULL, result, refusal);
     if (status == NAULA_OK && result->exit_code == 0 && reports_error(result->error)) {
+        cli_git_refusal(arguments, result, refusal);
+        naula_run_result_release(result);
+        return NAULA_REFUSED;
+    }
+    return status;
+}
+
+naula_status ci_git_run(const char *repository, const char *const *arguments, naula_run_result *result,
+                        naula_refusal *refusal) {
+    return run_with(repository, arguments, NULL, 0, result, refusal);
+}
+
+naula_status ci_git_answer_to(const char *repository, const char *const *arguments, const char *input, size_t length,
+                              naula_run_result *result, naula_refusal *refusal) {
+    naula_status status = run_with(repository, arguments, input, length, result, refusal);
+    if (status == NAULA_OK && result->exit_code != 0) {
         cli_git_refusal(arguments, result, refusal);
         naula_run_result_release(result);
         return NAULA_REFUSED;
@@ -44,11 +60,5 @@ naula_status ci_git_run(const char *repository, const char *const *arguments, na
 
 naula_status ci_git_answer(const char *repository, const char *const *arguments, naula_run_result *result,
                            naula_refusal *refusal) {
-    naula_status status = ci_git_run(repository, arguments, result, refusal);
-    if (status == NAULA_OK && result->exit_code != 0) {
-        cli_git_refusal(arguments, result, refusal);
-        naula_run_result_release(result);
-        return NAULA_REFUSED;
-    }
-    return status;
+    return ci_git_answer_to(repository, arguments, NULL, 0, result, refusal);
 }
