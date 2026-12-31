@@ -1,5 +1,5 @@
 {
-  "format": 3,
+  "format": 4,
   "name": "naula",
   "description": "Checks out what a git repo depends on, at fixed commits, and still finds those repos after a rename or a move.",
   "topics": [
@@ -9,7 +9,10 @@
     {
       "id": "git:8f2dedf283e6b152c703cce2dff8e6bb30f589ba",
       "at": [
-        "github:1426141679"
+        {
+          "url": "https://github.com/weivel/conformance.git",
+          "number": "github:1426141679"
+        }
       ],
       "commit": "9b83457e96c05353ee14a68319e9308881004c0c",
       "path": "siblings/conformance"
@@ -17,7 +20,10 @@
     {
       "id": "git:afb130120c6e180eb1c4ab4d014ee5b52d711aca",
       "at": [
-        "github:1485076390"
+        {
+          "url": "https://github.com/intisy/download.git",
+          "number": "github:1485076390"
+        }
       ],
       "commit": "f5b82b3e0c1cd7dce7c370deabeb567b54872651",
       "path": "siblings/download"
