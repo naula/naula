@@ -164,6 +164,7 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         an_implementation_whose_standard_is_half_heard_is_unverifiable
         a_pin_whose_standard_is_half_heard_is_unverifiable
         a_pin_answered_only_from_the_cache_is_unverifiable
+        a_pin_whose_listed_home_is_silent_is_unverifiable
         an_implementation_naming_part_of_its_homes_is_narrow
         a_force_push_lowering_the_standard_is_judged_against_the_replaced_tip
         a_pin_above_its_standards_tip_says_the_standard_was_lowered
@@ -441,6 +442,10 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         new_in_a_suborg_commits_its_id_to_members
         new_names_what_it_made_when_the_members_commit_fails
         a_settled_sync_asks_a_host_each_question_once
+        a_dry_run_asks_a_host_nothing_twice
+        a_real_sync_asks_again_around_a_write
+        a_repo_listed_in_part_is_looked_up
+        a_push_looks_its_home_up_again_right_before_it
         ci_and_check_name_what_a_waiting_org_move_would_move
         a_sync_by_the_old_name_follows_the_rename_it_carries
         an_accepted_toggle_keeps_the_moved_repos_held

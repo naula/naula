@@ -209,6 +209,7 @@ static void send_chunk(helper *session, const char *url, helper_push_spec *specs
     naula_refusal refusal = cli_fresh_refusal();
     memset(&result, 0, sizeof result);
     naula_status status = naula_git_push(session->git_dir, url, arguments, NULL, &result, &refusal);
+    naula_providers_forget(session->context.providers);
     if (status == NAULA_OK) {
         read_porcelain(specs, count, result.output);
         if (result.exit_code != 0) {

@@ -447,9 +447,31 @@ static void a_pin_answered_only_from_the_cache_is_unverifiable(void) {
     pin_app_at(root, first, NULL, 1);
     expect_exit(check_app_at(FEATURE_REF), 0, "the first run is heard");
     served(201)->timed_out = 1;
+    snprintf(served(201)->facts, sizeof served(201)->facts, "\"listed_in_part\":true,");
     check_app_at(FEATURE_REF);
     expect_output("dependency-stale", 1, "the second run answers from the cache");
     expect_output("warning standard-unverifiable", 1, "a stale pin is warned");
+}
+
+/** The listing tells the standard's repo whole, so its number needs no lookup, while its host gives no file at the pin. */
+static void a_pin_whose_listed_home_is_silent_is_unverifiable(void) {
+    start_case();
+    char root[65];
+    make_standard(",\"standards\":[{\"name\":\"kit\",\"version\":1,\"oldest\":1}]", root);
+    char standard[1024];
+    char first[65];
+    path_in(standard, "std");
+    revision(standard, "HEAD", first);
+    char file[TEXT_SIZE];
+    app_file(file, "std", "alpha", ",\"standards\":[{\"name\":\"kit\",\"version\":2,\"oldest\":1}]");
+    commit_file("std", "repo.json", file);
+    pin_app_at(root, first, NULL, 1);
+    expect_exit(check_app_at(FEATURE_REF), 0, "the first run is heard");
+    served(201)->timed_out = 1;
+    check_app_at(FEATURE_REF);
+    expect_output("warning standard-unverifiable", 1, "a silent home is warned about");
+    expect_output("dependency-stale", 0, "and nothing older answers for it");
+    expect_output("error standard-", 0, "its silence is no verdict on the pin");
 }
 
 static void an_implementation_naming_part_of_its_homes_is_narrow(void) {
@@ -9446,7 +9468,7 @@ static void update_asks_a_home_that_is_gone_once_more_than_resolving_does(void) 
 
 /**
  * A settled sync of alpha's two repos asks the forge each question once: one lookup and one find per repo, its file
- * reads, one listing, one role and what the credential may hide, 16 in all.
+ * reads, one listing, one role and what the credential may hide, 11 in all.
  */
 static void a_settled_sync_asks_a_host_each_question_once(void) {
     start_case();
@@ -9460,10 +9482,147 @@ static void a_settled_sync_asks_a_host_each_question_once(void) {
     char reads[1100];
     size_t asked = count_reads(NULL, reads, sizeof reads, "sync", "--root", root, NULL);
     expect_exit(here.last.exit_code, 0, "a settled sync");
-    if (asked == 0 || asked > 16) {
+    if (asked == 0 || asked > 11) {
         fprintf(stderr, "a settled sync of two repos asked the forge %zu questions\n", asked);
         check_failures++;
     }
+}
+
+/** The most often one read of a repo stands in `text`; a find or a listing names no repo there. */
+static size_t most_repeated_read(const char *text) {
+    size_t most = 0;
+    for (const char *line = text; *line != '\0'; line += strcspn(line, "\n") + 1) {
+        size_t length = strcspn(line, "\n") + 1;
+        size_t count = 0;
+        for (const char *other = text; *other != '\0'; other += strcspn(other, "\n") + 1) {
+            count += strncmp(line, other, length) == 0;
+        }
+        int names_a_repo = length < 3 || strncmp(line + length - 3, " 0\n", 3) != 0;
+        most = names_a_repo && count > most ? count : most;
+    }
+    return most;
+}
+
+/** How often the run traced into `trace` fetched the branches of its homes into naula's history store. */
+static size_t count_history_fetches(const char *trace) {
+    size_t count = 0;
+    char line[4096];
+    FILE *file = fopen(trace, "rb");
+    CHECK(file != NULL);
+    while (file != NULL && fgets(line, sizeof line, file) != NULL) {
+        count += strstr(line, "\"event\":\"start\"") != NULL && strstr(line, "\"fetch\"") != NULL &&
+                 strstr(line, "refs/naula/") != NULL;
+    }
+    if (file != NULL) {
+        fclose(file);
+    }
+    return count;
+}
+
+/** alpha's tool states another topic than its host shows, so a sync has metadata to write. */
+static void make_a_root_with_a_topic_to_write(char *root) {
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    char tool[TEXT_SIZE];
+    make_orgs(alpha, beta_app, gamma);
+    init_root(root);
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a first sync");
+    app_file(tool, "tool", "alpha", ",\"topics\":[\"games\"]");
+    commit_file("alpha-tool", "repo.json", tool);
+}
+
+/** No write leaves a dry run, so what a host answered once stands for all of it, and each home is fetched once. */
+static void a_dry_run_asks_a_host_nothing_twice(void) {
+    start_case();
+    char root[1024];
+    char reads[1100];
+    char trace[1024];
+    char variable[1100];
+    static char asked[65536];
+    make_a_root_with_a_topic_to_write(root);
+    path_in(trace, "dry.json");
+    snprintf(variable, sizeof variable, "GIT_TRACE2_EVENT=%s", trace);
+    size_t count = count_reads(variable, reads, sizeof reads, "sync", "--dry-run", "--root", root, NULL);
+    expect_exit(here.last.exit_code, 0, "a dry run");
+    expect_output("would metadata forge:102 topics", 1, "the write is rehearsed");
+    read_text(reads, asked, sizeof asked);
+    if (count == 0 || count > 9 || most_repeated_read(asked) != 1) {
+        fprintf(stderr, "a dry run asked %zu questions, one of them %zu times:\n%s", count, most_repeated_read(asked), asked);
+        check_failures++;
+    }
+    expect_text(asked, "read_metadata ", 0, "the lookups tell the metadata");
+    size_t fetches = count_history_fetches(trace);
+    if (fetches != 2) {
+        fprintf(stderr, "a dry run over two homes fetched %zu times\n", fetches);
+        check_failures++;
+    }
+}
+
+/** What a run decides a write by, and all it reads after one, is what the host shows at that moment. */
+static void a_real_sync_asks_again_around_a_write(void) {
+    start_case();
+    char root[1024];
+    char reads[1100];
+    char trace[1024];
+    char variable[1100];
+    static char asked[65536];
+    make_a_root_with_a_topic_to_write(root);
+    path_in(trace, "real.json");
+    snprintf(variable, sizeof variable, "GIT_TRACE2_EVENT=%s", trace);
+    count_reads(variable, reads, sizeof reads, "sync", "--root", root, NULL);
+    expect_exit(here.last.exit_code, 0, "a real sync");
+    expect_output("metadata forge:102 topics", 1, "the topic is written");
+    read_text(reads, asked, sizeof asked);
+    expect_text(asked, "read_metadata - 102", 1, "the metadata is compared with what the host shows now");
+    CHECK(count_text(asked, "read_file repo.json 102") > 1);
+    CHECK(count_history_fetches(trace) > 2);
+    expect_exit(naula("sync", "--dry-run", "--root", root, NULL), 0, "a dry run after it");
+    expect_output("would ", 0, "finds nothing left to write");
+}
+
+/** A push goes where its home is at that moment, so the lookup the plan was made from does not answer for it. */
+static void a_push_looks_its_home_up_again_right_before_it(void) {
+    start_case();
+    char root[1024];
+    char reads[1100];
+    char app[1024];
+    static char asked[65536];
+    make_app_with_mirror(root);
+    path_in(app, "app");
+    git(app, "config", "receive.denyCurrentBranch", "updateInstead", NULL);
+    extend_bare("app-mirror.git", "mirror-work", "newer.txt", "newer\n");
+    count_reads(NULL, reads, sizeof reads, "sync", "--root", root, "--accept-home", "forge:mirror", NULL);
+    expect_exit(here.last.exit_code, 0, "a sync that pushes");
+    expect_same_branch(app, served(502)->path, 1, "the stale home caught up");
+    read_text(reads, asked, sizeof asked);
+    char *listing = strstr(asked, "list_repos ");
+    CHECK(listing != NULL);
+    if (listing != NULL) {
+        *listing = '\0';
+    }
+    CHECK(count_text(asked, "lookup - 501") == 2);
+}
+
+/** A repo listed with a gap is looked up, so nothing is laid out by a default. */
+static void a_repo_listed_in_part_is_looked_up(void) {
+    start_case();
+    char root[1024];
+    char reads[1100];
+    static char asked[65536];
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    make_orgs(alpha, beta_app, gamma);
+    path_in(root, "root");
+    count_reads(NULL, reads, sizeof reads, "init", root, "forge:101", NULL);
+    count_reads(NULL, reads, sizeof reads, "sync", "--dry-run", "--root", root, NULL);
+    read_text(reads, asked, sizeof asked);
+    expect_text(asked, "lookup - 102", 0, "the listing told all of it");
+    snprintf(served(102)->facts, sizeof served(102)->facts, "\"listed_in_part\":true,");
+    count_reads(NULL, reads, sizeof reads, "sync", "--dry-run", "--root", root, NULL);
+    read_text(reads, asked, sizeof asked);
+    expect_text(asked, "lookup - 102", 1, "a gap is asked about");
 }
 
 /**
@@ -10773,6 +10932,7 @@ static void a_repo_whose_number_goes_unheard_stays_where_it_is(void) {
     char tool_root[65];
     char checkout[128];
     make_orgs(alpha, beta_app, gamma);
+    snprintf(served(102)->facts, sizeof served(102)->facts, "\"listed_in_part\":true,");
     init_root(root);
     path_in(tool, "alpha-tool");
     root_commit(tool, tool_root);
@@ -10809,6 +10969,7 @@ static void an_unheard_repo_that_confirms_an_account_lets_go_of_nothing(void) {
     make_repo("gamma-more", files);
     serve(302, "gamma", "more", "gamma-more", NULL);
     set_role("gamma", "none");
+    snprintf(served(301)->facts, sizeof served(301)->facts, "\"listed_in_part\":true,");
     init_root(root);
     expect_path(root, "more", 1, "more is laid out");
     unsigned before = reads_before(root, 301);
@@ -14741,6 +14902,7 @@ static const test_entry tests[] = {
      an_implementation_whose_standard_is_half_heard_is_unverifiable},
     {"a_pin_whose_standard_is_half_heard_is_unverifiable",
      a_pin_whose_standard_is_half_heard_is_unverifiable},
+    {"a_pin_whose_listed_home_is_silent_is_unverifiable", a_pin_whose_listed_home_is_silent_is_unverifiable},
     {"a_pin_answered_only_from_the_cache_is_unverifiable",
      a_pin_answered_only_from_the_cache_is_unverifiable},
     {"an_implementation_naming_part_of_its_homes_is_narrow",
@@ -15268,6 +15430,10 @@ static const test_entry tests[] = {
     {"new_in_a_suborg_commits_its_id_to_members", new_in_a_suborg_commits_its_id_to_members},
     {"new_names_what_it_made_when_the_members_commit_fails", new_names_what_it_made_when_the_members_commit_fails},
     {"a_settled_sync_asks_a_host_each_question_once", a_settled_sync_asks_a_host_each_question_once},
+    {"a_dry_run_asks_a_host_nothing_twice", a_dry_run_asks_a_host_nothing_twice},
+    {"a_real_sync_asks_again_around_a_write", a_real_sync_asks_again_around_a_write},
+    {"a_repo_listed_in_part_is_looked_up", a_repo_listed_in_part_is_looked_up},
+    {"a_push_looks_its_home_up_again_right_before_it", a_push_looks_its_home_up_again_right_before_it},
     {"ci_and_check_name_what_a_waiting_org_move_would_move", ci_and_check_name_what_a_waiting_org_move_would_move},
     {"a_sync_by_the_old_name_follows_the_rename_it_carries", a_sync_by_the_old_name_follows_the_rename_it_carries},
     {"an_accepted_toggle_keeps_the_moved_repos_held", an_accepted_toggle_keeps_the_moved_repos_held},

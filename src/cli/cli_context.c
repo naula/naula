@@ -418,14 +418,14 @@ naula_status cli_context_open(const cli_arguments *arguments, cli_context *conte
     naula_status status = cli_make_folders(context->cache_directory, refusal);
     if (status == NAULA_OK) {
         status = open_providers(context, refusal);
+        if (status == NAULA_OK) {
+            status = naula_providers_remember(context->providers);
+        }
         if (status == NAULA_OK && arguments->dry_run) {
             status = naula_providers_rehearse(context->providers);
         }
         if (status == NAULA_OK && arguments->dry_run) {
             status = open_rehearsal_cache(context, refusal);
-        }
-        if (status == NAULA_OK) {
-            status = naula_providers_remember(context->providers);
         }
     }
     if (status == NAULA_OK) {
@@ -457,6 +457,11 @@ naula_status cli_context_open(const cli_arguments *arguments, cli_context *conte
         cli_context_close(context);
     }
     return status;
+}
+
+void cli_context_forget_hosts(cli_context *context) {
+    naula_providers_forget(context->providers);
+    cli_history_forget_fetches(context->history);
 }
 
 void cli_context_close(cli_context *context) {

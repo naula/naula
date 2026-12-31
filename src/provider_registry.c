@@ -41,6 +41,11 @@ int naula_provider_completes_facts(const naula_provider *provider) {
            provider->complete_facts != NULL;
 }
 
+int naula_provider_reads_known_files(const naula_provider *provider) {
+    return provider->size >= offsetof(naula_provider, read_known_file) + sizeof provider->read_known_file &&
+           provider->read_known_file != NULL;
+}
+
 int naula_provider_offers_facts(const naula_provider *provider) {
     return provider->size >= offsetof(naula_provider, public_reader) + sizeof provider->public_reader &&
            provider->public_reader != NULL &&
@@ -268,4 +273,16 @@ naula_status naula_providers_remember(naula_providers *providers) {
     }
     providers->memos = memos;
     return NAULA_OK;
+}
+
+void naula_providers_forget(naula_providers *providers) {
+    for (size_t index = 0; providers->memos != NULL && index < providers->count; index++) {
+        naula_memo_forget(providers->memos[index]);
+    }
+}
+
+void naula_providers_forget_passing(naula_providers *providers) {
+    for (size_t index = 0; providers->memos != NULL && index < providers->count; index++) {
+        naula_memo_forget_passing(providers->memos[index]);
+    }
 }

@@ -650,6 +650,9 @@ naula_status naula_reconcile_org(naula_session *session, const char *root, const
     if (status == NAULA_OK && options->dry_run) {
         status = naula_providers_rehearse(session->providers);
     }
+    if (!options->dry_run) {
+        naula_providers_forget(session->providers);
+    }
     if (status == NAULA_OK && !options->dry_run) {
         status = journal_read(&run, refusal);
     }

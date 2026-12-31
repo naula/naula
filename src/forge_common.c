@@ -12,6 +12,7 @@
 #include "download/fetch.h"
 #include "naula/json.h"
 #include "naula/memory.h"
+#include "repository_internal.h"
 #include "shape.h"
 
 #define URL_SIZE 2048
@@ -714,6 +715,12 @@ void *naula_forge_next_item(forge_growing_list *list) {
     return item;
 }
 
+int naula_forge_tells_what_a_lookup_does(const cJSON *json, const naula_repository *listed) {
+    int tells_its_parent = !listed->is_fork || listed->fork_parent != 0;
+    return cJSON_IsBool(cJSON_GetObjectItemCaseSensitive(json, "archived")) && tells_its_parent &&
+           listed->default_branch != NULL && listed->clone_url != NULL && naula_repository_unread(listed) == 0;
+}
+
 naula_status naula_forge_append_repository(const forge_flavor *flavor, forge_growing_list *list, const cJSON *json,
                                            naula_refusal *refusal) {
     naula_repository *next = naula_forge_next_item(list);
@@ -723,6 +730,7 @@ naula_status naula_forge_append_repository(const forge_flavor *flavor, forge_gro
     next->size = sizeof *next;
     naula_status status = naula_forge_fill_repository(flavor, json, &naula_forge_silence_of_a_listing, next, refusal);
     list->count -= status != NAULA_OK;
+    next->is_whole = status == NAULA_OK && naula_forge_tells_what_a_lookup_does(json, next);
     return status;
 }
 

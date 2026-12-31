@@ -230,6 +230,9 @@ extern const forge_silence naula_forge_silence_of_a_listing;
 naula_status naula_forge_fill_repository(const forge_flavor *flavor, const cJSON *json, const forge_silence *silence,
                                          naula_repository *out, naula_refusal *refusal);
 
+/** Whether the entry leaves open nothing a lookup of its number would tell, so a gap in it is never taken for an answer. */
+int naula_forge_tells_what_a_lookup_does(const cJSON *json, const naula_repository *listed);
+
 /** The facts of naula_forge_fill_repository alone, into an `out` without any. */
 naula_status naula_forge_fill_facts(const forge_flavor *flavor, const cJSON *json, const forge_silence *silence,
                                     naula_repository *out);

@@ -279,9 +279,9 @@ naula_status naula_github_settle_missing(const char *host, uint64_t number, cons
     return refuse_with(refusal, NAULA_REFUSED, code, fix, "the repository has no %s asked for", what);
 }
 
-static naula_status github_read_file(void *context, const char *host, uint64_t number, const char *ref,
-                                     const char *path, const char *token, uint8_t **bytes, size_t *length,
-                                     naula_refusal *refusal) {
+static naula_status github_read_known_file(void *context, const char *host, uint64_t number, const char *ref,
+                                           const char *path, const char *token, uint8_t **bytes, size_t *length,
+                                           naula_refusal *refusal) {
     char route[ROUTE_SIZE];
     forge_reply reply;
     (void)context;
@@ -308,6 +308,14 @@ static naula_status github_read_file(void *context, const char *host, uint64_t n
     }
     cJSON_Delete(json);
     naula_forge_reply_release(&reply);
+    return status;
+}
+
+static naula_status github_read_file(void *context, const char *host, uint64_t number, const char *ref,
+                                     const char *path, const char *token, uint8_t **bytes, size_t *length,
+                                     naula_refusal *refusal) {
+    naula_status status =
+        github_read_known_file(context, host, number, ref, path, token, bytes, length, refusal);
     if (status == NAULA_OK) {
         status = naula_github_still_the_same_number(host, number, token, refusal);
         if (status != NAULA_OK) {
@@ -553,7 +561,8 @@ static const naula_provider github_provider = {sizeof(naula_provider), "github",
                                                NULL,
                                                naula_github_ci_files,
                                                naula_github_ci_made,
-                                               naula_github_ci_protected};
+                                               naula_github_ci_protected,
+                                               github_read_known_file};
 
 const naula_provider *naula_provider_github(void) {
     return &github_provider;

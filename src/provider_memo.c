@@ -11,6 +11,7 @@ typedef enum memo_kind { MEMO_LOOKUP, MEMO_FIND, MEMO_FILE, MEMO_ROLE, MEMO_HIDI
 /**
  * One answer a host gave in this run, keyed by what was asked and the token it was asked with. `repository` holds
  * a lookup's answer, `found` a find's answer, `bytes` a file, `role` a role, `may_hide` what a token may miss.
+ * `is_passing` is set on what naula_providers_forget_passing forgets.
  */
 typedef struct memo_entry {
     memo_kind kind;
@@ -25,6 +26,7 @@ typedef struct memo_entry {
     uint64_t found;
     uint32_t role;
     int may_hide;
+    int is_passing;
 } memo_entry;
 
 /** The host whose request budget ran out in this run, and the refusal it gave, which every later read is given. */
@@ -109,6 +111,23 @@ static void forget_all(memo *subject) {
         release_entry(&subject->entries[index]);
     }
     subject->count = 0;
+}
+
+static void forget_passing(memo *subject) {
+    size_t kept = 0;
+    for (size_t index = 0; index < subject->count; index++) {
+        if (subject->entries[index].is_passing) {
+            release_entry(&subject->entries[index]);
+        } else {
+            subject->entries[kept++] = subject->entries[index];
+        }
+    }
+    subject->count = kept;
+}
+
+static void forget_entry(memo *subject, memo_entry *entry) {
+    release_entry(entry);
+    *entry = subject->entries[--subject->count];
 }
 
 static const spent_host *spent_for(const memo *subject, const char *host) {
@@ -202,14 +221,25 @@ static naula_status memo_find(void *context, const char *host, const char *accou
     }
     status = heard(subject, host,
                    subject->real.find(subject->real.context, host, account, name, token, number, refusal), refusal);
-    memo_entry *entry = status == NAULA_OK ? add_entry(subject, MEMO_FIND, host, token, 0, account, name) : NULL;
+    int is_held = status == NAULA_OK && *number != 0;
+    memo_entry *entry = is_held ? add_entry(subject, MEMO_FIND, host, token, 0, account, name) : NULL;
     if (entry != NULL) {
         entry->found = *number;
     }
     return status;
 }
 
-/** @implNote Only a file at a whole commit id is kept, since no push can change it. */
+static naula_status ask_file(memo *subject, const char *host, uint64_t number, const char *ref, const char *path,
+                             const char *token, uint8_t **bytes, size_t *length, naula_refusal *refusal) {
+    int is_known = naula_provider_reads_known_files(&subject->real) &&
+                   find_entry(subject, MEMO_LOOKUP, host, token, number, NULL, NULL) != NULL;
+    return heard(subject, host,
+                 (is_known ? subject->real.read_known_file : subject->real.read_file)(
+                     subject->real.context, host, number, ref, path, token, bytes, length, refusal),
+                 refusal);
+}
+
+/** @implNote A push can change a file read by branch, never one at a whole commit id. */
 static naula_status memo_read_file(void *context, const char *host, uint64_t number, const char *ref,
                                    const char *path, const char *token, uint8_t **bytes, size_t *length,
                                    naula_refusal *refusal) {
@@ -218,8 +248,7 @@ static naula_status memo_read_file(void *context, const char *host, uint64_t num
     if (refuse_spent(subject, host, &status, refusal)) {
         return status;
     }
-    int keeps = naula_forge_is_whole_commit(ref);
-    const memo_entry *kept = keeps ? find_entry(subject, MEMO_FILE, host, token, number, ref, path) : NULL;
+    const memo_entry *kept = find_entry(subject, MEMO_FILE, host, token, number, ref, path);
     if (kept != NULL) {
         *bytes = naula_memory_allocate(kept->length + 1);
         if (*bytes == NULL) {
@@ -229,16 +258,17 @@ static naula_status memo_read_file(void *context, const char *host, uint64_t num
         *length = kept->length;
         return NAULA_OK;
     }
-    status = heard(subject, host,
-                   subject->real.read_file(subject->real.context, host, number, ref, path, token, bytes, length,
-                                           refusal),
-                   refusal);
-    memo_entry *entry =
-        status == NAULA_OK && keeps ? add_entry(subject, MEMO_FILE, host, token, number, ref, path) : NULL;
-    if (entry != NULL && (entry->bytes = naula_memory_allocate(*length + 1)) != NULL) {
-        memcpy(entry->bytes, *bytes, *length);
-        entry->length = *length;
+    status = ask_file(subject, host, number, ref, path, token, bytes, length, refusal);
+    uint8_t *copy = status == NAULA_OK ? naula_memory_allocate(*length + 1) : NULL;
+    memo_entry *entry = copy != NULL ? add_entry(subject, MEMO_FILE, host, token, number, ref, path) : NULL;
+    if (entry == NULL) {
+        naula_memory_release(copy);
+        return status;
     }
+    memcpy(copy, *bytes, *length);
+    entry->bytes = copy;
+    entry->length = *length;
+    entry->is_passing = !naula_forge_is_whole_commit(ref);
     return status;
 }
 
@@ -265,6 +295,33 @@ static naula_status memo_commit(void *context, const char *host, uint64_t number
                  refusal);
 }
 
+/** Keeps a listed repo as the lookup of its number, in place of an older one. Without memory it is simply asked again. */
+static void keep_listed(memo *subject, const char *host, const char *token, const naula_repository *listed) {
+    naula_repository copy = naula_repository_fresh();
+    if (!listed->is_whole || naula_repository_copy(listed, &copy) != NAULA_OK) {
+        return;
+    }
+    memo_entry *older = find_entry(subject, MEMO_LOOKUP, host, token, listed->number, NULL, NULL);
+    if (older != NULL) {
+        forget_entry(subject, older);
+    }
+    memo_entry *entry = add_entry(subject, MEMO_LOOKUP, host, token, listed->number, NULL, NULL);
+    if (entry == NULL) {
+        naula_repository_release(&copy);
+        return;
+    }
+    entry->repository = copy;
+    entry->is_passing = 1;
+}
+
+/** Whether the host answers a lookup with this token at all: some list without a token what they look up only with one. */
+static int looks_up_with(memo *subject, const char *token) {
+    uint32_t supported = 0;
+    int anonymous = 0;
+    return subject->real.describe(subject->real.context, &supported, &anonymous) == NAULA_OK &&
+           (supported & NAULA_OP_LOOKUP) && (token != NULL || anonymous);
+}
+
 /**
  * @implNote A listing is always asked again: an org move's preflight must see the account as it stands before its
  * first write, never a listing an earlier step of the run took.
@@ -278,7 +335,12 @@ static naula_status memo_list_repos(void *context, const char *host, const char 
     }
     status = heard(subject, host,
                    subject->real.list_repos(subject->real.context, host, account, token, out, count, refusal), refusal);
-    return status == NAULA_OK ? naula_repository_list_fit(out, count, refusal) : status;
+    status = status == NAULA_OK ? naula_repository_list_fit(out, count, refusal) : status;
+    int keeps = status == NAULA_OK && looks_up_with(subject, token);
+    for (size_t index = 0; keeps && index < *count; index++) {
+        keep_listed(subject, host, token, &(*out)[index]);
+    }
+    return status;
 }
 
 static naula_status memo_release_index(void *context, const char *host, uint64_t number, const char *tag,
@@ -447,6 +509,18 @@ void naula_memo_release(void *owned) {
     naula_memory_release(subject);
 }
 
+void naula_memo_forget(void *owned) {
+    if (owned != NULL) {
+        forget_all(owned);
+    }
+}
+
+void naula_memo_forget_passing(void *owned) {
+    if (owned != NULL) {
+        forget_passing(owned);
+    }
+}
+
 /** @implNote `public_reader` stays the provider's own, with its own context: one gathering asks each thing once. */
 naula_status naula_memo_wrap(naula_provider *entry, void **owned) {
     memo *subject = naula_memory_allocate(sizeof *subject);
@@ -486,6 +560,9 @@ naula_status naula_memo_wrap(naula_provider *entry, void **owned) {
     }
     if (naula_provider_completes_facts(entry)) {
         entry->complete_facts = memo_complete_facts;
+    }
+    if (naula_provider_reads_known_files(entry)) {
+        entry->read_known_file = NULL;
     }
     *owned = subject;
     return NAULA_OK;
