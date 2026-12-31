@@ -30,7 +30,8 @@ ci_shared_reader ci_source_reader(ci_source *source);
 
 /**
  * The folder that holds the files of the workflow's repo at its commit, a checkout of its own for the one run and gone at
- * its end, so a program built in it is never an earlier run's. The source's own, good until it is ended.
+ * its end, so a program built in it is never an earlier run's. The source's own, good until it is ended. As it is run, it
+ * comes from the confirmed home alone, and one that lacks the commit or does not answer refuses it.
  */
 naula_status ci_source_folder(ci_source *source, const ci_shared *shared, const char **folder, naula_refusal *refusal);
 

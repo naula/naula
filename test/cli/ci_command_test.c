@@ -1042,15 +1042,54 @@ static void serve_flows_at(const char *address, const char *folder) {
     write_forge();
 }
 
-static void a_shared_workflow_comes_from_an_address_and_no_host_is_asked(void) {
-    make_shared("", "\"run\":[" SHOW("{\"source\":\"words/hello.txt\"}") "]", "");
+/** What stands in the way of the source is said before a command runs. */
+static void expect_nothing_is_run(const char *code) {
+    expect_refused(code, "shared.flow: ");
+    expect_text(here.last.output, "\nstarted", 0, "a command before the one that needs the source");
+}
+
+static void a_shared_workflow_is_written_from_an_address_and_run_from_its_home(void) {
+    make_shared("", "\"run\":[" SAY("started") "," SHOW("{\"source\":\"words/hello.txt\"}") "]", "");
     serve_flows_at(MIRROR, "flows");
     write_site_at("{\"url\":\"" MIRROR "\"}," FLOW_PLACE, flow_commit, "flow.json", "");
     lose_the_forge();
     write_resolved();
     expect_text(here.last.error, "warning pin-unchecked: shared.flow", 1, "what was not checked is said");
+    expect_nothing_is_run("home-unheard");
+    find_served(201)->timed_out = 0;
+    write_forge();
     expect_run(0);
     expect_text(here.last.output, "\nhello from the pin", 1, "a file of the pinned commit");
+    lose_the_forge();
+    expect_nothing_is_run("true-tip-unreadable");
+}
+
+static void a_strangers_source_is_never_run(void) {
+    char evil[1024];
+    char flows[1024];
+    char tip[65];
+    make_shared("", "\"run\":[" SAY("started") "," SHOW("{\"source\":\"words/hello.txt\"}") "]", "");
+    path_in(flows, "flows");
+    path_in(evil, "evil");
+    git(NULL, "clone", "--quiet", flows, evil, NULL);
+    commit_file("evil", "words/hello.txt", "stolen\n");
+    revision(evil, "HEAD", tip);
+    serve_flows_at(MIRROR, "evil");
+    write_site_at("{\"url\":\"" MIRROR "\"}," FLOW_PLACE, tip, "flow.json", "");
+    lose_the_forge();
+    write_resolved();
+    find_served(201)->timed_out = 0;
+    write_forge();
+    expect_nothing_is_run("commit-not-on-home");
+    expect_text(here.last.output, "stolen", 0, "the stranger's file");
+}
+
+static void a_source_at_addresses_alone_is_never_run(void) {
+    make_shared("", "\"run\":[" SAY("started") "," SHOW("{\"source\":\"words/hello.txt\"}") "]", "");
+    serve_flows_at(MIRROR, "flows");
+    write_site_at("{\"url\":\"" MIRROR "\"}", flow_commit, "flow.json", "");
+    write_resolved();
+    expect_nothing_is_run("ci-source-unconfirmed");
 }
 
 static void a_strangers_workflow_is_refused_where_the_number_answers(void) {
@@ -1164,7 +1203,9 @@ static const named_case tests[] = {
     CASE(a_value_of_the_wrong_kind_reaches_no_run),
     CASE(a_workflow_brings_its_own_program),
     CASE(a_shared_workflow_is_read_from_its_own_repo_alone),
-    CASE(a_shared_workflow_comes_from_an_address_and_no_host_is_asked),
+    CASE(a_shared_workflow_is_written_from_an_address_and_run_from_its_home),
+    CASE(a_strangers_source_is_never_run),
+    CASE(a_source_at_addresses_alone_is_never_run),
     CASE(a_strangers_workflow_is_refused_where_the_number_answers),
     CASE(no_refusal_tells_the_new_name_of_a_private_workflow_repo),
     CASE(other_words_are_a_usage_error),

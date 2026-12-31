@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "address_pin.h"
+#include "address_update.h"
 #include "chain_clone.h"
 #include "disk.h"
 #include "naula/git.h"
@@ -51,8 +52,23 @@ static naula_dependency dependency_of(const ci_shared *shared) {
     return dependency;
 }
 
-/** The bare repo that holds the workflow's commit, from the first address that serves it as one of the repo its id names. */
-static naula_status locate(ci_source *source, const ci_shared *shared, const char **bare, naula_refusal *refusal) {
+typedef naula_status (*pin_locator)(cli_context *context, const naula_dependency *dependency, char **url,
+                                    naula_refusal *refusal);
+
+/** For files about to be run, so a host that does not answer refuses, as one that denies the commit does. */
+static naula_status locate_to_run(cli_context *context, const naula_dependency *dependency, char **url,
+                                  naula_refusal *refusal) {
+    if (!address_update_is_confirmable(context, &dependency->reference)) {
+        naula_refuse(refusal, "ci-source-unconfirmed", "give one address the number its host has for the repo",
+                     "none of its addresses has a number of a host naula knows, so no home can say that the commit is its own");
+        return NAULA_REFUSED;
+    }
+    return address_pin_locate_at_home(context, dependency, url, refusal);
+}
+
+/** The bare repo that holds the workflow's commit, fetched from where `find` says. */
+static naula_status locate(ci_source *source, const ci_shared *shared, pin_locator find, const char **bare,
+                           naula_refusal *refusal) {
     char branches[CLI_HELD_BRANCHES_SIZE];
     char *url = NULL;
     const naula_dependency dependency = dependency_of(shared);
@@ -60,7 +76,7 @@ static naula_status locate(ci_source *source, const ci_shared *shared, const cha
     if (status != NAULA_OK) {
         return status;
     }
-    status = address_pin_locate(&source->context, &dependency, &url, refusal);
+    status = find(&source->context, &dependency, &url, refusal);
     if (status == NAULA_OK) {
         status = cli_history_held(source->context.history, url, shared->commit, bare, branches, refusal);
     }
@@ -85,7 +101,7 @@ static naula_status confirm(ci_source *source, const ci_shared *shared, naula_re
 static naula_status read_file(void *context, const ci_shared *shared, uint8_t **bytes, size_t *length,
                               naula_refusal *refusal) {
     const char *bare = NULL;
-    naula_status status = locate(context, shared, &bare, refusal);
+    naula_status status = locate(context, shared, address_pin_locate, &bare, refusal);
     if (status == NAULA_OK) {
         status = confirm(context, shared, refusal);
     }
@@ -247,7 +263,7 @@ static naula_status name_checkout(const ci_source *source, const char *cache, ci
 
 static naula_status make_checkout(ci_source *source, ci_checkout *checkout, naula_refusal *refusal) {
     const char *bare = NULL;
-    naula_status status = locate(source, checkout->shared, &bare, refusal);
+    naula_status status = locate(source, checkout->shared, locate_to_run, &bare, refusal);
     char *cache = status == NAULA_OK ? cli_absolute_path(source->context.cache_directory) : NULL;
     if (status == NAULA_OK) {
         status = cache == NULL ? NAULA_OUT_OF_MEMORY : name_checkout(source, cache, checkout);

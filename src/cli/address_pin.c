@@ -96,8 +96,8 @@ static int asks_number(const naula_dependency *dependency, const naula_refusal *
     return is_numbered && (strcmp(refusal->code, "pin-unserved") == 0 || strcmp(refusal->code, "pin-not-held") == 0);
 }
 
-static naula_status locate_by_number(cli_context *context, const naula_dependency *dependency, char **url,
-                                     naula_refusal *refusal) {
+naula_status address_pin_locate_at_home(cli_context *context, const naula_dependency *dependency, char **url,
+                                        naula_refusal *refusal) {
     naula_resolution resolution;
     naula_status status = cli_resolve_trusting(context, &dependency->reference, dependency->commit, &resolution, refusal);
     const naula_repository *serving = status == NAULA_OK ? cli_serving_repository(&resolution) : NULL;
@@ -129,7 +129,7 @@ naula_status address_pin_locate(cli_context *context, const naula_dependency *de
     naula_status status = address_pin_find(context, dependency, url, refusal);
     if (status != NAULA_OK && asks_number(dependency, refusal)) {
         *refusal = cli_fresh_refusal();
-        status = locate_by_number(context, dependency, url, refusal);
+        status = address_pin_locate_at_home(context, dependency, url, refusal);
     }
     return status;
 }

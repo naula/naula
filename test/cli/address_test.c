@@ -985,6 +985,28 @@ static void a_private_repos_failed_run_is_told_without_its_address(void) {
     expect_output("secretname", 0, "where its host shows the run is not");
 }
 
+static void two_repos_of_one_private_account_are_told_without_it(void) {
+    static const char *const commands[] = {"check", "siblings", "update"};
+    start_case();
+    pinned_app app;
+    make_app_of_a_renamed_private_lib(&app);
+    snprintf(served(201)->account, sizeof served(201)->account, "secretacct");
+    clone_app(&app);
+    bare_clone("lib", "twin");
+    serve(202, "secretacct", "twin", "twin", NULL);
+    served(202)->is_private = 1;
+    snprintf(app.pin, sizeof app.pin, "%s", "1111111111111111111111111111111111111111");
+    write_app(&app, "4", WITH_NUMBER(OTHER_NAME) ",{\"url\":\"https://forge.invalid/n/202\",\"number\":\"forge:202\"}",
+              ",\"path\":\"siblings/lib\"");
+    for (size_t index = 0; index < sizeof commands / sizeof commands[0]; index++) {
+        expect_exit(naula(commands[index], "--repo", app.folder, NULL), 1, commands[index]);
+        expect_output("secretacct", 0, commands[index]);
+    }
+    naula("siblings", "--repo", app.folder, NULL);
+    expect_output("id-contested", 1, "why");
+    expect_output("forge:202", 1, "the other repo goes by its number");
+}
+
 static void a_stamp_never_names_a_private_second_home(void) {
     start_case();
     pinned_app app;
@@ -1185,6 +1207,7 @@ static const struct {
     {"a_private_repos_second_home_is_never_named", a_private_repos_second_home_is_never_named},
     {"a_private_repos_silent_second_home_is_never_named", a_private_repos_silent_second_home_is_never_named},
     {"a_private_repos_failed_run_is_told_without_its_address", a_private_repos_failed_run_is_told_without_its_address},
+    {"two_repos_of_one_private_account_are_told_without_it", two_repos_of_one_private_account_are_told_without_it},
     {"a_stamp_never_names_a_private_second_home", a_stamp_never_names_a_private_second_home},
     {"what_a_home_refused_is_said_of_an_unchecked_pin", what_a_home_refused_is_said_of_an_unchecked_pin},
     {"a_rewritten_dependency_holds_up_no_other", a_rewritten_dependency_holds_up_no_other},

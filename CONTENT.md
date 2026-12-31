@@ -319,7 +319,9 @@ A C library and command line that lays out, identifies and renames git repos fro
   Every file in it arrives as committed, whatever its repo's `.gitattributes` says, so a `.bat` needs its CRLF in the commit.
   Its commit is taken as a dependency's pin is, from the first address that serves it, and no host is asked for it;
   `ci write` and `ci check` then ask the confirmed home and refuse a commit it has on no branch (`commit-not-on-home`),
-  or warn that this was not checked (`pin-unchecked`).
+  or warn that this was not checked (`pin-unchecked`). `ci run` fetches a `source` from the confirmed home alone, since it
+  runs what is in it: it refuses where that home lacks the commit, does not answer, or is given by no number
+  (`ci-source-unconfirmed`), whatever an earlier run was told.
   Everything that runs jobs reads them by `ci_graph_read` (`src/cli/ci_graph.h`).
 - **What a person reads** (`cli_print_plain`): in text, `status`, `update --chain`, every refusal and what the layout
   commands say of a repo, a folder or a step print what came from a host, a repo, git or a path with `?` for each
