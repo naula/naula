@@ -81,8 +81,24 @@ A C library and command line that lays out, identifies and renames git repos fro
   are the two checks alone.
 - **Ids and places** (`naula/id.h`, `naula/home.h`): `naula_id_parse` reads `git:<hex>` or `local:<name>` with
   path segments, and `naula_id_is_valid` answers the same question without allocating. `naula_place_parse` reads a
-  place, and `naula_place_text` writes it in the normal form an `at` is kept in, hosts and domains lowercased and
-  GitHub's own host left out.
+  place, and `naula_place_text` writes it in its normal form, hosts and domains lowercased and GitHub's own host left out.
+  In `repo.json` (format 4) every place is an object: `{ url, number }`, `{ url, domain }` or `{ url }`. `url` is a plain
+  https or ssh git address, refused with a login, a query, an encoded control character or any other transport in it,
+  and in any second spelling (an empty, `.`, `..` or `~` segment, `.git.git`, a character encoded that needs it not),
+  which would hide a repo from the question whether it is private. A refusal never repeats it. One list names a
+  number, a domain and an address once each. An address never tells two places apart, so the cache's key of a
+  reference does not
+  change with it. The two formats before, whose places were text, are read in past commits and in the files other repos
+  serve, never as a repo's own file (`repo-file-format-past`).
+- **What an address is believed for**: the bytes of a pinned commit, which the commit itself proves, so a pin is taken
+  from the first address that serves it and no host is asked. A stranger's address serves a stranger's commit just as
+  well, so where a number resolves, `check` and every command that writes the file ask the confirmed home for the pin
+  too: one it has on none of its branches is an error (`commit-not-on-home`), and one that could not be checked is
+  said to be so, with what kept it from that (`pin-unchecked`). `update` leaves such an entry as it is written, names
+  it, ends with 1 and goes on with the others; `add` judges the entry it adds and warns of the rest. A pin every
+  address answers for and none holds is an error (`pin-not-held`), and a warning while one is silent (`pin-unserved`).
+  It is never believed for what is newest: that takes a number its provider confirms, or a person's yes to one commit
+  (`--accept-commit`). Two addresses that agree prove nothing, since one stranger can hold both.
 - **Providers** (`naula/provider.h`): GitHub, Gitea and Forgejo are built in, and a plugin adds a word. Each reads a
   repository by its number, including `release_index`, the named asset of its latest or tagged release with the address
   that release offers it at. `read_checks` answers what CI says of a whole commit id: each workflow run at its latest
@@ -196,13 +212,18 @@ A C library and command line that lays out, identifies and renames git repos fro
   names of private ones included, can then be laid out or listed under that org. Hold only an org whose pushers he
   trusts.
 - **Updating** (`update`): every dependency, or those named, moves to the newest commit of its development branch that
-  passed its CI, its `at` names every admitted home, and an entry copied from a dependency's own file becomes a name in
+  passed its CI, its `at` names every admitted home that is not private, an address its number no longer answers is
+  replaced (`readdress`), and an entry copied from a dependency's own file becomes a name in
   that one's `nested`. It looks from the true tip back along first parents, at 50 commits at most and at none that does
   not hold the commit pinned now. Every home that serves the true tip may answer, each on its own development branch, and
   one that says passed is enough, though the line then names where another says failed. It counts the commits of the
   branch's own line, a merge as one, and says how many newer ones did not pass and, by the gravest answer, why the newest
   did not. It takes a true tip without CI only where the commit pinned now has none either, and one no home's host says
-  anything of, and says so. It writes `repo.json` and commits nothing. Left as they are, each with its reason: one
+  anything of, and says so. It writes `repo.json` and commits nothing. A dependency with no
+  number a provider of this build confirms moves only to a commit named with `--accept-commit`, in full, that one of its
+  addresses serves with the pin in its history; a yes nothing asked for is refused (`commit-not-offered`), as is every one
+  for a dependency whose number is gone while its address answers: someone else may hold the name. Left as they are,
+  each with its reason: one
   `pinned` by a task, one named by url, one whose branch does not hold the commit pinned now, one of which nothing newer
   passed, one whose `nested` the commit that passed does not list, and one that is not on naula unless it is named. Left
   too, and the run ends red: one that passed at no home while a home could not be read or was not heard at all (one that
@@ -294,7 +315,7 @@ A C library and command line that lays out, identifies and renames git repos fro
   `ci write` and `ci check` judge the file, find the kinds of host the repo has a home on, at most 16, and end with
   `ci-no-writer`, since no host has a writer yet.
 - **A shared workflow** (`src/cli/ci_shared.h`, `schema/ci-shared.schema.json`): `shared` in ci.json names a file of
-  another repo by id, place, commit and path, and a job says `use` with its name instead of `run`, `writes` and
+  another repo by id, commit, path and an `at` like a dependency's, and a job says `use` with its name instead of `run`, `writes` and
   `minutes`. The file describes one job and its `inputs`, each a whole value of a kind (`word`, `words`, `commands`,
   `systems`, `number`) that `with` gives; it cannot say when it runs, take a right, or use another one. Besides texts
   its words may be `{ "source": "build/page" }`, a path in a checkout of its own repo at that commit, and `{ "given":
@@ -305,6 +326,12 @@ A C library and command line that lays out, identifies and renames git repos fro
   only `ci check` sees, since `ci run` asks no other repo unless a command names a `source`: that is checked out fresh in
   naula's cache before the first command, since git may do afterwards what a command set up, and removed at the end.
   Every file in it arrives as committed, whatever its repo's `.gitattributes` says, so a `.bat` needs its CRLF in the commit.
+  What it pins is run, so `ci write`, `ci check` and a `source` of `ci run` take its commit from the first
+  confirmed home that serves the true tip, never from an address without a number, whatever an earlier run was told. A
+  second home is not asked in its place, since an account someone took over could offer a commit there on a side branch,
+  and which homes there are is never taken from the pinned commit. They refuse where that home has the commit on no branch
+  (`commit-not-on-home`), where none answers (`home-unheard`, `true-tip-unreadable`) and where no address has a number
+  (`ci-source-unconfirmed`), and name a home that was not heard.
   Everything that runs jobs reads them by `ci_graph_read` (`src/cli/ci_graph.h`).
 - **What a person reads** (`cli_print_plain`): in text, `status`, `update --chain`, every refusal and what the layout
   commands say of a repo, a folder or a step print what came from a host, a repo, git or a path with `?` for each
@@ -486,7 +513,13 @@ A C library and command line that lays out, identifies and renames git repos fro
   are said and compared like every other.
 - **`siblings`** resolves every dependency and checks that a branch of a home serving its true tip holds its commit before the first
   clone, so a refused dependency clones nothing; a clone that then fails (a disk error, a folder git will not clone
-  into) leaves the siblings already cloned. A link or reparse point anywhere in `siblings/<path>` below the repo, the
+  into) leaves the siblings already cloned. Each checkout is filled from what was fetched and checked, never from the
+  address a second time, its HEAD must be the whole pinned commit or the folder is taken away again, and it carries no
+  tags and no local `main`, so a build there cannot rely on `git describe`. Its folder is made anew, so that one
+  another program made in between is refused (`sibling-occupied`) and never taken away. The limits of a fetch
+  (`NAULA_FETCH_BYTE_LIMIT`, `NAULA_FETCH_TIME_LIMIT_MS`) hold for it. With `--offline`
+  nothing is fetched: what an earlier run fetched answers, or the dependency is refused (`offline`). A link or reparse
+  point anywhere in `siblings/<path>` below the repo, the
   `siblings` folder included, is refused, asked again right before each clone. Two paths that differ only in case are
   one path. A dependency stating no `path` goes to `siblings/<importName>`, read from its own `repo.json` at the pinned
   commit (from the checkout itself where it already sits there at that commit, so no home is reached); one whose commit
@@ -551,12 +584,21 @@ A C library and command line that lays out, identifies and renames git repos fro
   private with `--private`, whatever the org says, else as the org's `visibility` says (the repo's own
   `settings.visibility` first, private when neither states one); no option widens it, so a private org's repo is never
   made public by `new`. Each home gets
-  `main` alone for a repo the org lists in `resources` and `main` and `development` otherwise. `adopt` writes format 3
+  `main` alone for a repo the org lists in `resources` and `main` and `development` otherwise. `adopt` writes format 4
   in place and commits nothing: `name` from the host that serves it, `homes` from format 1 `hosts` or else from the remotes
   by account, each forge-number dependency as `{ id, at }` with the id derived from that repo's own history and its
   commit checked there, `claims` and `place` dropped, paths kept; format 1 `projects` are refused (`org-undeclared`)
-  until the `org` member is written by hand, since adopt never invents an org; a file already in format 2 or 3 is only rewritten
-  canonically, as format 3, so a second run changes no byte. What format 3 derives is left out: an `importName` equal to `name`,
+  until the `org` member is written by hand, since adopt never invents an org; a file already in format 4 is only rewritten
+  canonically, so a second run changes no byte, and one of format 2 or 3 is refused towards `naula update --addresses`,
+  which gives every place the address its provider answers and writes nothing where one is silent (`address-unanswered`).
+  `add`, `adopt` and `update` refuse to write a private repo's address into a public repo's file (`private-address`),
+  and into that of a repo whose host naula knows and did not say, before a line is printed; with no such host to ask, as
+  before the first push, they warn and go on. No message tells what a private repo is called now: a dependency goes by
+  its id or its entry, what git says of an address is told without it, and of a home its host does not call public a
+  verdict gives the number and the codes alone (`cli_verdict_told`), as does a CI run of it; `naula resolve` says all.
+  Where the host knows no such repo the refusal says to create it first or to correct the remote. `check` calls the first an error
+  and the second a warning, and warns where a host did not show the repo asked for (`private-unchecked`), naming the
+  entry and never the address. What format 4 derives is left out: an `importName` equal to `name`,
   `homes` exactly as the org holding the first home's account places it, and a dependency `path` that is
   `siblings/<importName>` of the dependency's own file at its commit; a pin whose file there gives no import name keeps
   the path its format 1 `importName` gave. A first-parent root another repo of its host account shares is
