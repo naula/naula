@@ -121,8 +121,8 @@ A C library and command line that lays out, identifies and renames git repos fro
   its parent) is no answer to a lookup. A listing is asked again, so an org move's preflight sees the account fresh, and
   so are a commit's checks and whatever a host did not answer or does not have, a name nobody holds among it. Every
   answer is forgotten at any write through a provider (`naula_providers_forget` for a git push, which none carries), and
-  again before a real run sends its first write to a repo's homes or plans an org's move. A dry run's rehearsed writes
-  forget nothing: they stand above what the hosts answered. A real run also forgets, before each repo, every fetch,
+  again before a real run looks up where a repo is for a write to it, or plans an org's move. A dry run's rehearsed
+  writes forget nothing: they stand above what the hosts answered. A real run also forgets, before each repo, every fetch,
   every file read by branch and every lookup a listing answered (`naula_providers_forget_passing`), and reads the
   metadata it compares; a dry run keeps them and compares with what the lookup told. A host that answered `rate_limited`
   is asked nothing more in that run (a settled sync of a two-repo org asks 11 questions, its dry run 9). A declaring
@@ -560,7 +560,16 @@ A C library and command line that lays out, identifies and renames git repos fro
   name differs; transfer a home whose account changed; create a missing home and push every branch and tag to it;
   push, never forcing, to every other home lacking a branch or tag the serving home has; write the metadata members a
   home shows otherwise. The gate below judges that plan and the run sends exactly it, so a rerun after a host refused
-  one converges and changes nothing once the hosts match. `naula sync --dry-run` runs the same code against a
+  one converges and changes nothing once the hosts match. Right before each rename, transfer, push and metadata write
+  the home is looked up afresh and must still be in the account the plan proved it in. One somebody moved meanwhile is
+  refused (`home-moved`), as is one whose host does not answer (`home-unheard`): it takes no further write in that run,
+  and the other homes go on. The branches a push sends are fetched before the first missing home is created, so no
+  empty home is left to hold the name when they cannot be had. The home serving them is asked the same before and after
+  the fetch, and must answer the address they came from both times.
+  An org's move asks it of each repo before its transfer (`repo-elsewhere`), leaves that one where it is
+  and stays unfinished; before an account's rename it asks it of every repo, and renames nothing if one left. A repo
+  moved between that answer and the write itself is not noticed.
+  `naula sync --dry-run` runs the same code against a
   rehearsal of the providers (`naula_providers_rehearse`): reads go to the hosts, no write is sent, each write is said
   as `would <the line a real run says>` and later reads answer as the hosts would after it, the identity cache is a
   scratch copy under `<cache>/rehearsals/<process>` removed at the end, and the layout is planned from that state,
