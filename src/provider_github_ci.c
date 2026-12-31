@@ -133,9 +133,9 @@ static void append_checkout(growing_text *text, int is_default_branch) {
 }
 
 /**
- * naula is asked for by its number, which stays when it moves, and its commit has to stand on its development branch: GitHub
- * serves the commit of a stranger's pull request from the same address. Only gh is given the job's token, in the first step,
- * which ends before anything is built or run.
+ * naula and its sibling are asked for by number, which stays when they move, and naula's commit has to stand on its development
+ * branch: GitHub serves the commit of a stranger's pull request from the same address. Only gh is given the job's token, in
+ * the first step, which ends before anything is built or run.
  */
 static void append_naula(growing_text *text, const char *commit) {
     append(text, "      - name: Fetch naula\n        env:\n          TOKEN: ${{ github.token }}\n"
@@ -143,7 +143,7 @@ static void append_naula(growing_text *text, const char *commit) {
     append(text, "        run: |\n"
                  "          token=$TOKEN\n"
                  "          unset TOKEN\n"
-                 "          ask() { GH_TOKEN=$token gh api \"repositories/" NAULA_NUMBER "$1\" --jq \"$2\"; }\n"
+                 "          ask() { GH_TOKEN=$token gh api \"repositories/$1\" --jq \"$2\"; }\n"
                  "          fetch() {\n"
                  "            git init -q \"$1\"\n"
                  "            git -C \"$1\" fetch -q --depth 1 --end-of-options \"$2\" \"$3\"\n"
@@ -151,12 +151,13 @@ static void append_naula(growing_text *text, const char *commit) {
                  "            [ \"$(git -C \"$1\" rev-parse HEAD)\" = \"$3\" ]\n"
                  "          }\n"
                  "          naula=\"$RUNNER_TEMP/naula\"\n"
-                 "          url=$(ask '' .clone_url)\n"
+                 "          url=$(ask " NAULA_NUMBER " .clone_url)\n"
                  "          fetch \"$naula\" \"$url\" \"$NAULA_COMMIT\"\n"
-                 "          missing=$(ask \"/compare/$NAULA_COMMIT...development\" .behind_by)\n"
+                 "          missing=$(ask \"" NAULA_NUMBER "/compare/$NAULA_COMMIT...development\" .behind_by)\n"
                  "          [ \"$missing\" = 0 ] || { echo \"$NAULA_COMMIT is not on naula's development branch\"; exit 1; }\n"
                  "          pin=$(jq -ce '.dependencies[] | select(.path == \"siblings/download\")' \"$naula/repo.json\")\n"
-                 "          url=$(jq -er 'first(.at[].url | select(startswith(\"https://\")))' <<< \"$pin\")\n"
+                 "          number=$(jq -er 'first(.at[] | .number? // . | strings | select(startswith(\"github:\"))) | ltrimstr(\"github:\")' <<< \"$pin\")\n"
+                 "          url=$(ask \"$number\" .clone_url)\n"
                  "          commit=$(jq -er .commit <<< \"$pin\")\n"
                  "          fetch \"$naula/siblings/download\" \"$url\" \"$commit\"\n");
     append(text, "      - name: Build naula\n        run: |\n"

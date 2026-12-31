@@ -738,6 +738,21 @@ foreach(line IN LISTS ci_host_files_cases)
     set_tests_properties(ci_host_files/${name} PROPERTIES TIMEOUT 120 ENVIRONMENT "${NAULA_CLI_ENVIRONMENT}")
 endforeach()
 
+# The step of the made GitHub file that fetches naula, in both shapes a repo.json may name the sibling.
+find_program(NAULA_BASH bash)
+find_program(NAULA_JQ jq)
+if(UNIX AND NAULA_BASH AND NAULA_JQ)
+    set(NAULA_SIBLING_BY_NUMBER "\"github:7\"")
+    set(NAULA_SIBLING_BY_ADDRESS "{\"url\":\"https://git.example.org/sibling.git\",\"number\":\"github:7\"}")
+    foreach(shape NUMBER ADDRESS)
+        string(TOLOWER "${shape}" name)
+        add_test(NAME ci_github_fetch/by_${name} COMMAND "${CMAKE_COMMAND}" "-DAT=${NAULA_SIBLING_BY_${shape}}"
+            "-DFILE=${PROJECT_SOURCE_DIR}/test/fixtures/ci-github/naula-numbers.yml" "-DBASH_PROGRAM=${NAULA_BASH}"
+            "-DSCRATCH=${CMAKE_CURRENT_BINARY_DIR}/ci_github_fetch/${name}" -P "${CMAKE_CURRENT_SOURCE_DIR}/ci_github_fetch.cmake")
+        set_tests_properties(ci_github_fetch/by_${name} PROPERTIES TIMEOUT 60)
+    endforeach()
+endif()
+
 add_executable(home_url_test home_url_test.c)
 target_include_directories(home_url_test PRIVATE ${PROJECT_SOURCE_DIR}/test)
 target_link_libraries(home_url_test PRIVATE naula_cli_testing naula_allocator)
