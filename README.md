@@ -285,9 +285,9 @@ A C library and command line that lays out, identifies and renames git repos fro
   object with `run`, the variables it sees in `env`, never PATH, and the `systems` it runs on. A job named as one with
   `writes` and `-commit` behind is refused, since a host's commit job has that name.
   `schema/ci.schema.json` describes it, and a member it does not know is refused. A `*` in `writes` stands for characters
-  of one name, never a `/`. No job may write what says what runs (ci.json, ci.resolved.json, repo.json,
-  `.gitlab-ci.yml`, and anything below `.github`, `.forgejo`, `.gitea` or `.git`), and one with `writes` never runs on a
-  pull request. A file holds at most 200 jobs.
+  of one name, never a `/`, and names only paths of letters, digits, `.`, `_` and `-`. No job may write what says what runs
+  (ci.json, ci.resolved.json, repo.json, `.gitlab-ci.yml`, anything below `.git` and what each built-in provider protects,
+  in any case of letters), and one with `writes` never runs on a pull request. A file holds at most 200 jobs.
   `ci run <job>` runs it here, its output shown as it comes, and ends with the exit code of the first command that
   fails, which it names (in hex for a crash on Windows). On POSIX SIGINT, SIGTERM and SIGHUP are passed on to the command,
   and naula ends once it has. For a job with `writes` naula reads every file git tracks or does not ignore before and
@@ -296,8 +296,17 @@ A C library and command line that lays out, identifies and renames git repos fro
   asked before the job; after it no git runs, so no setting, index, filter, hook or ignore file the job left plays a part,
   and before it git is kept from starting what an earlier job named in the repo's config (`src/cli/ci_git.h`). Where git's
   versions read an ignore rule differently, a file counts as ignored only if both would ignore it.
-  It commits nothing and writes nothing into the git folder. One run at a time in a checkout, else `ci-busy`; the lock lies
-  in naula's cache, so two users of one checkout do not see each other's.
+  It commits nothing and writes nothing into the git folder. `--files <new folder>` also copies the files `writes` names
+  there, with the commit the job started from and the list of those it left as they were. It refuses to start where a
+  committed file a `*` names is not checked out (`ci-file-not-checked-out`), as in a sparse checkout, since that would look
+  like one the job removed, or where a file `writes` names is not as the commit has it (`ci-file-changed-before`), since what
+  an earlier run or a person left there could not be told from the job's work. The bytes are compared (`src/cli/ci_clean.h`),
+  so no mark in the index hides one, and no filter is started: a file one with a program converts is refused as
+  `ci-file-filtered` where its bytes are not the commit's, as with LFS. A repo without a commit is `ci-no-commit`, one whose
+  commit is lost `ci-commit-missing`; a lost branch file looks to git like no commit. On Windows naula asks git for long
+  paths, but `core.longpaths=false` in the person's own git config wins over that, so a file whose path is too long is then
+  refused with git's words before the job. One run at a time in a checkout, else `ci-busy`; the lock lies in naula's
+  cache, so two users of one checkout do not see each other's.
   Not seen: a file git ignored before the job, what lies outside the repo or inside `.git` (a job that commits moves HEAD),
   what a program the job left running writes later, an empty folder, an alternate stream of a file on Windows, and of a repo
   or submodule inside this one anything but its files. A file nobody can read or that is gone once listed is refused as
@@ -312,8 +321,23 @@ A C library and command line that lays out, identifies and renames git repos fro
   (`src/cli/ci_environment.h`), so a host's token reaches none. What a person's login lets a program do on a laptop it
   can do there. A command that ends with 1 or 2 gives the same exit code as a refusal or a wrong call of naula; the
   line `<job> ended with <code>` tells it apart.
-  `ci write` and `ci check` judge the file, find the kinds of host the repo has a home on, at most 16, and end with
-  `ci-no-writer`, since no host has a writer yet.
+- **Committing what a job made** (`ci commit <job> --files <folder>`, `src/cli/ci_commit.h`): takes that folder, which another
+  machine may have made and nothing in is believed, and pushes one commit of the job's files to the default branch of
+  `origin`. git works in a bare folder naula makes beside the files and removes (`ci_commit_git.h`), without the configuration,
+  hooks, attributes and logins of the repo, the person and the machine; the checkout is asked only for ci.json and the
+  address of its origin. Bytes are stored as they are, so a file the repo's attributes would convert (LFS, `ident`) is
+  committed unconverted, and one the list says the job left alone is not committed; a list that contradicts the files is
+  refused. It takes what a job with `use` writes from `ci.resolved.json` as it stands, so called by hand or from a host file
+  written by hand it needs `naula ci check` before it, as the made files have it. It serves a git host's job alone:
+  `NAULA_CI_AUTHOR` and `NAULA_CI_COMMITTER` (`name <mail>`) are needed, and `NAULA_CI_TOKEN`, with `NAULA_CI_USER`, is
+  the login, sent to the host of an https origin alone and given only to a git that talks to it.
+- **The files of a git host** (`ci write`, `ci check`): `ci write` makes what each kind of host the repo has a home on, at most 16, needs
+  to run ci.json's jobs, `ci check` refuses a file that is not that byte for byte, but for the carriage returns of a
+  Windows checkout, and names in one line the other files of that folder, which it does not judge. `minutes` holds for
+  the commands of a job; on GitHub a machine it hosts never gives a job more than 360. A host whose provider has no
+  `ci_files` ends both with `ci-no-writer` before the file of any host is written, and a file named like a written one that no job
+  makes is refused, never removed. `docs/providers.md` says what a writer owes; `test/live/ci.md` lists what only the
+  host itself can show.
 - **A shared workflow** (`src/cli/ci_shared.h`, `schema/ci-shared.schema.json`): `shared` in ci.json names a file of
   another repo by id, commit, path and an `at` like a dependency's, and a job says `use` with its name instead of `run`, `writes` and
   `minutes`. The file describes one job and its `inputs`, each a whole value of a kind (`word`, `words`, `commands`,
