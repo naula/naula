@@ -12,7 +12,7 @@
 /** What tells an item of a list from another, and whether it is still open to the same readers. */
 typedef struct read_item {
     uint64_t number;
-    uint32_t visibility;
+    naula_visibility visibility;
 } read_item;
 
 /** Reads one page into `items`, which is the caller's to delete. `has_next` is whether the host names a page after it. */
@@ -41,7 +41,7 @@ static naula_status remember(forge_growing_list *read, const cJSON *item, naula_
     if (next == NULL) {
         return NAULA_OUT_OF_MEMORY;
     }
-    next->visibility = naula_forge_visibility_of(item);
+    next->visibility = naula_github_visibility_of(item);
     return naula_forge_read_exact_number(item, "id", &next->number)
                ? NAULA_OK
                : naula_forge_refuse_malformed(naula_github_flavor(), refusal,
@@ -71,7 +71,7 @@ static int holds_page(const forge_growing_list *read, const cJSON *items, size_t
     cJSON_ArrayForEach(item, items) {
         uint64_t number = 0;
         if (*at >= read->count || !naula_forge_read_exact_number(item, "id", &number) || number != held[*at].number ||
-            naula_forge_visibility_of(item) != held[*at].visibility) {
+            naula_github_visibility_of(item) != held[*at].visibility) {
             return 0;
         }
         (*at)++;

@@ -64,7 +64,7 @@ static void reconcile(helper *session, const char *root) {
     if (opened) {
         request.gate = gate;
         int incomplete = 0;
-        moves_carried = sync_org_moves(&session->context, &request, stderr, &incomplete) == NAULA_OK;
+        moves_carried = sync_org_moves(&session->context, &request, stderr, &incomplete, &refusal) == NAULA_OK;
         if (!moves_carried || incomplete) {
             fputs("naula: warning org-move-incomplete: an org move did not finish, so its org's applied state stays "
                   "where it was; run naula sync to resume it\n",
@@ -111,7 +111,8 @@ static void relink(helper *session, const char *root) {
     const naula_org_declaration *org = session->resolved ? session->resolution.file.org : NULL;
     request.relink_only = 1;
     request.relink_org = org == NULL ? NULL : org->name;
-    if (sync_run(&session->context, &request, &refusal) != NAULA_OK) {
+    if (sync_run(&session->context, &request, &refusal) != NAULA_OK ||
+        sync_refuse_unfinished(&request, &refusal) != NAULA_OK) {
         warn(&refusal);
     }
     sync_request_release(&request);

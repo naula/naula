@@ -185,7 +185,7 @@ naula_status naula_gitea_read_checks(void *context, const char *host, uint64_t n
     char prefix[FORGE_ROUTE_SIZE / 4];
     gitea_target at = {context, host, number, token};
     forge_check_list list = {NULL, 0, 0};
-    naula_repository repository = naula_gitea_fresh_repository();
+    naula_repository repository = naula_repository_fresh();
     *out = NULL;
     *count = 0;
     if (number == 0 || !naula_forge_is_whole_commit(commit)) {

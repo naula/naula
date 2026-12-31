@@ -43,15 +43,14 @@ void cli_credentials_close(cli_credentials *credentials) {
     naula_memory_release(credentials);
 }
 
+const char *cli_host_named(const char *provider, const char *host) {
+    return host == NULL && strcmp(provider, "github") == 0 ? "github.com" : host;
+}
+
 /** The host git keeps a provider's credentials under, NULL for a provider naula asks git nothing for. */
 static const char *credential_host(const char *provider, const char *host) {
-    if (strcmp(provider, "github") == 0) {
-        return host == NULL ? "github.com" : host;
-    }
-    if (strcmp(provider, "gitea") == 0 || strcmp(provider, "forgejo") == 0) {
-        return host;
-    }
-    return NULL;
+    int is_asked = strcmp(provider, "github") == 0 || strcmp(provider, "gitea") == 0 || strcmp(provider, "forgejo") == 0;
+    return is_asked ? cli_host_named(provider, host) : NULL;
 }
 
 static int is_plain_host(const char *host) {

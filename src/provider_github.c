@@ -7,6 +7,7 @@
 #include "naula/provider.h"
 #include "provider_github_hooks.h"
 #include "provider_github_internal.h"
+#include "repository_internal.h"
 
 #define API_ROOT_DEFAULT "https://api.github.com"
 #define API_VERSION_HEADER "X-GitHub-Api-Version: 2022-11-28"
@@ -26,13 +27,27 @@
  */
 static const char *const request_headers[] = {API_VERSION_HEADER, ACCEPT_HEADER, NULL};
 
-static const forge_flavor flavor = {"GitHub", "check that the host is the GitHub host the home names", request_headers};
+/** @implNote An Enterprise host states its internal repos in `visibility`, which a listed repository may lack. */
+naula_visibility naula_github_visibility_of(const cJSON *repository) {
+    const cJSON *visibility = cJSON_GetObjectItemCaseSensitive(repository, "visibility");
+    const char *word = cJSON_IsString(visibility) ? visibility->valuestring : "";
+    if (strcmp(word, "private") == 0 || strcmp(word, "internal") == 0) {
+        return NAULA_VISIBILITY_PRIVATE;
+    }
+    naula_visibility own = naula_forge_visibility_of_private(repository);
+    return own == NAULA_VISIBILITY_PRIVATE || visibility == NULL || strcmp(word, "public") == 0
+               ? own
+               : NAULA_VISIBILITY_UNKNOWN;
+}
+
+static const forge_flavor flavor = {"GitHub", "check that the host is the GitHub host the home names", request_headers,
+                                    naula_github_visibility_of};
 
 /** An asset route answers the asset's bytes, by a redirect to its storage, only when asked for octet-stream. */
 static const char *const asset_request_headers[] = {API_VERSION_HEADER, ASSET_ACCEPT_HEADER, NULL};
 
 static const forge_flavor asset_flavor = {"GitHub", "check that the host is the GitHub host the home names",
-                                          asset_request_headers};
+                                          asset_request_headers, NULL};
 
 static char api_root_override[ROOT_SIZE];
 
@@ -98,12 +113,14 @@ static naula_status github_get(const char *host, const char *route, const char *
     return naula_github_request(host, NULL, route, token, NULL, capacity, reply, refusal);
 }
 
+static const forge_silence silence_of_a_lookup = {0, 0};
+
 static naula_status github_lookup(void *context, const char *host, uint64_t number, const char *token,
                                   naula_repository *out, naula_refusal *refusal) {
     char route[ROUTE_SIZE];
     forge_reply reply;
     (void)context;
-    if (!naula_forge_covers_first_shape(out) || number == 0) {
+    if (!naula_repository_covers_first_shape(out) || number == 0) {
         return naula_forge_refuse_input(&flavor, refusal, "the repository number or the result struct");
     }
     snprintf(route, sizeof route, "repositories/%llu", (unsigned long long)number);
@@ -119,7 +136,7 @@ static naula_status github_lookup(void *context, const char *host, uint64_t numb
         status = refuse_with(refusal, NAULA_REFUSED, "number_mismatch", "check the number in the id",
                              "GitHub answered another repository than the one asked for (%s)", route);
     } else if (json != NULL) {
-        status = naula_forge_fill_repository(&flavor, json, out, refusal);
+        status = naula_forge_fill_repository(&flavor, json, &silence_of_a_lookup, out, refusal);
     }
     if (status == NAULA_OK) {
         out->etag = reply.etag;
@@ -532,7 +549,8 @@ static const naula_provider github_provider = {sizeof(naula_provider), "github",
                                                naula_github_read_checks,
                                                naula_github_rerun,
                                                naula_github_listing_may_hide,
-                                               &github_public_reader};
+                                               &github_public_reader,
+                                               NULL};
 
 const naula_provider *naula_provider_github(void) {
     return &github_provider;

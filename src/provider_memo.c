@@ -3,13 +3,14 @@
 #include "forge_common.h"
 #include "naula/memory.h"
 #include "provider_memo_internal.h"
+#include "repository_internal.h"
 #include "resolve_internal.h"
 
 typedef enum memo_kind { MEMO_LOOKUP, MEMO_FIND, MEMO_FILE, MEMO_ROLE, MEMO_HIDING } memo_kind;
 
 /**
- * One answer a host gave in this run, keyed by what was asked and the token it was asked with. `repositories` holds
- * a lookup's one repository; `found` a find's answer, `bytes` a file, `role` a role, `may_hide` what a token may miss.
+ * One answer a host gave in this run, keyed by what was asked and the token it was asked with. `repository` holds
+ * a lookup's answer, `found` a find's answer, `bytes` a file, `role` a role, `may_hide` what a token may miss.
  */
 typedef struct memo_entry {
     memo_kind kind;
@@ -18,8 +19,7 @@ typedef struct memo_entry {
     uint64_t number;
     char *first;
     char *second;
-    naula_repository *repositories;
-    size_t repository_count;
+    naula_repository repository;
     uint8_t *bytes;
     size_t length;
     uint64_t found;
@@ -57,7 +57,7 @@ static void release_entry(memo_entry *entry) {
     naula_memory_release(entry->token);
     naula_memory_release(entry->first);
     naula_memory_release(entry->second);
-    naula_repository_list_release(entry->repositories, entry->repository_count);
+    naula_repository_release(&entry->repository);
     naula_memory_release(entry->bytes);
 }
 
@@ -88,6 +88,7 @@ static memo_entry *add_entry(memo *subject, memo_kind kind, const char *host, co
     subject->entries = grown;
     memo_entry *entry = &grown[subject->count];
     memset(entry, 0, sizeof *entry);
+    entry->repository = naula_repository_fresh();
     entry->kind = kind;
     entry->number = number;
     if (!duplicate(host, &entry->host) || !duplicate(token, &entry->token) || !duplicate(first, &entry->first) ||
@@ -152,42 +153,12 @@ static naula_status heard(memo *subject, const char *host, naula_status status, 
     return status;
 }
 
-static naula_status copy_repository(const naula_repository *from, naula_repository *to) {
-    memset(to, 0, sizeof *to);
-    to->size = sizeof *to;
-    to->number = from->number;
-    to->archived = from->archived;
-    to->fork_parent = from->fork_parent;
-    to->visibility = from->visibility;
-    if (!duplicate(from->account, &to->account) || !duplicate(from->name, &to->name) ||
-        !duplicate(from->default_branch, &to->default_branch) || !duplicate(from->clone_url, &to->clone_url) ||
-        !duplicate(from->etag, &to->etag)) {
-        naula_repository_release(to);
-        return NAULA_OUT_OF_MEMORY;
-    }
-    return NAULA_OK;
-}
-
-static naula_status copy_repositories(const naula_repository *from, size_t count, naula_repository **to) {
-    *to = naula_memory_allocate((count + 1) * sizeof **to);
-    if (*to == NULL) {
-        return NAULA_OUT_OF_MEMORY;
-    }
-    for (size_t index = 0; index < count; index++) {
-        if (copy_repository(&from[index], &(*to)[index]) != NAULA_OK) {
-            naula_repository_list_release(*to, index);
-            *to = NULL;
-            return NAULA_OUT_OF_MEMORY;
-        }
-    }
-    return NAULA_OK;
-}
-
 static naula_status memo_describe(void *context, uint32_t *supported, int *anonymous_lookup) {
     memo *subject = context;
     return subject->real.describe(subject->real.context, supported, anonymous_lookup);
 }
 
+/** @implNote The host is asked for the whole repository, whatever the caller's struct holds, since another may ask again. */
 static naula_status memo_lookup(void *context, const char *host, uint64_t number, const char *token,
                                 naula_repository *out, naula_refusal *refusal) {
     memo *subject = context;
@@ -195,15 +166,24 @@ static naula_status memo_lookup(void *context, const char *host, uint64_t number
     if (refuse_spent(subject, host, &status, refusal)) {
         return status;
     }
+    if (!naula_repository_covers_first_shape(out)) {
+        return subject->real.lookup(subject->real.context, host, number, token, out, refusal);
+    }
     const memo_entry *kept = find_entry(subject, MEMO_LOOKUP, host, token, number, NULL, NULL);
     if (kept != NULL) {
-        return copy_repository(kept->repositories, out);
+        return naula_repository_copy(&kept->repository, out);
     }
-    status = heard(subject, host, subject->real.lookup(subject->real.context, host, number, token, out, refusal),
-                   refusal);
+    naula_repository answered = naula_repository_fresh();
+    status = heard(subject, host,
+                   subject->real.lookup(subject->real.context, host, number, token, &answered, refusal), refusal);
+    if (status == NAULA_OK) {
+        status = naula_repository_copy(&answered, out);
+    }
     memo_entry *entry = status == NAULA_OK ? add_entry(subject, MEMO_LOOKUP, host, token, number, NULL, NULL) : NULL;
-    if (entry != NULL && copy_repositories(out, 1, &entry->repositories) == NAULA_OK) {
-        entry->repository_count = 1;
+    if (entry == NULL) {
+        naula_repository_release(&answered);
+    } else {
+        entry->repository = answered;
     }
     return status;
 }
@@ -296,8 +276,9 @@ static naula_status memo_list_repos(void *context, const char *host, const char 
     if (refuse_spent(subject, host, &status, refusal)) {
         return status;
     }
-    return heard(subject, host,
-                 subject->real.list_repos(subject->real.context, host, account, token, out, count, refusal), refusal);
+    status = heard(subject, host,
+                   subject->real.list_repos(subject->real.context, host, account, token, out, count, refusal), refusal);
+    return status == NAULA_OK ? naula_repository_list_fit(out, count, refusal) : status;
 }
 
 static naula_status memo_release_index(void *context, const char *host, uint64_t number, const char *tag,
@@ -403,6 +384,17 @@ static naula_status memo_listing_may_hide(void *context, const char *host, const
     return status;
 }
 
+static naula_status memo_complete_facts(void *context, const char *host, const char *token, naula_repository *repository,
+                                        naula_refusal *refusal) {
+    memo *subject = context;
+    naula_status status = NAULA_OK;
+    if (refuse_spent(subject, host, &status, refusal)) {
+        return status;
+    }
+    return heard(subject, host, subject->real.complete_facts(subject->real.context, host, token, repository, refusal),
+                 refusal);
+}
+
 static naula_status memo_create_account(void *context, const char *host, const char *account, const char *token,
                                         naula_refusal *refusal) {
     memo *subject = context;
@@ -491,6 +483,9 @@ naula_status naula_memo_wrap(naula_provider *entry, void **owned) {
     }
     if (naula_provider_tells_hiding(entry)) {
         entry->listing_may_hide = memo_listing_may_hide;
+    }
+    if (naula_provider_completes_facts(entry)) {
+        entry->complete_facts = memo_complete_facts;
     }
     *owned = subject;
     return NAULA_OK;

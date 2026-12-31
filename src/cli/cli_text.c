@@ -65,6 +65,22 @@ void cli_print_plain_lines(FILE *file, const char *text) {
     print(file, text, strlen(text), 1);
 }
 
+void cli_make_plain(char *text) {
+    size_t length = strlen(text);
+    size_t kept = 0;
+    for (size_t at = 0; at < length;) {
+        text_character character = read_character(text + at, length - at);
+        if (character.is_plain) {
+            memmove(text + kept, text + at, character.length);
+            kept += character.length;
+        } else {
+            text[kept++] = '?';
+        }
+        at += character.length;
+    }
+    text[kept] = '\0';
+}
+
 static void print_format(FILE *file, int keeps_lines, const char *format, va_list arguments) {
     char line[LINE_SIZE];
     va_list again;

@@ -280,7 +280,7 @@ static const naula_provider forge = {
     unused_read,            unused_contains,  unused_commit,  unused_list,    unused_index,         unused_create,
     unused_rename,          forge_transfer,   unused_archive, unused_read_metadata, unused_write_metadata,
     forge_account_role,     forge_create_account, forge_rename_account, unused_read_checks, unused_rerun,
-    NULL, NULL,
+    NULL,                   NULL,             NULL,
 };
 
 static const char *token_for(void *context, const char *provider, const char *where) {
@@ -494,6 +494,38 @@ static void rename_needs_acceptance_naming_the_account_in_that_run(void) {
     check_text(host.log, "rename-account spisor weivel;", "accepted by the account it renames to");
 }
 
+static char heard[1024];
+
+/** Hears every planned write, and refuses the one that moves docs. */
+static naula_status refuse_docs(void *context, const char *write, naula_refusal *refusal) {
+    (void)context;
+    size_t length = strlen(heard);
+    snprintf(heard + length, sizeof heard - length, "%s;", write);
+    if (strstr(write, "docs") == NULL) {
+        return NAULA_OK;
+    }
+    naula_refuse(refusal, "not-this-one", "ask for another", "docs stays");
+    return NAULA_REFUSED;
+}
+
+static void every_write_is_heard_before_the_first_and_may_be_refused(void) {
+    reset_host();
+    make_root("writes_heard");
+    add_org_repos("spisor", 3);
+    naula_org_move move = move_of(NAULA_ORG_MOVE_TRANSFER, "spisor", "weivel", 3);
+    org_call call;
+    prepare(&call, &move, 1);
+    call.options.planned = refuse_docs;
+    heard[0] = '\0';
+    CHECK(run_org(&call) == NAULA_REFUSED);
+    check_text(call.refusal.code, "not-this-one", "the refusal of the one who heard");
+    check_text(heard,
+               "created account weivel on forge;transferred library (11) from spisor to weivel on forge;"
+               "transferred docs (12) from spisor to weivel on forge;",
+               "the lines a real run says");
+    check_text(host.log, "", "nothing was sent, not even what was heard before");
+}
+
 static void transfer_preflights_every_repo_before_the_first_write(void) {
     reset_host();
     make_root("transfer_preflight");
@@ -697,6 +729,7 @@ int main(void) {
     rename_refuses_while_a_literal_consumer_exists();
     rename_never_runs_in_ci_or_from_a_fetch();
     rename_needs_acceptance_naming_the_account_in_that_run();
+    every_write_is_heard_before_the_first_and_may_be_refused();
     transfer_preflights_every_repo_before_the_first_write();
     transfer_resumes_after_a_refusal_halfway_and_changes_nothing_that_matches();
     transfer_never_targets_an_account_the_person_does_not_own();

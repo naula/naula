@@ -13,6 +13,7 @@
 #include "naula/git.h"
 #include "naula/json.h"
 #include "naula/memory.h"
+#include "repository_internal.h"
 #include "shape.h"
 
 #define SPENT_SECONDS 3
@@ -21,8 +22,10 @@
  * A provider named `forge` whose repositories a test describes in the JSON file `NAULA_TEST_FORGE`: `{ "repos": [ {
  * "number", "account", "name", "path", "default_branch"?, "archived"?, "fork_parent"?, "gone"?, "topics"?, "timed_out"?,
  * "forbidden"?, "contents_forbidden"?, "refuse_rename"?, "refuse_transfer"?, "topics_shown_for_reads"?, "private"?,
- * "checks"?, "checks_forbidden"?, "refuse_rerun"?, "address"? } ], "log"?: [], "addresses"?: { "<address>": "<path>" } }`,
- * each served from the local git repository at `path`.
+ * "description"?, "language"?, "fork"?, "size"?, "language_apart"?, "completion_forbidden"?, "checks"?,
+ * "checks_forbidden"?, "refuse_rerun"?, "address"? } ], "log"?: [], "addresses"?: { "<address>": "<path>" } }`, each served
+ * from the local git repository at `path`. The facts are read as GitHub's are; `language_apart` has a lookup show an empty
+ * language whatever there is, as Gitea's does.
  * Every write it takes is applied to the file and appended to `log`, and a repo it creates is a bare repository beside the
  * file. A run's listing numbered `NAULA_TEST_LIST_FAILS_AT` (from 1) times out, and so does every find of the
  * `<account>/<name>` `NAULA_TEST_FIND_TIMES_OUT_FOR` names. Every read it answers appends one line `<operation> <subject>`
@@ -163,18 +166,27 @@ char *cli_test_forge_fetch_url(const char *address) {
     return cli_format("file://%s%s", path[0] == '/' ? "" : "/", path);
 }
 
+static const forge_silence told_whole = {0, 0};
+static const forge_flavor flavor_of_facts = {"The test forge", "", NULL, naula_forge_visibility_of_private};
+
+/** Leaves the language to the listing and the completion. */
+static naula_status hide_language(naula_repository *out) {
+    naula_repository unread = naula_repository_fresh();
+    return naula_repository_take_facts(out, &unread, NAULA_FACT_LANGUAGE);
+}
+
 static naula_status fill(const cJSON *repo, naula_repository *out) {
     naula_shape_clear(out, sizeof *out);
     out->number = number_of(repo, "number");
     out->fork_parent = number_of(repo, "fork_parent");
     out->archived = flag_of(repo, "archived");
-    out->visibility = flag_of(repo, "private") ? NAULA_VISIBILITY_PRIVATE : NAULA_VISIBILITY_PUBLIC;
     const char *branch = text_of(repo, "default_branch");
     out->account = copy(text_of(repo, "account"));
     out->name = copy(text_of(repo, "name"));
     out->default_branch = copy(branch == NULL ? "main" : branch);
     out->clone_url = clone_url_of(repo);
-    if (out->account == NULL || out->name == NULL || out->default_branch == NULL || out->clone_url == NULL) {
+    if (out->account == NULL || out->name == NULL || out->default_branch == NULL || out->clone_url == NULL ||
+        naula_forge_fill_facts(&flavor_of_facts, repo, &told_whole, out) != NAULA_OK) {
         naula_repository_release(out);
         return NAULA_OUT_OF_MEMORY;
     }
@@ -212,7 +224,8 @@ static naula_status forge_lookup(void *context, const char *host, uint64_t numbe
     (void)token;
     naula_status status = NAULA_OK;
     const cJSON *repo = by_number(number, refusal, &status);
-    return repo == NULL ? status : fill(repo, out);
+    status = repo == NULL ? status : fill(repo, out);
+    return status == NAULA_OK && flag_of(repo, "language_apart") ? hide_language(out) : status;
 }
 
 static int find_times_out(const char *account, const char *name) {
@@ -970,13 +983,49 @@ static naula_status forge_rerun(void *context, const char *host, uint64_t number
     return status == NAULA_OK ? keep("rerun %llu %llu", (unsigned long long)number, (unsigned long long)check) : status;
 }
 
+static naula_status forge_complete_facts(void *context, const char *host, const char *token,
+                                         naula_repository *repository, naula_refusal *refusal) {
+    (void)context;
+    (void)host;
+    (void)token;
+    naula_status status = take_read("complete_facts", NULL, repository->number, refusal);
+    const cJSON *repo = status == NAULA_OK ? by_number(repository->number, refusal, &status) : NULL;
+    if (repo == NULL) {
+        return status;
+    }
+    if (flag_of(repo, "completion_forbidden")) {
+        return refuse(refusal, NAULA_REFUSED, "forbidden", "that the token may not read it by name");
+    }
+    naula_repository told = naula_repository_fresh();
+    status = naula_forge_fill_facts(&flavor_of_facts, repo, &told_whole, &told);
+    if (status == NAULA_OK) {
+        status = naula_repository_take_facts(repository, &told, naula_repository_unread(repository));
+    }
+    naula_repository_release(&told);
+    return status;
+}
+
 static const naula_provider forge_provider = {
     sizeof(naula_provider), "forge",          NULL,           forge_describe,      forge_lookup,
     forge_find,             forge_read_file,  forge_contains, forge_commit,  forge_list_repos,
     forge_release_index,    forge_create,     forge_rename,   forge_transfer,      forge_archive,
     forge_read_metadata,    forge_write_metadata, forge_account_role, forge_create_account, forge_rename_account,
-    forge_read_checks,      forge_rerun,      forge_listing_may_hide, NULL,
+    forge_read_checks,      forge_rerun,      forge_listing_may_hide, NULL, forge_complete_facts,
 };
+
+void cli_test_forge_read_again(void) {
+    uint8_t *bytes = NULL;
+    size_t length = 0;
+    cJSON *read = NULL;
+    const char *reason = NULL;
+    naula_refusal ignored = cli_fresh_refusal();
+    if (forge_path != NULL && cli_read_file(forge_path, &bytes, &length, &ignored) == NAULA_OK &&
+        naula_json_parse(bytes, length, &read, &reason) == NAULA_OK) {
+        cJSON_Delete(forge);
+        forge = read;
+    }
+    naula_memory_release(bytes);
+}
 
 naula_status cli_test_forge_register(naula_providers *providers, naula_refusal *refusal) {
     char *path = cli_environment("NAULA_TEST_FORGE");
