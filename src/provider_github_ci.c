@@ -8,6 +8,7 @@
 #define FOLDER ".github/workflows/"
 #define JOB_NAME_LIMIT 64
 #define COMMIT_ENDING "-commit"
+#define MINUTES_AROUND_THE_COMMANDS 30
 #define NAULA_NUMBER "1472199689"
 #define CHECKOUT "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1"
 #define UPLOAD_ARTIFACT "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2"
@@ -171,7 +172,11 @@ static void append_check(growing_text *text) {
 static void append_job(growing_text *text, const naula_ci_graph *graph, const naula_ci_job *job) {
     append(text, "  '%s':\n", job->name);
     append_branch_condition(text, job);
-    append(text, "    runs-on: ubuntu-24.04\n    permissions:\n      contents: read\n");
+    append(text, "    runs-on: ubuntu-24.04\n");
+    if (job->minutes > 0) {
+        append(text, "    timeout-minutes: %d\n", job->minutes + MINUTES_AROUND_THE_COMMANDS);
+    }
+    append(text, "    permissions:\n      contents: read\n");
     append_checkout(text, job->writes);
     append_naula(text, graph->naula);
     append_check(text);

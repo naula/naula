@@ -122,10 +122,11 @@ static void expect_checked_before(const char *job, const char *next) {
     CHECK(build != NULL && check > build && then > check);
 }
 
-static void the_minutes_of_a_job_limit_its_commands_alone(void) {
+static void the_minutes_of_a_job_hold_on_the_host(void) {
     make_site("\"test\":{\"on\":{\"manual\":true},\"run\":[[\"tool\"]],\"minutes\":90}");
     expect_done("write");
     expect_text(read(TEST_FILE), "      - name: Run the job\n        timeout-minutes: 90\n        run: ", 1, "the step");
+    expect_text(text, "    runs-on: ubuntu-24.04\n    timeout-minutes: 120\n", 1, "the job, with the steps around it");
     make_site(TEST);
     expect_done("write");
     expect_text(read(TEST_FILE), "timeout-minutes", 0, "a job that names none");
@@ -347,7 +348,7 @@ static const named_case tests[] = {
     CASE(a_job_without_writes_gets_no_right_to_write),
     CASE(only_the_commit_job_may_write),
     CASE(every_action_is_pinned_by_its_commit),
-    CASE(the_minutes_of_a_job_limit_its_commands_alone),
+    CASE(the_minutes_of_a_job_hold_on_the_host),
     CASE(every_job_checks_the_made_files_first),
     CASE(no_command_or_path_of_the_file_stands_in_it),
     CASE(no_text_of_the_file_becomes_yaml_or_shell),
