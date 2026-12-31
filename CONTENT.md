@@ -299,8 +299,10 @@ A C library and command line that lays out, identifies and renames git repos fro
   an earlier run or a person left there could not be told from the job's work. The bytes are compared (`src/cli/ci_clean.h`),
   so no mark in the index hides one, and no filter is started: a file one with a program converts is refused as
   `ci-file-filtered` where its bytes are not the commit's, as with LFS. A repo without a commit is `ci-no-commit`, one whose
-  commit is lost `ci-commit-missing`. One run at a time in a checkout, else `ci-busy`; the lock lies in naula's cache, so
-  two users of one checkout do not see each other's.
+  commit is lost `ci-commit-missing`; a lost branch file looks to git like no commit. On Windows naula asks git for long
+  paths, but `core.longpaths=false` in the person's own git config wins over that, so a file whose path is too long is then
+  refused with git's words before the job. One run at a time in a checkout, else `ci-busy`; the lock lies in naula's
+  cache, so two users of one checkout do not see each other's.
   Not seen: a file git ignored before the job, what lies outside the repo or inside `.git` (a job that commits moves HEAD),
   what a program the job left running writes later, an empty folder, an alternate stream of a file on Windows, and of a repo
   or submodule inside this one anything but its files. A file nobody can read or that is gone once listed is refused as
@@ -321,9 +323,10 @@ A C library and command line that lays out, identifies and renames git repos fro
   hooks, attributes and logins of the repo, the person and the machine; the checkout is asked only for ci.json and the
   address of its origin. Bytes are stored as they are, so a file the repo's attributes would convert (LFS, `ident`) is
   committed unconverted, and one the list says the job left alone is not committed; a list that contradicts the files is
-  refused. It serves a git host's job alone: `NAULA_CI_AUTHOR` and `NAULA_CI_COMMITTER` (`name <mail>`) are needed, and
-  `NAULA_CI_TOKEN`, with `NAULA_CI_USER`, is the login, sent to the host of an https origin alone and given only to a git
-  that talks to it.
+  refused. It takes what a job with `use` writes from `ci.resolved.json` as it stands, so called by hand or from a host file
+  written by hand it needs `naula ci check` before it, as the made files have it. It serves a git host's job alone:
+  `NAULA_CI_AUTHOR` and `NAULA_CI_COMMITTER` (`name <mail>`) are needed, and `NAULA_CI_TOKEN`, with `NAULA_CI_USER`, is
+  the login, sent to the host of an https origin alone and given only to a git that talks to it.
 - **The files of a git host** (`ci write`, `ci check`): `ci write` makes what each kind of host the repo has a home on, at most 16, needs
   to run ci.json's jobs, `ci check` refuses a file that is not that byte for byte, but for the carriage returns of a
   Windows checkout, and names in one line the other files of that folder, which it does not judge. `minutes` holds for

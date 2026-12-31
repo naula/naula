@@ -162,8 +162,9 @@ static naula_status read_filters(const char *repository, naula_run_result *filte
 static int is_filter(const naula_run_result *filters, const char *name) {
     for (size_t at = 0; at < filters->output_length;) {
         size_t length = 0;
-        const char *named = find_filter_name(next_word(filters, &at), &length);
-        if (length == strlen(name) && strncmp(named, name, length) == 0) {
+        const char *setting = next_word(filters, &at);
+        const char *named = setting == NULL ? NULL : find_filter_name(setting, &length);
+        if (named != NULL && length == strlen(name) && strncmp(named, name, length) == 0) {
             return 1;
         }
     }

@@ -110,7 +110,8 @@ static naula_status refuse_unread_head(const char *repository, naula_refusal *re
         return status;
     }
     if (branch_code == 0 && id_code != 0) {
-        naula_refuse_on_one_line(refusal, "ci-no-commit", "commit what the job starts from, then run again",
+        naula_refuse_on_one_line(refusal, "ci-no-commit",
+                                 "commit what the job starts from, or restore the branch if its file was lost, then run again",
                                  "%s has no commit yet, and the job's files are handed over with the one it started from",
                                  repository);
     } else {
