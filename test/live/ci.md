@@ -1,12 +1,12 @@
 # The file `naula ci write` makes, on GitHub itself
 
-Nothing here has run yet. It needs an empty public repo named `naula-ci-trial`, which its owner makes and removes, and the
-owner's word for it. `ci_github.cmake` runs the first four cases with the caller's `gh` login; its head says how. It pushes only
-after git and GitHub both say that the repo is empty. The others need a second account or a clock and are done by hand.
+It needs a public repo named `naula-ci-trial`, which its owner makes and removes, and the owner's word for it. `ci_github.cmake`
+runs the first four cases with the caller's `gh` login, as often as wanted; its head says how. The others need a second
+account, a setting or a clock and are done by hand.
 
 It runs after the landing, never before: a made file refuses a naula that does not stand on naula's `development` branch.
 
-What becomes public, for as long as the repo stands: three commits with the name and mail git is configured with here, the
+What becomes public, for as long as the repo stands: the pushed commits with the name and mail git is configured with here, the
 commit of the job with the account's name and its noreply address, and the logs of every run. The machine's own git
 configuration and hooks stay in force for the pushes.
 
@@ -24,7 +24,7 @@ configuration and hooks stay in force for the pushes.
 | somebody pushes another file while the job runs | one commit on top of it |
 | a protected default branch | the commit job is red with GitHub's own words |
 | actions of the repo allowed to read only | the commit job still may write, since its rights stand in the file; where the organization forbids it, it is red |
-| a made file or `ci.resolved.json` changed by hand | both jobs are red at `naula ci check`, before a program of the repo runs |
+| a made file or `ci.resolved.json` changed by hand | the first job is red at `naula ci check`, before a program of the repo runs, and the commit job is skipped |
 | a job with `use` | green, its commands those of `ci.resolved.json` |
-| the pinned naula stands on another branch alone, or in a stranger's pull request | both jobs are red with `is not on naula's development branch`, before anything is built |
-| two pushes to the default branch at once | the second run waits for the first |
+| the pinned naula stands on another branch alone, or in a stranger's pull request | the first job is red with `is not on naula's development branch`, before anything is built, and the commit job is skipped |
+| two pushes to the default branch at once | the second run waits for the first, and a third takes the place of one that still waits |
