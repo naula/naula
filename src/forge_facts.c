@@ -33,22 +33,15 @@ static naula_status fill_text(const cJSON *item, const forge_silence *silence, n
 
 static void fill_fork(const cJSON *item, naula_repository *out) {
     if (cJSON_IsBool(item)) {
-        naula_repository_state_flag(out, NAULA_FACT_IS_FORK, cJSON_IsTrue(item));
+        naula_repository_state_fork(out, cJSON_IsTrue(item));
     }
 }
 
-static void fill_privacy(const forge_flavor *flavor, const cJSON *json, naula_repository *out) {
-    forge_sight sight = flavor->sight == NULL ? FORGE_SIGHT_UNTOLD : flavor->sight(json);
-    if (sight != FORGE_SIGHT_UNTOLD) {
-        naula_repository_state_flag(out, NAULA_FACT_IS_PRIVATE, sight == FORGE_SIGHT_NARROWED);
-    }
-}
-
-forge_sight naula_forge_sight_of_private(const cJSON *repository) {
+naula_visibility naula_forge_visibility_of_private(const cJSON *repository) {
     const cJSON *is_private = cJSON_GetObjectItemCaseSensitive(repository, "private");
-    return !cJSON_IsBool(is_private)   ? FORGE_SIGHT_UNTOLD
-           : cJSON_IsTrue(is_private) ? FORGE_SIGHT_NARROWED
-                                      : FORGE_SIGHT_EVERYONE;
+    return !cJSON_IsBool(is_private)  ? NAULA_VISIBILITY_UNKNOWN
+           : cJSON_IsTrue(is_private) ? NAULA_VISIBILITY_PRIVATE
+                                      : NAULA_VISIBILITY_PUBLIC;
 }
 
 /** @implNote The largest size a double holds exactly is 2^53 - 1 steps, which is also the most int64_t holds in bytes. */
@@ -89,12 +82,14 @@ naula_status naula_forge_fill_topics(const cJSON *list, naula_repository *out) {
 
 naula_status naula_forge_fill_facts(const forge_flavor *flavor, const cJSON *json, const forge_silence *silence,
                                     naula_repository *out) {
+    if (flavor->visibility_of != NULL) {
+        naula_repository_state_visibility(out, flavor->visibility_of(json));
+    }
     if (!naula_repository_covers_facts(out)) {
         return NAULA_OK;
     }
     const cJSON *topics = cJSON_GetObjectItemCaseSensitive(json, "topics");
     fill_fork(cJSON_GetObjectItemCaseSensitive(json, "fork"), out);
-    fill_privacy(flavor, json, out);
     fill_size(cJSON_GetObjectItemCaseSensitive(json, "size"), out);
     naula_status status = fill_text(cJSON_GetObjectItemCaseSensitive(json, "description"), silence, out,
                                     NAULA_FACT_DESCRIPTION);

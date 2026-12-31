@@ -157,6 +157,20 @@ static void a_new_repo_named_like_a_folder_of_links_is_left_out_alone(void) {
     expect_path(root, "tool/docs", 1, "that one keeps its link");
 }
 
+/** The new repo's link goes where the folder of the other was, so that one is left with no link at all. */
+static void a_repo_that_lost_its_link_is_not_said_to_keep_it(void) {
+    make_root();
+    set_folder_rules(root, "{\"name\":\"docs\",\"folder\":\"tool\"},{\"name\":\"tool\",\"download\":false}");
+    expect_exit(sync_root(), 0, "a sync before tool is downloaded");
+    set_folder_rules(root, "{\"name\":\"docs\",\"folder\":\"tool/deep\"}");
+    expect_exit(sync_root(), 1, "a sync that moves docs deeper while tool is new");
+    expect_output("docs cannot be linked", 1, "it names the repo left out");
+    expect_absent(root, "tool/docs", "whose link is gone");
+    expect_absent(root, "tool/deep/docs", "and has no new one");
+    expect_output("keeps the link it had", 0, "it does not say the link was kept");
+    expect_output("the link it has where nothing else goes there", 1, "it says when one is");
+}
+
 static void a_checkout_whose_folder_cannot_be_stays_where_it_is(void) {
     make_root();
     clone_to(102, "mine/tool");
@@ -419,6 +433,7 @@ static const named_test tests[] = {
     {"a_folder_named_like_a_repo_leaves_that_repo_its_link", a_folder_named_like_a_repo_leaves_that_repo_its_link},
     {"a_new_repo_named_like_a_folder_of_links_is_left_out_alone",
      a_new_repo_named_like_a_folder_of_links_is_left_out_alone},
+    {"a_repo_that_lost_its_link_is_not_said_to_keep_it", a_repo_that_lost_its_link_is_not_said_to_keep_it},
     {"a_checkout_whose_folder_cannot_be_stays_where_it_is", a_checkout_whose_folder_cannot_be_stays_where_it_is},
     {"a_repo_whose_place_is_taken_keeps_its_link", a_repo_whose_place_is_taken_keeps_its_link},
     {"an_unread_fact_of_a_download_leaves_its_repo_alone", an_unread_fact_of_a_download_leaves_its_repo_alone},

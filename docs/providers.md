@@ -114,7 +114,7 @@ docs.gitea.com/api (rename-org, org-create, org-get-user-permissions), the merge
 ## The facts of a repo, on every provider
 
 Every `lookup` and every entry of `list_repos` carries what the host states of the repo beside its names: `description`,
-`language`, `topics`, `is_fork`, `is_private` and `size_bytes`. No request is added for them. Each is stated, absent (the
+`language`, `topics`, `is_fork`, `visibility` and `size_bytes`. No request is added for them. Each is stated, absent (the
 host says there is none) or unread (the answer that would tell was not had or not understood), asked with
 `naula_repository_fact_state`, and one that is not stated has no value.
 
@@ -124,7 +124,7 @@ host says there is none) or unread (the answer that would tell was not had or no
 | `language` | `language`, null for none | `language`, the empty text for none, **and for every repo in `GET repositories/{id}`**: unread there |
 | `topics` | `topics`, `[]` for none | `topics`, null or `[]` for none, from Gitea 1.23 and Forgejo 8; before, only `GET repos/{owner}/{repo}/topics` tells them: unread |
 | `is_fork` | `fork`, never null | the same |
-| `is_private` | `private`, never null, and `visibility` where it is there | `private`, `internal` and the owner's `visibility` |
+| `visibility` | `private`, never null, and `visibility` where it is there | `private`, `internal` and the owner's `visibility` |
 | `size_bytes` | `size`, "in kilobytes", calculated hourly and 0 for a repo just created | `size`, the bytes divided by 1024 and cut, LFS included |
 
 - **An empty description or language is absent on every host**, as null is, so a repo without one reads alike everywhere.
@@ -136,7 +136,7 @@ host says there is none) or unread (the answer that would tell was not had or no
 - **A missing `fork`, `private` or `size` is unread everywhere.** Every repo is a fork or not, private or not and of some
   size, so there is no repo without one, and a gap taken for "none" would make a private repo look like a public one.
 - GitHub does not say whether its kilobyte is 1000 or 1024 bytes; naula counts 1024, as Gitea does.
-- **`is_private` is false only for a repo anybody sees without signing in.** On Gitea and Forgejo a repo states
+- **`visibility` is public only for a repo anybody sees without signing in.** On Gitea and Forgejo a repo states
   `"private": false` too where only the members of its org see it (`internal` is true) or only whoever is signed in (its
   owner's `visibility` is `limited`); on GitHub Enterprise `visibility` says `internal`. Each of these counts as private,
   and where one of the members that would tell cannot be read, the fact is unread.

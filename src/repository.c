@@ -23,7 +23,14 @@ int naula_repository_covers_facts(const naula_repository *repository) {
     return repository->size >= SIZE_UP_TO(absent);
 }
 
+static uint32_t visibility_of(const naula_repository *repository) {
+    return repository->size >= SIZE_UP_TO(visibility) ? repository->visibility : NAULA_VISIBILITY_UNKNOWN;
+}
+
 naula_fact_state naula_repository_fact_state(const naula_repository *repository, naula_repository_fact fact) {
+    if (fact == NAULA_FACT_VISIBILITY) {
+        return visibility_of(repository) == NAULA_VISIBILITY_UNKNOWN ? NAULA_FACT_UNREAD : NAULA_FACT_STATED;
+    }
     if (!naula_repository_covers_facts(repository)) {
         return NAULA_FACT_UNREAD;
     }
@@ -34,8 +41,11 @@ naula_fact_state naula_repository_fact_state(const naula_repository *repository,
 }
 
 uint32_t naula_repository_unread(const naula_repository *repository) {
-    return naula_repository_covers_facts(repository) ? NAULA_FACTS_ALL & ~(repository->stated | repository->absent)
-                                                     : NAULA_FACTS_ALL;
+    uint32_t unread = 0;
+    for (uint32_t fact = 1; fact <= NAULA_FACTS_ALL; fact <<= 1) {
+        unread |= naula_repository_fact_state(repository, (naula_repository_fact)fact) == NAULA_FACT_UNREAD ? fact : 0;
+    }
+    return unread;
 }
 
 static void release_topics(naula_repository *repository) {
@@ -59,8 +69,6 @@ static void forget_fact(naula_repository *repository, naula_repository_fact fact
         release_topics(repository);
     } else if (fact == NAULA_FACT_IS_FORK) {
         repository->is_fork = 0;
-    } else if (fact == NAULA_FACT_IS_PRIVATE) {
-        repository->is_private = 0;
     } else {
         repository->size_bytes = 0;
     }
@@ -122,10 +130,16 @@ naula_status naula_repository_state_topics(naula_repository *repository, char *c
     return NAULA_OK;
 }
 
-void naula_repository_state_flag(naula_repository *repository, naula_repository_fact fact, int is_set) {
-    forget_fact(repository, fact);
-    *(fact == NAULA_FACT_IS_FORK ? &repository->is_fork : &repository->is_private) = is_set != 0;
-    repository->stated |= (uint32_t)fact;
+void naula_repository_state_fork(naula_repository *repository, int is_fork) {
+    repository->is_fork = is_fork != 0;
+    repository->absent &= ~(uint32_t)NAULA_FACT_IS_FORK;
+    repository->stated |= NAULA_FACT_IS_FORK;
+}
+
+void naula_repository_state_visibility(naula_repository *repository, naula_visibility visibility) {
+    if (repository->size >= SIZE_UP_TO(visibility)) {
+        repository->visibility = (uint32_t)visibility;
+    }
 }
 
 static naula_status take_stated(naula_repository *to, const naula_repository *from, naula_repository_fact fact) {
@@ -137,10 +151,9 @@ static naula_status take_stated(naula_repository *to, const naula_repository *fr
         case NAULA_FACT_TOPICS:
             return naula_repository_state_topics(to, from->topics, from->topic_count);
         case NAULA_FACT_IS_FORK:
-            naula_repository_state_flag(to, fact, from->is_fork);
+            naula_repository_state_fork(to, from->is_fork);
             return NAULA_OK;
-        case NAULA_FACT_IS_PRIVATE:
-            naula_repository_state_flag(to, fact, from->is_private);
+        case NAULA_FACT_VISIBILITY:
             return NAULA_OK;
         case NAULA_FACT_SIZE_BYTES:
             to->size_bytes = from->size_bytes;
@@ -152,11 +165,14 @@ static naula_status take_stated(naula_repository *to, const naula_repository *fr
 
 naula_status naula_repository_take_facts(naula_repository *to, const naula_repository *from, uint32_t facts) {
     naula_status status = NAULA_OK;
+    if (facts & NAULA_FACT_VISIBILITY) {
+        naula_repository_state_visibility(to, (naula_visibility)visibility_of(from));
+    }
     if (!naula_repository_covers_facts(to)) {
         return NAULA_OK;
     }
     for (uint32_t fact = 1; fact <= NAULA_FACTS_ALL && status == NAULA_OK; fact <<= 1) {
-        if (!(facts & fact)) {
+        if (!(facts & fact) || fact == NAULA_FACT_VISIBILITY) {
             continue;
         }
         naula_fact_state state = naula_repository_fact_state(from, (naula_repository_fact)fact);
@@ -179,7 +195,6 @@ naula_status naula_repository_copy(const naula_repository *from, naula_repositor
     to->number = from->number;
     to->archived = from->archived;
     to->fork_parent = from->fork_parent;
-    to->visibility = from->size >= SIZE_UP_TO(visibility) ? from->visibility : NAULA_VISIBILITY_UNKNOWN;
     int is_whole = duplicate(from->account, &to->account) && duplicate(from->name, &to->name) &&
                    duplicate(from->default_branch, &to->default_branch) && duplicate(from->clone_url, &to->clone_url) &&
                    duplicate(from->etag, &to->etag) &&

@@ -5,6 +5,9 @@
 
 const forge_flavor *naula_github_flavor(void);
 
+/** Who may read the repo of an answer, UNKNOWN too for what is no repo. */
+naula_visibility naula_github_visibility_of(const cJSON *repository);
+
 /** One request to the API root the host names; method NULL is GET and body NULL sends none. */
 naula_status naula_github_request(const char *host, const char *method, const char *route, const char *token,
                                   const cJSON *body, size_t capacity, forge_reply *reply, naula_refusal *refusal);

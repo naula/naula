@@ -319,19 +319,21 @@ static naula_status rehearse_release_index(void *context, const char *host, uint
     return subject->real.release_index(subject->real.context, host, number, tag, asset, token, out, refusal);
 }
 
-/** The visibility the metadata asks for, or NULL. */
-static const char *visibility_of(const naula_metadata *metadata) {
+/** The visibility the metadata asks for, UNKNOWN for none; a word that is not public counts as private. */
+static naula_visibility visibility_of(const naula_metadata *metadata) {
     const cJSON *visibility = metadata->present & NAULA_METADATA_SETTINGS
                                   ? cJSON_GetObjectItemCaseSensitive(metadata->settings, "visibility")
                                   : NULL;
-    return cJSON_IsString(visibility) ? visibility->valuestring : NULL;
+    return !cJSON_IsString(visibility)                       ? NAULA_VISIBILITY_UNKNOWN
+           : strcmp(visibility->valuestring, "public") == 0 ? NAULA_VISIBILITY_PUBLIC
+                                                            : NAULA_VISIBILITY_PRIVATE;
 }
 
 /** What a host shows of a repo it just made: private unless public is asked for, and nothing of what is pushed to it. */
 static naula_status state_made(const naula_metadata *metadata, naula_repository *made) {
-    const char *visibility = metadata == NULL ? NULL : visibility_of(metadata);
-    naula_repository_state_flag(made, NAULA_FACT_IS_FORK, 0);
-    naula_repository_state_flag(made, NAULA_FACT_IS_PRIVATE, visibility == NULL || strcmp(visibility, "public") != 0);
+    int is_public = metadata != NULL && visibility_of(metadata) == NAULA_VISIBILITY_PUBLIC;
+    naula_repository_state_fork(made, 0);
+    naula_repository_state_visibility(made, is_public ? NAULA_VISIBILITY_PUBLIC : NAULA_VISIBILITY_PRIVATE);
     naula_status status = naula_repository_state_text(made, NAULA_FACT_DESCRIPTION, NULL);
     return status == NAULA_OK ? naula_repository_state_topics(made, NULL, 0) : status;
 }
@@ -388,7 +390,7 @@ static naula_status rehearse_read_metadata(void *context, const char *host, uint
 }
 
 static naula_status state_written(const naula_metadata *wanted, naula_repository *written) {
-    const char *visibility = visibility_of(wanted);
+    naula_visibility visibility = visibility_of(wanted);
     naula_status status = NAULA_OK;
     if (wanted->present & NAULA_METADATA_DESCRIPTION) {
         status = naula_repository_state_text(written, NAULA_FACT_DESCRIPTION, wanted->description);
@@ -396,8 +398,8 @@ static naula_status state_written(const naula_metadata *wanted, naula_repository
     if (status == NAULA_OK && (wanted->present & NAULA_METADATA_TOPICS)) {
         status = naula_repository_state_topics(written, wanted->topics, wanted->topic_count);
     }
-    if (visibility != NULL) {
-        naula_repository_state_flag(written, NAULA_FACT_IS_PRIVATE, strcmp(visibility, "public") != 0);
+    if (visibility != NAULA_VISIBILITY_UNKNOWN) {
+        naula_repository_state_visibility(written, visibility);
     }
     return status;
 }

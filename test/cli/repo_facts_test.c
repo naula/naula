@@ -177,7 +177,7 @@ static void the_home_at_the_true_tip_states_the_facts(gathered *run) {
     expect_told(&facts, "spisor",
                 "name=app;id=git:1a2b;provider=forge;account=mirror;org=spisor;org_projects=[apps];"
                 "description=the \"newest\"\n; one;topics=[apps c];language=C++;is_fork=false;is_archived=false;"
-                "is_private=true;size_bytes=3072;",
+                "visibility=private;size_bytes=3072;",
                 "every fact of the home at the true tip");
     CHECK(asked("complete_facts", 112) == 0);
     sync_facts_release(&facts);
@@ -189,7 +189,7 @@ static void what_is_absent_is_left_out_and_what_nobody_can_read_is_unread(gather
     CHECK(facts.home != NULL && facts.home->number == 103);
     expect_told(&facts, NULL,
                 "name=app;id=git:1a2b;provider=forge;account=alpha;topics=[];is_fork=?;is_archived=false;"
-                "is_private=false;size_bytes=?;",
+                "visibility=public;size_bytes=?;",
                 "a repo of no org, with what its host does not state");
     sync_facts_release(&facts);
 }
@@ -222,7 +222,7 @@ static void a_silent_home_leaves_every_fact_of_it_unread(gathered *run) {
     CHECK(sync_complete_facts(&run->context, &facts) == NAULA_OK);
     expect_told(&facts, "spisor",
                 "name=app;id=git:1a2b;provider=?;host=?;account=?;org=spisor;org_projects=[apps];description=?;topics=?;"
-                "language=?;is_fork=?;is_archived=?;is_private=?;size_bytes=?;",
+                "language=?;is_fork=?;is_archived=?;visibility=?;size_bytes=?;",
                 "what naula knows itself, and nothing else");
     sync_facts_release(&facts);
 }

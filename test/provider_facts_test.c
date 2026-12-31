@@ -25,6 +25,9 @@
 #define UNREAD NAULA_FACT_UNREAD
 #define ABSENT NAULA_FACT_ABSENT
 #define STATED NAULA_FACT_STATED
+#define UNKNOWN NAULA_VISIBILITY_UNKNOWN
+#define PUBLIC NAULA_VISIBILITY_PUBLIC
+#define PRIVATE NAULA_VISIBILITY_PRIVATE
 
 typedef struct host_kind {
     const naula_provider *(*provider)(void);
@@ -73,13 +76,13 @@ static const fact_case cases[] = {
     {"\"fork\":null", NAULA_FACT_IS_FORK, UNREAD, UNREAD, UNREAD, NULL, 0},
     {"\"fork\":\"true\"", NAULA_FACT_IS_FORK, UNREAD, UNREAD, UNREAD, NULL, 0},
     {"\"other\":1", NAULA_FACT_IS_FORK, UNREAD, UNREAD, UNREAD, NULL, 0},
-    {"\"private\":true", NAULA_FACT_IS_PRIVATE, STATED, STATED, STATED, NULL, 1},
-    {"\"private\":false,\"internal\":false", NAULA_FACT_IS_PRIVATE, STATED, STATED, STATED, NULL, 0},
-    {"\"private\":false,\"internal\":false,\"visibility\":\"public\"", NAULA_FACT_IS_PRIVATE, STATED, STATED, STATED, NULL,
-     0},
-    {"\"other\":1", NAULA_FACT_IS_PRIVATE, UNREAD, UNREAD, UNREAD, NULL, 0},
-    {"\"private\":0", NAULA_FACT_IS_PRIVATE, UNREAD, UNREAD, UNREAD, NULL, 0},
-    {"\"private\":null", NAULA_FACT_IS_PRIVATE, UNREAD, UNREAD, UNREAD, NULL, 0},
+    {"\"private\":true", NAULA_FACT_VISIBILITY, STATED, STATED, STATED, NULL, PRIVATE},
+    {"\"private\":false,\"internal\":false", NAULA_FACT_VISIBILITY, STATED, STATED, STATED, NULL, PUBLIC},
+    {"\"private\":false,\"internal\":false,\"visibility\":\"public\"", NAULA_FACT_VISIBILITY, STATED, STATED, STATED, NULL,
+     PUBLIC},
+    {"\"other\":1", NAULA_FACT_VISIBILITY, UNREAD, UNREAD, UNREAD, NULL, 0},
+    {"\"private\":0", NAULA_FACT_VISIBILITY, UNREAD, UNREAD, UNREAD, NULL, 0},
+    {"\"private\":null", NAULA_FACT_VISIBILITY, UNREAD, UNREAD, UNREAD, NULL, 0},
     {"\"size\":0", NAULA_FACT_SIZE_BYTES, STATED, STATED, STATED, NULL, 0},
     {"\"size\":108", NAULA_FACT_SIZE_BYTES, STATED, STATED, STATED, NULL, 110592},
     {"\"size\":9007199254740991", NAULA_FACT_SIZE_BYTES, STATED, STATED, STATED, NULL, LARGEST_SIZE},
@@ -183,7 +186,7 @@ static void expect_fact(const naula_repository *repository, naula_repository_fac
     }
     const char *told = fact == NAULA_FACT_DESCRIPTION ? repository->description : repository->language;
     int64_t counted = fact == NAULA_FACT_IS_FORK      ? repository->is_fork
-                      : fact == NAULA_FACT_IS_PRIVATE ? repository->is_private
+                      : fact == NAULA_FACT_VISIBILITY ? repository->visibility
                                                       : repository->size_bytes;
     if (fact == NAULA_FACT_TOPICS) {
         expect_topics(repository, state, text, label);
@@ -252,39 +255,38 @@ static void a_listing_tells_stated_absent_and_unread_apart(const host_kind *kind
 typedef struct sight_case {
     const char *owner;
     const char *members;
-    naula_fact_state state;
-    int is_private;
+    naula_visibility visibility;
 } sight_case;
 
 #define PUBLIC_OWNER "\"visibility\":\"public\""
 
 static const sight_case sights_on_gitea[] = {
-    {PUBLIC_OWNER, "\"private\":false,\"internal\":false", STATED, 0},
-    {PUBLIC_OWNER, "\"private\":true,\"internal\":false", STATED, 1},
-    {PUBLIC_OWNER, "\"private\":false,\"internal\":true", STATED, 1},
-    {"\"visibility\":\"private\"", "\"private\":false,\"internal\":true", STATED, 1},
-    {"\"visibility\":\"private\"", "\"private\":false,\"internal\":false", STATED, 1},
-    {"\"visibility\":\"limited\"", "\"private\":false,\"internal\":false", STATED, 1},
-    {"\"visibility\":\"limited\"", "\"private\":false", STATED, 1},
-    {"\"other\":1", "\"private\":true", STATED, 1},
-    {"\"other\":1", "\"private\":false,\"internal\":false", UNREAD, 0},
-    {"\"visibility\":\"\"", "\"private\":false,\"internal\":false", UNREAD, 0},
-    {"\"visibility\":0", "\"private\":false,\"internal\":false", UNREAD, 0},
-    {PUBLIC_OWNER, "\"private\":false", UNREAD, 0},
-    {PUBLIC_OWNER, "\"private\":false,\"internal\":null", UNREAD, 0},
-    {PUBLIC_OWNER, "\"internal\":false", UNREAD, 0},
+    {PUBLIC_OWNER, "\"private\":false,\"internal\":false", PUBLIC},
+    {PUBLIC_OWNER, "\"private\":true,\"internal\":false", PRIVATE},
+    {PUBLIC_OWNER, "\"private\":false,\"internal\":true", PRIVATE},
+    {"\"visibility\":\"private\"", "\"private\":false,\"internal\":true", PRIVATE},
+    {"\"visibility\":\"private\"", "\"private\":false,\"internal\":false", PRIVATE},
+    {"\"visibility\":\"limited\"", "\"private\":false,\"internal\":false", PRIVATE},
+    {"\"visibility\":\"limited\"", "\"private\":false", PRIVATE},
+    {"\"other\":1", "\"private\":true", PRIVATE},
+    {"\"other\":1", "\"private\":false,\"internal\":false", UNKNOWN},
+    {"\"visibility\":\"\"", "\"private\":false,\"internal\":false", UNKNOWN},
+    {"\"visibility\":0", "\"private\":false,\"internal\":false", UNKNOWN},
+    {PUBLIC_OWNER, "\"private\":false", UNKNOWN},
+    {PUBLIC_OWNER, "\"private\":false,\"internal\":null", UNKNOWN},
+    {PUBLIC_OWNER, "\"internal\":false", UNKNOWN},
 };
 
 static const sight_case sights_on_github[] = {
-    {"\"other\":1", "\"private\":false", STATED, 0},
-    {"\"other\":1", "\"private\":false,\"visibility\":\"public\"", STATED, 0},
-    {"\"other\":1", "\"private\":true,\"visibility\":\"internal\"", STATED, 1},
-    {"\"other\":1", "\"private\":false,\"visibility\":\"internal\"", STATED, 1},
-    {"\"other\":1", "\"private\":false,\"visibility\":\"private\"", STATED, 1},
-    {"\"other\":1", "\"visibility\":\"internal\"", STATED, 1},
-    {"\"other\":1", "\"private\":false,\"visibility\":\"\"", UNREAD, 0},
-    {"\"other\":1", "\"private\":false,\"visibility\":null", UNREAD, 0},
-    {"\"other\":1", "\"visibility\":\"public\"", UNREAD, 0},
+    {"\"other\":1", "\"private\":false", PUBLIC},
+    {"\"other\":1", "\"private\":false,\"visibility\":\"public\"", PUBLIC},
+    {"\"other\":1", "\"private\":true,\"visibility\":\"internal\"", PRIVATE},
+    {"\"other\":1", "\"private\":false,\"visibility\":\"internal\"", PRIVATE},
+    {"\"other\":1", "\"private\":false,\"visibility\":\"private\"", PRIVATE},
+    {"\"other\":1", "\"visibility\":\"internal\"", PRIVATE},
+    {"\"other\":1", "\"private\":false,\"visibility\":\"\"", UNKNOWN},
+    {"\"other\":1", "\"private\":false,\"visibility\":null", UNKNOWN},
+    {"\"other\":1", "\"visibility\":\"public\"", UNKNOWN},
 };
 
 static void only_what_everyone_sees_is_not_private(const host_kind *kind) {
@@ -294,6 +296,7 @@ static void only_what_everyone_sees_is_not_private(const host_kind *kind) {
     const naula_provider *provider = kind->provider();
     for (size_t index = 0; index < count; index++) {
         const sight_case *each = &sights[index];
+        naula_fact_state state = each->visibility == UNKNOWN ? UNREAD : STATED;
         char body[BODY_SIZE];
         char page[BODY_SIZE + 8];
         char label[256];
@@ -309,11 +312,11 @@ static void only_what_everyone_sees_is_not_private(const host_kind *kind) {
         size_t listed_count = 0;
         naula_refusal refusal = fresh_refusal();
         CHECK(provider->lookup(provider->context, HOST, FIRST_NUMBER, NULL, &found, &refusal) == NAULA_OK);
-        expect_fact(&found, NAULA_FACT_IS_PRIVATE, each->state, NULL, each->is_private, label);
+        expect_fact(&found, NAULA_FACT_VISIBILITY, state, NULL, each->visibility, label);
         CHECK(provider->list_repos(provider->context, HOST, ACCOUNT, NULL, &listed, &listed_count, &refusal) == NAULA_OK);
         CHECK(listed_count == 1);
         if (listed_count == 1) {
-            expect_fact(&listed[0], NAULA_FACT_IS_PRIVATE, each->state, NULL, each->is_private, label);
+            expect_fact(&listed[0], NAULA_FACT_VISIBILITY, state, NULL, each->visibility, label);
         }
         naula_repository_release(&found);
         naula_repository_list_release(listed, listed_count);
@@ -360,7 +363,7 @@ static void an_older_caller_is_never_written_past(const host_kind *kind) {
     naula_refusal refusal = fresh_refusal();
     CHECK(provider->lookup(provider->context, HOST, FIRST_NUMBER, NULL, &block.repository, &refusal) == NAULA_OK);
     CHECK(block.repository.number == FIRST_NUMBER);
-    CHECK(naula_repository_fact_state(&block.repository, NAULA_FACT_IS_PRIVATE) == UNREAD);
+    CHECK(naula_repository_fact_state(&block.repository, NAULA_FACT_VISIBILITY) == UNREAD);
     naula_repository_release(&block.repository);
     for (size_t index = FIRST_SHAPE_SIZE; index < sizeof block.bytes; index++) {
         CHECK(block.bytes[index] == GUARD);
@@ -427,7 +430,7 @@ static void what_a_number_leaves_open_is_asked_by_name(const host_kind *kind) {
     CHECK(complete(kind, routes, 3, &repository, &requests, &refusal) == NAULA_OK && requests == 1);
     expect_fact(&repository, NAULA_FACT_LANGUAGE, STATED, "C", 0, "the language its name answers");
     expect_fact(&repository, NAULA_FACT_DESCRIPTION, STATED, "by number", 0, "a stated fact stays");
-    expect_fact(&repository, NAULA_FACT_IS_PRIVATE, STATED, NULL, 1, "a stated flag stays");
+    expect_fact(&repository, NAULA_FACT_VISIBILITY, STATED, NULL, PRIVATE, "a stated visibility stays");
     expect_fact(&repository, NAULA_FACT_TOPICS, STATED, "a", 0, "stated topics stay");
     naula_repository_release(&repository);
 
@@ -647,7 +650,7 @@ static void a_remembered_lookup_keeps_the_facts(void) {
         expect_fact(&found, NAULA_FACT_LANGUAGE, ABSENT, NULL, 0, "remembered language");
         expect_fact(&found, NAULA_FACT_TOPICS, STATED, "a", 0, "remembered topics");
         expect_fact(&found, NAULA_FACT_SIZE_BYTES, STATED, NULL, 2048, "remembered size");
-        expect_fact(&found, NAULA_FACT_IS_PRIVATE, UNREAD, NULL, 0, "remembered as unread");
+        expect_fact(&found, NAULA_FACT_VISIBILITY, UNREAD, NULL, 0, "remembered as unread");
         naula_repository_release(&found);
     }
     naula_providers_close(providers);
@@ -658,13 +661,13 @@ static void expect_written_facts(const naula_repository *seen) {
     check_text(seen->name, "renamed", "the rehearsed name");
     expect_fact(seen, NAULA_FACT_DESCRIPTION, STATED, "after", 0, "the rehearsed description");
     expect_fact(seen, NAULA_FACT_TOPICS, STATED, "games", 0, "the rehearsed topics");
-    expect_fact(seen, NAULA_FACT_IS_PRIVATE, STATED, NULL, 1, "the rehearsed visibility");
+    expect_fact(seen, NAULA_FACT_VISIBILITY, STATED, NULL, PRIVATE, "the rehearsed visibility");
     expect_fact(seen, NAULA_FACT_LANGUAGE, STATED, "C", 0, "a fact no write changes");
     expect_fact(seen, NAULA_FACT_SIZE_BYTES, STATED, NULL, 2048, "a size no write changes");
 }
 
 static void expect_made_facts(const naula_repository *made) {
-    expect_fact(made, NAULA_FACT_IS_PRIVATE, STATED, NULL, 1, "a repo made private");
+    expect_fact(made, NAULA_FACT_VISIBILITY, STATED, NULL, PRIVATE, "a repo made private");
     expect_fact(made, NAULA_FACT_IS_FORK, STATED, NULL, 0, "a repo made is no fork");
     expect_fact(made, NAULA_FACT_DESCRIPTION, ABSENT, NULL, 0, "a repo made without a description");
     expect_fact(made, NAULA_FACT_TOPICS, STATED, "", 0, "a repo made without topics");

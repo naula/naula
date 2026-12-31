@@ -17,15 +17,16 @@
 #define FORGE_NAME_LENGTH_LIMIT 100u
 #define FORGE_LARGEST_EXACT_INTEGER 9007199254740991.0
 
-/** Whom a repository answer shows the repo to. UNTOLD where a member that would tell is missing or not understood. */
-typedef enum forge_sight { FORGE_SIGHT_UNTOLD = 0, FORGE_SIGHT_EVERYONE = 1, FORGE_SIGHT_NARROWED = 2 } forge_sight;
-
-/** `sight` reads a repository answer of the host; NULL for a host that answers none. */
+/**
+ * `visibility_of` reads from a repository answer of the host who may read the repo: PUBLIC only for one anybody sees
+ * without signing in, UNKNOWN where a member that would tell is missing or not understood. NULL for a host that answers
+ * none.
+ */
 typedef struct forge_flavor {
     const char *label;
     const char *host_fix;
     const char *const *request_headers;
-    forge_sight (*sight)(const cJSON *repository);
+    naula_visibility (*visibility_of)(const cJSON *repository);
 } forge_flavor;
 
 /**
@@ -234,7 +235,7 @@ naula_status naula_forge_fill_facts(const forge_flavor *flavor, const cJSON *jso
                                     naula_repository *out);
 
 /** What `private` alone says. */
-forge_sight naula_forge_sight_of_private(const cJSON *repository);
+naula_visibility naula_forge_visibility_of_private(const cJSON *repository);
 
 /**
  * States the topics a host lists, and leaves them unread where `list` is none of text. Null is a list without entries, as
@@ -268,11 +269,6 @@ const cJSON *naula_forge_release_asset(const forge_flavor *flavor, const cJSON *
 /** Takes reply's body into out and a copy of the asset's `browser_download_url`, which must be there. */
 naula_status naula_forge_keep_release_index(const forge_flavor *flavor, forge_reply *reply, const cJSON *asset,
                                             naula_release_index *out, naula_refusal *refusal);
-
-/**
- * Who may read a repo, a NAULA_VISIBILITY_ value, UNKNOWN for an answer that does not say and for what is no repo.
- */
-uint32_t naula_forge_visibility_of(const cJSON *json);
 
 /** Appends the one repository `json` describes. */
 naula_status naula_forge_append_repository(const forge_flavor *flavor, forge_growing_list *list, const cJSON *json,

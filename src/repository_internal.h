@@ -25,8 +25,10 @@ naula_status naula_repository_state_text(naula_repository *repository, naula_rep
 
 naula_status naula_repository_state_topics(naula_repository *repository, char *const *topics, size_t count);
 
-/** States whether the repo is a fork or private. */
-void naula_repository_state_flag(naula_repository *repository, naula_repository_fact fact, int is_set);
+void naula_repository_state_fork(naula_repository *repository, int is_fork);
+
+/** States who may read the repo, where the caller's struct reaches that far. */
+void naula_repository_state_visibility(naula_repository *repository, naula_visibility visibility);
 
 /**
  * Rewrites a list a provider answered in naula's own size, each element moved, where the provider was built with another.

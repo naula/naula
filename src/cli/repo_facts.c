@@ -54,8 +54,8 @@ static void add_stated(fact_list *list, const char *name, const naula_repository
         case NAULA_FACT_IS_FORK:
             add_flag(list, name, repository->is_fork);
             break;
-        case NAULA_FACT_IS_PRIVATE:
-            add_flag(list, name, repository->is_private);
+        case NAULA_FACT_VISIBILITY:
+            add_text(list, name, repository->visibility == NAULA_VISIBILITY_PUBLIC ? "public" : "private");
             break;
         case NAULA_FACT_SIZE_BYTES:
             add(list, name, CLI_FACT_NUMBER)->number = repository->size_bytes;
@@ -101,7 +101,7 @@ size_t cli_repo_facts(const cli_fact_source *source, cli_fact facts[CLI_FACT_COU
     } else {
         add_flag(&list, "is_archived", repository->archived);
     }
-    add_hosts_fact(&list, "is_private", repository, NAULA_FACT_IS_PRIVATE);
+    add_hosts_fact(&list, "visibility", repository, NAULA_FACT_VISIBILITY);
     add_hosts_fact(&list, "size_bytes", repository, NAULA_FACT_SIZE_BYTES);
     return list.count;
 }

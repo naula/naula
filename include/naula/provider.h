@@ -55,13 +55,16 @@ typedef enum naula_visibility {
     NAULA_VISIBILITY_PRIVATE = 2
 } naula_visibility;
 
-/** What a host may state of a repo beside where it is, as bits of naula_repository's `stated` and `absent`. Append only. */
+/**
+ * What a host may state of a repo beside where it is, as bits of naula_repository's `stated` and `absent`. VISIBILITY is
+ * in neither: it is stated unless the `visibility` itself is UNKNOWN. Append only.
+ */
 typedef enum naula_repository_fact {
     NAULA_FACT_DESCRIPTION = 1u << 0,
     NAULA_FACT_LANGUAGE = 1u << 1,
     NAULA_FACT_TOPICS = 1u << 2,
     NAULA_FACT_IS_FORK = 1u << 3,
-    NAULA_FACT_IS_PRIVATE = 1u << 4,
+    NAULA_FACT_VISIBILITY = 1u << 4,
     NAULA_FACT_SIZE_BYTES = 1u << 5
 } naula_repository_fact;
 
@@ -75,12 +78,12 @@ typedef enum naula_fact_state { NAULA_FACT_UNREAD = 0, NAULA_FACT_ABSENT = 1, NA
  * carried none (kept for the cache). Release with naula_repository_release. First shape ends at `etag`;
  * `visibility`, a naula_visibility, is appended after it.
  *
- * The facts, `description` to `size_bytes`, were appended after that. One is read only once naula_repository_fact_state
- * answers NAULA_FACT_STATED for it: `stated` holds the bits of those the host gave a value, `absent` of those it says the
- * repo has none of, as a repo without a description, and a fact in neither is unread, as every one of a zeroed struct is.
- * So are all facts from a provider built before them: nobody asked its host, and to call them absent would say that a
- * private repo is none. No topics at all is a list the host states, an empty one. `size_bytes` is the size the host
- * counts, in its own steps of 1024 bytes.
+ * The facts, `description` to `size_bytes`, were appended after that. One is read only once
+ * naula_repository_fact_state answers NAULA_FACT_STATED for it: `stated` holds the bits of those the host gave a
+ * value, `absent` of those it says the repo has none of, as a repo without a description, and a fact in neither is
+ * unread, as every one of a zeroed struct is. So are all facts from a provider built before them, for nobody asked
+ * its host. No topics at all is a list the host states, an empty one. `size_bytes` is the size the host counts, in
+ * its own steps of 1024 bytes.
  */
 typedef struct naula_repository {
     uint32_t size;
@@ -98,7 +101,6 @@ typedef struct naula_repository {
     char **topics;
     size_t topic_count;
     int is_fork;
-    int is_private;
     int64_t size_bytes;
     uint32_t stated;
     uint32_t absent;

@@ -86,7 +86,7 @@ A C library and command line that lays out, identifies and renames git repos fro
   passed, failed, skipped and, on GitHub, unclaimed (no machine took the job). `rerun` starts a run's failed jobs again,
   on GitHub alone. What each host was measured to answer is in `docs/providers.md`.
   Every lookup and listing also carries the facts a host states of a repo (`description`, `language`, `topics`, `is_fork`,
-  `is_private`, `size_bytes`), each stated, absent or unread (`naula_repository_fact_state`), so silence never reads as an
+  `visibility`, `size_bytes`), each stated, absent or unread (`naula_repository_fact_state`), so silence never reads as an
   empty text, 0 or false. Gitea and Forgejo leave the language open in a lookup by number; a listing tells it, and
   `complete_facts` asks for it alone.
   `list_repos` with a credential for the listed account itself answers every repo it owns, the private ones of a personal
@@ -651,7 +651,7 @@ A C library and command line that lays out, identifies and renames git repos fro
   the link of another repo is leaves out that repo alone, its checkout and its link where they are, and ends the run red
   (`category-invalid`). A new repo named like a folder that holds links already is left out itself, alone and under the
   same code, until a rule gives it or those another folder. A repo whose new place is taken keeps the link it
-  has. `naula where <repo>` names the rule for each question and the facts it saw.
+  has, unless another repo's link goes there. `naula where <repo>` names the rule for each question and the facts it saw.
 - **`naula organize`** (`src/cli/command_organize.c`, `folder_lists.h`) writes those rules from where the live repos lie
   now: for each folder one rule holding a `repo` list and nothing else, before the first rule that says something else
   of a repo in it. A repo the rules put where it lies already gets no entry, one that moved changes its list, and no

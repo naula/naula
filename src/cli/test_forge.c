@@ -133,7 +133,7 @@ static char *clone_url_of(const cJSON *repo) {
 }
 
 static const forge_silence told_whole = {0, 0};
-static const forge_flavor flavor_of_facts = {"The test forge", "", NULL, naula_forge_sight_of_private};
+static const forge_flavor flavor_of_facts = {"The test forge", "", NULL, naula_forge_visibility_of_private};
 
 /** Leaves the language to the listing and the completion. */
 static naula_status hide_language(naula_repository *out) {
