@@ -455,6 +455,7 @@ void naula_memo_release(void *owned) {
     naula_memory_release(subject);
 }
 
+/** @implNote `public_reader` stays the provider's own, with its own context: one gathering asks each thing once. */
 naula_status naula_memo_wrap(naula_provider *entry, void **owned) {
     memo *subject = naula_memory_allocate(sizeof *subject);
     if (subject == NULL) {

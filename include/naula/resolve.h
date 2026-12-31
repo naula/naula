@@ -68,7 +68,7 @@ typedef struct naula_verdict {
     char answers[256];
     char expects[256];
     char branch[256];
-    int visibility;
+    uint32_t visibility;
     char cause[64];
 } naula_verdict;
 

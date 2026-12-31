@@ -463,7 +463,7 @@ static naula_status gitea_commit(void *context, const char *host, uint64_t numbe
 }
 
 static naula_status read_pages(const gitea_target *at, const char *format, const char *account,
-                               forge_repository_list *list, naula_refusal *refusal) {
+                               forge_growing_list *list, naula_refusal *refusal) {
     for (unsigned page = 1; page <= PAGE_LIMIT; page++) {
         char route[FORGE_ROUTE_SIZE];
         forge_reply reply;
@@ -485,7 +485,7 @@ static naula_status read_pages(const gitea_target *at, const char *format, const
 
 static naula_status gitea_list_repos(void *context, const char *host, const char *account, const char *token,
                                      naula_repository **out, size_t *count, naula_refusal *refusal) {
-    forge_repository_list list = {NULL, 0, 0};
+    forge_growing_list list = {.size = sizeof(naula_repository)};
     naula_refusal absent;
     gitea_target at = {context, host, 0, token};
     *out = NULL;
@@ -498,7 +498,7 @@ static naula_status gitea_list_repos(void *context, const char *host, const char
     naula_status status = read_pages(&at, routes.organization_repositories, account, &list, &absent);
     if (status == NAULA_NOT_FOUND) {
         naula_repository_list_release(list.items, list.count);
-        list = (forge_repository_list){NULL, 0, 0};
+        list = (forge_growing_list){.size = sizeof(naula_repository)};
         status = read_pages(&at, routes.user_repositories, account, &list, refusal);
     } else if (status != NAULA_OK && refusal != NULL) {
         *refusal = absent;
@@ -632,7 +632,7 @@ static naula_status gitea_describe(void *context, uint32_t *supported, int *anon
      gitea_commit,     gitea_list_repos,     gitea_release_index,  naula_gitea_create,                        \
      naula_gitea_rename,     naula_gitea_transfer, naula_gitea_archive,  naula_gitea_read_metadata,                 \
      naula_gitea_write_metadata, naula_gitea_account_role, naula_gitea_create_account,                          \
-     naula_gitea_rename_account, naula_gitea_read_checks, naula_gitea_rerun, NULL}
+     naula_gitea_rename_account, naula_gitea_read_checks, naula_gitea_rerun, NULL, NULL}
 
 static const naula_provider gitea_provider = GITEA_PROVIDER("gitea", gitea_edition_gitea);
 static const naula_provider forgejo_provider = GITEA_PROVIDER("forgejo", gitea_edition_forgejo);

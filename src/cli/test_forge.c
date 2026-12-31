@@ -975,7 +975,7 @@ static const naula_provider forge_provider = {
     forge_find,             forge_read_file,  forge_contains, forge_commit,  forge_list_repos,
     forge_release_index,    forge_create,     forge_rename,   forge_transfer,      forge_archive,
     forge_read_metadata,    forge_write_metadata, forge_account_role, forge_create_account, forge_rename_account,
-    forge_read_checks,      forge_rerun,      forge_listing_may_hide,
+    forge_read_checks,      forge_rerun,      forge_listing_may_hide, NULL,
 };
 
 naula_status cli_test_forge_register(naula_providers *providers, naula_refusal *refusal) {

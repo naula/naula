@@ -24,13 +24,14 @@ typedef struct forge_flavor {
 
 /**
  * A host's answer; `status` is the HTTP status of a refused answer, 0 when none arrived. `scopes` is what the host said
- * the token may do (`X-OAuth-Scopes`), NULL where it said nothing.
+ * the token may do (`X-OAuth-Scopes`), NULL where it said nothing. `has_next` is whether `Link` names a next page.
  */
 typedef struct forge_reply {
     uint8_t *body;
     size_t length;
     char *etag;
     char *scopes;
+    int has_next;
     long status;
 } forge_reply;
 
@@ -47,11 +48,16 @@ typedef struct forge_metadata_bodies {
     uint32_t edit_members;
 } forge_metadata_bodies;
 
-typedef struct forge_repository_list {
-    naula_repository *items;
+/** A list that grows by one item at a time. `items` holds `size` bytes for each. */
+typedef struct forge_growing_list {
+    void *items;
+    size_t size;
     size_t count;
     size_t capacity;
-} forge_repository_list;
+} forge_growing_list;
+
+/** The emptied next item, counted already, or NULL when memory ran out. It stays in its place until the next call. */
+void *naula_forge_next_item(forge_growing_list *list);
 
 typedef struct forge_check_list {
     naula_check *items;
@@ -229,7 +235,16 @@ const cJSON *naula_forge_release_asset(const forge_flavor *flavor, const cJSON *
 naula_status naula_forge_keep_release_index(const forge_flavor *flavor, forge_reply *reply, const cJSON *asset,
                                             naula_release_index *out, naula_refusal *refusal);
 
-naula_status naula_forge_append_page(const forge_flavor *flavor, forge_repository_list *list, const forge_reply *reply,
+/**
+ * Who may read a repo, a NAULA_VISIBILITY_ value, UNKNOWN for an answer that does not say and for what is no repo.
+ */
+uint32_t naula_forge_visibility_of(const cJSON *json);
+
+/** Appends the one repository `json` describes. */
+naula_status naula_forge_append_repository(const forge_flavor *flavor, forge_growing_list *list, const cJSON *json,
+                                           naula_refusal *refusal);
+
+naula_status naula_forge_append_page(const forge_flavor *flavor, forge_growing_list *list, const forge_reply *reply,
                                      size_t *page_count, naula_refusal *refusal);
 
 #endif
