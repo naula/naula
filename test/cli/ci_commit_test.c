@@ -18,6 +18,7 @@
 #define HALF_OF_MANY (60L * 1024 * 1024)
 #define PART_OF_MANY (15L * 1024 * 1024)
 #define FILES_OF_THREE_BATCHES 85
+#define FILES_OF_THREE_QUESTIONS 700
 
 #if defined(_WIN32)
 #define LINK_A_CHART "[\"cmd\",\"/c\",\"mklink\",\"/J\",\"charts\\\\a.svg\",\"..\\\\runner\"]"
@@ -823,6 +824,87 @@ static void a_filter_is_not_started_to_judge_a_file(void) {
     }
 }
 
+/** Takes back what a run handed over and wrote, so that the next one may start. */
+static void take_back_the_run(void) {
+    remove_folder(files);
+    put(site, "PAGE.md", "old");
+}
+
+/** Commits charts whose names together are more than naula gives git at once. */
+static void push_many_charts(void) {
+    char relative[64];
+    char first[1024];
+    path_in(first, "first");
+    for (int number = 0; number < FILES_OF_THREE_QUESTIONS; number++) {
+        snprintf(relative, sizeof relative, "charts/%d.svg", number);
+        put(first, relative, "one\ntwo\n");
+    }
+    git(first, "add", "--all", NULL);
+    git(first, "commit", "--quiet", "--message", "charts", NULL);
+    git(first, "push", "--quiet", home, "main", NULL);
+}
+
+static void many_charts_are_judged_one_by_one(void) {
+    char command[1100];
+    make_home("[\"PAGE.md\",\"charts/*.svg\"]");
+    push_from_first(".gitattributes", "charts/*.svg text eol=crlf\n");
+    push_many_charts();
+    run_as_page(WRITES_PAGE);
+    expect_exit(hand_over(), 0, "naula ci run page --files");
+    expect_exit(commit_handed(), 0, "naula ci commit page --files");
+    expect_paths("M\tPAGE.md\n");
+    take_back_the_run();
+    put(site, "charts/0.svg", "changed\n");
+    expect_not_started("a changed file, the first of many", "ci-file-changed-before", "charts/0.svg");
+    put(site, "charts/0.svg", "one\ntwo\n");
+    put(site, "charts/99.svg", "changed\n");
+    expect_not_started("a changed file, the last of many", "ci-file-changed-before", "charts/99.svg");
+    make_marker(command, sizeof command);
+    git(site, "config", "filter.mark.clean", command, NULL);
+    put(site, ".git/info/attributes", "charts/99.svg filter=mark\n");
+    expect_not_started("a filtered file among many", "ci-file-filtered", "charts/99.svg");
+    expect_nothing_ran("a filtered file among many");
+}
+
+/** git starts no program for these and lays the file down as it does any other. */
+static void a_filter_that_names_no_program_is_none(void) {
+    static const char *const attributes[] = {"-filter", "filter", "filter=missing"};
+    char line[64];
+    for (size_t index = 0; index < sizeof attributes / sizeof attributes[0]; index++) {
+        make_home("[\"PAGE.md\",\"charts/*.svg\"]");
+        snprintf(line, sizeof line, "charts/*.svg text eol=crlf %s\n", attributes[index]);
+        push_from_first(".gitattributes", line);
+        push_from_first("charts/a.svg", "one\ntwo\n");
+        run_as_page(WRITES_PAGE);
+        git(site, "config", "filter.other.clean", "other", NULL);
+        expect_exit(hand_over(), 0, attributes[index]);
+        take_back_the_run();
+        put(site, "charts/a.svg", "z");
+        expect_not_started(attributes[index], "ci-file-changed-before", "charts/a.svg");
+    }
+}
+
+static void a_checkout_without_a_commit_is_told_so(void) {
+    make_home("[\"PAGE.md\",\"charts/*.svg\"]");
+    run_as_page(WRITES_PAGE);
+    git(site, "checkout", "--quiet", "--orphan", "unborn", NULL);
+    expect_not_started("a repo with no commit", "ci-no-commit", "commit");
+}
+
+static void a_file_below_the_top_is_told_so_before_its_files_are_sought(void) {
+    char below[1100];
+    char text[TEXT_SIZE];
+    make_home("[\"PAGE.md\",\"charts/*.svg\"]");
+    run_as_page(WRITES_PAGE);
+    in_folder(below, site, "ci.json");
+    read_text(below, text, sizeof text);
+    put(site, "below/ci.json", text);
+    in_folder(below, site, "below");
+    expect_exit(naula("ci", "run", "page", "--repo", below, "--files", files, NULL), 1, "a folder below the top");
+    expect_text(here.last.error, "ci-not-at-the-top", 1, "the refusal's code");
+    CHECK(!exists(files));
+}
+
 static void what_the_machine_sets_up_runs_nothing(void) {
     char command[1100];
     char text[TEXT_SIZE];
@@ -1144,6 +1226,10 @@ static const named_case tests[] = {
     CASE(an_edit_of_the_person_is_refused_before_the_job),
     CASE(line_ends_of_a_checkout_are_no_change),
     CASE(a_filter_is_not_started_to_judge_a_file),
+    CASE(many_charts_are_judged_one_by_one),
+    CASE(a_filter_that_names_no_program_is_none),
+    CASE(a_checkout_without_a_commit_is_told_so),
+    CASE(a_file_below_the_top_is_told_so_before_its_files_are_sought),
     CASE(the_checkout_and_the_handed_files_stay_as_they_are),
     CASE(words_of_the_home_stay_on_one_line),
     CASE(a_job_without_writes_and_a_repo_without_a_remote_are_refused),

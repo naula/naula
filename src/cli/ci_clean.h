@@ -8,7 +8,8 @@
  * run left there could not be told from the job's own work: one changed, staged or in no commit is
  * `ci-file-changed-before`. The bytes are compared, so what the index says of a file (`skip-worktree`,
  * `assume-unchanged`) hides none, and one that a checkout lays down in other bytes (`eol`, `ident`) counts as the same.
- * No filter is started: a file one converts is judged by its bytes alone and refused with `ci-file-filtered`.
+ * No filter is started: a file one with a program of its own converts is judged by its bytes alone and refused with
+ * `ci-file-filtered`.
  */
 naula_status ci_clean_check(const char *repository, const ci_job *job, const ci_before *before, naula_refusal *refusal);
 

@@ -36,7 +36,7 @@ static naula_status ask_git(const char *repository, const char *const *arguments
     return NAULA_OK;
 }
 
-static naula_status refuse_below_the_top(const char *repository, naula_refusal *refusal) {
+naula_status ci_changes_refuse_below_the_top(const char *repository, naula_refusal *refusal) {
     const char *arguments[] = {"rev-parse", "--show-prefix", NULL};
     naula_run_result result;
     naula_status status = ask_git(repository, arguments, &result, refusal);
@@ -234,7 +234,7 @@ static size_t reader_count(void) {
 naula_status ci_changes_start(const char *repository, ci_changes *changes, naula_refusal *refusal) {
     memset(changes, 0, sizeof *changes);
     changes->repository = repository;
-    naula_status status = refuse_below_the_top(repository, refusal);
+    naula_status status = ci_changes_refuse_below_the_top(repository, refusal);
     if (status == NAULA_OK) {
         status = take_lock(changes, refusal);
     }

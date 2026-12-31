@@ -24,6 +24,9 @@ typedef struct ci_changes {
     folder_scan after;
 } ci_changes;
 
+/** Refuses a folder below the top of its checkout, where the paths of its ci.json would name other files than git's do. */
+naula_status ci_changes_refuse_below_the_top(const char *repository, naula_refusal *refusal);
+
 /** Takes the folder as it is now. End `changes` with ci_changes_end whatever this answers. */
 naula_status ci_changes_start(const char *repository, ci_changes *changes, naula_refusal *refusal);
 

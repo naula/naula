@@ -28,7 +28,7 @@ typedef struct ci_before {
 /**
  * Reads the checkout, which has to stand as its commit does in every file `writes` names (ci_clean_check). A committed file
  * that only a star names has to be on the disk (`ci-file-not-checked-out`): one a sparse checkout left out would look like
- * one the job removed.
+ * one the job removed. A checkout with no commit yet is `ci-no-commit`.
  */
 naula_status ci_before_read(const char *repository, const ci_job *job, ci_before *before, naula_refusal *refusal);
 

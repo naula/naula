@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "ci_changes.h"
 #include "ci_clean.h"
 #include "ci_disk.h"
 #include "ci_git.h"
@@ -84,14 +85,31 @@ static naula_status read_file(const char *repository, const ci_job *job, int is_
     return status;
 }
 
-static naula_status read_base(const char *repository, char base[65], naula_refusal *refusal) {
-    const char *find[] = {"rev-parse", "--verify", "HEAD^{commit}", NULL};
-    naula_run_result found;
-    naula_status status = ci_git_answer(repository, find, &found, refusal);
-    if (status == NAULA_OK) {
-        snprintf(base, 65, "%.*s", (int)strcspn(found.output, "\r\n"), found.output);
-        naula_run_result_release(&found);
+static naula_status refuse_base(const char *repository, const char *const *arguments, const naula_run_result *found,
+                                naula_refusal *refusal) {
+    if (found->exit_code == 1) {
+        naula_refuse_on_one_line(refusal, "ci-no-commit", "commit what the job starts from, then run again",
+                                 "%s has no commit yet, and the job's files are handed over with the one it started from",
+                                 repository);
+    } else {
+        cli_git_refusal(arguments, found, refusal);
     }
+    return NAULA_REFUSED;
+}
+
+static naula_status read_base(const char *repository, char base[65], naula_refusal *refusal) {
+    const char *find[] = {"rev-parse", "--verify", "--quiet", "HEAD^{commit}", NULL};
+    naula_run_result found;
+    naula_status status = ci_git_run(repository, find, &found, refusal);
+    if (status != NAULA_OK) {
+        return status;
+    }
+    if (found.exit_code == 0) {
+        snprintf(base, 65, "%.*s", (int)strcspn(found.output, "\r\n"), found.output);
+    } else {
+        status = refuse_base(repository, find, &found, refusal);
+    }
+    naula_run_result_release(&found);
     return status;
 }
 
@@ -118,7 +136,10 @@ static naula_status read_files(const char *repository, const ci_job *job, ci_bef
 
 naula_status ci_before_read(const char *repository, const ci_job *job, ci_before *before, naula_refusal *refusal) {
     memset(before, 0, sizeof *before);
-    naula_status status = read_base(repository, before->base, refusal);
+    naula_status status = ci_changes_refuse_below_the_top(repository, refusal);
+    if (status == NAULA_OK) {
+        status = read_base(repository, before->base, refusal);
+    }
     if (status == NAULA_OK) {
         status = read_files(repository, job, before, refusal);
     }

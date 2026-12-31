@@ -271,8 +271,8 @@ A C library and command line that lays out, identifies and renames git repos fro
   committed file a `*` names is not checked out (`ci-file-not-checked-out`), as in a sparse checkout, since that would look
   like one the job removed, or where a file `writes` names is not as the commit has it (`ci-file-changed-before`), since what
   an earlier run or a person left there could not be told from the job's work. The bytes are compared (`src/cli/ci_clean.h`),
-  so no mark in the index hides one, and no filter is started: a file one converts is refused as `ci-file-filtered` where its
-  bytes are not the commit's, as with LFS. One run at a time in a checkout, else `ci-busy`; the lock lies
+  so no mark in the index hides one, and no filter is started: a file one with a program converts is refused as
+  `ci-file-filtered` where its bytes are not the commit's, as with LFS. A repo without a commit is `ci-no-commit`. One run at a time in a checkout, else `ci-busy`; the lock lies
   in naula's cache, so two users of one checkout do not see each other's.
   Not seen: a file git ignored before the job, what lies outside the repo or inside `.git` (a job that commits moves HEAD),
   what a program the job left running writes later, an empty folder, an alternate stream of a file on Windows, and of a repo
