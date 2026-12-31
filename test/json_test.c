@@ -244,7 +244,7 @@ static void utf8_is_checked_on_its_own(void) {
 }
 
 static naula_status parse_reply(const char *text, cJSON **json) {
-    static const forge_flavor flavor = {"the test forge", "name a host", NULL};
+    static const forge_flavor flavor = {"the test forge", "name a host", NULL, NULL};
     forge_reply reply = {.body = (uint8_t *)text, .length = strlen(text)};
     naula_refusal refusal;
     memset(&refusal, 0, sizeof refusal);

@@ -15,11 +15,18 @@
 #define FORGE_HISTORY_BODY_CAPACITY (8u * 1024u * 1024u)
 #define FORGE_INDEX_BODY_CAPACITY (4u * 1024u * 1024u)
 #define FORGE_NAME_LENGTH_LIMIT 100u
+#define FORGE_LARGEST_EXACT_INTEGER 9007199254740991.0
 
+/**
+ * `visibility_of` reads from a repository answer of the host who may read the repo: PUBLIC only for one anybody sees
+ * without signing in, UNKNOWN where a member that would tell is missing or not understood. NULL for a host that answers
+ * none.
+ */
 typedef struct forge_flavor {
     const char *label;
     const char *host_fix;
     const char *const *request_headers;
+    naula_visibility (*visibility_of)(const cJSON *repository);
 } forge_flavor;
 
 /**
@@ -204,9 +211,37 @@ cJSON *naula_forge_parse_release(const forge_flavor *flavor, const forge_reply *
 int naula_forge_read_exact_number(const cJSON *object, const char *member, uint64_t *number);
 const char *naula_forge_text_member(const cJSON *object, const char *member);
 
-int naula_forge_covers_first_shape(const naula_repository *out);
-naula_status naula_forge_fill_repository(const forge_flavor *flavor, const cJSON *json, naula_repository *out,
-                                         naula_refusal *refusal);
+
+/**
+ * Which of the description, the language and the topics an answer leaves open that its host may tell in another: those
+ * whose member it may lack (`missing`), and those it may write empty although the repo has one (`empty`). They stay unread;
+ * of the others, a gap says there is none. Every repo is a fork or not, private or not and of some size, so a gap there is
+ * always unread.
+ */
+typedef struct forge_silence {
+    uint32_t missing;
+    uint32_t empty;
+} forge_silence;
+
+/** @implNote GitHub's definition lets a listed repository lack what a lookup always tells, so there a gap says nothing. */
+extern const forge_silence naula_forge_silence_of_a_listing;
+
+/** Fills `out` from a repository answer. A fact of another type than its host documents is unread and refuses nothing. */
+naula_status naula_forge_fill_repository(const forge_flavor *flavor, const cJSON *json, const forge_silence *silence,
+                                         naula_repository *out, naula_refusal *refusal);
+
+/** The facts of naula_forge_fill_repository alone, into an `out` without any. */
+naula_status naula_forge_fill_facts(const forge_flavor *flavor, const cJSON *json, const forge_silence *silence,
+                                    naula_repository *out);
+
+/** What `private` alone says. */
+naula_visibility naula_forge_visibility_of_private(const cJSON *repository);
+
+/**
+ * States the topics a host lists, and leaves them unread where `list` is none of text. Null is a list without entries, as
+ * Gitea writes one.
+ */
+naula_status naula_forge_fill_topics(const cJSON *list, naula_repository *out);
 
 /** Whether a repository answer belongs to account/name, which a host that follows renames with a redirect may not. */
 int naula_forge_answers_to_the_name(const cJSON *json, const char *account, const char *name);
@@ -234,11 +269,6 @@ const cJSON *naula_forge_release_asset(const forge_flavor *flavor, const cJSON *
 /** Takes reply's body into out and a copy of the asset's `browser_download_url`, which must be there. */
 naula_status naula_forge_keep_release_index(const forge_flavor *flavor, forge_reply *reply, const cJSON *asset,
                                             naula_release_index *out, naula_refusal *refusal);
-
-/**
- * Who may read a repo, a NAULA_VISIBILITY_ value, UNKNOWN for an answer that does not say and for what is no repo.
- */
-uint32_t naula_forge_visibility_of(const cJSON *json);
 
 /** Appends the one repository `json` describes. */
 naula_status naula_forge_append_repository(const forge_flavor *flavor, forge_growing_list *list, const cJSON *json,

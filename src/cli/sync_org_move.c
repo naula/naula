@@ -8,6 +8,7 @@
 #include "naula/reconcile.h"
 #include "resolve_internal.h"
 #include "sync_internal.h"
+#include "sync_shown.h"
 
 #define MOVE_LIMIT 32
 #define READ_FOLDER "org-move-read"
@@ -44,15 +45,21 @@ static int same_word(const char *left, const char *right) {
     return *left == *right;
 }
 
-/** What naula_reconcile_org's callbacks read: the moves this run computed, and where its lines are written. */
+/** What naula_reconcile_org's callbacks read: the moves this run computed, where its lines go, and the run's context. */
 typedef struct move_context {
     const struct org_moves *planned;
     FILE *say;
+    cli_context *run;
 } move_context;
 
 static void print_line(void *opaque, const char *line) {
     const move_context *context = opaque;
     cli_print_plain_lines_format(context->say, "%s\n", line);
+}
+
+static naula_status hear_write(void *opaque, const char *line, naula_refusal *refusal) {
+    const move_context *context = opaque;
+    return sync_shown_hear_write(context->run, line, refusal);
 }
 
 static const naula_placement *placement_at(const naula_org_declaration *org, size_t index) {
@@ -752,6 +759,7 @@ static void start_options(naula_reconcile_options *options, move_context *callba
     memset(options, 0, sizeof *options);
     options->size = sizeof *options;
     options->say = print_line;
+    options->planned = hear_write;
     options->context = callbacks;
     options->org_moves = callbacks->planned->moves;
     options->org_move_count = callbacks->planned->count;
@@ -759,8 +767,9 @@ static void start_options(naula_reconcile_options *options, move_context *callba
 }
 
 static naula_status move_org(cli_context *context, const sync_request *request, const char *declaring_id,
-                             const char *name, org_moves *planned, int signed_change, FILE *say, int *incomplete) {
-    move_context callbacks = {planned, say};
+                             const char *name, org_moves *planned, int signed_change, FILE *say, int *incomplete,
+                             naula_refusal *stop) {
+    move_context callbacks = {planned, say, context};
     naula_reconcile_options options;
     start_options(&options, &callbacks);
     options.dry_run = context->arguments->dry_run;
@@ -775,10 +784,15 @@ static naula_status move_org(cli_context *context, const sync_request *request, 
     report.size = sizeof report;
     naula_refusal refusal = cli_fresh_refusal();
     naula_status status = naula_reconcile_org(context->session, request->root, name, &options, &report, &refusal);
+    context->host_changes += report.changed;
     if (!options.dry_run) {
         cli_account_roles_forget(context);
     }
     if (status == NAULA_OUT_OF_MEMORY) {
+        return status;
+    }
+    if (status != NAULA_OK && strcmp(refusal.code, "changed-since-shown") == 0) {
+        *stop = refusal;
         return status;
     }
     if (status == NAULA_OK && report.moves_waiting == 0) {
@@ -811,7 +825,7 @@ static naula_status forget_unasked(cli_context *context, const sync_request *req
     if (applied != NULL) {
         plan_org(&planned, applied, tip);
     }
-    move_context callbacks = {&planned, say};
+    move_context callbacks = {&planned, say, context};
     naula_reconcile_options options;
     start_options(&options, &callbacks);
     naula_refusal refusal = cli_fresh_refusal();
@@ -966,7 +980,7 @@ static naula_status describe_pending(cli_context *context, const sync_request *r
 }
 
 static naula_status carry_org(cli_context *context, const sync_request *request, size_t index, FILE *say,
-                              int *incomplete) {
+                              int *incomplete, naula_refusal *stop) {
     const char *declaring_id = NULL;
     const naula_org_declaration *applied = NULL;
     const naula_org_declaration *tip = NULL;
@@ -1004,7 +1018,8 @@ static naula_status carry_org(cli_context *context, const sync_request *request,
         if (status == NAULA_REFUSED) {
             status = refuse_org(request, declaring_id, applied->name, &refusal, incomplete);
         } else if (status == NAULA_OK) {
-            status = move_org(context, request, declaring_id, applied->name, &planned, signed_change, say, incomplete);
+            status = move_org(context, request, declaring_id, applied->name, &planned, signed_change, say, incomplete,
+                              stop);
         }
     }
     release_moves(&planned);
@@ -1012,7 +1027,8 @@ static naula_status carry_org(cli_context *context, const sync_request *request,
     return status;
 }
 
-naula_status sync_org_moves(cli_context *context, const sync_request *request, FILE *say, int *incomplete) {
+naula_status sync_org_moves(cli_context *context, const sync_request *request, FILE *say, int *incomplete,
+                            naula_refusal *refusal) {
     naula_status status = NAULA_OK;
     for (size_t index = 0; status == NAULA_OK && index < sync_gate_org_count(request->gate); index++) {
         status = forget_unasked(context, request, index, say);
@@ -1020,7 +1036,7 @@ naula_status sync_org_moves(cli_context *context, const sync_request *request, F
             status = describe_pending(context, request, index, say);
         }
         if (status == NAULA_OK) {
-            status = carry_org(context, request, index, say, incomplete);
+            status = carry_org(context, request, index, say, incomplete, refusal);
         }
     }
     return status;

@@ -1604,7 +1604,7 @@ static void sync_is_a_no_op_on_a_laid_out_root(void) {
     checkout_of(alpha, checkout, NULL);
     expect_path(root, checkout, 0, "the docs checkout");
     expect_path(root, "docs", 1, "the docs link");
-    expect_path(root, "tools/tool", 1, "the tool link");
+    expect_path(root, "tool", 1, "the tool link");
     expect_path(root, "CLAUDE.md", 0, "the rules import");
     static char before[SNAPSHOT_SIZE];
     static char after[SNAPSHOT_SIZE];
@@ -1649,7 +1649,7 @@ static void init_keeps_the_quiet_list_of_a_root_not_yet_made(void) {
     write_text(file, "{\"quiet\":[\"old\"]}");
     expect_exit(naula("sync", "--root", root, NULL), 1, "a sync where only quiet is named");
     expect_output("naula init", 1, "the refusal names naula init");
-    expect_exit(naula("init", root, "forge:101", NULL), 0, "init over a quiet list alone");
+    expect_exit(init_and_sync(root, "forge:101"), 0, "init over a quiet list alone");
     read_text(file, text, sizeof text);
     expect_text(text, "\"top\"", 1, "the root file names its top org");
     expect_text(text, "\"old\"", 1, "the root file keeps its quiet folders");
@@ -2290,13 +2290,13 @@ static void sync_refuses_while_a_listed_repo_is_unread(void) {
     char tool[1024];
     make_orgs(alpha, beta_app, gamma);
     init_root(root);
-    expect_path(root, "tools/tool", 1, "the tool link");
+    expect_path(root, "tool", 1, "the tool link");
     path_in(tool, "alpha-tool");
     git(tool, "branch", "-m", "main", "trunk", NULL);
     expect_exit(naula("sync", "--root", root, NULL), 1, "a listed repo without its branch");
     expect_output("repos-unread", 1, "the refusal");
     expect_output("no-working-branch", 1, "the cause");
-    expect_path(root, "tools/tool", 1, "the unread repo's link is kept");
+    expect_path(root, "tool", 1, "the unread repo's link is kept");
 }
 
 static void read_whole(const char *path, char *out, size_t capacity) {
@@ -2855,8 +2855,8 @@ static void init_and_sync_take_a_root_with_a_trailing_separator(void) {
     make_orgs(alpha, beta_app, gamma);
     path_in(root, "root");
     snprintf(given, sizeof given, "%s/", root);
-    expect_exit(naula("init", given, "forge:101", NULL), 0, "init with a trailing separator");
-    expect_path(root, "tools/tool", 1, "the tool link");
+    expect_exit(init_and_sync(given, "forge:101"), 0, "init with a trailing separator");
+    expect_path(root, "tool", 1, "the tool link");
     expect_exit(naula("sync", "--root", given, NULL), 0, "sync with a trailing separator");
     expect_output("unlink ", 0, "the same root, not another");
 }
@@ -2884,10 +2884,10 @@ static void sync_skips_a_fork_whose_parent_serves_its_id(void) {
     serve(103, "alpha", "app", "alpha-copy", NULL);
     served(103)->fork_parent = 301;
     path_in(root, "root");
-    expect_exit(naula("init", root, "forge:101", NULL), 0, "a copy in a held account");
+    expect_exit(init_and_sync(root, "forge:101"), 0, "a copy in a held account");
     expect_output("copy-skipped", 1, "the copy is named");
     expect_output("repos-unread", 0, "and the run goes on");
-    expect_path(root, "tools/tool", 1, "the rest is laid out");
+    expect_path(root, "tool", 1, "the rest is laid out");
 }
 
 /**
@@ -2916,7 +2916,7 @@ static void sync_keeps_our_repo_when_a_stated_home_holds_another_repo(void) {
     expect_exit(naula("sync", "--root", root, NULL), 1, "our own repo with a mistake in its homes");
     expect_output("copy-linked", 0, "our repo is never taken for a copy");
     expect_output("home-unaccepted", 1, "the write the file asks for in beta is refused");
-    expect_path(root, "tools/tool", 1, "its link is kept");
+    expect_path(root, "tool", 1, "its link is kept");
 }
 
 static void sync_notes_an_empty_repo_as_unadopted(void) {
@@ -2932,10 +2932,10 @@ static void sync_notes_an_empty_repo_as_unadopted(void) {
     git(empty, "init", "--quiet", "-b", "main", NULL);
     serve(104, "alpha", "empty", "alpha-empty", NULL);
     path_in(root, "root");
-    expect_exit(naula("init", root, "forge:101", NULL), 0, "an empty repo in a held account");
+    expect_exit(init_and_sync(root, "forge:101"), 0, "an empty repo in a held account");
     expect_output("note unadopted", 1, "the empty repo is a note");
     expect_output("repos-unread", 0, "never a refusal");
-    expect_path(root, "tools/tool", 1, "the rest is laid out");
+    expect_path(root, "tool", 1, "the rest is laid out");
 }
 
 static void check_counts_an_unheard_home_as_unverifiable(void) {
@@ -3029,8 +3029,8 @@ static void expect_tool_left_as_it_was(const char *root, const char *before_targ
     char link[1100];
     char *target = NULL;
     unsigned long error = 0;
-    snprintf(link, sizeof link, "%s/tools/tool", root);
-    expect_path(root, "tools/tool", 1, label);
+    snprintf(link, sizeof link, "%s/tool", root);
+    expect_path(root, "tool", 1, label);
     if (disk_link_target(link, &target, &error) == NAULA_OK) {
         check_text(target, before_target, label);
         naula_memory_release(target);
@@ -3042,7 +3042,7 @@ static void tool_link_target(const char *root, char *target_out, size_t capacity
     char link[1100];
     char *target = NULL;
     unsigned long error = 0;
-    snprintf(link, sizeof link, "%s/tools/tool", root);
+    snprintf(link, sizeof link, "%s/tool", root);
     target_out[0] = '\0';
     if (disk_link_target(link, &target, &error) == NAULA_OK) {
         snprintf(target_out, capacity, "%s", target);
@@ -3103,7 +3103,7 @@ static void sync_refuses_an_empty_repo_naula_linked(void) {
     expect_exit(naula("sync", "--root", root, NULL), 1, "our linked repo emptied on its host");
     expect_output("empty-linked", 1, "the empty repo naula linked refuses");
     expect_output("note unadopted", 0, "never a note");
-    expect_path(root, "tools/tool", 1, "its link is kept");
+    expect_path(root, "tool", 1, "its link is kept");
 }
 
 static void release_keeps_an_edited_one_line_rules_file(void) {
@@ -3229,10 +3229,10 @@ static void sync_holds_an_id_two_repos_of_one_account_serve_and_lays_out_the_res
     make_repo("alpha-widget", files);
     serve(104, "alpha", "widget", "alpha-widget", NULL);
     expect_tool_held(root, before, "a second repo of alpha serving the tool's id");
-    expect_path(root, "tools/widget", 1, "the rest of the root is laid out in that run");
-    expect_absent(root, "tools/tool-two", "the held tool is never relinked by its new name");
+    expect_path(root, "widget", 1, "the rest of the root is laid out in that run");
+    expect_absent(root, "tool-two", "the held tool is never relinked by its new name");
     expect_tool_held(root, before, "a second sync while the id stays contested");
-    expect_absent(root, "tools/tool-two", "still not relinked");
+    expect_absent(root, "tool-two", "still not relinked");
 }
 
 static void delete_on_the_forge(unsigned number) {
@@ -3618,7 +3618,7 @@ static void sync_reconciles_from_the_true_tip_and_catches_up_stale_homes(void) {
     expect_exit(naula("sync", "--root", root, "--accept-home", "forge:mirror", NULL), 0, "a sync after the mirror moved on");
     CHECK(log_holds("topics 501 1") == 1);
     expect_same_branch(app, served(502)->path, 1, "alpha caught up to the true tip");
-    expect_path(root, "tools/app", 1, "the link follows the true version");
+    expect_path(root, "app", 1, "the link follows the true version");
 }
 
 /** Each home took a commit the other lacks while the other was down: resolve stops at their base and names the merge. */
@@ -4377,7 +4377,7 @@ static void new_creates_every_home_and_the_link(void) {
     CHECK(log_holds("create 900 alpha/widget") == 1);
     CHECK(log_holds("create 901 alphamirror/widget") == 1);
     CHECK(log_holds("topics 900 1") == 1);
-    expect_path(root, "tools/widget", 1, "the new repo's link");
+    expect_path(root, "widget", 1, "the new repo's link");
     const forge_repo *first = find_served(900);
     const forge_repo *mirror = find_served(901);
     CHECK(first != NULL && mirror != NULL);
@@ -6746,7 +6746,7 @@ static void init_clones_once_a_repo_two_accounts_of_its_org_list(void) {
     make_delta(tool);
     char root[1024];
     path_in(root, "root");
-    expect_exit(naula("init", root, "forge:401", NULL), 0, "init of an org whose two accounts list one repo");
+    expect_exit(init_and_sync(root, "forge:401"), 0, "init of an org whose two accounts list one repo");
     expect_output("already exists", 0, "the repo is cloned once");
     expect_output("copy-skipped: forge:403: copy-of", 1, "the home its history never admitted is a copy");
     char relative[128];
@@ -6776,7 +6776,7 @@ static void init_refuses_a_fork_of_its_id_in_a_second_account_of_its_org(void) {
     path_in(served(403)->path, "delta-fork");
     char root[1024];
     path_in(root, "root");
-    expect_exit(naula("init", root, "forge:401", NULL), 0, "init of an org whose second account holds a fork");
+    expect_exit(init_and_sync(root, "forge:401"), 0, "init of an org whose second account holds a fork");
     expect_output("copy-skipped: forge:403", 1, "the fork is refused as a copy");
     expect_output("already exists", 0, "and never cloned");
     char relative[128];
@@ -6826,7 +6826,7 @@ static void expect_unadopted_fork_skipped(int archived, int mirror_first, const 
     make_unadopted_fork(archived, mirror_first);
     char root[1024];
     path_in(root, "root");
-    expect_exit(naula("init", root, "forge:401", NULL), 0, "init beside an unadopted fork of the tool");
+    expect_exit(init_and_sync(root, "forge:401"), 0, "init beside an unadopted fork of the tool");
     expect_output("copy-skipped: forge:403: copy-of", 1, "the fork is a copy");
     expect_output(detail, 1, "saying why custody never judged it");
     char relative[128];
@@ -7268,7 +7268,7 @@ static void init_skips_an_unadopted_fork_whose_account_is_listed_first(void) {
 }
 
 /** Neither delta's tool nor the fork at delta-mirror states a repo file: the id is contested and neither is cloned. */
-static void init_refuses_one_unadopted_id_in_two_accounts_of_its_org(void) {
+static void one_unadopted_id_in_two_accounts_of_its_org_is_refused(void) {
     start_case();
     char tool[65];
     make_delta(tool);
@@ -7279,7 +7279,9 @@ static void init_refuses_one_unadopted_id_in_two_accounts_of_its_org(void) {
     make_unadopted_fork(0, 0);
     char root[1024];
     path_in(root, "root");
-    expect_exit(naula("init", root, "forge:401", NULL), 1, "init with one unadopted id in two accounts");
+    expect_exit(naula("init", root, "forge:401", NULL), 0, "init, which clones nothing yet");
+    expect_output("id-contested", 1, "it names the contested id");
+    expect_exit(naula("sync", "--root", root, NULL), 1, "a sync with one unadopted id in two accounts");
     expect_output("id-contested", 1, "the id is contested");
     char relative[128];
     checkout_of(tool, relative, NULL);
@@ -7340,7 +7342,7 @@ static void repos_holds_an_archive_account_its_owner_vouches_for(void) {
     expect_output("account-not-owned", 0, "no claim is refused");
     char root[1024];
     path_in(root, "root");
-    expect_exit(naula("init", root, "forge:401", NULL), 0, "init delta");
+    expect_exit(init_and_sync(root, "forge:401"), 0, "init delta");
     expect_output("account-not-owned", 0, "the layout holds gamma too");
 }
 
@@ -7366,7 +7368,7 @@ static void owning_one_of_the_two_accounts_confirms_nothing(void) {
     set_role("gamma", "owner");
     char root[1024];
     path_in(root, "root");
-    expect_exit(naula("init", root, "forge:401", NULL), 0, "init a stranger's org");
+    expect_exit(init_and_sync(root, "forge:401"), 0, "init a stranger's org");
     expect_output("account-not-owned", 1, "the layout ignores the claim");
     expect_absent(root, "thing", "gamma's repo gets no link");
 }
@@ -7408,7 +7410,7 @@ static void a_repo_naming_another_org_wins_over_owning_its_account(void) {
         expect_output("\"code\":\"account-not-owned\"", 1, "gamma is not delta's");
         char root[1024];
         path_in(root, "root");
-        expect_exit(naula("init", root, "forge:401", NULL), 0, "init beside another org's repo");
+        expect_exit(init_and_sync(root, "forge:401"), 0, "init beside another org's repo");
         expect_output("account-not-owned", 1, "the layout leaves gamma to it");
     }
 }
@@ -7506,7 +7508,7 @@ static void an_unheard_owner_changes_nothing_laid_out(void) {
     expect_output("unread forge:gamma: owner-unheard", 1, "it names the account");
     char fresh[1024];
     path_in(fresh, "fresh");
-    expect_exit(naula("init", fresh, "forge:101", NULL), 0, "a first init, where nothing of gamma is laid out");
+    expect_exit(init_and_sync(fresh, "forge:101"), 0, "a first init, where nothing of gamma is laid out");
     expect_output("warning owner-unheard: forge:gamma:", 1, "says whom it could not hear");
     expect_path(fresh, "docs", 1, "the rest is laid out");
     expect_absent(fresh, "thing", "and nothing of gamma");
@@ -7726,7 +7728,7 @@ static void a_stated_home_that_stays_silent_is_still_counted(void) {
     expect_output("\"code\":\"account-not-owned\"", 1, "gamma is not the org's");
     char root[1024];
     path_in(root, "root");
-    expect_exit(naula("init", root, "forge:401", NULL), 0, "init beside the silent stranger");
+    expect_exit(init_and_sync(root, "forge:401"), 0, "init beside the silent stranger");
     expect_absent(root, "thing", "gamma's repo is not laid out");
 
     static const char *const unheard[] = {"timed_out", "owner"};
@@ -7738,7 +7740,7 @@ static void a_stated_home_that_stays_silent_is_still_counted(void) {
         expect_output("\"complete\":false", 1, "the list says so");
         expect_output("forge:405", 0, "gamma's repo is left out");
         path_in(root, "root");
-        expect_exit(naula("init", root, "forge:401", NULL), 0, "init, where nothing of gamma is laid out");
+        expect_exit(init_and_sync(root, "forge:401"), 0, "init, where nothing of gamma is laid out");
         expect_output("warning owner-unheard: forge:gamma:", 1, "says what is unknown");
         expect_absent(root, "thing", "and holds nothing on that ground");
     }
@@ -7753,13 +7755,13 @@ static void expect_hidden_repos_kept(const char *credential, const char *hides, 
     char root[1024];
     make_orgs(alpha, beta_app, gamma);
     init_root(root);
-    expect_path(root, "tools/tool", 1, "the tool is linked");
+    expect_path(root, "tool", 1, "the tool is linked");
     served(102)->gone = 1;
     here.environment[0] = credential;
     here.environment[1] = hides;
     set_role("alpha", role);
     expect_exit(naula("sync", "--root", root, NULL), 0, "a repo that may only be hidden fails no run");
-    expect_path(root, "tools/tool", 1, "the link stays");
+    expect_path(root, "tool", 1, "the link stays");
     expect_output("orphaned-checkout", 0, "the repo is never called deleted");
     expect_output("no-home-found", 0, "nor is its home called missing");
     expect_output("note repo-may-be-hidden:", 1, "it is noted");
@@ -7767,16 +7769,16 @@ static void expect_hidden_repos_kept(const char *credential, const char *hides, 
     expect_exit(naula("hold", "forge:201", "--root", root, NULL), 0, "hold goes on");
     expect_output("listing-may-hide", 1, "with the warning");
     expect_path(root, "beta/app", 1, "beta is laid out");
-    expect_path(root, "tools/tool", 1, "the link still stays");
+    expect_path(root, "tool", 1, "the link still stays");
     expect_exit(naula("release", "beta", "--root", root, NULL), 0, "a release goes on too");
     expect_absent(root, "beta/app", "and unlinks what it released");
-    expect_path(root, "tools/tool", 1, "and nothing else");
+    expect_path(root, "tool", 1, "and nothing else");
     here.environment[0] = NULL;
     here.environment[1] = NULL;
     set_role("alpha", "owner");
     expect_exit(naula("sync", "--root", root, NULL), 0, "a credential that sees every repo");
     expect_output("orphaned-checkout", 1, "the repo is gone");
-    expect_absent(root, "tools/tool", "and its link with it");
+    expect_absent(root, "tool", "and its link with it");
 }
 
 static void a_listing_that_may_hide_repos_removes_nothing(void) {
@@ -7822,7 +7824,7 @@ static void an_account_listed_whole_is_believed_beside_one_that_may_hide(void) {
     served(102)->gone = 1;
     served(202)->gone = 1;
     expect_exit(naula("sync", "--root", root, NULL), 0, "a sync");
-    expect_absent(root, "tools/tool", "alpha's deleted tool is unlinked");
+    expect_absent(root, "tool", "alpha's deleted tool is unlinked");
     CHECK(output_count("note orphaned-checkout") == 1);
     expect_path(root, "beta/app", 1, "beta's app may only be hidden");
     CHECK(output_count("note repo-may-be-hidden") == 1);
@@ -7884,7 +7886,7 @@ static void a_repo_named_like_a_hidden_one_is_told_why_it_gets_no_link(void) {
     set_role("alpha", "owner");
     expect_exit(naula("sync", "--root", root, NULL), 0, "with the owner's credential");
     expect_output("gets no link", 0, "nothing is in the way");
-    expect_path(root, "tools/tool", 1, "the new tool is linked");
+    expect_path(root, "tool", 1, "the new tool is linked");
 }
 
 /** The credential git held is gone for one run: the private repos it showed stay laid out, and each account is named. */
@@ -7899,17 +7901,17 @@ static void a_run_that_lost_its_credential_names_each_account_once(void) {
     served(202)->is_private = 1;
     init_root(root);
     expect_exit(naula("hold", "forge:201", "--root", root, NULL), 0, "hold beta");
-    expect_path(root, "tools/tool", 1, "alpha's private tool is linked");
+    expect_path(root, "tool", 1, "alpha's private tool is linked");
     here.environment[0] = NO_CREDENTIAL;
     expect_exit(naula("sync", "--root", root, NULL), 0, "the run goes on");
     CHECK(output_count("warning listing-may-hide: forge:alpha:") == 1);
     CHECK(output_count("warning listing-may-hide: forge:beta:") == 1);
-    expect_path(root, "tools/tool", 1, "alpha's private tool stays");
+    expect_path(root, "tool", 1, "alpha's private tool stays");
     expect_path(root, "beta/app", 1, "and beta's private app");
     here.environment[0] = NULL;
     expect_exit(naula("sync", "--root", root, NULL), 0, "with the credential back");
     expect_output("listing-may-hide", 0, "nothing is hidden");
-    expect_path(root, "tools/tool", 1, "and everything is as it was");
+    expect_path(root, "tool", 1, "and everything is as it was");
 }
 
 static void repos_never_calls_a_listing_that_may_hide_repos_complete(void) {
@@ -7937,7 +7939,7 @@ static void owning_an_account_whose_listing_may_hide_repos_confirms_nothing(void
     expect_path(root, "thing", 1, "what was laid out stays");
     char fresh[1024];
     path_in(fresh, "fresh");
-    expect_exit(naula("init", fresh, "forge:101", NULL), 0, "a first init with it");
+    expect_exit(init_and_sync(fresh, "forge:101"), 0, "a first init with it");
     expect_absent(fresh, "thing", "lays out nothing on that ground");
     expect_exit(naula("repos", "forge:101", "--json", NULL), 1, "repos with it");
     expect_output("forge:301", 0, "leaves gamma's repo out");
@@ -7972,7 +7974,7 @@ static void a_copy_in_an_owned_account_names_no_org(void) {
     expect_output("\"home\":\"forge:405\"", 1, "and lists its repo");
     char root[1024];
     path_in(root, "root");
-    expect_exit(naula("init", root, "forge:401", NULL), 0, "init");
+    expect_exit(init_and_sync(root, "forge:401"), 0, "init");
     expect_path(root, "thing", 1, "the layout holds gamma as well");
 }
 
@@ -8521,7 +8523,8 @@ static void init_records_the_laid_out_tip_as_applied_and_prints_it(void) {
     path_in(docs, "alpha-docs");
     revision(docs, "HEAD", tip);
     char root[1024];
-    init_root(root);
+    path_in(root, "root");
+    expect_exit(naula("init", root, "forge:101", NULL), 0, "init");
     char line[256];
     snprintf(line, sizeof line, "trust on first use: org alpha applied at %s (git:%s)", tip, alpha);
     expect_output(line, 1, "init prints the tip it trusts");
@@ -9768,8 +9771,10 @@ static void the_gate_judges_a_suborg_declared_by_its_own_repo(void) {
     char alpha[65];
     make_alpha_and_beta(alpha);
     char root[1024];
-    init_root(root);
+    path_in(root, "root");
+    expect_exit(naula("init", root, "forge:101", NULL), 0, "init");
     expect_output("trust on first use: org beta", 1, "init trusts beta's own declaring repo too");
+    expect_exit(naula("sync", "--root", root, NULL), 0, "the first sync");
     char file[TEXT_SIZE];
     snprintf(file, sizeof file,
              "{\"format\":2,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
@@ -9957,7 +9962,7 @@ static void a_pending_org_with_projects_and_naming_is_laid_out(void) {
     commit_rules_change(",\"projects\":{\"tools\":\"Programs.\"},\"naming\":{\"retired\":[\"hub\"]}");
     expect_exit(naula("sync", "--root", root, NULL), 0, "a sync while an org with projects and naming waits");
     expect_output("org-change-pending", 1, "the change waits");
-    expect_path(root, "tools/tool", 1, "the project the tip names still places the repo");
+    expect_path(root, "tool", 1, "the repo is laid out while the change waits");
 }
 
 static void an_unsigned_hold_never_widens_the_push_half(void) {
@@ -10357,7 +10362,7 @@ static void init_through_an_alias_records_the_root_it_made(void) {
     char root[1100];
     snprintf(aliased_root, sizeof aliased_root, "%s/sroot", alias);
     snprintf(root, sizeof root, "%s/sroot", parent);
-    expect_exit(naula("init", aliased_root, "forge:101", NULL), 0, "init through an alias of the root's parent");
+    expect_exit(init_and_sync(aliased_root, "forge:101"), 0, "init through an alias of the root's parent");
     expect_exit(naula("sync", "--root", root, NULL), 0, "a sync by the root's real path");
     expect_output("applied-state-missing", 0, "the applied state init recorded is found by the real path");
     expect_exit(naula("sync", "--root", aliased_root, NULL), 0, "a sync by the spelling init was given");
@@ -10374,7 +10379,8 @@ static void a_rewritten_declaring_history_is_named_rewritten(void) {
     char applied[65];
     revision(docs, "HEAD", applied);
     char root[1024];
-    init_root(root);
+    path_in(root, "root");
+    expect_exit(naula("init", root, "forge:101", NULL), 0, "init");
     git(docs, "reset", "--quiet", "--hard", "HEAD~1", NULL);
     commit_rules_change(",\"projects\":{\"tools\":\"Programs.\"}");
     char rewritten[65];
@@ -10583,7 +10589,7 @@ static void move_by_hand(unsigned number, const char *account) {
 }
 
 static void expect_the_tool_where_it_was(const char *root, const char *checkout) {
-    expect_path(root, "tools/tool", 1, "the tool's link stays");
+    expect_path(root, "tool", 1, "the tool's link stays");
     expect_path(root, checkout, 0, "and its checkout");
 }
 
@@ -10646,7 +10652,7 @@ static void a_repo_moved_by_hand_reaches_its_new_org_the_way_the_run_says(void) 
     snprintf(moved, sizeof moved, "beta/%s", checkout);
     expect_path(root, moved, 0, "the checkout moved into beta");
     expect_path(root, "beta/tool", 1, "and its link");
-    expect_absent(root, "tools/tool", "alpha let go of it");
+    expect_absent(root, "tool", "alpha let go of it");
 }
 
 /** No version of the gadget ever stated homes, so custody keeps it by its number, in whichever account it answers. */
@@ -10686,7 +10692,7 @@ static void put_aside(const char *root, const char *checkout, char *local) {
     snprintf(local, 160, "repos/local-%s", checkout + strlen("repos/"));
     snprintf(from, sizeof from, "%s/%s", root, checkout);
     snprintf(to, sizeof to, "%s/%s", root, local);
-    CHECK(disk_link_remove(root, "tools/tool", DISK_FOR_PLAN_STEP, &error) == NAULA_OK);
+    CHECK(disk_link_remove(root, "tool", DISK_FOR_PLAN_STEP, &error) == NAULA_OK);
     const char *rename_folder[] = {NAULA_CMAKE, "-E", "rename", from, to, NULL};
     naula_run_result result;
     if (run_in(NULL, rename_folder, NULL, &result)) {
@@ -10726,12 +10732,9 @@ static unsigned first_lookup_of(const char *reads, unsigned number) {
     return found == NULL ? 0 : line;
 }
 
-/** Lays alpha out once more from its declaring repo, which reconciles nothing first. */
-static int init_again(const char *root) {
-    char file[1100];
-    snprintf(file, sizeof file, "%s/.naula.json", root);
-    remove_file(file);
-    return naula("init", root, "forge:101", NULL);
+/** Lays alpha out once more by holding it again, which reconciles nothing first. */
+static int hold_again(const char *root) {
+    return naula("hold", "forge:101", "--root", root, NULL);
 }
 
 /** The reads such a run takes before it first asks for the number `number`. */
@@ -10741,7 +10744,7 @@ static unsigned reads_before(const char *root, unsigned number) {
     path_in(reads, "reads");
     snprintf(reading, sizeof reading, "NAULA_TEST_FORGE_READS=%s", reads);
     here.environment[0] = reading;
-    expect_exit(init_again(root), 0, "a run that is counted");
+    expect_exit(hold_again(root), 0, "a run that is counted");
     here.environment[0] = NULL;
     unsigned asked = first_lookup_of(reads, number);
     CHECK(asked > 1);
@@ -10753,7 +10756,7 @@ static void run_on_a_budget(const char *root, unsigned budget) {
     static char spent[64];
     snprintf(spent, sizeof spent, "NAULA_TEST_FORGE_RATE_LIMITED=%u", budget);
     here.environment[0] = spent;
-    init_again(root);
+    hold_again(root);
     here.environment[0] = NULL;
     expect_output("out_of_memory", 0, "a silent host is no failure of this machine");
 }
@@ -10855,7 +10858,7 @@ static void a_repo_moved_by_hand_beside_a_home_no_org_holds_stays_where_it_is(vo
 
 /** alpha has a repo named beta, so naula linked it at the root, where beta's folder goes once beta is held. */
 static void link_a_repo_where_beta_goes(const char *root) {
-    expect_exit(naula("init", root, "forge:101", NULL), 0, "init");
+    expect_exit(init_and_sync(root, "forge:101"), 0, "init");
     expect_path(root, "beta", 1, "alpha's repo named beta is linked");
 }
 
@@ -10890,7 +10893,7 @@ static void expect_beta_laid_out(const char *root) {
     expect_path(root, "beta/docs", 1, "and its docs");
     checkout_of_served(105, NULL, checkout);
     expect_path(root, checkout, 0, "the checkout the link led to stays");
-    expect_path(root, "tools/tool", 1, "and so does the tool");
+    expect_path(root, "tool", 1, "and so does the tool");
     expect_exit(naula("sync", "--root", root, NULL), 0, "a sync after it");
     expect_output("unlink ", 0, "has nothing left to clear");
     expect_output("clone ", 0, "nor to clone");
@@ -11064,7 +11067,7 @@ static void a_dry_run_says_the_link_goes_before_the_org_is_cloned(void) {
     CHECK(hold_dies_after(root, 1));
     expect_exit(naula("sync", "--root", root, "--accept-org", "beta", "--dry-run", NULL), 0, "a dry run");
     const char *unlinked = strstr(here.last.output, "would unlink ");
-    const char *cloned = strstr(here.last.output, "would clone ");
+    const char *cloned = strstr(here.last.output, "would clone app ");
     CHECK(unlinked != NULL && cloned != NULL && unlinked < cloned);
     CHECK(output_count("would unlink ") == 1);
     expect_path(root, "beta", 1, "the link is still there");
@@ -11338,11 +11341,11 @@ static void a_folder_where_a_link_goes_stops_nothing_else(void) {
     path_in(root, "root");
     snprintf(notes, sizeof notes, "%s/docs/notes.txt", root);
     write_text(notes, "mine");
-    expect_exit(naula("init", root, "forge:101", NULL), 0, "init");
+    expect_exit(init_and_sync(root, "forge:101"), 0, "init");
     expect_output("left-alone path-occupied: ", 1, "names the folder");
     read_text(notes, text, sizeof text);
     check_text(text, "mine", "his file is untouched");
-    expect_path(root, "tools/tool", 1, "the tool is linked");
+    expect_path(root, "tool", 1, "the tool is linked");
 }
 
 static void clone_by_hand(unsigned number, const char *root, const char *relative, char *path) {
@@ -11417,7 +11420,7 @@ static void expect_moved_with_its_worktrees(const hand_made *made) {
     snprintf(inside, sizeof inside, "%s/inside", made->checkout);
     CHECK(exists(git_folder));
     CHECK(!exists(made->clone));
-    expect_path(made->root, "tools/tool", 1, "the clone is linked");
+    expect_path(made->root, "tool", 1, "the clone is linked");
     expect_worktree_usable(made->checkout, made->beside, "beside");
     expect_worktree_usable(made->checkout, inside, "inside");
 }
@@ -11426,7 +11429,7 @@ static void a_linked_worktree_is_never_taken_for_the_checkout(void) {
     start_case();
     hand_made made;
     make_by_hand(&made);
-    expect_exit(naula("init", made.root, "forge:101", NULL), 0, "init");
+    expect_exit(init_and_sync(made.root, "forge:101"), 0, "init");
     expect_output("note passed-over: ", 1, "names the worktree");
     CHECK(output_count("note passed-over: ") == 1);
     expect_output("a linked worktree of ", 1, "and what it is");
@@ -11458,7 +11461,7 @@ static void a_layout_run_prints_no_path_as_a_command_to_the_terminal(void) {
     clone_by_hand(101, root, "repos/" TURNS_AROUND "docs", path);
     snprintf(path, sizeof path, "%s/strange/.git", root);
     write_text(path, "gitdir: /nowhere/\x1b[31mred\n");
-    expect_exit(naula("init", root, "forge:101", NULL), 0, "init");
+    expect_exit(init_and_sync(root, "forge:101"), 0, "init");
     expect_output("zz-?tool -> ", 1, "the move is named");
     expect_output("leads to /nowhere/?[31mred, so it is no checkout", 1, "and the folder passed over");
     expect_nothing_a_terminal_obeys();
@@ -11495,16 +11498,17 @@ static void worktrees_held_by_relative_paths_are_mended_too(void) {
     start_case();
     hand_made made;
     make_by_hand_with(&made, "true");
-    expect_exit(naula("init", made.root, "forge:101", NULL), 0, "init");
+    expect_exit(init_and_sync(made.root, "forge:101"), 0, "init");
     expect_moved_with_its_worktrees(&made);
 }
 
-/** Kills the first run where `variable` says; 0 once it ended by itself. */
-static int init_dies(const hand_made *made, const char *variable, unsigned count) {
+/** Kills the first sync where `variable` says; 0 once it ended by itself. */
+static int first_sync_dies(const hand_made *made, const char *variable, unsigned count) {
     static char die[64];
     snprintf(die, sizeof die, "%s=%u", variable, count);
+    expect_exit(naula("init", made->root, "forge:101", NULL), 0, "init");
     here.environment[0] = die;
-    int code = naula("init", made->root, "forge:101", NULL);
+    int code = naula("sync", "--root", made->root, NULL);
     here.environment[0] = NULL;
     remove_lock_of(made->root);
     return code == 70;
@@ -11517,7 +11521,7 @@ static unsigned kill_a_move(const char *variable) {
         start_case();
         hand_made made;
         make_by_hand(&made);
-        died = init_dies(&made, variable, count);
+        died = first_sync_dies(&made, variable, count);
         kills += (unsigned)died;
         expect_exit(died ? naula("sync", "--root", made.root, "--accept-org", "alpha", NULL) : 0, 0, "a sync after it");
         expect_moved_with_its_worktrees(&made);
@@ -11531,8 +11535,9 @@ static void a_move_killed_before_its_worktrees_are_mended_is_finished_by_the_nex
     CHECK(kill_a_move("NAULA_TEST_DIE_AT_MENDING") > 2);
 }
 
+/** The clone, the move, the CLAUDE.md and two links. */
 static void a_move_killed_after_any_change_is_finished_by_the_next_run(void) {
-    CHECK(kill_a_move("NAULA_TEST_DIE_AFTER_CHANGES") > 5);
+    CHECK(kill_a_move("NAULA_TEST_DIE_AFTER_CHANGES") == 5);
 }
 
 /** naula mends no submodule inside a linked worktree, and without it not even a status works there. */
@@ -11545,7 +11550,7 @@ static void a_clone_whose_worktree_holds_a_submodule_is_not_moved(void) {
     path_in(tool, "alpha-tool");
     forge_url("gamma-thing", url);
     git(made.beside, "-c", "protocol.file.allow=always", "submodule", "add", "--quiet", url, "thing", NULL);
-    expect_exit(naula("init", made.root, "forge:101", NULL), 0, "init");
+    expect_exit(init_and_sync(made.root, "forge:101"), 0, "init");
     expect_output("left-alone worktree-in-the-way: ", 1, "names the clone it leaves");
     expect_output("holds submodules", 1, "and why");
     CHECK(exists(made.clone) && !exists(made.checkout));
@@ -11570,7 +11575,7 @@ static void a_worktree_lying_in_another_clone_is_mended_with_both(void) {
     clone_by_hand(101, made.root, "yy-docs", docs);
     snprintf(foreign, sizeof foreign, "%s/foreign", made.clone);
     add_worktree(docs, "foreign", foreign);
-    expect_exit(naula("init", made.root, "forge:101", NULL), 0, "init");
+    expect_exit(init_and_sync(made.root, "forge:101"), 0, "init");
     expect_moved_with_its_worktrees(&made);
     checkout_of_served(101, NULL, relative);
     snprintf(moved, sizeof moved, "%s/%s", made.root, relative);
@@ -11591,7 +11596,7 @@ static void a_worktree_of_a_clone_nested_in_a_moved_one_is_mended(void) {
     path_in(outside, "outside/thing-far");
     add_worktree(nested, "nested-near", inside_root);
     add_worktree(nested, "nested-far", outside);
-    expect_exit(naula("init", made.root, "forge:101", NULL), 0, "init");
+    expect_exit(init_and_sync(made.root, "forge:101"), 0, "init");
     expect_moved_with_its_worktrees(&made);
     snprintf(nested, sizeof nested, "%s/siblings/deep/thing", made.checkout);
     expect_worktree_usable(nested, inside_root, "nested-near");
@@ -11610,7 +11615,7 @@ static void a_worktree_of_a_submodules_repo_is_mended(void) {
     snprintf(submodule, sizeof submodule, "%s/parts/thing", made.clone);
     path_in(far_away, "outside/part-fix");
     add_worktree(submodule, "part", far_away);
-    expect_exit(naula("init", made.root, "forge:101", NULL), 0, "init");
+    expect_exit(init_and_sync(made.root, "forge:101"), 0, "init");
     expect_moved_with_its_worktrees(&made);
     snprintf(submodule, sizeof submodule, "%s/parts/thing", made.checkout);
     expect_worktree_usable(submodule, far_away, "part");
@@ -11631,7 +11636,7 @@ static void a_stale_record_never_takes_another_clones_worktree(void) {
     make_folder(elsewhere);
     clone_by_hand(102, elsewhere, "second", second);
     add_worktree(second, "other-use", reused);
-    expect_exit(naula("init", made.root, "forge:101", NULL), 0, "init");
+    expect_exit(init_and_sync(made.root, "forge:101"), 0, "init");
     expect_worktree_usable(second, reused, "other-use");
     expect_worktree_usable(made.checkout, made.beside, "beside");
 }
@@ -11688,7 +11693,7 @@ static void the_way_out_of_an_old_unfinished_journal_works(void) {
     char away[1300];
     char inside[1400];
     make_by_hand(&made);
-    CHECK(init_dies(&made, "NAULA_TEST_DIE_AT_MENDING", 1));
+    CHECK(first_sync_dies(&made, "NAULA_TEST_DIE_AT_MENDING", 1));
     plan_a_removal(made.root, journal);
     for (int run = 0; run < 2; run++) {
         expect_exit(naula("sync", "--root", made.root, "--accept-org", "alpha", NULL), 1, "a sync over it");
@@ -11740,7 +11745,7 @@ static void the_way_out_of_an_old_unfinished_journal_takes_the_memory_bank_along
     snprintf(to, sizeof to, "%s/new-place", root);
     CHECK(stop_between_move_and_bank(root, from, to, banks));
     plan_a_removal(root, journal);
-    expect_exit(naula("init", root, "forge:101", NULL), 1, "a run over it");
+    expect_exit(init_and_sync(root, "forge:101"), 1, "a run over it");
     expect_output("journal-step-retired: ", 1, "is refused by a name of its own");
     expect_output("the memory bank of one that moved", 1, "and says what has to be true of memory banks");
     expect_output("note memory-bank-left: ", 1, "and that this one did not move");
@@ -11749,16 +11754,16 @@ static void the_way_out_of_an_old_unfinished_journal_takes_the_memory_bank_along
     named_after(words, "\n", new_bank, sizeof new_bank);
     CHECK(strstr(old_bank, "old-place") != NULL && strstr(new_bank, "new-place") != NULL);
     make_folder(new_bank);
-    expect_exit(naula("init", root, "forge:101", NULL), 1, "a run with a bank at the new place too");
+    expect_exit(init_and_sync(root, "forge:101"), 1, "a run with a bank at the new place too");
     expect_output("which is there already, joining any file both hold, then remove ", 1, "never asks for a rename that cannot be");
     remove_folder(new_bank);
     git(to, "status", "--short", NULL);
     rename_by_hand(old_bank, new_bank);
-    expect_exit(naula("init", root, "forge:101", NULL), 1, "a run with the bank in place");
+    expect_exit(init_and_sync(root, "forge:101"), 1, "a run with the bank in place");
     expect_output("note memory-bank-left: ", 0, "has no bank to name");
     path_in(away, "old-journal.jsonl");
     rename_by_hand(journal, away);
-    expect_exit(naula("init", root, "forge:101", NULL), 0, "a run once the journal is away");
+    expect_exit(init_and_sync(root, "forge:101"), 0, "a run once the journal is away");
     CHECK(exists(to) && has_bank_for(banks, root, "new-place") && !has_bank_for(banks, root, "old-place"));
 }
 
@@ -11793,7 +11798,7 @@ static void a_worktree_renamed_by_hand_is_mended(void) {
     rename_by_hand(made.beside, renamed);
     snprintf(inside, sizeof inside, "%s/inside-renamed", made.clone);
     rename_by_hand(made.inside, inside);
-    expect_exit(naula("init", made.root, "forge:101", NULL), 0, "init");
+    expect_exit(init_and_sync(made.root, "forge:101"), 0, "init");
     expect_output("worktree-not-found", 0, "both were found");
     expect_worktree_usable(made.checkout, renamed, "beside");
     snprintf(inside, sizeof inside, "%s/inside-renamed", made.checkout);
@@ -11810,7 +11815,7 @@ static void a_worktree_nobody_finds_is_named_with_the_way_to_mend_it(void) {
     path_in(renamed, "outside/renamed");
     add_worktree(made.clone, "far", there);
     rename_by_hand(there, renamed);
-    expect_exit(naula("init", made.root, "forge:101", NULL), 0, "init");
+    expect_exit(init_and_sync(made.root, "forge:101"), 0, "init");
     expect_output("note worktree-not-found: ", 1, "names it");
     expect_output("outside/there: ", 1, "by where it was");
     char advice[1600];
@@ -11840,7 +11845,7 @@ static void no_rules_are_imported_through_a_folder_naula_did_not_make(void) {
     write_text(path, "somebody else's rules");
     snprintf(wanted, sizeof wanted, "@%s/RULES.md\n", checkout);
     for (int run = 0; run < 2; run++) {
-        expect_exit(run == 0 ? naula("init", root, "forge:101", NULL) : naula("sync", "--root", root, NULL), 0, "a run");
+        expect_exit(run == 0 ? init_and_sync(root, "forge:101") : naula("sync", "--root", root, NULL), 0, "a run");
         expect_output("left-alone path-occupied: ", 1, "names the folder");
         snprintf(path, sizeof path, "%s/CLAUDE.md", root);
         read_text(path, text, sizeof text);
@@ -11860,7 +11865,7 @@ static void a_worktree_of_a_clone_outside_the_root_is_mended_on_both_sides(void)
     clone_by_hand(301, elsewhere, "thing", outer);
     snprintf(foreign, sizeof foreign, "%s/foreign", made.clone);
     add_worktree(outer, "foreign", foreign);
-    expect_exit(naula("init", made.root, "forge:101", NULL), 0, "init");
+    expect_exit(init_and_sync(made.root, "forge:101"), 0, "init");
     expect_moved_with_its_worktrees(&made);
     snprintf(foreign, sizeof foreign, "%s/foreign", made.checkout);
     expect_worktree_usable(outer, foreign, "foreign");
@@ -11891,7 +11896,7 @@ static void a_clone_with_a_read_only_worktree_is_not_moved(void) {
     make_by_hand(&made);
     snprintf(git_file, sizeof git_file, "%s/.git", made.beside);
     set_read_only(git_file, 1);
-    expect_exit(naula("init", made.root, "forge:101", NULL), 0, "init");
+    expect_exit(init_and_sync(made.root, "forge:101"), 0, "init");
     expect_output("left-alone worktree-in-the-way: ", 1, "names the clone it leaves");
     expect_output("read-only", 1, "and why");
     CHECK(exists(made.clone) && !exists(made.checkout));
@@ -11908,7 +11913,7 @@ static void a_move_that_breaks_a_worktree_is_taken_back(void) {
     hand_made made;
     make_by_hand(&made);
     here.environment[0] = "NAULA_TEST_MENDING_FAILS=1";
-    expect_exit(naula("init", made.root, "forge:101", NULL), 1, "init where git fails after the move");
+    expect_exit(init_and_sync(made.root, "forge:101"), 1, "init where git fails after the move");
     here.environment[0] = NULL;
     expect_output("worktree-not-mended", 1, "says that one clone went back");
     expect_output("left-alone worktree-in-the-way: ", 1, "and names it");
@@ -11933,7 +11938,7 @@ static void a_clone_whose_locked_worktree_is_gone_moves_once_it_is_unlocked(void
     git(made.clone, "worktree", "lock", made.beside, NULL);
     path_in(gone, "gone");
     rename_by_hand(made.beside, gone);
-    expect_exit(naula("init", made.root, "forge:101", NULL), 0, "init");
+    expect_exit(init_and_sync(made.root, "forge:101"), 0, "init");
     expect_output("is locked and away", 1, "names the worktree");
     snprintf(advice, sizeof advice, "git --git-dir=\"%s/.git\" worktree unlock \"%s\"", made.clone, made.beside);
     expect_output(advice, 1, "and the way out");
@@ -11960,7 +11965,7 @@ static void a_worktree_reached_by_two_paths_is_one(void) {
     snprintf(new_folder, sizeof new_folder, "%s/workshop", made.root);
     rename_by_hand(old_folder, new_folder);
     CHECK(disk_link_make(made.root, "sandbox", new_folder, DISK_FOR_PLAN_STEP, &error) == NAULA_OK);
-    expect_exit(naula("init", made.root, "forge:101", NULL), 0, "init");
+    expect_exit(init_and_sync(made.root, "forge:101"), 0, "init");
     expect_output("git can keep only one", 0, "no copy is seen");
     snprintf(worktree, sizeof worktree, "%s/tool-fix", new_folder);
     expect_worktree_usable(made.checkout, worktree, "beside");
@@ -11984,7 +11989,7 @@ static void a_copied_worktree_is_named_and_neither_is_to_be_removed(void) {
     make_by_hand(&made);
     snprintf(copy, sizeof copy, "%s/sandbox/copied", made.root);
     copy_folder(made.beside, copy);
-    expect_exit(naula("init", made.root, "forge:101", NULL), 0, "init");
+    expect_exit(init_and_sync(made.root, "forge:101"), 0, "init");
     expect_output("left-alone worktree-in-the-way: ", 1, "names the clone it leaves");
     expect_output("git can keep only one; rename the .git file", 1, "and what to do");
     expect_output("remove", 0, "never to remove a folder");
@@ -12013,7 +12018,7 @@ static void a_worktree_that_fails_after_the_move_can_be_left_out(void) {
     make_by_hand(&made);
     git(made.clone, "config", "extensions.worktreeConfig", "true", NULL);
     git(made.inside, "config", "--worktree", "core.worktree", made.inside, NULL);
-    expect_exit(naula("init", made.root, "forge:101", NULL), 1, "init where git fails after the move");
+    expect_exit(init_and_sync(made.root, "forge:101"), 1, "init where git fails after the move");
     expect_output("or rename the .git file in that worktree", 1, "names the way that always works");
     CHECK(exists(made.clone) && !exists(made.checkout));
     snprintf(file, sizeof file, "%s/.git", made.inside);
@@ -12044,7 +12049,7 @@ static void expect_kept_for_its_record(const char *commondir, int is_taken) {
         git(NULL, "init", "--quiet", "-b", "main", made.beside, NULL);
     }
     git(made.clone, "fetch", "--quiet", NULL);
-    expect_exit(naula("init", made.root, "forge:101", NULL), 0, "init");
+    expect_exit(init_and_sync(made.root, "forge:101"), 0, "init");
     expect_output("left-alone worktree-in-the-way: ", 1, "names the clone it leaves");
     expect_output("/.git/worktrees/tool-fix/commondir must hold ../.. alone", 1, "and what to do");
     CHECK(exists(made.clone) && !exists(made.checkout));
@@ -12085,7 +12090,7 @@ static void expect_kept_for_its_own_path(const char *setting) {
     snprintf(value, sizeof value, "%s%s", setting, setting[0] == '.' ? "" : made.clone);
     git(made.clone, "config", "core.worktree", value, NULL);
     expect_git_works(made.clone);
-    expect_exit(naula("init", made.root, "forge:101", NULL), 0, "init");
+    expect_exit(init_and_sync(made.root, "forge:101"), 0, "init");
     expect_output("left-alone worktree-in-the-way: ", 1, "names the clone it leaves");
     expect_output("core.worktree", 1, "and the setting");
     CHECK(exists(made.clone) && !exists(made.checkout));
@@ -12135,7 +12140,7 @@ static void a_lost_worktree_that_held_a_submodule_does_not_keep_its_clone(void) 
     git(submodule, "commit", "--quiet", "--allow-empty", "-m", "only here", NULL);
     path_in(gone, "gone");
     rename_by_hand(made.beside, gone);
-    expect_exit(naula("init", made.root, "forge:101", NULL), 0, "init");
+    expect_exit(init_and_sync(made.root, "forge:101"), 0, "init");
     expect_output("worktree-in-the-way", 0, "keeps nothing for it");
     expect_output("note worktree-not-found: ", 1, "names the worktree");
     expect_output(".git/worktrees/tool-fix/modules", 1, "and where its submodules are kept");
@@ -12167,7 +12172,7 @@ static void the_way_out_of_a_submodules_full_path_works(void) {
     snprintf(config, sizeof config, "%s/.git/modules/thing/config", made.clone);
     git(NULL, "config", "--file", config, "core.worktree", submodule, NULL);
     expect_git_works(submodule);
-    expect_exit(naula("init", made.root, "forge:101", NULL), 0, "init");
+    expect_exit(init_and_sync(made.root, "forge:101"), 0, "init");
     snprintf(wanted, sizeof wanted, "git config --file \"%s\" core.worktree \"../../../thing\"", config);
     expect_output(wanted, 1, "names what to write");
     expect_output("the clone's own folder", 0, "and calls it nothing it is not");
@@ -12185,7 +12190,7 @@ static void a_clone_marked_bare_moves_with_its_worktrees(void) {
     hand_made made;
     make_by_hand(&made);
     git(made.clone, "config", "core.bare", "true", NULL);
-    expect_exit(naula("init", made.root, "forge:101", NULL), 0, "init");
+    expect_exit(init_and_sync(made.root, "forge:101"), 0, "init");
     expect_output("worktree-in-the-way", 0, "keeps nothing for it");
     expect_moved_with_its_worktrees(&made);
     git(made.checkout, "fetch", "--quiet", NULL);
@@ -12204,7 +12209,7 @@ static void a_clone_that_fails_after_its_move_is_put_back(void) {
     CHECK(disk_link_make(here.folder, "alias", made.clone, DISK_FOR_PLAN_STEP, &error) == NAULA_OK);
     git(made.clone, "config", "core.worktree", alias, NULL);
     expect_git_works(made.clone);
-    expect_exit(naula("init", made.root, "forge:101", NULL), 1, "init where git fails after the move");
+    expect_exit(init_and_sync(made.root, "forge:101"), 1, "init where git fails after the move");
     expect_output("left-alone worktree-in-the-way: ", 1, "names the clone it leaves");
     expect_output("git fails in it: ", 1, "with git's words");
     expect_output("worktree-not-mended", 1, "and ends on it");
@@ -12256,7 +12261,7 @@ static void a_clone_put_back_stops_neither_this_run_nor_the_next(void) {
     add_worktree(made.clone, "far", far_away);
     name_the_clone_by_its_full_path(made.clone, "far", 1);
     for (int run = 0; run < 2; run++) {
-        expect_exit(run == 0 ? naula("init", made.root, "forge:101", NULL) : naula("sync", "--root", made.root, NULL), 1,
+        expect_exit(run == 0 ? init_and_sync(made.root, "forge:101") : naula("sync", "--root", made.root, NULL), 1,
                     run == 0 ? "init" : "the next sync");
         expect_put_back(&made, far_away);
         expect_path(made.root, "other", 1, "and so is the repo after it");
@@ -12281,7 +12286,7 @@ static void a_resumed_run_that_puts_a_clone_back_goes_on(void) {
     path_in(far_away, "outside/far");
     add_worktree(made.clone, "far", far_away);
     name_the_clone_by_its_full_path(made.clone, "far", 1);
-    CHECK(init_dies(&made, "NAULA_TEST_DIE_AT_MENDING", 1));
+    CHECK(first_sync_dies(&made, "NAULA_TEST_DIE_AT_MENDING", 1));
     expect_exit(naula("sync", "--root", made.root, "--accept-org", "alpha", NULL), 1, "a sync after the kill");
     expect_output("resume ", 1, "resumes");
     expect_put_back(&made, far_away);
@@ -12309,7 +12314,7 @@ static void clones_moved_one_after_the_other_into_one_place_are_followed(void) {
     path_in(far_away, "outside/far");
     add_worktree(other, "far", far_away);
     name_the_clone_by_its_full_path(other, "far", 1);
-    expect_exit(naula("init", made.root, "forge:101", NULL), 1, "init");
+    expect_exit(init_and_sync(made.root, "forge:101"), 1, "init");
     checkout_of_served(101, NULL, relative);
     expect_path(made.root, relative, 0, "the docs went to their own place");
     expect_path(made.root, "docs", 1, "with their link");
@@ -12344,7 +12349,7 @@ static void a_clone_put_back_keeps_its_link(void) {
     snprintf(moved, sizeof moved, "beta/%s", checkout);
     expect_path(root, moved, 0, "the checkout went to beta");
     expect_path(root, "beta/tool", 1, "with its link");
-    expect_absent(root, "tools/tool", "and none where it was");
+    expect_absent(root, "tool", "and none where it was");
 }
 
 /** What a command has to do after laying the root out is done too: a release takes the org's rules away. */
@@ -12353,7 +12358,7 @@ static void a_clone_put_back_keeps_no_release_from_its_end(void) {
     hand_made made;
     make_by_hand(&made);
     name_the_clone_by_its_full_path(made.clone, "inside", 1);
-    expect_exit(naula("init", made.root, "forge:101", NULL), 1, "init");
+    expect_exit(init_and_sync(made.root, "forge:101"), 1, "init");
     expect_exit(hold_beta(made.root), 1, "hold beta");
     expect_path(made.root, "beta/CLAUDE.md", 0, "beta has its rules");
     expect_exit(naula("release", "beta", "--root", made.root, NULL), 1, "release beta");
@@ -12374,7 +12379,7 @@ static void a_git_file_a_program_holds_open_is_said_to_be_held(void) {
     MultiByteToWideChar(CP_UTF8, 0, git_file, -1, wide, 1400);
     HANDLE held = CreateFileW(wide, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
     CHECK(held != INVALID_HANDLE_VALUE);
-    expect_exit(naula("init", made.root, "forge:101", NULL), 0, "init");
+    expect_exit(init_and_sync(made.root, "forge:101"), 0, "init");
     expect_output("while a program holds its .git", 1, "says that it is held");
     expect_output("read-only", 0, "and not that it is read-only");
     CHECK(exists(made.clone) && !exists(made.checkout));
@@ -12386,7 +12391,7 @@ static void a_git_file_a_program_holds_open_is_said_to_be_held(void) {
 
 #if !defined(_WIN32)
 static void expect_kept_for_a_line_break(const hand_made *made, const char *broken) {
-    expect_exit(naula("init", made->root, "forge:101", NULL), 0, "init");
+    expect_exit(init_and_sync(made->root, "forge:101"), 0, "init");
     expect_output("left-alone worktree-in-the-way: ", 1, "names the clone it leaves");
     expect_output("a path with a line break", 1, "and why");
     CHECK(exists(made->clone) && !exists(made->checkout));
@@ -12457,7 +12462,7 @@ static void the_way_to_mend_a_lost_worktree_takes_over_no_other(void) {
     path_in(renamed, "outside/renamed");
     add_worktree(made.clone, "far", there);
     rename_by_hand(there, renamed);
-    expect_exit(naula("init", made.root, "forge:101", NULL), 0, "init");
+    expect_exit(init_and_sync(made.root, "forge:101"), 0, "init");
     snprintf(record, sizeof record, "%s/.git/worktrees/there", made.checkout);
     snprintf(wanted, sizeof wanted, "<its folder>/.git must hold the line gitdir: %s", record);
     expect_output(wanted, 1, "names the one file");
@@ -12536,7 +12541,7 @@ static void sync_keeps_an_archived_repos_clone_and_links_it_below_archive(void) 
         expect_output("\nremove ", 0, "removes nothing");
         expect_path(root, checkout, 0, "its clean clone stays");
         expect_path(root, "archive/tool", 1, "linked below archive");
-        expect_absent(root, "tools/tool", "and no more among the living");
+        expect_absent(root, "tool", "and no more among the living");
     }
 }
 
@@ -12591,7 +12596,7 @@ static void expect_his_clone_kept(lost_origin origin, int fork_is_archived) {
     }
     served(110)->gone = 1;
     here.environment[0] = origin == ORIGIN_HIDDEN ? NO_CREDENTIAL : NULL;
-    expect_exit(naula("init", root, "forge:101", NULL), 0, "init");
+    expect_exit(init_and_sync(root, "forge:101"), 0, "init");
     naula("hold", "forge:201", "--root", root, NULL);
     expect_output("left-alone repo-unsettled: ", 1, "names the clone");
     expect_output("/root/mine: ", 1, "by its folder");
@@ -12833,8 +12838,8 @@ static void the_way_out_of_two_new_repos_of_one_id_works(void) {
         give_the_fork_an_id_of_its_own();
         expect_exit(naula("sync", "--root", root, NULL), 0, "a sync once the fork has its own id");
         expect_output("id-collision", 0, "finds nothing shared");
-        expect_path(root, "tools/tool", 1, "the one is laid out");
-        expect_setting(root, "tools/tool", "remote.origin.naula-at", "forge:102");
+        expect_path(root, "tool", 1, "the one is laid out");
+        expect_setting(root, "tool", "remote.origin.naula-at", "forge:102");
         expect_path(root, index == 0 ? "tool-fork" : "beta/tool-fork", 1, "and the other");
         expect_setting(root, index == 0 ? "tool-fork" : "beta/tool-fork", "remote.origin.naula-at", "forge:203");
     }
@@ -12872,7 +12877,7 @@ static void a_clone_from_an_unknown_host_stays_whatever_its_file_states(void) {
     clone_with_origin(urls[0], file, root, clone, checkout);
     for (size_t index = 0; index < sizeof urls / sizeof urls[0]; index++) {
         git(clone, "remote", "set-url", "origin", urls[index], NULL);
-        expect_exit(index == 0 ? naula("init", root, "forge:101", NULL) : naula("sync", "--root", root, NULL), 0, "a run");
+        expect_exit(index == 0 ? init_and_sync(root, "forge:101") : naula("sync", "--root", root, NULL), 0, "a run");
         expect_output("left-alone repo-unsettled: ", 1, "names the clone");
         expect_output(urls[index], 1, "by what its origin says");
         expect_output("its repo.json states no home", 0, "and says nothing untrue of its file");
@@ -12905,7 +12910,7 @@ static void what_a_clone_of_no_known_host_is_told_is_true(void) {
     clone_with_origin(cases[0].url, "{\"format\":2,\"name\":\"late\"}\n", root, clone, checkout);
     for (size_t index = 0; index < sizeof cases / sizeof cases[0]; index++) {
         git(clone, "remote", "set-url", "origin", cases[index].url, NULL);
-        expect_exit(index == 0 ? naula("init", root, "forge:101", NULL) : naula("sync", "--root", root, NULL), 0, "a run");
+        expect_exit(index == 0 ? init_and_sync(root, "forge:101") : naula("sync", "--root", root, NULL), 0, "a run");
         expect_output(cases[index].what, 1, "says what the origin is");
         expect_output(cases[index].way, 1, "and what to do");
         expect_output("custody settles no home", 0, "and not that custody was asked");
@@ -12932,7 +12937,7 @@ static void a_clone_is_its_repos_by_every_url_of_a_known_host(void) {
         start_case();
         app_file(file, "late", "alpha", NULL);
         clone_with_origin(urls[index], file, root, clone, checkout);
-        expect_exit(naula("init", root, "forge:101", NULL), 0, urls[index]);
+        expect_exit(init_and_sync(root, "forge:101"), 0, urls[index]);
         expect_output("left-alone", 0, urls[index]);
         expect_output("hunter2", 0, "shows no credential");
         expect_path(root, checkout, 0, "the clone is laid out");
@@ -12957,17 +12962,17 @@ static void the_way_out_for_a_clone_of_ones_own_fork_works(void) {
     forge_url("alpha-tool", url);
     git(clone, "remote", "add", "upstream", url, NULL);
     git(clone, "fetch", "--quiet", "upstream", NULL);
-    expect_exit(naula("init", root, "forge:101", NULL), 0, "init");
+    expect_exit(init_and_sync(root, "forge:101"), 0, "init");
     expect_output("it is a clone of forge:310, a fork or copy of the repo naula lays out", 1, "says what its origin is");
     expect_output("git remote rename origin fork", 1, "names the one step");
     expect_output("git remote rename upstream origin", 1, "and the other");
     expect_path(root, "mine", 0, "the clone stays");
-    expect_absent(root, "tools/tool", "unlinked");
+    expect_absent(root, "tool", "unlinked");
     git(clone, "remote", "rename", "origin", "fork", NULL);
     git(clone, "remote", "rename", "upstream", "origin", NULL);
     expect_exit(naula("sync", "--root", root, NULL), 0, "a sync after both");
-    expect_path(root, "tools/tool", 1, "the clone is the tool's");
-    expect_setting(root, "tools/tool", "remote.fork.url", "fork-310");
+    expect_path(root, "tool", 1, "the clone is the tool's");
+    expect_setting(root, "tool", "remote.fork.url", "fork-310");
 }
 
 /** Every process named here is gone; only a name exactly as a dry run gives it is one of its folders. */
@@ -13023,7 +13028,7 @@ static void several_clones_of_a_repo_all_stay_until_one_is_left(void) {
     snprintf(dirty, sizeof dirty, "%s/mine.txt", second);
     write_text(dirty, "mine");
     for (int run = 0; run < 2; run++) {
-        expect_exit(run == 0 ? naula("init", made.root, "forge:101", NULL) : naula("sync", "--root", made.root, NULL), 0,
+        expect_exit(run == 0 ? init_and_sync(made.root, "forge:101") : naula("sync", "--root", made.root, NULL), 0,
                     "a run over two clones");
         expect_output("left-alone several-clones: ", 1, "names them");
         expect_output("zz-tool", 1, "the one");
@@ -13192,6 +13197,7 @@ static void a_release_leaves_a_project_of_the_same_name_alone(void) {
     const char *files[] = {"repo.json", text, NULL};
     make_repo("kit-early", files);
     serve(502, "kit", "early", "kit-early", "\"beta\"");
+    set_folder_rules(root, "{\"topic\":\"beta\",\"folder\":\"beta\"}");
     expect_exit(naula("hold", "forge:201", "--root", root, NULL), 0, "hold beta");
     expect_exit(naula("hold", "forge:501", "--root", root, NULL), 0, "hold kit");
     expect_path(root, "kit/beta/early", 1, "early is linked in its project");
@@ -13240,7 +13246,7 @@ static void a_silence_about_the_credential_is_heard_once(void) {
     expect_exit(naula("hold", "forge:201", "--root", root, NULL), 0, "hold beta");
     served(102)->gone = 1;
     count_reads("NAULA_TEST_FORGE_HIDING_SILENT=1", reads, sizeof reads, "sync", "--root", root, NULL);
-    expect_path(root, "tools/tool", 1, "the tool may only be hidden");
+    expect_path(root, "tool", 1, "the tool may only be hidden");
     static char asked[TEXT_SIZE * 8];
     read_text(reads, asked, sizeof asked);
     const char *first = strstr(asked, "listing_may_hide");
@@ -14994,8 +15000,8 @@ static const test_entry tests[] = {
      init_skips_an_archived_fork_in_a_second_account_of_its_org},
     {"init_skips_an_unadopted_fork_whose_account_is_listed_first",
      init_skips_an_unadopted_fork_whose_account_is_listed_first},
-    {"init_refuses_one_unadopted_id_in_two_accounts_of_its_org",
-     init_refuses_one_unadopted_id_in_two_accounts_of_its_org},
+    {"one_unadopted_id_in_two_accounts_of_its_org_is_refused",
+     one_unadopted_id_in_two_accounts_of_its_org_is_refused},
     {"repos_lists_a_copy_in_another_account_with_its_verdict", repos_lists_a_copy_in_another_account_with_its_verdict},
     {"repos_leaves_out_an_account_the_org_does_not_hold", repos_leaves_out_an_account_the_org_does_not_hold},
     {"repos_holds_an_archive_account_its_owner_vouches_for", repos_holds_an_archive_account_its_owner_vouches_for},

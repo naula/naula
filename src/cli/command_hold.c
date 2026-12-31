@@ -3,7 +3,7 @@
 
 #include "disk.h"
 #include "naula/memory.h"
-#include "sync_internal.h"
+#include "sync_ask.h"
 
 naula_status sync_org_name(cli_context *context, const naula_reference *reference, char **name,
                            naula_refusal *refusal) {
@@ -63,14 +63,17 @@ static naula_status add_org(cli_context *context, sync_request *request, const n
 
 int cli_command_hold(int count, char **values) {
     cli_arguments arguments;
-    if (!cli_parse_arguments("hold", count, values, CLI_ALLOW_AT | CLI_ALLOW_ROOT | CLI_ALLOW_ACCEPT, 1, 1,
+    if (!cli_parse_arguments("hold", count, values, CLI_ALLOW_AT | CLI_ALLOW_ROOT | CLI_ALLOW_ACCEPT | CLI_ALLOW_YES, 1, 1,
                              &arguments)) {
         return CLI_USAGE;
     }
     cli_context context;
     sync_request request;
     naula_refusal refusal = cli_fresh_refusal();
-    naula_status status = sync_open_root(&arguments, &context, &request, &refusal);
+    naula_status status = sync_can_ask(&arguments, &refusal);
+    if (status == NAULA_OK) {
+        status = sync_open_root(&arguments, &context, &request, &refusal);
+    }
     if (status != NAULA_OK) {
         return cli_refused(status, &refusal);
     }
@@ -82,10 +85,10 @@ int cli_command_hold(int count, char **values) {
         cli_reference_release(&reference);
     }
     if (status == NAULA_OK) {
-        status = sync_run(&context, &request, &refusal);
+        status = sync_run_asked(&arguments, &context, &request, &refusal);
     }
     if (status == NAULA_OK) {
-        status = sync_refuse_put_back(&request.put_back, &refusal);
+        status = sync_refuse_unfinished(&request, &refusal);
     }
     sync_request_release(&request);
     cli_context_close(&context);
@@ -209,6 +212,17 @@ static void released_rules_release(released_rules *rules) {
     naula_memory_release(rules->contents);
 }
 
+/** Says in the preview which rules files the release removes; one someone edited stays, and is named once it does. */
+static void say_released_rules(sync_request *request, const released_rules *before) {
+    for (size_t index = 0; index < before->count; index++) {
+        if (!is_listed(request->rules_files, request->rules_file_count, before->paths[index]) &&
+            cli_exists(before->paths[index])) {
+            cli_print_plain_lines_format(stdout, "would remove %s unless someone edited it\n", before->paths[index]);
+            request->changes++;
+        }
+    }
+}
+
 static naula_status remove_released_rules(const sync_request *request, const released_rules *before,
                                           naula_refusal *refusal) {
     naula_status status = NAULA_OK;
@@ -246,8 +260,9 @@ static void report_lock_for_test(const char *root) {
  * found by planning the root as it stood first and removed once the release is applied. The root's lock is held for
  * the whole command, so no other naula changes the root between the plan and the removal.
  */
-static naula_status release_and_sync(cli_context *context, sync_request *request, const char *name,
+static naula_status release_and_sync(const cli_arguments *arguments, cli_context *context, sync_request *request,
                                      naula_refusal *refusal) {
+    const char *name = arguments->positional[0];
     naula_status status = naula_root_hold(request->root, refusal);
     if (status != NAULA_OK) {
         return status;
@@ -265,7 +280,16 @@ static naula_status release_and_sync(cli_context *context, sync_request *request
     }
     if (status == NAULA_OK) {
         request->released = name;
-        status = sync_run(context, request, refusal);
+        status = sync_preview(arguments, request, refusal);
+        if (status == NAULA_OK && request->is_previewed) {
+            say_released_rules(request, &before);
+        }
+        if (status == NAULA_OK) {
+            status = sync_confirm(arguments, request, refusal);
+        }
+        if (status == NAULA_OK) {
+            status = sync_run(context, request, refusal);
+        }
         request->released = NULL;
     }
     if (status == NAULA_OK) {
@@ -280,19 +304,23 @@ static naula_status release_and_sync(cli_context *context, sync_request *request
 
 int cli_command_release(int count, char **values) {
     cli_arguments arguments;
-    if (!cli_parse_arguments("release", count, values, CLI_ALLOW_ROOT | CLI_ALLOW_ACCEPT, 1, 1, &arguments)) {
+    if (!cli_parse_arguments("release", count, values, CLI_ALLOW_ROOT | CLI_ALLOW_ACCEPT | CLI_ALLOW_YES, 1, 1,
+                             &arguments)) {
         return CLI_USAGE;
     }
     cli_context context;
     sync_request request;
     naula_refusal refusal = cli_fresh_refusal();
-    naula_status status = sync_open_root(&arguments, &context, &request, &refusal);
+    naula_status status = sync_can_ask(&arguments, &refusal);
+    if (status == NAULA_OK) {
+        status = sync_open_root(&arguments, &context, &request, &refusal);
+    }
     if (status != NAULA_OK) {
         return cli_refused(status, &refusal);
     }
-    status = release_and_sync(&context, &request, arguments.positional[0], &refusal);
+    status = release_and_sync(&arguments, &context, &request, &refusal);
     if (status == NAULA_OK) {
-        status = sync_refuse_put_back(&request.put_back, &refusal);
+        status = sync_refuse_unfinished(&request, &refusal);
     }
     sync_request_release(&request);
     cli_context_close(&context);

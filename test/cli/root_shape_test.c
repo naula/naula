@@ -403,8 +403,11 @@ static void a_root_kept_by_hand_loses_nothing(void) {
     make_the_root();
     write_everything_down();
     expect_exit(naula("init", root, "forge:101", NULL), 0, "init");
+    expect_exit(naula("organize", "--root", root, NULL), 0, "organize");
     fputs(here.last.output, stdout);
-    expect_everything_there("after init");
+    expect_exit(naula("sync", "--root", root, NULL), 0, "the first sync");
+    fputs(here.last.output, stdout);
+    expect_everything_there("after the first sync");
     expect_exit(naula("hold", "forge:201", "--root", root, NULL), 0, "hold beta");
     fputs(here.last.output, stdout);
     expect_everything_there("after hold");

@@ -48,6 +48,10 @@ struct naula_org_move;
  * (`home-unheard` otherwise), under an account held, accepted for this run or kept as accepted (`serving-unaccepted`
  * otherwise, a named one being only a rival), only where `derive_homes` places it (`serving-misplaced` otherwise),
  * and never without `derive_homes`.
+ *
+ * `planned`, appended after `named_accounts`, hears every write of the call before the first of them is sent, `context`
+ * beside it, as the line a real run says once the host took it, metadata with every member planned. A refusal from it
+ * refuses the call with nothing sent. NULL hears nothing.
  */
 typedef struct naula_reconcile_options {
     uint32_t size;
@@ -72,6 +76,7 @@ typedef struct naula_reconcile_options {
     size_t literal_consumer_count;
     const naula_home *named_accounts;
     size_t named_account_count;
+    naula_status (*planned)(void *context, const char *write, naula_refusal *refusal);
 } naula_reconcile_options;
 
 /**

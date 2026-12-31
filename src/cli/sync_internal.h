@@ -31,6 +31,13 @@ typedef struct sync_put_back {
 #define SYNC_TRUST_UNKNOWN_ORGS 1
 #define SYNC_TRUST_NEW_ROOT 2
 
+struct sync_request;
+struct sync_model;
+
+/** Reads what a run gathered of a root, and writes nothing. */
+typedef naula_status (*sync_look)(cli_context *context, struct sync_request *request, struct sync_model *model,
+                                  naula_refusal *refusal);
+
 /**
  * What one layout command asks of a root: the root, what `.naula.json` holds once the command is done, whether the
  * command changed that, whether it records the applied org state of an org it lays out first (`trust_first_use`), the
@@ -38,7 +45,14 @@ typedef struct sync_put_back {
  * change gate's judgement while a sync runs it. With `relink_only` the run moves no checkout, resumes no journal,
  * clones nothing, except that it clones the missing repos of the org `relink_org` names, when it names one. `carries_org_changes` says the run carries an applied org change to
  * the hosts (naula sync's own run, and the helper's after his push); every other run works from each org's applied
- * state, whatever its change (spec 7.6).
+ * state, whatever its change (spec 7.6). With `founds_only` the run plans, writes `.naula.json` and trusts the orgs, and
+ * lays nothing out (`naula init`).
+ *
+ * `is_preview` marks the dry run that says what the run after it does (sync_preview): it leaves behind `is_previewed` once
+ * it got through the layout, and `previewed`, the plan whose reports are said. `changes` counts what the last run wrote
+ * or, dry, would write to the hosts, `.naula.json` and the disk, `left_out` the repos whose category cannot be.
+ *
+ * A run with `look`, always a dry one, hands it the model once every repo is gathered, and ends.
  */
 typedef struct sync_request {
     char *root;
@@ -61,6 +75,16 @@ typedef struct sync_request {
     size_t rules_file_count;
     sync_gate *gate;
     sync_put_back put_back;
+    int founds_only;
+    int is_preview;
+    int is_previewed;
+    naula_layout_plan previewed;
+    cli_paths shown_writes;
+    cli_paths shown_layout;
+    size_t changes;
+    size_t finished_changes;
+    size_t left_out;
+    sync_look look;
 } sync_request;
 
 /**
@@ -161,6 +185,23 @@ typedef struct sync_origin {
     int is_gone;
 } sync_origin;
 
+/** What a host listed of one account. It owns its texts, since the org file naming the account may be let go of before. */
+typedef struct sync_listing {
+    char *provider;
+    char *host;
+    naula_repository *repositories;
+    size_t count;
+} sync_listing;
+
+/**
+ * What the home that serves a repo's true tip says of it (cli_repo_facts). `home` points into the model, and is NULL
+ * where no such home was heard, the repository then empty with every fact unread. Release with sync_facts_release.
+ */
+typedef struct sync_facts {
+    const naula_place *home;
+    naula_repository repository;
+} sync_facts;
+
 typedef struct sync_model {
     sync_org *orgs;
     size_t org_count;
@@ -197,7 +238,28 @@ typedef struct sync_model {
     cli_paths movable;
     cli_paths stale_records;
     cli_paths true_folders;
+    sync_listing *listings;
+    size_t listing_count;
 } sync_model;
+
+/** Keeps a listing for the facts in it, taking `repositories` over, also where memory runs out. */
+naula_status sync_keep_listing(sync_model *model, const naula_home *account, naula_repository *repositories,
+                               size_t count);
+void sync_listings_release(sync_model *model);
+
+/**
+ * The facts of `repo` from the answers of the run, asking no host: those its home gave by number, where custody settled
+ * the repo, and for a fact that leaves open, or a repo custody does not judge, the listing of that home's account.
+ */
+naula_status sync_facts_of(const sync_model *model, const sync_repo *repo, sync_facts *facts);
+
+/**
+ * Asks the home for the facts still unread, where its provider knows where else they are told: one request for a repo on
+ * Gitea or Forgejo that is in no listing of the run, two where the host keeps topics apart (before Gitea 1.23), none on
+ * GitHub. What is refused or not answered stays unread, so anything but NAULA_OK is NAULA_OUT_OF_MEMORY.
+ */
+naula_status sync_complete_facts(cli_context *context, sync_facts *facts);
+void sync_facts_release(sync_facts *facts);
 
 /** An empty repo at the end of the model, NULL when memory ran out. Every sync_repo pointer taken before is void. */
 sync_repo *sync_model_add_repo(sync_model *model);
@@ -252,8 +314,11 @@ const char *sync_put_back_reason(const sync_put_back *put_back, const char *path
 /** Keeps `failed_move` as put back for what `why` says, and empties `why`, since the run goes on. */
 naula_status sync_put_back_keep(sync_put_back *put_back, naula_refusal *why);
 
-/** Refuses a command that did everything else, where a clone was put back; NAULA_OK where none was. */
-naula_status sync_refuse_put_back(const sync_put_back *put_back, naula_refusal *refusal);
+/**
+ * Refuses a command that did everything else, where a clone was put back or a repo's category cannot be; NAULA_OK where
+ * neither was.
+ */
+naula_status sync_refuse_unfinished(const sync_request *request, naula_refusal *refusal);
 
 /**
  * Brings the model to the disk after `plan` stopped at `failed_move`, so the rest can be planned from there, and takes
@@ -265,6 +330,18 @@ naula_status sync_follow_done(const char *root, sync_model *model, sync_put_back
 /** Has `next` make the links again that were removed for the move of a clone that was put back. */
 naula_status sync_put_links_back(const sync_put_back *put_back, naula_layout_plan *next);
 
+/**
+ * Says how many repos the run clones, `checkouts[i]` being where the model's repo `i` goes and NULL for none, how large
+ * their hosts state them to be, and which are above 1 GB. Nothing to clone says nothing.
+ */
+naula_status sync_say_clones(const sync_model *model, char *const *checkouts, int is_dry);
+
+/**
+ * Finishes the run an unfinished journal of the root records, counting what that changed in `finished_changes`; a dry run
+ * is refused where there is one.
+ */
+naula_status sync_resume_unfinished(sync_request *request, naula_refusal *refusal);
+
 /** Gives the last plan, once applied, the moves of those before it, as what reads it wants every move of the run. */
 naula_status sync_join_moves(sync_put_back *put_back, naula_layout_plan *plan);
 
@@ -273,9 +350,17 @@ naula_status sync_correct_records(sync_model *model, naula_refusal *refusal);
 
 /**
  * Holds the plan against what stands on the disk before anything is written: a file where a folder goes refuses it, and a
- * link whose place something naula did not make has becomes a report, no CLAUDE.md importing through it.
+ * link whose place something naula did not make has becomes a report, no CLAUDE.md importing through it, and the link
+ * the repo has stays where nothing else needs its place.
  */
 naula_status sync_weigh_the_disk(const char *root, naula_layout_plan *plan, naula_refusal *refusal);
+
+/** Adds a step to the end of the plan, `target` and `content` NULL where its kind has none. */
+naula_status sync_add_step(naula_layout_plan *plan, uint32_t kind, const char *path, const char *target,
+                           const char *content);
+
+/** Takes the step at `index` out of the plan. */
+void sync_drop_step(naula_layout_plan *plan, size_t index);
 
 /** Whether the checkout keeps the repo's own number or url as its origin. */
 int sync_is_cloned_from(const sync_checkout *checkout, const sync_repo *repo);
@@ -403,9 +488,9 @@ naula_status sync_scan_checkouts(sync_model *model, const char *root);
 /**
  * The push half of `naula sync`: reconciles the hosts of every adopted checkout under the root to its true version's
  * repo.json. A checkout whose hosts it could not bring there sets `incomplete` and is named on standard error; one
- * without a repo.json naula reads is left alone.
+ * without a repo.json naula reads is left alone. A write the run before did not show stops it as `changed-since-shown`.
  */
-naula_status sync_push_half(cli_context *context, const sync_request *request, int *incomplete);
+naula_status sync_push_half(cli_context *context, const sync_request *request, int *incomplete, naula_refusal *refusal);
 
 typedef struct sync_held sync_held;
 
@@ -441,19 +526,21 @@ void sync_model_release(sync_model *model);
  * org `CLAUDE.md` the final plan writes and `rules_contents` what it writes there; with `plan_only` the run stops
  * there, having applied and cloned nothing. With `reconcile` the push half runs first, under the same lock, and a
  * checkout whose hosts it left unmatched refuses the run as `reconcile-incomplete` once the root is laid out.
- * A clone put back does not stop it: the command does what it still has to, then ends on sync_refuse_put_back.
+ * A clone put back does not stop it: the command does what it still has to, then ends on sync_refuse_unfinished.
  */
 naula_status sync_run(cli_context *context, sync_request *request, naula_refusal *refusal);
 
 void sync_rules_files_release(sync_request *request);
 
 /**
- * After `plan` is applied: every org folder its checkouts all moved out of, for another org folder, and that the plan
- * no longer lays anything out in, loses the CLAUDE.md naula wrote there, its empty `repos` and, once empty, itself;
- * anything else in it stays and is named. `request->rules_files` holds what the plan wrote.
+ * Has the plan clear every org folder all checkouts leave for another org folder, and that it lays nothing out in: the
+ * CLAUDE.md there while it holds what the plan writes in the new folder, `repos` and the folder itself, each only once
+ * empty. Moves of this run that are done already, in `request->put_back`, count as the plan's own.
  */
-naula_status sync_clear_left_org_folders(const sync_request *request, const naula_layout_plan *plan,
-                                         naula_refusal *refusal);
+naula_status sync_plan_left_org_folders(const sync_request *request, naula_layout_plan *plan);
+
+/** Names each org folder the applied plan was to remove and that something naula did not make still holds. */
+void sync_say_kept_org_folders(const naula_layout_plan *plan);
 
 /** The root a command acts on: `--root`, or the nearest folder above the working one holding `.naula.json`. */
 naula_status sync_find_root(const cli_arguments *arguments, char **root, naula_refusal *refusal);
@@ -561,7 +648,8 @@ naula_status sync_gate_view_applied(sync_gate *gate, const char *declaring_id, i
  * push half. A move that waits, or that this machine may not make, holds its org back at the applied state and is
  * written to `say` as a note; one a host refused sets `incomplete`.
  */
-naula_status sync_org_moves(cli_context *context, const sync_request *request, FILE *say, int *incomplete);
+naula_status sync_org_moves(cli_context *context, const sync_request *request, FILE *say, int *incomplete,
+                            naula_refusal *refusal);
 
 /**
  * What carrying the org `name` from `applied` to `tip` would move, as the text of one `org-move-pending` note (spec

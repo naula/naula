@@ -44,6 +44,8 @@ typedef struct forge_repo {
     int is_private;
     /** The repo's `checks` object as test_forge.c describes it, empty for a repo without any. */
     char checks[CHECKS_SIZE];
+    /** The members that tell the repo's facts as test_forge.c reads them, each followed by a comma. */
+    char facts[256];
     int checks_forbidden;
     int refuse_rerun;
 } forge_repo;
@@ -92,7 +94,10 @@ forge_repo *find_served(unsigned number);
 forge_repo *served(unsigned number);
 void read_forge(void);
 size_t log_holds(const char *entry);
+/** Runs the command, with `--yes` where it would ask, unless it is a dry run or the case sets NAULA_TEST_ANSWER. */
 int naula(const char *first, ...);
+/** `naula init`, then `naula sync` of the root it made, whose output `here.last` holds; init alone where that fails. */
+int init_and_sync(const char *root, const char *home);
 /** Runs `arguments[0]`, another program of naula's, with the case's forge and cache as naula() does. */
 int run_program(const char *const *arguments);
 void expect_exit(int code, int expected, const char *label);
@@ -100,6 +105,9 @@ void expect_output(const char *text, int wanted, const char *label);
 void app_file(char *out, const char *name, const char *account, const char *extra);
 void make_orgs(char alpha_root[65], char beta_app_root[65], char gamma_root[65]);
 void init_root(char *root);
+
+/** Puts `rules`, the elements of a JSON array, into the root's file as its only folder rules. */
+void set_folder_rules(const char *root, const char *rules);
 void expect_path(const char *root, const char *relative, int wanted_link, const char *label);
 void expect_absent(const char *root, const char *relative, const char *label);
 void checkout_of(const char *hex, char *relative, const char *org);

@@ -18,7 +18,6 @@
 #define DEADLINE_MILLISECONDS 30000u
 #define TOKEN_LIMIT 512u
 #define AUTHORIZATION_SIZE (TOKEN_LIMIT + 16u)
-#define LARGEST_EXACT_INTEGER 9007199254740991.0
 #define COMMIT_HEX_MINIMUM 7u
 #define COMMIT_HEX_MAXIMUM 64u
 #define JSON_CONTENT_TYPE "application/json"
@@ -556,7 +555,7 @@ cJSON *naula_forge_parse_release(const forge_flavor *flavor, const forge_reply *
 
 int naula_forge_read_exact_number(const cJSON *object, const char *member, uint64_t *number) {
     const cJSON *item = cJSON_GetObjectItemCaseSensitive(object, member);
-    if (!cJSON_IsNumber(item) || item->valuedouble < 1 || item->valuedouble > LARGEST_EXACT_INTEGER ||
+    if (!cJSON_IsNumber(item) || item->valuedouble < 1 || item->valuedouble > FORGE_LARGEST_EXACT_INTEGER ||
         floor(item->valuedouble) != item->valuedouble) {
         return 0;
     }
@@ -571,22 +570,6 @@ const char *naula_forge_text_member(const cJSON *object, const char *member) {
 
 static char *copy_text(const char *text) {
     return text == NULL ? NULL : naula_memory_duplicate_text(text);
-}
-
-void naula_repository_release(naula_repository *repository) {
-    naula_memory_release(repository->account);
-    naula_memory_release(repository->name);
-    naula_memory_release(repository->default_branch);
-    naula_memory_release(repository->clone_url);
-    naula_memory_release(repository->etag);
-    naula_shape_clear(repository, sizeof *repository);
-}
-
-void naula_repository_list_release(naula_repository *repositories, size_t count) {
-    for (size_t index = 0; index < count; index++) {
-        naula_repository_release(&repositories[index]);
-    }
-    naula_memory_release(repositories);
 }
 
 static int covers_release_index(const naula_release_index *index) {
@@ -677,21 +660,8 @@ naula_status naula_forge_keep_release_index(const forge_flavor *flavor, forge_re
     return NAULA_OK;
 }
 
-/**
- * GitHub and Gitea both write `private`. GitHub names an internal repo in `visibility` and does not document what `private`
- * says of one, so a repo is public only where neither says otherwise.
- */
-uint32_t naula_forge_visibility_of(const cJSON *json) {
-    const cJSON *is_private = cJSON_GetObjectItemCaseSensitive(json, "private");
-    const char *stated = naula_forge_text_member(json, "visibility");
-    if (cJSON_IsTrue(is_private) || (stated != NULL && strcmp(stated, "public") != 0)) {
-        return NAULA_VISIBILITY_PRIVATE;
-    }
-    return cJSON_IsBool(is_private) ? NAULA_VISIBILITY_PUBLIC : NAULA_VISIBILITY_UNKNOWN;
-}
-
-naula_status naula_forge_fill_repository(const forge_flavor *flavor, const cJSON *json, naula_repository *out,
-                                         naula_refusal *refusal) {
+naula_status naula_forge_fill_repository(const forge_flavor *flavor, const cJSON *json, const forge_silence *silence,
+                                         naula_repository *out, naula_refusal *refusal) {
     const cJSON *owner = cJSON_GetObjectItemCaseSensitive(json, "owner");
     const char *account = cJSON_IsObject(owner) ? naula_forge_text_member(owner, "login") : NULL;
     const char *name = naula_forge_text_member(json, "name");
@@ -706,23 +676,16 @@ naula_status naula_forge_fill_repository(const forge_flavor *flavor, const cJSON
         return naula_forge_refuse_malformed(flavor, refusal, "a fork whose parent has no readable number");
     }
     out->archived = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(json, "archived")) ? 1 : 0;
-    if (out->size >= offsetof(naula_repository, visibility) + sizeof out->visibility) {
-        out->visibility = naula_forge_visibility_of(json);
-    }
     out->account = copy_text(account);
     out->name = copy_text(name);
     out->default_branch = copy_text(default_branch);
     out->clone_url = copy_text(clone_url);
     if (out->account == NULL || out->name == NULL || (default_branch != NULL && out->default_branch == NULL) ||
-        (clone_url != NULL && out->clone_url == NULL)) {
+        (clone_url != NULL && out->clone_url == NULL) || naula_forge_fill_facts(flavor, json, silence, out) != NAULA_OK) {
         naula_repository_release(out);
         return NAULA_OUT_OF_MEMORY;
     }
     return NAULA_OK;
-}
-
-int naula_forge_covers_first_shape(const naula_repository *out) {
-    return out->size >= offsetof(naula_repository, etag) + sizeof out->etag;
 }
 
 int naula_forge_answers_to_the_name(const cJSON *json, const char *account, const char *name) {
@@ -733,6 +696,8 @@ int naula_forge_answers_to_the_name(const cJSON *json, const char *account, cons
            naula_forge_equals_ignoring_case(answered_account, account) &&
            naula_forge_equals_ignoring_case(answered_name, name);
 }
+
+const forge_silence naula_forge_silence_of_a_listing = {NAULA_FACTS_ALL, 0};
 
 void *naula_forge_next_item(forge_growing_list *list) {
     if (list->count == list->capacity) {
@@ -756,7 +721,7 @@ naula_status naula_forge_append_repository(const forge_flavor *flavor, forge_gro
         return NAULA_OUT_OF_MEMORY;
     }
     next->size = sizeof *next;
-    naula_status status = naula_forge_fill_repository(flavor, json, next, refusal);
+    naula_status status = naula_forge_fill_repository(flavor, json, &naula_forge_silence_of_a_listing, next, refusal);
     list->count -= status != NAULA_OK;
     return status;
 }

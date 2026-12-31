@@ -85,6 +85,10 @@ A C library and command line that lays out, identifies and renames git repos fro
   attempt on GitHub, each status context on Gitea and Forgejo, and what any other reporter said, told apart as running,
   passed, failed, skipped and, on GitHub, unclaimed (no machine took the job). `rerun` starts a run's failed jobs again,
   on GitHub alone. What each host was measured to answer is in `docs/providers.md`.
+  Every lookup and listing also carries the facts a host states of a repo (`description`, `language`, `topics`, `is_fork`,
+  `visibility`, `size_bytes`), each stated, absent or unread (`naula_repository_fact_state`), so silence never reads as an
+  empty text, 0 or false. Gitea and Forgejo leave the language open in a lookup by number; a listing tells it, and
+  `complete_facts` asks for it alone.
   `list_repos` with a credential for the listed account itself answers every repo it owns, the private ones of a personal
   account included, or refuses; with another's credential or none, what the host shows them.
   So `check` run with a person's own token reads the private repos of his account too, and its findings can name them: in
@@ -361,9 +365,9 @@ A C library and command line that lays out, identifies and renames git repos fro
   `naula org commit` that finishes it: the checkout missing or
   unclean, the sub-org unknown to it, its working branch not checked out, and where it signs, a key git cannot sign
   with (`org-commit-unsignable`, found by signing an object no ref names).
-- **The command line** (`naula`, `src/cli`): `init`, `hold`, `release`, `sync` and `clone` lay a root out from the
-  orgs it holds; `resolve` prints the homes that speak for an id; `repos` lists an org's repos; `stamp` prints what a
-  release is published under; `status` shows every checkout beneath a root with work only on this disk or out of date,
+- **The command line** (`naula`, `src/cli`): `init` makes a root of an org and lays nothing out; `hold`, `release`,
+  `sync` and `clone` lay a root out from the orgs it holds; `resolve` prints the homes that speak for an id; `repos` lists an org's repos; `stamp` prints what a
+  release is published under; `organize` writes the rules that place the repos and `where` says which one places a repo; `status` shows every checkout beneath a root with work only on this disk or out of date,
   whether or not naula laid it out, asking no host and writing nothing (its JSON codes are `status_code_text`'s); `check` is the gate a repo passes before a push;
   `siblings` checks every dependency out at its commit; `new`, `adopt`, `add` and `retire` are the writing half,
   below. It reads history with the `git` it runs under (2.24 or newer,
@@ -386,6 +390,15 @@ A C library and command line that lays out, identifies and renames git repos fro
   1 refused (code, detail and fix on standard error), 2 usage; `resolve` and `check` take `--json`. An acceptance the
   resolver asks for is never remembered: each run names it and `--accept-rewrite` or `--accept-number` grants it for
   that run.
+- **Asking before the first write** (`src/cli/sync_ask.h`): `sync`, `hold`, `release` and `clone` run whole as a dry run
+  first, say what they would write to the hosts, `.naula.json` and the disk, how large all new clones are and which is
+  above 1 GB, and go on only on a yes (`not-confirmed` otherwise); with nothing to change they ask nothing. `--yes`
+  leaves the showing and the question out, and a run without a terminal needs it (`yes-needed`). The root's lock is held
+  from the showing to the end. The run after it plans anew and is held to what was shown: it refuses
+  `changed-since-shown`, naming each difference, before it sends a write to a host or changes the root in a way that was
+  not said, also where nothing was to change. Only what the disk does not hold yet is said and compared. A write that
+  was shown and confirmed may already have been sent when a later difference stops the run. `--yes` shows nothing, so
+  nothing is compared.
 - **What a refused layout command leaves:** `init`, `hold`, `release`, `sync` and `clone` read every home first, and
   a repo of a held account that gets no definite answer (unreachable, refused, without its branch,
   with an invalid `repo.json`, unconfirmed) refuses the whole run as `repos-unread`, naming each, before any link,
@@ -414,9 +427,9 @@ A C library and command line that lays out, identifies and renames git repos fro
   **naula removes no clone**, in no command. A journal of an earlier naula that did is read where that run ended; one
   it left unfinished refuses every run (`journal-step-retired`), naming what to look at before that file is moved
   away, the memory bank too that stayed behind where the run stopped between a clone's move and its bank's (`note
-  memory-bank-left`). An archived repo's clone is kept and laid out as any other, its link at `<org>/archive/<name>`;
-  a missing one is not cloned. The only folders it takes away in a root are an org folder the org moved out of and its
-  `repos`, and only by a call the system refuses for a folder that holds anything.
+  memory-bank-left`). An archived repo is cloned and laid out as any other, its link at `<org>/archive/<name>`.
+  The only folders it takes away in a root are those a link it removed lay in, an org folder the org moved out of and
+  that one's `repos`, and only by a call the system refuses for a folder that holds anything.
   **A checkout is of the repo it came from, never of any repo of its id**: the places its `naula-at` keeps, else what its
   first remote names, else, where no remote names a place, the homes its `repo.json` states, each by the number the id was
   admitted at there before or the one its host finds. Where that repo is unsettled, or is none this run lays out (it lives
@@ -463,6 +476,10 @@ A C library and command line that lays out, identifies and renames git repos fro
   there, read and removed through one walk from the root; one someone edited is left and named. An org's `CLAUDE.md`
   imports its rules through the link of the repo holding them: its declaring repo, or the repo `rules` names, which
   counts only when it is homed in an account the org holds (`rules-repo-foreign` otherwise, and no `CLAUDE.md`).
+  That file is replaced only while it holds a text a journal of the root planned for it: any other is somebody's own and
+  refuses the run by name (`file-edited`), with `--yes` too, before anything of the root changes and again right before
+  the write. The folder an org leaves loses that import, its empty `repos` and then itself as steps of the plan, so they
+  are said and compared like every other.
 - **`siblings`** resolves every dependency and checks that a branch of a home serving its true tip holds its commit before the first
   clone, so a refused dependency clones nothing; a clone that then fails (a disk error, a folder git will not clone
   into) leaves the siblings already cloned. A link or reparse point anywhere in `siblings/<path>` below the repo, the
@@ -621,6 +638,31 @@ A C library and command line that lays out, identifies and renames git repos fro
   own `standards` against its base and the replaced tip: `standard-behind`, `standard-unsupported`,
   `standard-missing`, `standard-waived`, `standard-lowered`, `standard-dropped`, `standard-window-closed`,
   `standard-unverifiable` and `standard-unresolved`, each with when it fires and its level in that document.
+- **Where a repo's link lies** (`folders` in the root's `.naula.json`, `src/cli/folder_rules.h`, `sync_folders.h`): a
+  list of rules, each asking for any of `repo` (an object of `git:` ids, each with the name for the reader beside it),
+  `org`, `language`, `topic` (exactly this, any case), `name` (`*` for any characters), `fork` and `archived` (`true` or
+  `false`), and answering `folder` (a path below the folder of the repo's org, `.` for that folder itself), `download`
+  or both. All that a rule asks for must hold, and for each of the two questions the first rule that holds and answers
+  it counts. Without one the link lies in the org's own folder and the repo is cloned; a repo's topics and its org's
+  `projects` place nothing by themselves. Whatever a rule says, an archived repo lies in `archive`, the repo that
+  declares an org and the one with its rules are cloned, so is the one `naula clone` or `naula new` names, and what is
+  on disk stays. A fact that could not be read stops the search at the first rule that needs it: the repo stays as it is
+  (`left-alone facts-unread`) and the rest goes on. A folder that cannot be one, is too long for a disk or lies where
+  the link of another repo is leaves out that repo alone, its checkout and its link where they are, and ends the run red
+  (`category-invalid`). A new repo named like a folder that holds links already is left out itself, alone and under the
+  same code, until a rule gives it or those another folder. A repo whose new place is taken keeps the link it
+  has, unless another repo's link goes there. `naula where <repo>` names the rule for each question and the facts it saw.
+- **`naula organize`** (`src/cli/command_organize.c`, `folder_lists.h`) writes those rules from where the live repos lie
+  now: for each folder one rule holding a `repo` list and nothing else, before the first rule that says something else
+  of a repo in it. A repo the rules put where it lies already gets no entry, one that moved changes its list, and no
+  other rule is touched. A repo lies where its link does once naula keeps its checkout, else where its checkout does. It
+  names each it leaves out: one checked out twice, one outside its org's folder, one in a folder no rule can name, and a
+  live one in `archive` or in a folder where more archived than live repos lie. It shows the entries and asks as `sync`
+  does, moves nothing, and `--dry-run` only shows them. So a root kept by hand is `init`, `organize`, `sync`.
+- **The facts of a repo** (`cli_repo_facts` in `src/cli/repo_facts.h`): what naula and a repo's host say of it, each stated,
+  left out where the host has none, or unread. `sync_facts_of` reads them out of the run's own answers: the home serving
+  the true tip, and for what that leaves unread the listing of its account. `sync_complete_facts` asks the host for the
+  rest.
 - **The remote helper** (`git-remote-naula`, `src/helper`): git runs it for a remote written `naula::git:<hex>`, the
   form `clone` and `sync` give every checkout, keeping beside it the `at` the repo was resolved with as the remote's
   `naula-at` (a repo placed from its host alone, unadopted or archived, keeps its host's url, since the helper

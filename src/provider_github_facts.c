@@ -217,7 +217,8 @@ static naula_status take_repository(const cJSON *item, void *into, naula_refusal
         return NAULA_OUT_OF_MEMORY;
     }
     out->repository.size = sizeof out->repository;
-    naula_status status = naula_forge_fill_repository(naula_github_flavor(), item, &out->repository, refusal);
+    naula_status status = naula_forge_fill_repository(naula_github_flavor(), item, &naula_forge_silence_of_a_listing,
+                                                      &out->repository, refusal);
     if (status == NAULA_OK && (!take_flag(item, "archived", &is_archived) || !take_flag(item, "fork", &out->is_fork))) {
         status = refuse_malformed(refusal, "a repository that does not say whether it is archived or a fork");
     }

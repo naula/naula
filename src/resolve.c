@@ -5,6 +5,7 @@
 
 #include "naula/id.h"
 #include "naula/memory.h"
+#include "repository_internal.h"
 #include "resolve_internal.h"
 #include "shape.h"
 
@@ -134,23 +135,6 @@ static naula_status read_id(const char *text, resolver *subject, naula_refusal *
     return NAULA_OK;
 }
 
-static naula_status copy_repository(const naula_repository *from, naula_repository *to) {
-    memset(to, 0, sizeof *to);
-    to->size = sizeof *to;
-    to->number = from->number;
-    to->archived = from->archived;
-    to->fork_parent = from->fork_parent;
-    to->visibility = from->visibility;
-    const char *texts[5] = {from->account, from->name, from->default_branch, from->clone_url, from->etag};
-    char **copies[5] = {&to->account, &to->name, &to->default_branch, &to->clone_url, &to->etag};
-    for (size_t index = 0; index < 5; index++) {
-        if (texts[index] != NULL && (*copies[index] = naula_memory_duplicate_text(texts[index])) == NULL) {
-            return NAULA_OUT_OF_MEMORY;
-        }
-    }
-    return NAULA_OK;
-}
-
 static naula_status fill_homes(const resolver *subject, naula_resolution *resolution) {
     size_t count = 0;
     for (size_t index = 0; index < subject->count; index++) {
@@ -176,7 +160,7 @@ static naula_status fill_homes(const resolver *subject, naula_resolution *resolu
             return NAULA_OUT_OF_MEMORY;
         }
         resolution->home_count++;
-        if (copy_repository(&home->repository, &resolution->repositories[slot]) != NAULA_OK) {
+        if (naula_repository_copy(&home->repository, &resolution->repositories[slot]) != NAULA_OK) {
             return NAULA_OUT_OF_MEMORY;
         }
     }

@@ -312,6 +312,14 @@ int cli_is_watched(void) {
 #endif
 }
 
+int cli_is_at_a_terminal(void) {
+#if defined(_WIN32)
+    return _isatty(_fileno(stdin)) && _isatty(_fileno(stdout));
+#else
+    return isatty(fileno(stdin)) && isatty(fileno(stdout));
+#endif
+}
+
 void cli_write_time(char text[CLI_TIME_SIZE]) {
     time_t now = time(NULL);
     struct tm parts;

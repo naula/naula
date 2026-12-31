@@ -440,12 +440,12 @@ static naula_status read_header(const cJSON *line, const char *path, journal_con
     contents->plan.size = sizeof contents->plan;
     contents->plan.step_count = steps;
     contents->plan.steps = steps == 0 ? NULL : naula_memory_allocate(steps * sizeof *contents->plan.steps);
+    if (contents->plan.steps != NULL) {
+        memset(contents->plan.steps, 0, steps * sizeof *contents->plan.steps);
+    }
     contents->progress = naula_memory_allocate(steps + 1);
     if (contents->root == NULL || (steps > 0 && contents->plan.steps == NULL) || contents->progress == NULL) {
         return NAULA_OUT_OF_MEMORY;
-    }
-    if (steps > 0) {
-        memset(contents->plan.steps, 0, steps * sizeof *contents->plan.steps);
     }
     memset(contents->progress, 0, steps + 1);
     return NAULA_OK;
@@ -458,7 +458,7 @@ static naula_status read_planned(const cJSON *line, size_t index, const char *pa
                                  naula_refusal *refusal) {
     naula_layout_step *step = &contents->plan.steps[index];
     size_t kind = 0;
-    if (step->size != 0 || !whole_number(cJSON_GetObjectItemCaseSensitive(line, "kind"), NAULA_REPORT + 1.0, &kind) ||
+    if (step->size != 0 || !whole_number(cJSON_GetObjectItemCaseSensitive(line, "kind"), NAULA_REMOVE_FILE + 1.0, &kind) ||
         (kind != RETIRED_REMOVAL && !layout_is_step_kind((uint32_t)kind))) {
         return refuse_journal(refusal, path, "plans a step twice or plans a step of no kind naula knows");
     }
@@ -612,4 +612,43 @@ naula_status journal_load(const char *path, journal_contents *contents, naula_re
         }
     }
     return status;
+}
+
+static int plans_text(const journal_contents *contents, const char *below, const uint8_t *bytes, size_t length) {
+    for (size_t index = 0; index < contents->plan.step_count; index++) {
+        const naula_layout_step *step = &contents->plan.steps[index];
+        const char *written = step->kind == NAULA_WRITE_FILE && step->path != NULL && step->content != NULL
+                                  ? apply_below(contents->root, step->path)
+                                  : NULL;
+        if (written != NULL && apply_same_path(written, below) && strlen(step->content) == length &&
+            memcmp(step->content, bytes, length) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+naula_status journal_planned_text(const char *root, const char *path, const uint8_t *bytes, size_t length,
+                                  int *planned) {
+    naula_refusal ignored;
+    journal_listing listing;
+    memset(&listing, 0, sizeof listing);
+    ignored.size = sizeof ignored;
+    *planned = 0;
+    const char *below = apply_below(root, path);
+    char *folder = layout_join(root, APPLY_JOURNAL_FOLDER);
+    naula_status status = folder == NULL ? NAULA_OUT_OF_MEMORY : journal_list(folder, &listing, &ignored);
+    for (size_t index = 0; status == NAULA_OK && !*planned && below != NULL && index < listing.count; index++) {
+        journal_contents contents;
+        memset(&contents, 0, sizeof contents);
+        char *file = layout_join(folder, listing.journals[index].name);
+        naula_status read = file == NULL ? NAULA_OUT_OF_MEMORY : journal_read(file, &contents, &ignored);
+        *planned = read == NAULA_OK && contents.root != NULL && plans_text(&contents, below, bytes, length);
+        journal_contents_release(&contents);
+        status = read == NAULA_OUT_OF_MEMORY ? read : NAULA_OK;
+        naula_memory_release(file);
+    }
+    journal_listing_release(&listing);
+    naula_memory_release(folder);
+    return status == NAULA_OUT_OF_MEMORY ? status : NAULA_OK;
 }

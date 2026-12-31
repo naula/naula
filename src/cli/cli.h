@@ -37,6 +37,7 @@
 #define CLI_ALLOW_PRIVATE (1u << 12)
 #define CLI_ALLOW_ALL (1u << 13)
 #define CLI_ALLOW_CHAIN (1u << 14)
+#define CLI_ALLOW_YES (1u << 15)
 
 /** A command's words after its name. Every option value points into the process's own arguments. */
 typedef struct cli_arguments {
@@ -68,6 +69,7 @@ typedef struct cli_arguments {
     int all;
     int chain;
     int land;
+    int yes;
 } cli_arguments;
 
 /** 0 after printing why the words are not a use of the command; `allowed` holds the CLI_ALLOW_ options it takes. */
@@ -90,6 +92,8 @@ char *cli_join(const char *folder, const char *name);
  * is no character: one of these would reach the terminal as a command, or show a person something else than is there.
  */
 void cli_print_plain(FILE *file, const char *text, size_t length);
+/** Writes `text` over as cli_print_plain prints it, for words that go into a refusal. */
+void cli_make_plain(char *text);
 /** cli_print_plain of what the format gives, cut short where memory ran out. A line end in it is replaced too. */
 void cli_print_plain_format(FILE *file, const char *format, ...);
 /** cli_print_plain that keeps tabs and the ends of lines, for a reason of several lines. */
@@ -167,6 +171,8 @@ naula_status cli_modified_time(const char *path, int64_t *seconds);
 
 /** Whether a person reads standard error in a terminal, so a line of progress there is of use. */
 int cli_is_watched(void);
+/** Whether a person is there to be asked: standard input and output are both a terminal. */
+int cli_is_at_a_terminal(void);
 
 #define CLI_TIME_SIZE 32
 
@@ -203,6 +209,9 @@ typedef struct cli_credentials cli_credentials;
 /** Tokens from `git credential fill`, asked once per host in a run and wiped when the run ends. */
 cli_credentials *cli_credentials_open(void);
 const char *cli_credentials_token(cli_credentials *credentials, const char *provider, const char *host);
+
+/** `host`, or the provider's own host where it has one and `host` is NULL; NULL for none. */
+const char *cli_host_named(const char *provider, const char *host);
 void cli_credentials_close(cli_credentials *credentials);
 
 typedef struct cli_history cli_history;
@@ -259,7 +268,10 @@ naula_status cli_history_check_commit(cli_history *history, const char *url, con
 naula_status cli_history_lookup(cli_history *history, const naula_place *place, naula_repository *repository,
                                 naula_refusal *refusal);
 
-/** Everything a command that reaches homes needs, opened from its arguments. */
+/**
+ * Everything a command that reaches homes needs, opened from its arguments. `host_changes` counts what it wrote to hosts
+ * or, as a dry run, would write. `shown_writes`, NULL for none, is the list sync_shown_hear_write keeps or holds to.
+ */
 typedef struct cli_context {
     const cli_arguments *arguments;
     char *cache_directory;
@@ -274,6 +286,8 @@ typedef struct cli_context {
     const struct sync_gate *gate;
     struct cli_account_answer *answers;
     size_t answer_count;
+    size_t host_changes;
+    struct cli_paths *shown_writes;
 } cli_context;
 
 naula_status cli_context_open(const cli_arguments *arguments, cli_context *context, naula_refusal *refusal);
@@ -516,6 +530,9 @@ naula_status cli_remote_tip(const char *url, const char *branch, char tip[65], n
 /** Registers the test forge `NAULA_TEST_FORGE` describes, and points no provider at any real host. */
 naula_status cli_test_forge_register(naula_providers *providers, naula_refusal *refusal);
 
+/** Reads the file of the test forge again, which a run reads once otherwise. */
+void cli_test_forge_read_again(void);
+
 /** The credential a test hands the test forge in `NAULA_TEST_FORGE_TOKEN`, NULL for an anonymous run. */
 const char *cli_test_forge_token(void);
 
@@ -540,6 +557,8 @@ int cli_command_org(int count, char **values);
 int cli_command_stamp(int count, char **values);
 int cli_command_status(int count, char **values);
 int cli_command_update(int count, char **values);
+int cli_command_where(int count, char **values);
+int cli_command_organize(int count, char **values);
 int cli_command_ci(int count, char **values);
 
 #endif

@@ -279,7 +279,7 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         init_skips_an_unadopted_fork_in_a_second_account_of_its_org
         init_skips_an_archived_fork_in_a_second_account_of_its_org
         init_skips_an_unadopted_fork_whose_account_is_listed_first
-        init_refuses_one_unadopted_id_in_two_accounts_of_its_org
+        one_unadopted_id_in_two_accounts_of_its_org_is_refused
         repos_lists_a_copy_in_another_account_with_its_verdict repos_leaves_out_an_account_the_org_does_not_hold
         repos_holds_an_archive_account_its_owner_vouches_for owning_one_of_the_two_accounts_confirms_nothing
         an_org_also_served_by_a_stranger_captures_no_owned_account
@@ -797,6 +797,23 @@ add_test(NAME commit_checks_test COMMAND commit_checks_test)
 set_tests_properties(commit_checks_test PROPERTIES TIMEOUT 600
     ENVIRONMENT "${NAULA_CLI_ENVIRONMENT};NAULA_TEST_FORGE=${NAULA_VERDICT_SCRATCH}/c0/forge.json;NAULA_CACHE=${NAULA_VERDICT_SCRATCH}/c0/cache")
 
+# The facts of a root's repos, gathered in the test's own process.
+set(NAULA_FACTS_SCRATCH "${CMAKE_CURRENT_BINARY_DIR}/facts")
+file(MAKE_DIRECTORY "${NAULA_FACTS_SCRATCH}")
+add_executable(repo_facts_test repo_facts_test.c cli_fixture.c)
+add_dependencies(repo_facts_test naula_cli_test)
+target_include_directories(repo_facts_test PRIVATE ${PROJECT_SOURCE_DIR}/test)
+target_link_libraries(repo_facts_test PRIVATE naula_cli_testing naula_allocator_counting)
+target_compile_definitions(repo_facts_test PRIVATE NAULA_PROGRAM="$<TARGET_FILE:naula_cli_test>"
+    NAULA_TEST_SCRATCH="${NAULA_FACTS_SCRATCH}" NAULA_CMAKE="${CMAKE_COMMAND}")
+naula_strict_warnings(repo_facts_test)
+if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
+    target_compile_options(repo_facts_test PRIVATE -Wno-format-truncation -Wno-restrict)
+endif()
+add_test(NAME repo_facts_test COMMAND repo_facts_test)
+set_tests_properties(repo_facts_test PROPERTIES TIMEOUT 300
+    ENVIRONMENT "${NAULA_CLI_ENVIRONMENT};NAULA_TEST_FORGE=${NAULA_FACTS_SCRATCH}/c0/forge.json;NAULA_TEST_FORGE_READS=${NAULA_FACTS_SCRATCH}/c0/reads.txt;NAULA_CACHE=${NAULA_FACTS_SCRATCH}/c0/cache;NAULA_SECRETS=${NAULA_FACTS_SCRATCH}/c0/secrets;NAULA_TEST_FORGE_TOKEN=fixture")
+
 # What keeps a clone where it is, judged in the test's own process so each allocation can be made to fail.
 set(NAULA_MOVING_SCRATCH "${CMAKE_CURRENT_BINARY_DIR}/moving")
 file(MAKE_DIRECTORY "${NAULA_MOVING_SCRATCH}")
@@ -892,3 +909,63 @@ if(WIN32)
             ENVIRONMENT_MODIFICATION "NAULA_TEST_PERSONS_GIT=set:${persons_folder}/git.exe;PATH=path_list_prepend:${persons_folder}")
     endif()
 endif()
+
+# What a command asks a person before it changes anything, and where the folder rules of a root put a repo.
+foreach(suite IN ITEMS asking folders)
+    add_executable(${suite}_test ${suite}_test.c cli_fixture.c)
+    add_dependencies(${suite}_test naula_cli_test)
+    target_include_directories(${suite}_test PRIVATE ${PROJECT_SOURCE_DIR}/src ${PROJECT_SOURCE_DIR}/test)
+    target_link_libraries(${suite}_test PRIVATE naula_git naula naula_allocator)
+    target_compile_definitions(${suite}_test PRIVATE NAULA_PROGRAM="$<TARGET_FILE:naula_cli_test>"
+        NAULA_TEST_SCRATCH="${CMAKE_CURRENT_BINARY_DIR}/${suite}" NAULA_CMAKE="${CMAKE_COMMAND}")
+    file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/${suite}")
+    naula_strict_warnings(${suite}_test)
+    if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
+        target_compile_options(${suite}_test PRIVATE -Wno-format-truncation -Wno-restrict)
+    endif()
+endforeach()
+set(asking_cases init_lays_nothing_out sync_without_a_terminal_needs_yes a_no_changes_nothing
+    a_yes_carries_out_what_was_shown nothing_to_change_asks_nothing hold_release_and_clone_ask_too
+    the_size_of_the_clones_is_said_first
+    only_a_clear_yes_is_a_yes
+    the_end_of_the_input_is_a_no
+    a_preview_that_ends_in_a_refusal_still_asks
+    a_link_alone_is_asked_about
+    what_stays_is_said_once
+    a_disk_changed_after_the_answer_stops_the_run
+    a_repo_new_after_nothing_was_shown_stops_the_run
+    a_host_changed_after_nothing_was_shown_is_not_written_to
+    a_rules_file_edited_after_the_answer_is_never_replaced a_link_gone_after_the_answer_is_not_made_again_unsaid
+    what_a_renamed_org_leaves_is_shown_before_it_goes a_no_says_what_the_run_before_it_left_was_finished)
+set(folders_cases the_first_rule_that_answers_counts a_new_rule_moves_the_link_and_takes_the_empty_folder
+    an_unread_fact_leaves_its_repo_alone a_repo_not_downloaded_is_left_out_and_never_removed
+    a_folder_that_cannot_be_leaves_its_repo_alone_out a_repo_named_to_clone_is_cloned_where_its_rule_says
+    a_new_repo_lies_where_its_rule_says what_was_shown_is_what_is_done where_names_the_rule_and_the_facts
+    where_without_rules_names_the_orgs_folder organize_keeps_every_repo_where_it_lies
+    organize_asks_before_it_writes organize_names_what_it_cannot_place organize_adds_what_is_new
+    organize_says_nothing_of_an_archived_repo
+    a_folder_too_long_for_a_disk_leaves_its_repo_alone_out
+    a_folder_named_like_a_repo_leaves_that_repo_its_link
+    a_new_repo_named_like_a_folder_of_links_is_left_out_alone
+    a_repo_that_lost_its_link_is_not_said_to_keep_it
+    a_checkout_whose_folder_cannot_be_stays_where_it_is
+    a_repo_whose_place_is_taken_keeps_its_link
+    an_unread_fact_of_a_download_leaves_its_repo_alone
+    no_folder_is_asked_for_an_archived_repo
+    organize_lists_no_repo_with_several_links
+    organize_names_a_live_repo_among_more_archived)
+foreach(suite IN ITEMS asking folders)
+    foreach(name IN LISTS ${suite}_cases)
+        add_test(NAME ${suite}/${name} COMMAND ${suite}_test ${name})
+        set_tests_properties(${suite}/${name} PROPERTIES TIMEOUT 300 ENVIRONMENT "${NAULA_CLI_ENVIRONMENT}")
+    endforeach()
+endforeach()
+
+foreach(name IN ITEMS folder_rules_test folder_lists_test)
+    add_executable(${name} ${name}.c)
+    target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/test)
+    target_link_libraries(${name} PRIVATE naula_cli_testing naula_allocator_counting)
+    naula_strict_warnings(${name})
+    add_test(NAME ${name} COMMAND ${name})
+    set_tests_properties(${name} PROPERTIES TIMEOUT 60)
+endforeach()

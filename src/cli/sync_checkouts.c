@@ -578,6 +578,58 @@ static naula_status import_past_link(naula_layout_plan *plan, const char *root, 
     return NAULA_OK;
 }
 
+void sync_drop_step(naula_layout_plan *plan, size_t index) {
+    naula_layout_step *step = &plan->steps[index];
+    naula_memory_release(step->path);
+    naula_memory_release(step->target);
+    naula_memory_release(step->content);
+    memmove(step, step + 1, (plan->step_count - index - 1) * sizeof *step);
+    plan->step_count--;
+}
+
+/** Whether something the plan makes or moves goes to `path` or below it, or a link of it goes above. */
+static int is_needed(const naula_layout_plan *plan, const char *path) {
+    for (size_t index = 0; index < plan->step_count; index++) {
+        const naula_layout_step *step = &plan->steps[index];
+        int is_made = step->kind == NAULA_MAKE_FOLDER || step->kind == NAULA_MAKE_LINK || step->kind == NAULA_WRITE_FILE;
+        const char *place = step->kind == NAULA_MOVE_CHECKOUT ? step->target : is_made ? step->path : NULL;
+        if (place != NULL && (layout_path_encloses(path, place) ||
+                              (step->kind == NAULA_MAKE_LINK && layout_path_encloses(place, path)))) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static void keep_folders_over(naula_layout_plan *plan, const char *path) {
+    for (size_t index = plan->step_count; index > 0; index--) {
+        const naula_layout_step *step = &plan->steps[index - 1];
+        if (step->kind == NAULA_REMOVE_FOLDER && layout_path_encloses(step->path, path)) {
+            sync_drop_step(plan, index - 1);
+        }
+    }
+}
+
+static naula_status keep_links_to(naula_layout_plan *plan, const char *checkout) {
+    for (size_t index = 0; index < plan->step_count;) {
+        const naula_layout_step *step = &plan->steps[index];
+        if (step->kind != NAULA_REMOVE_LINK || step->target == NULL || !layout_path_equal(step->target, checkout) ||
+            is_needed(plan, step->path)) {
+            index++;
+            continue;
+        }
+        char *path = naula_memory_duplicate_text(step->path);
+        if (path == NULL) {
+            return NAULA_OUT_OF_MEMORY;
+        }
+        sync_drop_step(plan, index);
+        keep_folders_over(plan, path);
+        naula_memory_release(path);
+        index = 0;
+    }
+    return NAULA_OK;
+}
+
 static naula_status leave_out_link(naula_layout_step *step) {
     char *content = cli_format("a file or folder naula did not make stands there, so no link to %s is made; move it "
                                "away, then run again",
@@ -594,7 +646,8 @@ static naula_status leave_out_link(naula_layout_step *step) {
     return NAULA_OK;
 }
 
-naula_status sync_weigh_the_disk(const char *root, naula_layout_plan *plan, naula_refusal *refusal) {
+static naula_status weigh_steps(const char *root, naula_layout_plan *plan, cli_paths *without_link,
+                                naula_refusal *refusal) {
     for (size_t index = 0; index < plan->step_count; index++) {
         naula_layout_step *step = &plan->steps[index];
         disk_kind kind = DISK_MISSING;
@@ -613,6 +666,7 @@ naula_status sync_weigh_the_disk(const char *root, naula_layout_plan *plan, naul
         } else if (status == NAULA_OK && step->kind == NAULA_MAKE_LINK && (kind == DISK_FILE || kind == DISK_FOLDER) &&
                    !is_vacated(plan, step->path)) {
             status = import_past_link(plan, root, step->path, step->target);
+            status = status == NAULA_OK ? cli_paths_add(without_link, step->target) : status;
             status = status == NAULA_OK ? leave_out_link(step) : status;
         }
         if (status != NAULA_OK) {
@@ -620,4 +674,14 @@ naula_status sync_weigh_the_disk(const char *root, naula_layout_plan *plan, naul
         }
     }
     return NAULA_OK;
+}
+
+naula_status sync_weigh_the_disk(const char *root, naula_layout_plan *plan, naula_refusal *refusal) {
+    cli_paths without_link = {NULL, 0};
+    naula_status status = weigh_steps(root, plan, &without_link, refusal);
+    for (size_t index = 0; status == NAULA_OK && index < without_link.count; index++) {
+        status = keep_links_to(plan, without_link.items[index]);
+    }
+    cli_paths_release(&without_link);
+    return status;
 }
