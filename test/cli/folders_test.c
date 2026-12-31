@@ -79,9 +79,13 @@ static void a_new_rule_moves_the_link_and_takes_the_empty_folder(void) {
     expect_path(root, "tool", 1, "the org's own folder");
 }
 
-/** The forge tells of no repo whether it is a fork until a case says so. */
-static void an_unread_fact_leaves_its_repo_alone(void) {
+static void make_root_with_a_tool_of_unread_fork(void) {
     make_root();
+    snprintf(served(102)->facts, sizeof served(102)->facts, "\"fork\":null,");
+}
+
+static void an_unread_fact_leaves_its_repo_alone(void) {
+    make_root_with_a_tool_of_unread_fork();
     expect_exit(sync_root(), 0, "the first sync");
     set_folder_rules(root, "{\"name\":\"tool\",\"fork\":true,\"folder\":\"programs\"},{\"folder\":\"rest\"}");
     expect_exit(sync_root(), 0, "a sync that could not read a fact");
@@ -197,7 +201,7 @@ static void a_repo_whose_place_is_taken_keeps_its_link(void) {
 }
 
 static void an_unread_fact_of_a_download_leaves_its_repo_alone(void) {
-    make_root();
+    make_root_with_a_tool_of_unread_fork();
     set_folder_rules(root, "{\"name\":\"tool\",\"fork\":true,\"download\":false}");
     expect_exit(sync_root(), 0, "a sync that could not read whether to download");
     expect_output("left-alone facts-unread", 1, "it names the repo");
@@ -206,7 +210,7 @@ static void an_unread_fact_of_a_download_leaves_its_repo_alone(void) {
 }
 
 static void no_folder_is_asked_for_an_archived_repo(void) {
-    make_root();
+    make_root_with_a_tool_of_unread_fork();
     served(102)->archived = 1;
     set_folder_rules(root, "{\"name\":\"tool\",\"fork\":true,\"folder\":\"programs\"}");
     expect_exit(sync_root(), 0, "a sync with a rule only a live repo is asked");

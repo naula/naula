@@ -134,7 +134,7 @@ static void the_size_of_the_clones_is_said_first(void) {
     expect_output("tool is 2.6 GB", 1, "the large one by name");
     expect_output("docs is", 0, "and no other");
     expect_output("whose size no host states", 0, "every host stated one");
-    served(101)->facts[0] = '\0';
+    snprintf(served(101)->facts, sizeof served(101)->facts, "\"size\":null,");
     expect_exit(sync_root(), 1, "a sync where one host states no size");
     expect_output("2.6 GB as their hosts state it, without 1 whose size no host states", 1, "it says so");
 }

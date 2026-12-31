@@ -164,6 +164,7 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         an_implementation_whose_standard_is_half_heard_is_unverifiable
         a_pin_whose_standard_is_half_heard_is_unverifiable
         a_pin_answered_only_from_the_cache_is_unverifiable
+        a_pin_whose_listed_home_is_silent_is_unverifiable
         an_implementation_naming_part_of_its_homes_is_narrow
         a_force_push_lowering_the_standard_is_judged_against_the_replaced_tip
         a_pin_above_its_standards_tip_says_the_standard_was_lowered

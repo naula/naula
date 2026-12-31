@@ -453,6 +453,27 @@ static void a_pin_answered_only_from_the_cache_is_unverifiable(void) {
     expect_output("warning standard-unverifiable", 1, "a stale pin is warned");
 }
 
+/** The listing tells the standard's repo whole, so its number needs no lookup, while its host gives no file at the pin. */
+static void a_pin_whose_listed_home_is_silent_is_unverifiable(void) {
+    start_case();
+    char root[65];
+    make_standard(",\"standards\":[{\"name\":\"kit\",\"version\":1,\"oldest\":1}]", root);
+    char standard[1024];
+    char first[65];
+    path_in(standard, "std");
+    revision(standard, "HEAD", first);
+    char file[TEXT_SIZE];
+    app_file(file, "std", "alpha", ",\"standards\":[{\"name\":\"kit\",\"version\":2,\"oldest\":1}]");
+    commit_file("std", "repo.json", file);
+    pin_app_at(root, first, NULL, 1);
+    expect_exit(check_app_at(FEATURE_REF), 0, "the first run is heard");
+    served(201)->timed_out = 1;
+    check_app_at(FEATURE_REF);
+    expect_output("warning standard-unverifiable", 1, "a silent home is warned about");
+    expect_output("dependency-stale", 0, "and nothing older answers for it");
+    expect_output("error standard-", 0, "its silence is no verdict on the pin");
+}
+
 static void an_implementation_naming_part_of_its_homes_is_narrow(void) {
     start_case();
     char file[TEXT_SIZE];
@@ -14881,6 +14902,7 @@ static const test_entry tests[] = {
      an_implementation_whose_standard_is_half_heard_is_unverifiable},
     {"a_pin_whose_standard_is_half_heard_is_unverifiable",
      a_pin_whose_standard_is_half_heard_is_unverifiable},
+    {"a_pin_whose_listed_home_is_silent_is_unverifiable", a_pin_whose_listed_home_is_silent_is_unverifiable},
     {"a_pin_answered_only_from_the_cache_is_unverifiable",
      a_pin_answered_only_from_the_cache_is_unverifiable},
     {"an_implementation_naming_part_of_its_homes_is_narrow",

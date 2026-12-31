@@ -480,14 +480,14 @@ void naula_providers_close(naula_providers *providers);
 naula_status naula_providers_rehearse(naula_providers *providers);
 
 /**
- * Makes every registered provider remember, for the life of the registry, what its host answered: a lookup, a find,
- * an account's role and a file are answered again from memory, and so is the lookup of a repo a listing told all of
+ * Makes every registered provider remember, for the life of the registry, what its host answered: a lookup, a find, an
+ * account's role and a file are answered again from memory, and so is the lookup of a repo a listing told all of
  * (`is_whole`). A listing is always asked again, so an org move's preflight sees the account as it stands, and so are a
- * commit's checks; only what a host has is remembered, so a repo or file it lacks is asked for again. Any write through a
- * provider forgets every answer that provider remembered. A host that answers `rate_limited` is asked nothing more, and
- * every later read there is given that refusal. Call it before naula_providers_rehearse: a rehearsed write changes
- * nothing at a host, so what the host answered then stays remembered below it. A provider registered afterwards is
- * refused, `providers-rehearsed`.
+ * commit's checks; only what a host has is remembered, so a repo, a file or a name it lacks is asked for again. Any
+ * write through a provider forgets every answer that provider remembered. A host that answers `rate_limited` is asked
+ * nothing more, and every later read there is given that refusal. Call it before naula_providers_rehearse: a rehearsed
+ * write changes nothing at a host, so what the host answered then stays remembered below it. A provider registered
+ * afterwards is refused, `providers-rehearsed`.
  *
  * @implNote One run asks the same questions many times over (measured: one sync of a two-repo org looked one number up
  * 53 times), and a host's request budget is shared by every run in an hour.

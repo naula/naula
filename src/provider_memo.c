@@ -221,7 +221,8 @@ static naula_status memo_find(void *context, const char *host, const char *accou
     }
     status = heard(subject, host,
                    subject->real.find(subject->real.context, host, account, name, token, number, refusal), refusal);
-    memo_entry *entry = status == NAULA_OK ? add_entry(subject, MEMO_FIND, host, token, 0, account, name) : NULL;
+    int is_held = status == NAULA_OK && *number != 0;
+    memo_entry *entry = is_held ? add_entry(subject, MEMO_FIND, host, token, 0, account, name) : NULL;
     if (entry != NULL) {
         entry->found = *number;
     }

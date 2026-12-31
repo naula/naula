@@ -66,10 +66,15 @@ static naula_status unused(naula_refusal *refusal) {
     return NAULA_REFUSED;
 }
 
+static uint64_t found_number;
+static unsigned finds;
+
 static naula_status counted_find(void *context, const char *host, const char *account, const char *name,
                                  const char *token, uint64_t *number, naula_refusal *refusal) {
-    (void)context, (void)host, (void)account, (void)name, (void)token, (void)number;
-    return unused(refusal);
+    (void)context, (void)host, (void)account, (void)name, (void)token, (void)refusal;
+    finds++;
+    *number = found_number;
+    return NAULA_OK;
 }
 
 static naula_status counted_read_file(void *context, const char *host, uint64_t number, const char *ref,
@@ -357,6 +362,26 @@ static void a_file_read_by_branch_is_kept_until_a_write(void) {
     naula_providers_close(providers);
 }
 
+static uint64_t find_it(const naula_provider *provider) {
+    uint64_t number = 0;
+    naula_refusal refusal = fresh_refusal();
+    CHECK(provider->find(provider->context, NULL, "alpha", "tool", NULL, &number, &refusal) == NAULA_OK);
+    return number;
+}
+
+/** Somebody may make the repo a moment later, so that a name was free is never answered from memory. */
+static void a_name_nobody_held_is_asked_for_again(void) {
+    naula_providers *providers = NULL;
+    const naula_provider *provider = open_counted(&providers, 0);
+    finds = 0;
+    found_number = 0;
+    CHECK(find_it(provider) == 0);
+    found_number = 7;
+    CHECK(find_it(provider) == 7 && finds == 2);
+    CHECK(find_it(provider) == 7 && finds == 2);
+    naula_providers_close(providers);
+}
+
 static void an_unread_file_is_asked_for_again(void) {
     naula_providers *providers = NULL;
     const naula_provider *provider = open_counted(&providers, 0);
@@ -430,6 +455,7 @@ int main(void) {
     what_no_listing_showed_is_asked_of_the_host();
     a_listing_speaks_for_its_own_token_alone();
     a_file_read_by_branch_is_kept_until_a_write();
+    a_name_nobody_held_is_asked_for_again();
     an_unread_file_is_asked_for_again();
     what_passes_is_forgotten_alone();
     a_file_of_a_known_repo_is_read_in_one_request();

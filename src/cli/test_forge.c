@@ -24,8 +24,8 @@
  * "forbidden"?, "contents_forbidden"?, "refuse_rename"?, "refuse_transfer"?, "topics_shown_for_reads"?, "private"?,
  * "description"?, "language"?, "fork"?, "size"?, "language_apart"?, "completion_forbidden"?, "checks"?,
  * "checks_forbidden"?, "refuse_rerun"?, "address"?, "listed_in_part"? } ], "log"?: [], "addresses"?: { "<address>":
- * "<path>" } }`, each served from the local git repository at `path`. A listing tells all of a repo but one
- * `listed_in_part`. The facts are read as GitHub's are; `language_apart` has a lookup show an empty
+ * "<path>" } }`, each served from the local git repository at `path`. The facts are read as GitHub's are, those of a
+ * listing too, which leaves out whether a repo `listed_in_part` is private; `language_apart` has a lookup show an empty
  * language whatever there is, as Gitea's does.
  * Every write it takes is applied to the file and appended to `log`, and a repo it creates is a bare repository beside the
  * file. A run's listing numbered `NAULA_TEST_LIST_FAILS_AT` (from 1) times out, and so does every find of the
@@ -176,7 +176,7 @@ static naula_status hide_language(naula_repository *out) {
     return naula_repository_take_facts(out, &unread, NAULA_FACT_LANGUAGE);
 }
 
-static naula_status fill(const cJSON *repo, naula_repository *out) {
+static naula_status fill(const cJSON *repo, const forge_silence *silence, naula_repository *out) {
     naula_shape_clear(out, sizeof *out);
     out->number = number_of(repo, "number");
     out->fork_parent = number_of(repo, "fork_parent");
@@ -187,7 +187,7 @@ static naula_status fill(const cJSON *repo, naula_repository *out) {
     out->default_branch = copy(branch == NULL ? "main" : branch);
     out->clone_url = clone_url_of(repo);
     if (out->account == NULL || out->name == NULL || out->default_branch == NULL || out->clone_url == NULL ||
-        naula_forge_fill_facts(&flavor_of_facts, repo, &told_whole, out) != NAULA_OK) {
+        naula_forge_fill_facts(&flavor_of_facts, repo, silence, out) != NAULA_OK) {
         naula_repository_release(out);
         return NAULA_OUT_OF_MEMORY;
     }
@@ -225,7 +225,7 @@ static naula_status forge_lookup(void *context, const char *host, uint64_t numbe
     (void)token;
     naula_status status = NAULA_OK;
     const cJSON *repo = by_number(number, refusal, &status);
-    status = repo == NULL ? status : fill(repo, out);
+    status = repo == NULL ? status : fill(repo, &told_whole, out);
     return status == NAULA_OK && flag_of(repo, "language_apart") ? hide_language(out) : status;
 }
 
@@ -351,6 +351,21 @@ static naula_status forge_commit(void *context, const char *host, uint64_t numbe
     return forge_unsupported(refusal);
 }
 
+/** The entry a listing gives of `repo`, judged whole or not as a real host's is. */
+static naula_status list_one(const cJSON *repo, naula_repository *out) {
+    cJSON *entry = cJSON_Duplicate(repo, 1);
+    if (entry == NULL) {
+        return NAULA_OUT_OF_MEMORY;
+    }
+    if (flag_of(repo, "listed_in_part")) {
+        cJSON_DeleteItemFromObjectCaseSensitive(entry, "private");
+    }
+    naula_status status = fill(entry, &naula_forge_silence_of_a_listing, out);
+    out->is_whole = status == NAULA_OK && naula_forge_tells_what_a_lookup_does(entry, out);
+    cJSON_Delete(entry);
+    return status;
+}
+
 static naula_status forge_list_repos(void *context, const char *host, const char *account, const char *token,
                                      naula_repository **out, size_t *count, naula_refusal *refusal) {
     naula_status budget = take_read("list_repos", account, 0, refusal);
@@ -382,11 +397,10 @@ static naula_status forge_list_repos(void *context, const char *host, const char
             continue;
         }
         list[made].size = sizeof list[made];
-        if (fill(repo, &list[made]) != NAULA_OK) {
+        if (list_one(repo, &list[made]) != NAULA_OK) {
             naula_repository_list_release(list, made);
             return NAULA_OUT_OF_MEMORY;
         }
-        list[made].is_whole = !flag_of(repo, "listed_in_part");
         made++;
     }
     *out = list;

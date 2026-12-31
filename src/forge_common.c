@@ -715,8 +715,7 @@ void *naula_forge_next_item(forge_growing_list *list) {
     return item;
 }
 
-/** Whether the entry leaves open nothing a lookup of its number would tell, so a gap in it is never taken for an answer. */
-static int tells_what_a_lookup_does(const cJSON *json, const naula_repository *listed) {
+int naula_forge_tells_what_a_lookup_does(const cJSON *json, const naula_repository *listed) {
     int tells_its_parent = !listed->is_fork || listed->fork_parent != 0;
     return cJSON_IsBool(cJSON_GetObjectItemCaseSensitive(json, "archived")) && tells_its_parent &&
            listed->default_branch != NULL && listed->clone_url != NULL && naula_repository_unread(listed) == 0;
@@ -731,7 +730,7 @@ naula_status naula_forge_append_repository(const forge_flavor *flavor, forge_gro
     next->size = sizeof *next;
     naula_status status = naula_forge_fill_repository(flavor, json, &naula_forge_silence_of_a_listing, next, refusal);
     list->count -= status != NAULA_OK;
-    next->is_whole = status == NAULA_OK && tells_what_a_lookup_does(json, next);
+    next->is_whole = status == NAULA_OK && naula_forge_tells_what_a_lookup_does(json, next);
     return status;
 }
 
