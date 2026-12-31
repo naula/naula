@@ -40,6 +40,9 @@ static struct {
     int renames_accounts;
     int creates_accounts;
     uint64_t refuse_transfer_once;
+    uint64_t moved_by_hand;
+    unsigned moved_after_lookup;
+    unsigned lookups;
     char log[4096];
 } host;
 
@@ -104,6 +107,14 @@ static naula_status forge_describe(void *context, uint32_t *supported, int *anon
     return NAULA_OK;
 }
 
+/** Somebody moves the repo to a stranger once the lookup of that count is answered, seen by all that is asked after it. */
+static void count_lookup(void) {
+    if (++host.lookups == host.moved_after_lookup && repo_numbered(host.moved_by_hand) != NULL) {
+        snprintf(repo_numbered(host.moved_by_hand)->account, sizeof host.repos[0].account, "stranger");
+        logged("by hand %s%s;", repo_numbered(host.moved_by_hand)->name, "");
+    }
+}
+
 static naula_status forge_lookup(void *context, const char *where, uint64_t number, const char *token,
                                  naula_repository *out, naula_refusal *refusal) {
     (void)context;
@@ -118,6 +129,7 @@ static naula_status forge_lookup(void *context, const char *where, uint64_t numb
     out->account = naula_memory_duplicate_text(repo->account);
     out->name = naula_memory_duplicate_text(repo->name);
     out->default_branch = naula_memory_duplicate_text("main");
+    count_lookup();
     return NAULA_OK;
 }
 
@@ -702,6 +714,43 @@ static void toggle_resumes_after_a_refusal_halfway(void) {
     check_text(host.log, "transfer docs forebay;transfer runtime forebay;", "resumed without creating again");
 }
 
+/** Moves the org while somebody moves its docs away after the lookup numbered `at`; answers whether it came to that. */
+static int move_org_while_docs_leave(int kind, unsigned at, org_call *call) {
+    reset_host();
+    make_root("docs_leave");
+    add_org_repos("spisor", 3);
+    host.moved_by_hand = 12;
+    host.moved_after_lookup = at;
+    naula_org_move move = move_of(kind, "spisor", "weivel", 3);
+    prepare(call, &move, 1);
+    run_org(call);
+    return host.lookups >= at;
+}
+
+/** The one lookup after which the repo may still be moved is its own last one, right before its transfer. */
+static void an_org_move_leaves_a_repo_that_moved_meanwhile(void) {
+    org_call call;
+    unsigned left = 0;
+    for (unsigned at = 1; move_org_while_docs_leave(NAULA_ORG_MOVE_TRANSFER, at, &call); at++) {
+        const char *moved = strstr(host.log, "by hand docs");
+        int was_sent = moved != NULL && strstr(moved, "transfer docs weivel") != NULL;
+        left += !was_sent && call.report.failed == 1 && call.report.moves_waiting == 1 &&
+                strstr(host.log, "transfer library weivel") != NULL && strstr(host.log, "transfer runtime weivel") != NULL &&
+                strcmp(call.report.first_failure.code, "repo-elsewhere") == 0 &&
+                strstr(said, "refused transferred docs (12)") != NULL;
+        CHECK(!was_sent || at == 5);
+    }
+    CHECK(left == 3);
+}
+
+static void an_account_a_repo_left_meanwhile_is_not_renamed(void) {
+    org_call call;
+    CHECK(move_org_while_docs_leave(NAULA_ORG_MOVE_RENAME, 3, &call));
+    check_text(host.log, "by hand docs;", "the account keeps its name");
+    CHECK(call.report.failed == 1 && call.report.moves_waiting == 1);
+    check_text(call.report.first_failure.code, "repo-elsewhere", "the repo that left is why");
+}
+
 static void provider_account_calls_are_offered_by_size(void) {
     naula_provider first = forge;
     first.size = (uint32_t)(offsetof(naula_provider, write_metadata) + sizeof first.write_metadata);
@@ -740,6 +789,8 @@ int main(void) {
     toggle_waits_with_a_note_while_the_own_account_is_missing_or_not_owned();
     toggle_never_runs_from_ci();
     toggle_resumes_after_a_refusal_halfway();
+    an_org_move_leaves_a_repo_that_moved_meanwhile();
+    an_account_a_repo_left_meanwhile_is_not_renamed();
     provider_account_calls_are_offered_by_size();
     return check_summary("reconcile_org_test");
 }
