@@ -33,7 +33,7 @@ jobs:
         run: |
           token=$TOKEN
           unset TOKEN
-          ask() { GH_TOKEN=$token gh api "repositories/1472199689$1" --jq "$2"; }
+          ask() { GH_TOKEN=$token gh api "repositories/$1" --jq "$2"; }
           fetch() {
             git init -q "$1"
             git -C "$1" fetch -q --depth 1 --end-of-options "$2" "$3"
@@ -41,12 +41,13 @@ jobs:
             [ "$(git -C "$1" rev-parse HEAD)" = "$3" ]
           }
           naula="$RUNNER_TEMP/naula"
-          url=$(ask '' .clone_url)
+          url=$(ask 1472199689 .clone_url)
           fetch "$naula" "$url" "$NAULA_COMMIT"
-          missing=$(ask "/compare/$NAULA_COMMIT...development" .behind_by)
+          missing=$(ask "1472199689/compare/$NAULA_COMMIT...development" .behind_by)
           [ "$missing" = 0 ] || { echo "$NAULA_COMMIT is not on naula's development branch"; exit 1; }
           pin=$(jq -ce '.dependencies[] | select(.path == "siblings/download")' "$naula/repo.json")
-          url=$(jq -er 'first(.at[].url | select(startswith("https://")))' <<< "$pin")
+          number=$(jq -er 'first(.at[] | .number? // . | strings | select(startswith("github:"))) | ltrimstr("github:")' <<< "$pin")
+          url=$(ask "$number" .clone_url)
           commit=$(jq -er .commit <<< "$pin")
           fetch "$naula/siblings/download" "$url" "$commit"
       - name: Build naula
@@ -82,7 +83,7 @@ jobs:
         run: |
           token=$TOKEN
           unset TOKEN
-          ask() { GH_TOKEN=$token gh api "repositories/1472199689$1" --jq "$2"; }
+          ask() { GH_TOKEN=$token gh api "repositories/$1" --jq "$2"; }
           fetch() {
             git init -q "$1"
             git -C "$1" fetch -q --depth 1 --end-of-options "$2" "$3"
@@ -90,12 +91,13 @@ jobs:
             [ "$(git -C "$1" rev-parse HEAD)" = "$3" ]
           }
           naula="$RUNNER_TEMP/naula"
-          url=$(ask '' .clone_url)
+          url=$(ask 1472199689 .clone_url)
           fetch "$naula" "$url" "$NAULA_COMMIT"
-          missing=$(ask "/compare/$NAULA_COMMIT...development" .behind_by)
+          missing=$(ask "1472199689/compare/$NAULA_COMMIT...development" .behind_by)
           [ "$missing" = 0 ] || { echo "$NAULA_COMMIT is not on naula's development branch"; exit 1; }
           pin=$(jq -ce '.dependencies[] | select(.path == "siblings/download")' "$naula/repo.json")
-          url=$(jq -er 'first(.at[].url | select(startswith("https://")))' <<< "$pin")
+          number=$(jq -er 'first(.at[] | .number? // . | strings | select(startswith("github:"))) | ltrimstr("github:")' <<< "$pin")
+          url=$(ask "$number" .clone_url)
           commit=$(jq -er .commit <<< "$pin")
           fetch "$naula/siblings/download" "$url" "$commit"
       - name: Build naula
