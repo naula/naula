@@ -876,7 +876,7 @@ static void a_filter_that_names_no_program_is_none(void) {
         push_from_first(".gitattributes", line);
         push_from_first("charts/a.svg", "one\ntwo\n");
         run_as_page(WRITES_PAGE);
-        git(site, "config", "filter.other.clean", "other", NULL);
+        git(site, "config", "filter.missing-too.clean", "other", NULL);
         expect_exit(hand_over(), 0, attributes[index]);
         take_back_the_run();
         put(site, "charts/a.svg", "z");
