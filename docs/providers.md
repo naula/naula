@@ -156,6 +156,31 @@ no attributes, `Get` does), `routers/api/v1/user/repo.go` and `models/repo/repo.
 v1.23.0 and main, and of forgejo/forgejo at v7.0, v11.0 and its newest, which loads the language by number too. No live
 repository was asked.
 
+## Public facts, on GitHub
+
+`public_reader`, appended after `listing_may_hide`, holds five calls with a context of their own
+(`naula_provider_offers_facts`, `NAULA_OP_PUBLIC_FACTS`). They answer what anyone may read, whatever the token sees;
+[facts.md](facts.md) says what is made of them. Gitea, Forgejo and `web` leave it NULL.
+
+| call | GitHub |
+|---|---|
+| `account` | `GET users/{name}`; for an organization `GET orgs/{name}`, which alone has its description, and at once where the caller knows the kind |
+| `memberships` | `GET users/{name}/orgs`, "only lists public memberships, regardless of authentication"; never `GET user/orgs`, which lists the hidden ones |
+| `repositories` | `GET users/{name}/repos`, which lists public ones alone, or `GET orgs/{name}/repos?type=public`; each repo still says who may read it, and the caller goes by that |
+| `releases` | `GET repositories/{id}/releases`. "Only users with push access will receive listings for draft releases", so a draft is dropped and a release that does not say is refused |
+| `lookup` | `GET repositories/{id}`, the provider's own `lookup`, never remembered: whether a repo is still public |
+
+- **A fact the answer does not hold is not stated**, and never read as empty or 0. A text of spaces alone reads as none.
+- **A list is whole or refused.** It goes on while `Link` names a page with `rel="next"`, also after one that is not full.
+  Every page but the last is read again and compared by the items' numbers and who may read them; a list that moved is
+  `listing_changed`, as a listing of an account's repositories is. More than 100 pages are refused `too_many_repositories`,
+  `too_many_organizations` or `too_many_releases`.
+- A page of releases is read up to 32 MiB, since each carries its notes and every file.
+- They are never remembered, so a run that remembers answers hands out the same reader. A dry run offers none, since none
+  gathers facts.
+
+Read on docs.github.com, API version 2022-11-28, on 2026-12-30: the pages for organizations, repositories and releases.
+
 ## The file that runs jobs, on every provider
 
 No host has a writer of it yet. Whoever adds one sees to it that the machine has a folder for naula's cache: a job with

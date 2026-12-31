@@ -145,9 +145,12 @@ static naula_status refuse_made(naula_refusal *refusal) {
     return NAULA_NOT_FOUND;
 }
 
+/** @implNote No dry run gathers public facts, so a rehearsed provider offers none. */
 static naula_status rehearse_describe(void *context, uint32_t *supported, int *anonymous_lookup) {
     rehearsal *subject = context;
-    return subject->real.describe(subject->real.context, supported, anonymous_lookup);
+    naula_status status = subject->real.describe(subject->real.context, supported, anonymous_lookup);
+    *supported &= ~NAULA_OP_PUBLIC_FACTS;
+    return status;
 }
 
 static naula_status rehearse_lookup(void *context, const char *host, uint64_t number, const char *token,
@@ -617,6 +620,9 @@ naula_status naula_rehearsal_wrap(naula_provider *entry, void **owned) {
     }
     if (naula_provider_completes_facts(entry)) {
         entry->complete_facts = rehearse_complete_facts;
+    }
+    if (naula_provider_offers_facts(entry)) {
+        entry->public_reader = NULL;
     }
     *owned = subject;
     return NAULA_OK;

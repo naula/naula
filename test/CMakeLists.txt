@@ -75,6 +75,9 @@ target_compile_definitions(provider_gitea_write_test PRIVATE NAULA_FORGEJO_FIXTU
 naula_test(provider_github_checks_test http_fixture.c)
 target_link_libraries(provider_github_checks_test PRIVATE naula_test_hooks naula_allocator_counting)
 
+naula_test(provider_github_facts_test http_fixture.c fact_routes.c)
+target_link_libraries(provider_github_facts_test PRIVATE naula_test_hooks naula_allocator)
+
 naula_test(provider_gitea_checks_test http_fixture.c)
 target_link_libraries(provider_gitea_checks_test PRIVATE naula_test_hooks naula_allocator_counting)
 
@@ -98,6 +101,7 @@ if(WIN32)
     target_link_libraries(provider_gitea_write_test PRIVATE ws2_32)
     target_link_libraries(provider_github_checks_test PRIVATE ws2_32)
     target_link_libraries(provider_gitea_checks_test PRIVATE ws2_32)
+    target_link_libraries(provider_github_facts_test PRIVATE ws2_32)
 endif()
 
 naula_test(repo_file_test)
@@ -140,7 +144,8 @@ endif()
 
 # download's test hooks, plain http among them, which these tests take for a loopback fixture.
 foreach(name provider_github_test provider_gitea_test provider_github_write_test provider_gitea_write_test
-        provider_github_checks_test provider_gitea_checks_test provider_web_test provider_facts_test resolve_test)
+        provider_github_checks_test provider_github_facts_test provider_gitea_checks_test provider_web_test
+        provider_facts_test resolve_test)
     target_include_directories(${name} PRIVATE ${download_SOURCE_DIR}/src)
 endforeach()
 

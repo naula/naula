@@ -179,6 +179,7 @@ naula_status naula_repository_copy(const naula_repository *from, naula_repositor
     to->number = from->number;
     to->archived = from->archived;
     to->fork_parent = from->fork_parent;
+    to->visibility = from->size >= SIZE_UP_TO(visibility) ? from->visibility : NAULA_VISIBILITY_UNKNOWN;
     int is_whole = duplicate(from->account, &to->account) && duplicate(from->name, &to->name) &&
                    duplicate(from->default_branch, &to->default_branch) && duplicate(from->clone_url, &to->clone_url) &&
                    duplicate(from->etag, &to->etag) &&

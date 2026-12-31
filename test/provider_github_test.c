@@ -118,6 +118,28 @@ static void lookup_reads_a_repository_with_its_etag(void) {
     naula_memory_release(body);
 }
 
+static void expect_visibility(const char *member, naula_visibility wanted) {
+    char body[512];
+    snprintf(body, sizeof body, "{\"id\":%d,\"name\":\"a\",\"archived\":false,\"fork\":false,\"default_branch\":\"main\","
+             "\"clone_url\":\"https://github.com/o/a.git\",\"owner\":{\"login\":\"o\"}%s}", NUMBER, member);
+    http_route routes[1] = {route(REPOSITORY_ROUTE, 200, body)};
+    http_fixture *server = serve(routes, 1);
+    naula_repository repository = fresh_repository();
+    naula_refusal refusal = fresh_refusal();
+    CHECK(lookup(NUMBER, NULL, &repository, &refusal) == NAULA_OK);
+    CHECK(repository.visibility == (uint32_t)wanted);
+    naula_repository_release(&repository);
+    naula_memory_release(finish(server));
+}
+
+static void lookup_says_who_may_read_the_repo(void) {
+    expect_visibility(",\"private\":true", NAULA_VISIBILITY_PRIVATE);
+    expect_visibility(",\"private\":false", NAULA_VISIBILITY_PUBLIC);
+    expect_visibility(",\"private\":false,\"visibility\":\"public\"", NAULA_VISIBILITY_PUBLIC);
+    expect_visibility(",\"private\":false,\"visibility\":\"internal\"", NAULA_VISIBILITY_PRIVATE);
+    expect_visibility("", NAULA_VISIBILITY_UNKNOWN);
+}
+
 static void lookup_compares_the_echoed_number(void) {
     char *body = load("repository.json");
     http_route routes[1] = {route("/repositories/1300192", 200, body)};
@@ -1068,6 +1090,7 @@ int main(void) {
     naula_json_use_allocator();
     download_allow_plain_http(1);
     lookup_reads_a_repository_with_its_etag();
+    lookup_says_who_may_read_the_repo();
     lookup_compares_the_echoed_number();
     lookup_reads_the_fork_parent();
     lookup_refuses_a_number_beyond_what_a_double_holds();
