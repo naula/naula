@@ -454,16 +454,75 @@ static void record_failure(org_run *run, const naula_refusal *failure) {
     }
 }
 
-/** Sends one write unless the tip stopped asking; a refusal ends the move where it stands. */
-static int send_one(org_run *run, planned_move *planned, const char *what, move_write write, uint64_t number) {
+/** What came of one write: it was sent, its repo is left where it is and the others go on, or the move ends here. */
+typedef enum sent_write { WRITE_SENT, WRITE_LEFT_OUT, WRITE_ENDED_THE_MOVE } sent_write;
+
+static sent_write report_refused(org_run *run, const planned_move *planned, const char *what, const naula_refusal *failure,
+                                 sent_write outcome) {
+    record_failure(run, failure);
+    say(run, "refused %s on %s: %s: %s", what, planned->move->provider, failure->code, failure->detail);
+    return outcome;
+}
+
+/** Whether the repo is still in the account the plan found it in, asked of the host at this moment. */
+static naula_status check_at_source(org_run *run, const planned_move *planned, size_t repo, naula_refusal *refusal) {
+    const naula_org_move *move = planned->move;
+    naula_repository found;
+    memset(&found, 0, sizeof found);
+    found.size = sizeof found;
+    naula_refusal heard = fresh_refusal();
+    naula_providers_forget(run->session->providers);
+    naula_status status = planned->provider->lookup(planned->provider->context, move->host, move->numbers[repo],
+                                                    planned->token, &found, &heard);
+    if (status == NAULA_OUT_OF_MEMORY) {
+        return status;
+    }
+    if (status != NAULA_OK) {
+        refuse_unheard(refusal, move, &heard);
+        return NAULA_UNREACHABLE;
+    }
+    if (!same_text(found.account, move->from_account)) {
+        naula_refuse(refusal, "repo-elsewhere",
+                     "run naula sync again if the repo is where it goes, else move it back or take it out of the org",
+                     "%s (%llu) was at %s when this run planned the move and is at %s now", move->names[repo],
+                     (unsigned long long)move->numbers[repo], move->from_account, found.account);
+        status = NAULA_REFUSED;
+    }
+    naula_repository_release(&found);
+    return status;
+}
+
+/** A transfer needs its own repo where it was, an account's rename every repo, since it takes all of them along. */
+static naula_status check_before(org_run *run, const planned_move *planned, move_write write, size_t repo,
+                                 naula_refusal *refusal) {
+    if (run->options->dry_run || write == WRITE_CREATE_ACCOUNT) {
+        return NAULA_OK;
+    }
+    if (write == WRITE_TRANSFER) {
+        return check_at_source(run, planned, repo, refusal);
+    }
+    naula_status status = NAULA_OK;
+    for (size_t index = 0; status == NAULA_OK && index < planned->move->repo_count; index++) {
+        status = check_at_source(run, planned, index, refusal);
+    }
+    return status;
+}
+
+/** Sends one write unless the tip stopped asking or a repo left; a refusal of the host ends the move where it stands. */
+static sent_write send_one(org_run *run, planned_move *planned, const char *what, move_write write, size_t repo) {
     const naula_org_move *move = planned->move;
     naula_refusal failure = fresh_refusal();
     if (!still_asked(run, move)) {
         say(run, "ended: the declaring repo's tip no longer asks to move %s to %s", move->from_account,
             move->to_account);
-        return 0;
+        return WRITE_ENDED_THE_MOVE;
     }
-    naula_status status = journal_send(run, move, what, &failure);
+    naula_status status = check_before(run, planned, write, repo, &failure);
+    if (status != NAULA_OK) {
+        int others_go_on = status == NAULA_REFUSED && write == WRITE_TRANSFER;
+        return report_refused(run, planned, what, &failure, others_go_on ? WRITE_LEFT_OUT : WRITE_ENDED_THE_MOVE);
+    }
+    status = journal_send(run, move, what, &failure);
     if (status == NAULA_OK && write == WRITE_CREATE_ACCOUNT) {
         status = planned->provider->create_account(planned->provider->context, move->host, move->to_account,
                                                    planned->token, &failure);
@@ -471,17 +530,15 @@ static int send_one(org_run *run, planned_move *planned, const char *what, move_
         status = planned->provider->rename_account(planned->provider->context, move->host, move->from_account,
                                                    move->to_account, planned->token, &failure);
     } else if (status == NAULA_OK) {
-        status = planned->provider->transfer(planned->provider->context, move->host, number, move->to_account,
-                                             planned->token, &failure);
+        status = planned->provider->transfer(planned->provider->context, move->host, move->numbers[repo],
+                                             move->to_account, planned->token, &failure);
     }
     if (status != NAULA_OK) {
-        record_failure(run, &failure);
-        say(run, "refused %s on %s: %s: %s", what, move->provider, failure.code, failure.detail);
-        return 0;
+        return report_refused(run, planned, what, &failure, WRITE_ENDED_THE_MOVE);
     }
     run->report->changed++;
     say(run, "%s%s on %s", run->options->dry_run ? "would " : "", what, move->provider);
-    return 1;
+    return WRITE_SENT;
 }
 
 static void write_text(const naula_org_move *move, move_write write, size_t repo, char what[LINE_SIZE]) {
@@ -499,22 +556,25 @@ static void run_move(org_run *run, planned_move *planned, naula_refusal *refusal
     const naula_org_move *move = planned->move;
     char what[LINE_SIZE];
     int going = 1;
+    int is_whole = 1;
     if (planned->create_account) {
         write_text(move, WRITE_CREATE_ACCOUNT, 0, what);
-        going = send_one(run, planned, what, WRITE_CREATE_ACCOUNT, 0);
+        going = send_one(run, planned, what, WRITE_CREATE_ACCOUNT, 0) == WRITE_SENT;
         planned->create_account = 0;
     }
     if (going && planned->rename_account) {
         write_text(move, WRITE_RENAME_ACCOUNT, 0, what);
-        going = send_one(run, planned, what, WRITE_RENAME_ACCOUNT, 0);
+        going = send_one(run, planned, what, WRITE_RENAME_ACCOUNT, 0) == WRITE_SENT;
     }
     for (size_t index = 0; going && !planned->rename_account && index < move->repo_count; index++) {
         if (planned->moves_repo[index]) {
             write_text(move, WRITE_TRANSFER, index, what);
-            going = send_one(run, planned, what, WRITE_TRANSFER, move->numbers[index]);
+            sent_write sent = send_one(run, planned, what, WRITE_TRANSFER, index);
+            going = sent != WRITE_ENDED_THE_MOVE;
+            is_whole = is_whole && sent == WRITE_SENT;
         }
     }
-    if (going && journal_finish(run, move, refusal) == NAULA_OK) {
+    if (going && is_whole && journal_finish(run, move, refusal) == NAULA_OK) {
         planned->state = MOVE_DONE;
         return;
     }
@@ -682,7 +742,9 @@ naula_status naula_reconcile_org(naula_session *session, const char *root, const
     }
     release_run(&run);
     if (status == NAULA_OK && report->failed > 0) {
-        naula_refuse(refusal, "reconcile-incomplete", "run naula sync again; it resumes from what the hosts show",
+        const char *fix = report->first_failure.fix;
+        naula_refuse(refusal, "reconcile-incomplete",
+                     fix == NULL ? "run naula sync again; it resumes from what the hosts show" : fix,
                      "org %s moved part of the way: %s", org, report->first_failure.detail);
         status = NAULA_REFUSED;
     }

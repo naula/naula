@@ -32,6 +32,8 @@ function(expect label actual wanted)
 endfunction()
 
 function(write_jobs jobs)
+    file(GLOB made "${FOLDER}/.github/workflows/naula-*.yml")
+    file(REMOVE ${made} "${FOLDER}/ci.resolved.json")
     file(WRITE "${FOLDER}/ci.json" "{\"format\":1,\"naula\":\"${NAULA_COMMIT}\",\"jobs\":{${jobs}}}\n")
     run(ignored "${NAULA}" ci write)
 endfunction()
