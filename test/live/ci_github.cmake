@@ -1,4 +1,4 @@
-# The runs of test/live/ci.md on GitHub itself. It makes no repo and deletes none: it needs an empty public one named
+# The runs of test/live/ci.md on GitHub itself. It makes no repo and deletes none: it needs a public one named
 # naula-ci-trial its caller may write to, and the gh login of that caller. Never part of ctest.
 #   cmake -DREPOSITORY=<owner>/<name> -DNAULA=<program> -DNAULA_COMMIT=<pushed commit> -DFOLDER=<new folder> -P ci_github.cmake
 cmake_minimum_required(VERSION 3.20)
@@ -46,18 +46,18 @@ endfunction()
 function(await_run workflow event result)
     run(commit git rev-parse HEAD)
     set(number "")
-    foreach(attempt RANGE 60)
+    foreach(attempt RANGE 10)
         run(number gh run list -R "${REPOSITORY}" -w "${workflow}" -e "${event}" -c "${commit}" -L 1 --json databaseId
             -q ".[].databaseId")
         if(number)
             break()
         endif()
-        execute_process(COMMAND "${CMAKE_COMMAND}" -E sleep 5)
+        execute_process(COMMAND "${CMAKE_COMMAND}" -E sleep 30)
     endforeach()
     if(NOT number)
         message(FATAL_ERROR "no run of ${workflow} started")
     endif()
-    execute_process(COMMAND gh run watch "${number}" -R "${REPOSITORY}" --interval 20 TIMEOUT 1800 RESULT_VARIABLE watched
+    execute_process(COMMAND gh run watch "${number}" -R "${REPOSITORY}" --interval 30 TIMEOUT 1800 RESULT_VARIABLE watched
         OUTPUT_QUIET ERROR_QUIET)
     if(NOT watched EQUAL 0)
         message(FATAL_ERROR "run ${number} did not end in 30 minutes, or gh failed: ${watched}")
@@ -66,18 +66,17 @@ function(await_run workflow event result)
     set(${result} "${ends}" PARENT_SCOPE)
 endfunction()
 
-function(expect_started label)
-    run(started gh run list -R "${REPOSITORY}" --json headSha -q "[.[].headSha] | unique | length")
-    expect("${label}" "${started}" "1")
+function(expect_no_run label)
+    run(commit git rev-parse HEAD)
+    run(started gh run list -R "${REPOSITORY}" -c "${commit}" --json databaseId -q length)
+    expect("${label}" "${started}" "0")
 endfunction()
 
 get_filename_component(parent "${FOLDER}" DIRECTORY)
 execute_process(COMMAND git clone --quiet "https://github.com/${REPOSITORY}.git" "${FOLDER}" WORKING_DIRECTORY "${parent}"
     COMMAND_ERROR_IS_FATAL ANY)
-run(references git ls-remote origin)
-expect("nothing stands in ${REPOSITORY}" "${references}" "")
-run(state gh repo view "${REPOSITORY}" --json name,visibility,isEmpty -q "[.name, .visibility, .isEmpty] | join(\" \")")
-expect("what GitHub says of ${REPOSITORY}" "${state}" "naula-ci-trial PUBLIC true")
+run(state gh repo view "${REPOSITORY}" --json name,visibility -q "[.name, .visibility] | join(\" \")")
+expect("what GitHub says of ${REPOSITORY}" "${state}" "naula-ci-trial PUBLIC")
 file(WRITE "${FOLDER}/page.txt" "old\n")
 
 set(page_on "\"on\":{\"push\":[\"default\"],\"manual\":true}")
@@ -91,9 +90,9 @@ run(people git log -1 "--format=%an|%cn|%s")
 expect("the commit's people" "${people}" "${login}|github-actions[bot]|chore(page): update the files the job makes")
 run(changed git diff --name-only HEAD~1 HEAD)
 expect("the commit's files" "${changed}" "page.txt")
-expect_started("the commits that started a run")
+expect_no_run("no run of the job's own commit")
 execute_process(COMMAND "${CMAKE_COMMAND}" -E sleep 60)
-expect_started("the commits that started a run a minute later")
+expect_no_run("no run of it a minute later")
 
 write_jobs("\"page\":{${page_on},\"run\":[[\"cp\",\"page.txt\",\"page.txt.new\"],[\"mv\",\"page.txt.new\",\"page.txt\"]],\"writes\":[\"page.txt\"]}")
 push("feat: make the same page")
