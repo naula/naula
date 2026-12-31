@@ -626,6 +626,9 @@ naula_status naula_rehearsal_wrap(naula_provider *entry, void **owned) {
     if (naula_provider_offers_facts(entry)) {
         entry->public_reader = NULL;
     }
+    if (naula_provider_reads_known_files(entry)) {
+        entry->read_known_file = NULL;
+    }
     *owned = subject;
     return NAULA_OK;
 }

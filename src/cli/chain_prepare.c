@@ -1001,6 +1001,7 @@ static naula_status push(const preparation *run, int *is_pushed, naula_refusal *
     naula_run_result result;
     *is_pushed = 0;
     naula_status status = chain_clone_push(&run->clone, update->commit, update->branch, &result, refusal);
+    cli_context_forget_hosts(run->context);
     if (status != NAULA_OK) {
         return status;
     }

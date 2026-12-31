@@ -144,6 +144,24 @@ static naula_status derive_for_reconcile(void *opaque, const char *id, const nau
     return status;
 }
 
+/**
+ * @implNote A real run decides by what each repo's homes hold now what it pushes there, so nothing an earlier repo fetched
+ * answers for a later one. A dry run writes nothing, and the run that follows it starts with nothing kept.
+ */
+static naula_status reconcile_from_fresh_fetches(cli_context *context, const char *repository,
+                                                 const naula_reconcile_options *options, naula_reconcile_report *report,
+                                                 naula_refusal *refusal) {
+    if (options->dry_run) {
+        return naula_reconcile(context->session, repository, options, report, refusal);
+    }
+    cli_history_forget_fetches(context->history);
+    naula_status status = naula_reconcile(context->session, repository, options, report, refusal);
+    if (report->changed > 0 || report->failed > 0) {
+        cli_context_forget_hosts(context);
+    }
+    return status;
+}
+
 naula_status cli_reconcile(cli_context *context, const char *repository, const naula_home *held, size_t held_count,
                            const naula_home *named, size_t named_count, naula_reconcile_report *report,
                            naula_refusal *refusal) {
@@ -163,10 +181,9 @@ naula_status cli_reconcile(cli_context *context, const char *repository, const n
     options.named_account_count = named_count;
     options.planned = hear_write;
     options.context = context;
-    cli_history_forget_fetches(context->history);
     memset(report, 0, sizeof *report);
     report->size = sizeof *report;
-    naula_status status = naula_reconcile(context->session, repository, &options, report, refusal);
+    naula_status status = reconcile_from_fresh_fetches(context, repository, &options, report, refusal);
     context->host_changes += report->changed;
     return status;
 }

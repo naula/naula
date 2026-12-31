@@ -7,4 +7,8 @@
 naula_status naula_memo_wrap(naula_provider *entry, void **owned);
 void naula_memo_release(void *owned);
 
+/** Both take the `owned` of a wrapped provider, or NULL. */
+void naula_memo_forget(void *owned);
+void naula_memo_forget_passing(void *owned);
+
 #endif

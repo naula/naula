@@ -23,8 +23,9 @@
  * "number", "account", "name", "path", "default_branch"?, "archived"?, "fork_parent"?, "gone"?, "topics"?, "timed_out"?,
  * "forbidden"?, "contents_forbidden"?, "refuse_rename"?, "refuse_transfer"?, "topics_shown_for_reads"?, "private"?,
  * "description"?, "language"?, "fork"?, "size"?, "language_apart"?, "completion_forbidden"?, "checks"?,
- * "checks_forbidden"?, "refuse_rerun"?, "address"? } ], "log"?: [], "addresses"?: { "<address>": "<path>" } }`, each served
- * from the local git repository at `path`. The facts are read as GitHub's are; `language_apart` has a lookup show an empty
+ * "checks_forbidden"?, "refuse_rerun"?, "address"?, "listed_in_part"? } ], "log"?: [], "addresses"?: { "<address>":
+ * "<path>" } }`, each served from the local git repository at `path`. A listing tells all of a repo but one
+ * `listed_in_part`. The facts are read as GitHub's are; `language_apart` has a lookup show an empty
  * language whatever there is, as Gitea's does.
  * Every write it takes is applied to the file and appended to `log`, and a repo it creates is a bare repository beside the
  * file. A run's listing numbered `NAULA_TEST_LIST_FAILS_AT` (from 1) times out, and so does every find of the
@@ -385,6 +386,7 @@ static naula_status forge_list_repos(void *context, const char *host, const char
             naula_repository_list_release(list, made);
             return NAULA_OUT_OF_MEMORY;
         }
+        list[made].is_whole = !flag_of(repo, "listed_in_part");
         made++;
     }
     *out = list;
@@ -1010,7 +1012,7 @@ static const naula_provider forge_provider = {
     forge_find,             forge_read_file,  forge_contains, forge_commit,  forge_list_repos,
     forge_release_index,    forge_create,     forge_rename,   forge_transfer,      forge_archive,
     forge_read_metadata,    forge_write_metadata, forge_account_role, forge_create_account, forge_rename_account,
-    forge_read_checks,      forge_rerun,      forge_listing_may_hide, NULL, forge_complete_facts, NULL, NULL, NULL,
+    forge_read_checks,      forge_rerun,      forge_listing_may_hide, NULL, forge_complete_facts, NULL, NULL, NULL, NULL,
 };
 
 void cli_test_forge_read_again(void) {

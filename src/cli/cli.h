@@ -266,7 +266,10 @@ void cli_history_close(cli_history *history);
 naula_status cli_history_holding(cli_history *history, const naula_place *place, const char *commit,
                                  const char **repository, naula_refusal *refusal);
 
-/** Forgets every fetch of this run, so a home that took a push since is read again. */
+/**
+ * Forgets every fetch of this run and every answer of a provider that is as passing (naula_providers_forget_passing), so a
+ * home that took a push since is read again.
+ */
 void cli_history_forget_fetches(cli_history *history);
 
 /**
@@ -331,6 +334,9 @@ typedef struct cli_context {
 } cli_context;
 
 naula_status cli_context_open(const cli_arguments *arguments, cli_context *context, naula_refusal *refusal);
+
+/** Forgets all a host said in this run, for a git push, which no provider carries. */
+void cli_context_forget_hosts(cli_context *context);
 void cli_context_close(cli_context *context);
 
 const char *cli_identity_cache(const cli_context *context);

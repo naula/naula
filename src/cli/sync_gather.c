@@ -433,7 +433,12 @@ static naula_status fill_from_resolution(sync_repo *repo, const char *listed_nam
     return status == NAULA_OK ? homes_from_resolution(repo) : status;
 }
 
-static naula_status host_topics(cli_context *context, const naula_provider *provider, sync_repo *repo) {
+/** The topics of a repo without a file of its own: those its listing told, else what the host answers when asked. */
+static naula_status host_topics(cli_context *context, const naula_provider *provider, const naula_repository *listed,
+                                sync_repo *repo) {
+    if (naula_repository_fact_state(listed, NAULA_FACT_TOPICS) != NAULA_FACT_UNREAD) {
+        return copy_topics(&repo->layout, listed->topics, listed->topic_count);
+    }
     uint32_t supported = 0;
     int anonymous = 0;
     if (!naula_provider_offers_writes(provider) || provider->describe(provider->context, &supported, &anonymous) != NAULA_OK ||
@@ -469,7 +474,7 @@ static naula_status fill_from_host(cli_context *context, const naula_provider *p
     if (status == NAULA_OK && file->name != NULL) {
         return copy_topics(&repo->layout, file->metadata.topics, file->metadata.topic_count);
     }
-    return status == NAULA_OK ? host_topics(context, provider, repo) : status;
+    return status == NAULA_OK ? host_topics(context, provider, listed, repo) : status;
 }
 
 static naula_status add_found_org(cli_context *context, sync_model *model, const sync_request *request,

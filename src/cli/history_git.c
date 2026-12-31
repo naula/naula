@@ -1383,7 +1383,7 @@ const naula_history *cli_history_reader(cli_history *history) {
     return &history->reader;
 }
 
-void cli_history_forget_fetches(cli_history *history) {
+static void release_fetches(cli_history *history) {
     for (size_t index = 0; index < history->count; index++) {
         naula_memory_release(history->homes[index].url);
         naula_memory_release(history->homes[index].commits);
@@ -1392,11 +1392,16 @@ void cli_history_forget_fetches(cli_history *history) {
     history->count = 0;
 }
 
+void cli_history_forget_fetches(cli_history *history) {
+    release_fetches(history);
+    naula_providers_forget_passing(history->providers);
+}
+
 void cli_history_close(cli_history *history) {
     if (history == NULL) {
         return;
     }
-    cli_history_forget_fetches(history);
+    release_fetches(history);
     naula_memory_release(history->folder);
     naula_memory_release(history->scratch[0]);
     naula_memory_release(history->scratch[1]);

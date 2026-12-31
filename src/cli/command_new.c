@@ -365,6 +365,7 @@ static naula_status push_first_commit(creation *run, const char *url, naula_refu
     const char *push[] = {"push", "--quiet", "--end-of-options", url, main_branch, resource ? NULL : development, NULL};
     naula_run_result result;
     naula_status status = naula_git_push(run->scratch, url, push, NULL, &result, refusal);
+    cli_context_forget_hosts(&run->context);
     if (status != NAULA_OK) {
         return status;
     }
