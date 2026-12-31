@@ -10,7 +10,7 @@ jobs:
     uses: naula/workflows/.github/workflows/test.yml@main
     with:
       toolchains: cmake
-      runners: '["ubuntu-latest","windows-latest","macos-latest"]'
+      runners: '["ubuntu-latest","macos-latest"]'
       timeout_minutes: 90
       cmake_configure: '-S . -B build -DCMAKE_BUILD_TYPE=Debug'
       cmake_build: '--build build --config Debug'
@@ -19,14 +19,30 @@ jobs:
     uses: naula/workflows/.github/workflows/test.yml@main
     with:
       toolchains: cmake
-      runners: '["ubuntu-latest","windows-latest","macos-latest"]'
+      runners: '["ubuntu-latest","macos-latest"]'
       timeout_minutes: 90
       cmake_configure: '-S . -B build -DCMAKE_BUILD_TYPE=Release'
       cmake_build: '--build build --config Release'
       cmake_test: 'ctest --test-dir build --output-on-failure -C Release -j $(getconf _NPROCESSORS_ONLN)'
 
+  # Git starts slowly on Windows and the suite took over an hour there, so each job runs every fourth test.
+  windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        configuration: [Debug, Release]
+        part: [1, 2, 3, 4]
+    uses: naula/workflows/.github/workflows/test.yml@main
+    with:
+      toolchains: cmake
+      runners: '["windows-latest"]'
+      timeout_minutes: 90
+      cmake_configure: '-S . -B build -DCMAKE_BUILD_TYPE=${{ matrix.configuration }}'
+      cmake_build: '--build build --config ${{ matrix.configuration }}'
+      cmake_test: 'ctest --test-dir build --output-on-failure -C ${{ matrix.configuration }} -j $(getconf _NPROCESSORS_ONLN) -I ${{ matrix.part }},,4'
+
   promote:
-    needs: [debug, release]
+    needs: [debug, release, windows]
     uses: intisy/workflows/.github/workflows/promote.yml@main
     permissions:
       contents: write
