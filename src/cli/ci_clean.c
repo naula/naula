@@ -97,27 +97,73 @@ static naula_status drop_same(const char *repository, const char *const *argumen
     return NAULA_OK;
 }
 
+/** The word at `at`, which then stands behind the NUL that ends it, or NULL where the text ends before one. */
+static const char *next_word(const naula_run_result *told, size_t *at) {
+    const char *word = told->output + *at;
+    const char *end = memchr(word, '\0', told->output_length - *at);
+    if (end == NULL) {
+        return NULL;
+    }
+    *at = (size_t)(end - told->output) + 1;
+    return word;
+}
+
+static naula_status refuse_unreadable(const char *command, naula_refusal *refusal) {
+    naula_refuse_on_one_line(refusal, "ci-git-unreadable", "check which git is on PATH, then run again",
+                             "git %s printed what naula cannot read", command);
+    return NAULA_REFUSED;
+}
+
+/** The name of the filter in `filter.<name>.<setting>`, and its length, or NULL for any other setting. */
+static const char *find_filter_name(const char *setting, size_t *length) {
+    const char *name = setting + strlen("filter.");
+    if (strncmp(setting, "filter.", strlen("filter.")) != 0) {
+        return NULL;
+    }
+    for (size_t at = strcspn(name, "\n"); at > 0; at--) {
+        if (name[at - 1] == '.') {
+            *length = at - 1;
+            return name;
+        }
+    }
+    return NULL;
+}
+
+static naula_status check_filters(const naula_run_result *filters, naula_refusal *refusal) {
+    for (size_t at = 0; at < filters->output_length;) {
+        size_t length = 0;
+        const char *setting = next_word(filters, &at);
+        if (setting == NULL || find_filter_name(setting, &length) == NULL) {
+            return refuse_unreadable("config", refusal);
+        }
+    }
+    return NAULA_OK;
+}
+
 /** Reads the settings that give a filter a program, each `<key>\n<value>` or `<key>` alone and ended by a NUL. */
 static naula_status read_filters(const char *repository, naula_run_result *filters, naula_refusal *refusal) {
     const char *ask[] = {"config", "-z", "--get-regexp", "^filter\\..*\\.(clean|process|required)$", NULL};
     naula_status status = ci_git_run(repository, ask, filters, refusal);
-    if (status == NAULA_OK && filters->exit_code != 0 && filters->exit_code != 1) {
+    if (status != NAULA_OK) {
+        return status;
+    }
+    if (filters->exit_code != 0 && filters->exit_code != 1) {
         cli_git_refusal(ask, filters, refusal);
+        status = NAULA_REFUSED;
+    } else {
+        status = check_filters(filters, refusal);
+    }
+    if (status != NAULA_OK) {
         naula_run_result_release(filters);
-        return NAULA_REFUSED;
     }
     return status;
 }
 
 static int is_filter(const naula_run_result *filters, const char *name) {
-    size_t length = strlen(name);
-    for (size_t at = 0; at < filters->output_length; at += strlen(filters->output + at) + 1) {
-        const char *named = filters->output + at + strlen("filter.");
-        const char *end = named + strcspn(named, "\n");
-        while (*end != '.') {
-            end--;
-        }
-        if ((size_t)(end - named) == length && strncmp(named, name, length) == 0) {
+    for (size_t at = 0; at < filters->output_length;) {
+        size_t length = 0;
+        const char *named = find_filter_name(next_word(filters, &at), &length);
+        if (length == strlen(name) && strncmp(named, name, length) == 0) {
             return 1;
         }
     }
@@ -127,16 +173,18 @@ static int is_filter(const naula_run_result *filters, const char *name) {
 /** Refuses the first file git gives a filter in what it told, `<path>`, `<attribute>` and `<value>`, each ended by a NUL. */
 static naula_status refuse_told(const naula_run_result *told, const naula_run_result *filters, naula_refusal *refusal) {
     for (size_t at = 0; at < told->output_length;) {
-        const char *path = told->output + at;
-        const char *attribute = path + strlen(path) + 1;
-        const char *value = attribute + strlen(attribute) + 1;
+        const char *path = next_word(told, &at);
+        const char *attribute = path == NULL ? NULL : next_word(told, &at);
+        const char *value = attribute == NULL ? NULL : next_word(told, &at);
+        if (value == NULL) {
+            return refuse_unreadable("check-attr", refusal);
+        }
         if (strcmp(attribute, "filter") == 0 && is_filter(filters, value)) {
             naula_refuse_on_one_line(refusal, "ci-file-filtered",
                                      "restore it, or take a file a filter converts out of the job's writes",
                                      "%.600s goes through a filter and is not byte for byte what the commit has", path);
             return NAULA_REFUSED;
         }
-        at = (size_t)(value - told->output) + strlen(value) + 1;
     }
     return NAULA_OK;
 }

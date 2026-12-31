@@ -5,7 +5,7 @@
 #include "cli.h"
 #include "naula/git.h"
 
-#define WORD_LIMIT 16
+#define WORD_LIMIT 18
 
 /** Whether a line of what git wrote reports an error: it then may have left something out and still exit with 0. */
 static int reports_error(const char *text) {
@@ -26,8 +26,9 @@ static int reports_error(const char *text) {
 static naula_status run_with(const char *repository, const char *const *arguments, const char *input, size_t length,
                              naula_run_result *result, naula_refusal *refusal) {
     static const char *const variables[] = {"GIT_ALLOW_PROTOCOL=none", "GIT_NO_LAZY_FETCH=1", "LC_ALL=C", NULL};
-    const char *command[WORD_LIMIT] = {"-c", "core.fsmonitor=", "-c", "core.hooksPath=/dev/null"};
-    size_t count = 4;
+    const char *command[WORD_LIMIT] = {"-c", "core.fsmonitor=", "-c", "core.hooksPath=/dev/null",
+                                       "-c", "core.longpaths=true"};
+    size_t count = 6;
     for (size_t index = 0; arguments[index] != NULL && count + 1 < WORD_LIMIT; index++) {
         command[count++] = arguments[index];
     }

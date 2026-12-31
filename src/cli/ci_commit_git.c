@@ -12,6 +12,8 @@
 #define GIT_FOLDER "git"
 #define TOKEN_VARIABLE "NAULA_CI_TOKEN"
 #define SHA256_LENGTH 64
+/** One more word than naula_git_run takes, so that it refuses a command that is too long. */
+#define WORD_LIMIT 65
 #define ANSWER_LIMIT_MILLISECONDS (10u * 60 * 1000)
 
 static const naula_run_limits limits = {sizeof limits, ANSWER_LIMIT_MILLISECONDS, NULL, NULL};
@@ -86,8 +88,12 @@ static void hide(char *text, const char *secret) {
 
 static naula_status run_with(const ci_commit_git *git, const char *const *variables, const char *const *arguments,
                              naula_run_result *result, naula_refusal *refusal) {
+    const char *command[WORD_LIMIT + 1] = {"-c", "core.longpaths=true"};
+    for (size_t index = 0; arguments[index] != NULL && index + 2 < WORD_LIMIT; index++) {
+        command[index + 2] = arguments[index];
+    }
     naula_status status =
-        naula_git_run_with_variables(git->folder, arguments, variables, NULL, 0, &limits, result, refusal);
+        naula_git_run_with_variables(git->folder, command, variables, NULL, 0, &limits, result, refusal);
     if (status != NAULA_OK || result->exit_code == 0) {
         return status;
     }

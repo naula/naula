@@ -272,8 +272,9 @@ A C library and command line that lays out, identifies and renames git repos fro
   like one the job removed, or where a file `writes` names is not as the commit has it (`ci-file-changed-before`), since what
   an earlier run or a person left there could not be told from the job's work. The bytes are compared (`src/cli/ci_clean.h`),
   so no mark in the index hides one, and no filter is started: a file one with a program converts is refused as
-  `ci-file-filtered` where its bytes are not the commit's, as with LFS. A repo without a commit is `ci-no-commit`. One run at a time in a checkout, else `ci-busy`; the lock lies
-  in naula's cache, so two users of one checkout do not see each other's.
+  `ci-file-filtered` where its bytes are not the commit's, as with LFS. A repo without a commit is `ci-no-commit`, one whose
+  commit is lost `ci-commit-missing`. One run at a time in a checkout, else `ci-busy`; the lock lies in naula's cache, so
+  two users of one checkout do not see each other's.
   Not seen: a file git ignored before the job, what lies outside the repo or inside `.git` (a job that commits moves HEAD),
   what a program the job left running writes later, an empty folder, an alternate stream of a file on Windows, and of a repo
   or submodule inside this one anything but its files. A file nobody can read or that is gone once listed is refused as

@@ -85,14 +85,37 @@ static naula_status read_file(const char *repository, const ci_job *job, int is_
     return status;
 }
 
-static naula_status refuse_base(const char *repository, const char *const *arguments, const naula_run_result *found,
-                                naula_refusal *refusal) {
-    if (found->exit_code == 1) {
+static naula_status read_exit_code(const char *repository, const char *const *arguments, int *exit_code,
+                                   naula_refusal *refusal) {
+    naula_run_result asked;
+    naula_status status = ci_git_run(repository, arguments, &asked, refusal);
+    if (status == NAULA_OK) {
+        *exit_code = asked.exit_code;
+        naula_run_result_release(&asked);
+    }
+    return status;
+}
+
+/** Only a HEAD that names a branch which is not there yet has no commit: any other one names a commit that is lost. */
+static naula_status refuse_unread_head(const char *repository, naula_refusal *refusal) {
+    const char *branch[] = {"symbolic-ref", "--quiet", "HEAD", NULL};
+    const char *id[] = {"rev-parse", "--verify", "--quiet", "HEAD", NULL};
+    int branch_code = 0;
+    int id_code = 0;
+    naula_status status = read_exit_code(repository, branch, &branch_code, refusal);
+    if (status == NAULA_OK) {
+        status = read_exit_code(repository, id, &id_code, refusal);
+    }
+    if (status != NAULA_OK) {
+        return status;
+    }
+    if (branch_code == 0 && id_code != 0) {
         naula_refuse_on_one_line(refusal, "ci-no-commit", "commit what the job starts from, then run again",
                                  "%s has no commit yet, and the job's files are handed over with the one it started from",
                                  repository);
     } else {
-        cli_git_refusal(arguments, found, refusal);
+        naula_refuse_on_one_line(refusal, "ci-commit-missing", "restore the repo's git folder, or clone it anew",
+                                 "%s is damaged: its HEAD leads to no commit git can read", repository);
     }
     return NAULA_REFUSED;
 }
@@ -106,8 +129,11 @@ static naula_status read_base(const char *repository, char base[65], naula_refus
     }
     if (found.exit_code == 0) {
         snprintf(base, 65, "%.*s", (int)strcspn(found.output, "\r\n"), found.output);
+    } else if (found.exit_code == 1) {
+        status = refuse_unread_head(repository, refusal);
     } else {
-        status = refuse_base(repository, find, &found, refusal);
+        cli_git_refusal(find, &found, refusal);
+        status = NAULA_REFUSED;
     }
     naula_run_result_release(&found);
     return status;

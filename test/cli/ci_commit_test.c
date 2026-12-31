@@ -12,6 +12,7 @@
 
 #define GUARDED_ANSWER "sent " TOKEN " and " TOKEN " as " LOGIN_IN_BASE64 "\n"
 #define COMMIT "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+#define MISSING "1111111111111111111111111111111111111111"
 #define TOKEN "secret-of-one-job"
 #define LOGIN_IN_BASE64 "eC1hY2Nlc3MtdG9rZW46c2VjcmV0LW9mLW9uZS1qb2I="
 #define MANY_BYTES (101L * 1024 * 1024)
@@ -891,6 +892,77 @@ static void a_checkout_without_a_commit_is_told_so(void) {
     expect_not_started("a repo with no commit", "ci-no-commit", "commit");
 }
 
+/** A repo whose commit is gone is damaged, and a new commit would not mend it. */
+static void a_lost_commit_is_not_taken_for_none(void) {
+    static const char *const damages[][2] = {{".git/HEAD", MISSING "\n"}, {".git/refs/heads/main", MISSING "\n"},
+                                             {".git/refs/heads/main", "junk\n"}};
+    for (size_t index = 0; index < sizeof damages / sizeof damages[0]; index++) {
+        make_home("[\"PAGE.md\",\"charts/*.svg\"]");
+        run_as_page(WRITES_PAGE);
+        put(site, damages[index][0], damages[index][1]);
+        expect_not_started(damages[index][0], "ci-commit-missing", "HEAD");
+        expect_text(here.last.error, "ci-no-commit", 0, "a repo with commits");
+    }
+}
+
+static void a_path_longer_than_windows_takes_is_handed_over_and_committed(void) {
+    static const char person[] = "[user]\n\tname = Person\n\temail = person@example.invalid\n";
+    char config[256];
+    char name[190] = "charts/";
+    char first[1024];
+    unsigned long error = 0;
+    make_home("[\"PAGE.md\",\"charts/*.svg\"]");
+    snprintf(config, sizeof config, "%s[core]\n\tautocrlf = false\n\tlongpaths = true\n", person);
+    configure_git(config);
+    memset(name + strlen("charts/"), 'x', sizeof name - sizeof "charts/.svg");
+    memcpy(name + sizeof name - sizeof ".svg", ".svg", sizeof ".svg");
+    path_in(first, "first");
+    CHECK(disk_file_replace(first, name, (const uint8_t *)"x", 1, DISK_FOR_NAULA_FILE, &error) == NAULA_OK);
+    run_as_page(WRITES_PAGE);
+    CHECK(exists(site_path(name)));
+    expect_exit(hand_over(), 0, "naula ci run page --files");
+    expect_exit(commit_handed(), 0, "naula ci commit page --files");
+    expect_paths("M\tPAGE.md\n");
+    take_back_the_run();
+    configure_git(person);
+    expect_exit(hand_over(), 0, "for a person whose git takes no long path");
+}
+
+/** Puts a git before the real one that prints `answer` when asked `question`. */
+static void answer_in_place_of_git(const char *question, const char *answer) {
+    static char search[4096];
+    char script[TEXT_SIZE];
+    snprintf(script, sizeof script,
+             "#!/bin/sh\nPATH=${PATH#*:}\ncase \" $* \" in *' %s '*) printf '%s'; exit 0;; esac\nexec git \"$@\"\n", question, answer);
+    put(here.folder, "front/git", script);
+    allow_to_run(here.folder, "front/git");
+    snprintf(search, sizeof search, "PATH=%.900s/front:%.3000s", here.folder, getenv("PATH"));
+    here.environment[4] = search;
+}
+
+static void an_answer_of_git_that_is_cut_short_is_refused(void) {
+#if !defined(_WIN32)
+    static const char *const answers[][2] = {
+        {"check-attr", "charts/a.svg"},
+        {"check-attr", "charts/a.svg\\000"},
+        {"check-attr", "charts/a.svg\\000filter\\000"},
+        {"check-attr", "charts/a.svg\\000filter\\000mark"},
+        {"check-attr", "charts/a.svg\\000text\\000set\\000charts/a.svg\\000"},
+        {"--get-regexp", "x\\000"},
+        {"--get-regexp", "filter.clean\\nmark.x\\000"},
+        {"--get-regexp", "filter.mark.clean\\nmark"},
+    };
+    for (size_t index = 0; index < sizeof answers / sizeof answers[0]; index++) {
+        make_home("[\"PAGE.md\",\"charts/*.svg\"]");
+        push_from_first(".gitattributes", "charts/*.svg text eol=crlf\n");
+        push_from_first("charts/a.svg", "one\ntwo\n");
+        run_as_page(WRITES_PAGE);
+        answer_in_place_of_git(answers[index][0], answers[index][1]);
+        expect_not_started(answers[index][1], "ci-git-unreadable", answers[index][0][0] == 'c' ? "check-attr" : "config");
+    }
+#endif
+}
+
 static void a_file_below_the_top_is_told_so_before_its_files_are_sought(void) {
     char below[1100];
     char text[TEXT_SIZE];
@@ -1229,6 +1301,9 @@ static const named_case tests[] = {
     CASE(many_charts_are_judged_one_by_one),
     CASE(a_filter_that_names_no_program_is_none),
     CASE(a_checkout_without_a_commit_is_told_so),
+    CASE(a_lost_commit_is_not_taken_for_none),
+    CASE(a_path_longer_than_windows_takes_is_handed_over_and_committed),
+    CASE(an_answer_of_git_that_is_cut_short_is_refused),
     CASE(a_file_below_the_top_is_told_so_before_its_files_are_sought),
     CASE(the_checkout_and_the_handed_files_stay_as_they_are),
     CASE(words_of_the_home_stay_on_one_line),
