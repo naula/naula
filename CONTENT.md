@@ -252,7 +252,9 @@ A C library and command line that lays out, identifies and renames git repos fro
   when everything was read and everything planned landed; `unread` says what was not. A reader of the output that goes
   away stops nothing and is answered `output-closed`.
 - **Running a project's jobs** (`ci`, `src/cli/ci_file.h`): `ci.json` beside repo.json names each job, what starts it,
-  its commands as lists of words no shell reads and, in `writes`, the files it may leave behind;
+  its commands as lists of words no shell reads and, in `writes`, the files it may leave behind; a command may also be an
+  object with `run`, the variables it sees in `env`, never PATH, and the `systems` it runs on. A job named as one with
+  `writes` and `-commit` behind is refused, since a host's commit job has that name.
   `schema/ci.schema.json` describes it, and a member it does not know is refused. A `*` in `writes` stands for characters
   of one name, never a `/`. No job may write what says what runs (ci.json, ci.resolved.json, repo.json,
   `.gitlab-ci.yml`, and anything below `.github`, `.forgejo`, `.gitea` or `.git`), and one with `writes` never runs on a
@@ -273,8 +275,29 @@ A C library and command line that lays out, identifies and renames git repos fro
   `ci-file-unreadable`, a name Windows takes for another (`x.`, `nul`) as `ci-name-unsafe` unless git ignores it, and a
   folder more than 1,000 levels down as `ci-folder-too-deep`. The two readings took about 2 seconds for 3,200 files of
   6 MB and 9 for 30,000 files of 590 MB, on Windows.
+  On Windows a program is found as a person's shell finds it, so `npm` is npm.cmd and `./gradlew` the gradlew.bat
+  beside it. Windows runs a batch file by its shell alone (`src/run_batch_windows.h`), so a word for one that holds any
+  of `" % ! ^ & | < >` or a control character is refused with `run-batch-word`: no quoting holds for every batch file
+  (CVE-2024-24576). A command sees no variable of the process that runs naula but PATH, the home, the temporary folder,
+  the language, the time zone and, on Windows, those the system starts programs by, with `CI=true` beside them
+  (`src/cli/ci_environment.h`), so a host's token reaches none. What a person's login lets a program do on a laptop it
+  can do there. A command that ends with 1 or 2 gives the same exit code as a refusal or a wrong call of naula; the
+  line `<job> ended with <code>` tells it apart.
   `ci write` and `ci check` judge the file, find the kinds of host the repo has a home on, at most 16, and end with
   `ci-no-writer`, since no host has a writer yet.
+- **A shared workflow** (`src/cli/ci_shared.h`, `schema/ci-shared.schema.json`): `shared` in ci.json names a file of
+  another repo by id, place, commit and path, and a job says `use` with its name instead of `run`, `writes` and
+  `minutes`. The file describes one job and its `inputs`, each a whole value of a kind (`word`, `words`, `commands`,
+  `systems`, `number`) that `with` gives; it cannot say when it runs, take a right, or use another one. Besides texts
+  its words may be `{ "source": "build/page" }`, a path in a checkout of its own repo at that commit, and `{ "given":
+  "processors" }`. `ci write` puts what comes out into `ci.resolved.json`, to be committed, so a review of a new pin
+  shows the commands it changes; `ci check` makes it again and compares. That file holds `run`, `writes` and `minutes` of
+  the jobs with `use` and nothing else: when they run, which commit is fetched and every other job `ci run` takes from
+  ci.json, and it refuses a resolved form that says more or was made from another ci.json. Commands changed in it by hand
+  only `ci check` sees, since `ci run` asks no other repo unless a command names a `source`: that is checked out fresh in
+  naula's cache before the first command, since git may do afterwards what a command set up, and removed at the end.
+  Every file in it arrives as committed, whatever its repo's `.gitattributes` says, so a `.bat` needs its CRLF in the commit.
+  Everything that runs jobs reads them by `ci_graph_read` (`src/cli/ci_graph.h`).
 - **What a person reads** (`cli_print_plain`): in text, `status`, `update --chain`, every refusal and what the layout
   commands say of a repo, a folder or a step print what came from a host, a repo, git or a path with `?` for each
   control character and change of direction. Other commands still hold lines that print a text as it is:

@@ -53,6 +53,26 @@ static int write_many(const char *folder, int count) {
 }
 
 #if !defined(_WIN32)
+extern char **environ;
+#endif
+
+static int print_environment(void) {
+    for (char **entry = environ; *entry != NULL; entry++) {
+        printf("%s\n", *entry);
+    }
+    return 0;
+}
+
+static int show_file(const char *path) {
+    FILE *file = fopen(path, "rb");
+    int character = EOF;
+    while (file != NULL && (character = fgetc(file)) != EOF) {
+        putchar(character);
+    }
+    return file == NULL || fclose(file) != 0;
+}
+
+#if !defined(_WIN32)
 static volatile sig_atomic_t was_told;
 
 static void note(int number) {
@@ -104,9 +124,9 @@ static int end_parent(const char *path) {
 #endif
 
 /**
- * What a job of a test runs: `say <text>`, `write <path> <text>`, `rewrite <path> <text>`, `remove <path>`,
- * `write-many <folder> <count>` or `fail <exit code>`, and elsewhere than on Windows `executable <path>`, `interrupt-group`,
- * `hang-up-parent`, `end-parent <path>`, `no-hangup <program> <word>...` or `own-group <program> <word>...`.
+ * What a job of a test runs: `say <text>`, `write <path> <text>`, `rewrite <path> <text>`, `show <path>`,
+ * `remove <path>`, `environment`, `write-many <folder> <count>` or `fail <exit code>`, and elsewhere than on Windows `executable <path>`,
+ * `interrupt-group`, `hang-up-parent`, `end-parent <path>`, `no-hangup <program> <word>...` or `own-group <program> <word>...`.
  */
 int main(int count, char **values) {
     const char *word = count > 1 ? values[1] : "";
@@ -119,8 +139,14 @@ int main(int count, char **values) {
     if (count == 4 && strcmp(word, "rewrite") == 0) {
         return rewrite_file(values[2], values[3]);
     }
+    if (count == 3 && strcmp(word, "show") == 0) {
+        return show_file(values[2]);
+    }
     if (count == 3 && strcmp(word, "remove") == 0) {
         return remove(values[2]) != 0;
+    }
+    if (count == 2 && strcmp(word, "environment") == 0) {
+        return print_environment();
     }
     if (count == 4 && strcmp(word, "write-many") == 0) {
         return write_many(values[2], atoi(values[3]));

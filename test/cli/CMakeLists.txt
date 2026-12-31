@@ -607,6 +607,15 @@ target_compile_definitions(ci_file_test PRIVATE NAULA_CI_SCHEMA="${PROJECT_SOURC
 naula_strict_warnings(ci_file_test)
 add_test(NAME ci_file_test COMMAND ci_file_test)
 set_tests_properties(ci_file_test PROPERTIES TIMEOUT 60)
+add_executable(ci_shared_test ci_shared_test.c ${PROJECT_SOURCE_DIR}/test/schema_json.c ${PROJECT_SOURCE_DIR}/test/schema_pattern.c
+    ${PROJECT_SOURCE_DIR}/test/schema_validate.c)
+target_include_directories(ci_shared_test PRIVATE ${PROJECT_SOURCE_DIR}/test)
+target_link_libraries(ci_shared_test PRIVATE naula_cli_testing naula_allocator_counting)
+target_compile_definitions(ci_shared_test PRIVATE NAULA_CI_SHARED_SCHEMA="${PROJECT_SOURCE_DIR}/schema/ci-shared.schema.json"
+    NAULA_CI_SHARED_DOCUMENTS="${PROJECT_SOURCE_DIR}/test/fixtures/ci-file/shared-documents.json")
+naula_strict_warnings(ci_shared_test)
+add_test(NAME ci_shared_test COMMAND ci_shared_test)
+set_tests_properties(ci_shared_test PROPERTIES TIMEOUT 60)
 
 # naula's reading of ignore files, held against git's own.
 add_executable(folder_scan_test folder_scan_test.c)

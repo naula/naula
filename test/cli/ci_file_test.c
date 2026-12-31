@@ -8,6 +8,7 @@
 #include "ci_output.h"
 #include "memory_testing.h"
 #include "naula/json.h"
+#include "naula/memory.h"
 #include "schema_json.h"
 #include "schema_validate.h"
 
@@ -19,7 +20,8 @@
 #define WHOLE_FILE                                                                                                \
     "{\"format\":1,\"naula\":\"" COMMIT "\",\"jobs\":{"                                                          \
     "\"page\":{\"on\":{\"push\":[\"default\"],\"schedule\":\"17 5 * * *\",\"manual\":true},"                      \
-    "\"run\":[[\"tool\",\"make\",\"a page\"],[\"other\"]],"                                                      \
+    "\"run\":[[\"tool\",\"make\",\"a page\"],{\"run\":[\"other\"],\"env\":{\"MODE\":\"fast=1\",\"X\":\"\"}," \
+    "\"systems\":[\"linux-x64\"]}],"                                                                           \
     "\"writes\":[\"PAGE.md\",\"page/*.svg\"]},"                                                                   \
     "\"test\":{\"on\":{\"push\":[\"development\"],\"pull\":true,\"tag\":true},\"run\":[[\"tool\",\"test\"]]}}}"
 
@@ -42,14 +44,30 @@ static cJSON *read_json(const char *path) {
 static naula_status parse(const char *text, ci_file *file, naula_refusal *refusal) {
     memset(refusal, 0, sizeof *refusal);
     refusal->size = sizeof *refusal;
-    return ci_file_parse((const uint8_t *)text, strlen(text), file, refusal);
+    return ci_file_parse((const uint8_t *)text, strlen(text), NULL, file, refusal);
+}
+
+/** Takes a value of each kind the documents give, so each is judged as `naula ci write` judges it. */
+static naula_status read_workflow(void *context, const ci_shared *shared, uint8_t **bytes, size_t *length,
+                                  naula_refusal *refusal) {
+    static const char workflow[] =
+        "{\"format\":1,\"inputs\":{\"title\":{\"kind\":\"word\",\"default\":\"a\"},\"files\":{\"kind\":\"words\",\"default\":[]},"
+        "\"before\":{\"kind\":\"commands\",\"default\":[]},\"minutes\":{\"kind\":\"number\",\"default\":5},"
+        "\"none\":{\"kind\":\"words\",\"default\":[]}},\"job\":{\"run\":[[\"tool\"]]}}";
+    (void)context;
+    (void)shared;
+    (void)refusal;
+    *bytes = (uint8_t *)naula_memory_duplicate_text(workflow);
+    *length = sizeof workflow - 1;
+    return *bytes == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
 }
 
 static void check_document(const cJSON *schema, const char *name, const char *text, int accepted, int beyond_schema) {
     char problem[512] = "";
     ci_file file;
-    naula_refusal refusal;
-    int parsed = parse(text, &file, &refusal) == NAULA_OK;
+    naula_refusal refusal = {sizeof refusal, "", "", NULL};
+    const ci_shared_reader reader = {read_workflow, NULL};
+    int parsed = ci_file_parse((const uint8_t *)text, strlen(text), &reader, &file, &refusal) == NAULA_OK;
     ci_file_release(&file);
     if (parsed != accepted) {
         fprintf(stderr, "%s should be %s; the parser says %s\n", name, accepted ? "accepted" : "refused",
@@ -96,9 +114,15 @@ static void a_file_is_read_as_written(void) {
     CHECK(!test->on.push_default && test->on.push_development && test->on.pull && test->on.tag && !test->on.manual);
     check_text(page->on.schedule, "17 5 * * *", "schedule");
     CHECK(test->on.schedule == NULL && test->writes.count == 0);
-    CHECK(page->command_count == 2 && page->commands[0].count == 3 && page->commands[0].items[3] == NULL);
-    check_text(page->commands[0].items[2], "a page", "a word");
-    check_text(page->commands[1].items[0], "other", "the second command");
+    CHECK(page->command_count == 2 && page->commands[0].word_count == 3);
+    check_text(page->commands[0].words[2].text, "a page", "a word");
+    check_text(page->commands[1].words[0].text, "other", "the second command");
+    CHECK(page->commands[0].variables.count == 0 && page->commands[0].systems.count == 0);
+    CHECK(page->commands[1].variables.count == 2 && page->commands[1].systems.count == 1);
+    check_text(page->commands[1].variables.items[0], "MODE=fast=1", "a variable");
+    check_text(page->commands[1].systems.items[0], "linux-x64", "a system");
+    CHECK(ci_command_runs_on(&page->commands[0], "macos-arm64") && ci_command_runs_on(&page->commands[1], "linux-x64") &&
+          !ci_command_runs_on(&page->commands[1], "macos-arm64"));
     CHECK(page->writes.count == 2);
     check_text(page->writes.items[1], "page/*.svg", "an output");
     ci_file_release(&file);
