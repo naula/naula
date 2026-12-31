@@ -121,9 +121,14 @@ static long processor_count(void) {
 }
 #endif
 
-size_t cli_worker_count(void) {
+size_t cli_processor_count(void) {
     long processors = processor_count();
-    return processors < 1 ? 1 : processors > WORKER_LIMIT ? WORKER_LIMIT : (size_t)processors;
+    return processors < 1 ? 1 : (size_t)processors;
+}
+
+size_t cli_worker_count(void) {
+    size_t processors = cli_processor_count();
+    return processors > WORKER_LIMIT ? WORKER_LIMIT : processors;
 }
 
 void cli_for_each(size_t count, size_t workers, void (*work)(void *context, size_t index), void *context) {

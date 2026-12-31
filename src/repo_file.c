@@ -652,7 +652,7 @@ static const char *format_three_member(const cJSON *object) {
 }
 
 /** How the text and the object form of a place are kept apart: a file holds the one its format has, and no other. */
-static naula_status check_place_forms(const cJSON *value, const member_path *path, int is_past, naula_refusal *refusal) {
+naula_status repo_file_check_place_forms(const cJSON *value, const member_path *path, int is_past, naula_refusal *refusal) {
     int is_at = cJSON_IsArray(value) && value->string != NULL && strcmp(value->string, "at") == 0;
     naula_status status = NAULA_OK;
     size_t index = 0;
@@ -663,7 +663,7 @@ static naula_status check_place_forms(const cJSON *value, const member_path *pat
             return repo_file_refuse(refusal, &child_path, ADDRESSES_FIX, "is %s, and a place of this format is %s",
                                     is_past ? "no text" : "text", is_past ? "text" : "an object with its url");
         }
-        status = is_at ? NAULA_OK : check_place_forms(child, &child_path, is_past, refusal);
+        status = is_at ? NAULA_OK : repo_file_check_place_forms(child, &child_path, is_past, refusal);
     }
     return status;
 }
@@ -675,7 +675,7 @@ static naula_status check_places(const cJSON *object, int is_past, naula_refusal
     for (size_t index = 0; status == NAULA_OK && index < sizeof holders / sizeof holders[0]; index++) {
         const cJSON *holder = cJSON_GetObjectItemCaseSensitive(object, holders[index]);
         member_path path = member_path_child(&root, holders[index]);
-        status = holder == NULL ? NAULA_OK : check_place_forms(holder, &path, is_past, refusal);
+        status = holder == NULL ? NAULA_OK : repo_file_check_place_forms(holder, &path, is_past, refusal);
     }
     return status;
 }

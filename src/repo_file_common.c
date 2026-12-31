@@ -12,7 +12,8 @@
 #include "windows_name.h"
 #include "shape.h"
 
-static const char *const UNKNOWN_MEMBER_FIX = "remove the member, or spell it as repo.json format 4 does";
+static const member_file REPO_FILE = {"repo.json", "repo-file-invalid",
+                                      "remove the member, or spell it as repo.json format 4 does"};
 static const char *const TOPIC_FIX = "list at most " REPO_FILE_TEXT_OF(REPO_FILE_TOPIC_COUNT_LIMIT)
                                      " different topics of lowercase letters, digits and hyphens, "
                                      REPO_FILE_TEXT_OF(REPO_FILE_TOPIC_LENGTH_LIMIT) " characters each";
@@ -36,15 +37,20 @@ static void path_append(member_path *path, const char *text) {
 }
 
 member_path member_path_root(void) {
+    return member_path_root_of(&REPO_FILE);
+}
+
+member_path member_path_root_of(const member_file *file) {
     member_path path;
+    path.file = file;
     path.text[0] = '\0';
-    path_append(&path, "repo.json");
+    path_append(&path, file->name);
     return path;
 }
 
 member_path member_path_child(const member_path *parent, const char *name) {
     member_path path = *parent;
-    if (strcmp(parent->text, "repo.json") == 0) {
+    if (strcmp(parent->text, parent->file->name) == 0) {
         path.text[0] = '\0';
     } else {
         path_append(&path, ".");
@@ -68,7 +74,7 @@ naula_status repo_file_refuse(naula_refusal *refusal, const member_path *path, c
     va_start(arguments, format);
     vsnprintf(reason, sizeof reason, format, arguments);
     va_end(arguments);
-    naula_refuse(refusal, "repo-file-invalid", fix, "%s: %s", path->text, reason);
+    naula_refuse_on_one_line(refusal, path->file->refusal_code, fix, "%s: %s", path->text, reason);
     return NAULA_REFUSED;
 }
 
@@ -102,7 +108,8 @@ static naula_status check_members_with(const cJSON *object, const member_path *p
                                     member->string);
         }
         if (!is_member(member->string, context)) {
-            return repo_file_refuse(refusal, path, UNKNOWN_MEMBER_FIX, "\"%s\" is not a member here", member->string);
+            return repo_file_refuse(refusal, path, path->file->unknown_member_fix, "\"%s\" is not a member here",
+                                    member->string);
         }
     }
     return NAULA_OK;
@@ -675,8 +682,8 @@ naula_status repo_file_parse_json(const uint8_t *bytes, size_t length, cJSON **j
     const char *reason = NULL;
     naula_status status = naula_json_parse(bytes, length, json, &reason);
     if (status == NAULA_MALFORMED) {
-        naula_refuse(refusal, "repo-file-not-json", "write repo.json as one JSON object in UTF-8", "repo.json %s",
-                     reason);
+        naula_refuse_on_one_line(refusal, "repo-file-not-json", "write repo.json as one JSON object in UTF-8", "repo.json %s",
+                                 reason);
     }
     return status;
 }

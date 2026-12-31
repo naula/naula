@@ -115,6 +115,9 @@ char *cli_environment(const char *name);
  */
 char *cli_secrets_place(void);
 
+/** The cache folder: `NAULA_CACHE`, else the system's place for one. NULL when none can be named or memory ran out. */
+char *cli_cache_directory(void);
+
 /**
  * The text a root's applied org state is kept under: its real folder, every link and junction on the way resolved, and
  * on Windows with `/` separators and ASCII folded to lower case, so one root reached by another spelling or through a
@@ -608,5 +611,6 @@ int cli_command_org(int count, char **values);
 int cli_command_stamp(int count, char **values);
 int cli_command_status(int count, char **values);
 int cli_command_update(int count, char **values);
+int cli_command_ci(int count, char **values);
 
 #endif

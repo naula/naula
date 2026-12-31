@@ -55,23 +55,37 @@ naula_status pin_confirm(cli_context *context, const naula_dependency *dependenc
     return NAULA_UNREACHABLE;
 }
 
-static naula_status confirm_one(cli_context *context, const naula_dependency *dependency, size_t index, int is_own,
-                                naula_refusal *refusal) {
+/** Resolves the entry and confirms its pin; `*why` says what is wrong with one that is denied or was not checked. */
+static naula_status resolve_and_confirm(cli_context *context, const naula_dependency *dependency, naula_refusal *why) {
     naula_resolution resolution;
-    naula_refusal why = cli_fresh_refusal();
-    naula_status status = cli_resolve_trusting(context, &dependency->reference, dependency->commit, &resolution, &why);
+    naula_status status = cli_resolve_trusting(context, &dependency->reference, dependency->commit, &resolution, why);
     if (status != NAULA_OUT_OF_MEMORY) {
         resolution.state = status == NAULA_OK ? resolution.state : NAULA_STALE;
-        status = pin_confirm(context, dependency, &resolution, &why);
+        status = pin_confirm(context, dependency, &resolution, why);
     }
     naula_resolution_release(&resolution);
-    if (status == NAULA_REFUSED && is_own) {
-        naula_refuse(refusal, why.code, why.fix, "dependencies[%zu]: %s", index, why.detail);
+    return status;
+}
+
+static void warn_of(const naula_refusal *why) {
+    cli_print_plain_format(stderr, "warning %s: %s", why->code, why->detail);
+    fputc('\n', stderr);
+}
+
+naula_status pin_confirm_entry(cli_context *context, const naula_dependency *dependency, const char *entry,
+                               naula_refusal *refusal) {
+    naula_refusal why = cli_fresh_refusal();
+    if (!address_update_is_confirmable(context, &dependency->reference)) {
+        return NAULA_OK;
+    }
+    naula_status status = resolve_and_confirm(context, dependency, &why);
+    if (status != NAULA_REFUSED && status != NAULA_UNREACHABLE) {
         return status;
     }
-    if (status == NAULA_REFUSED || status == NAULA_UNREACHABLE) {
-        cli_print_plain_format(stderr, "warning %s: dependencies[%zu]: %s", why.code, index, why.detail);
-        fputc('\n', stderr);
+    naula_refuse(refusal, why.code, why.fix, "%s: %s", entry, why.detail);
+    if (status == NAULA_UNREACHABLE) {
+        warn_of(refusal);
+        *refusal = cli_fresh_refusal();
         return NAULA_OK;
     }
     return status;
@@ -80,9 +94,18 @@ static naula_status confirm_one(cli_context *context, const naula_dependency *de
 naula_status pin_confirm_every(cli_context *context, const naula_repo_file *file, size_t first, naula_refusal *refusal) {
     naula_status status = NAULA_OK;
     for (size_t index = 0; status == NAULA_OK && index < file->dependency_count; index++) {
-        const naula_dependency *dependency = &file->dependencies[index];
-        if (dependency->reference.id != NULL && address_update_is_confirmable(context, &dependency->reference)) {
-            status = confirm_one(context, dependency, index, index >= first, refusal);
+        char entry[48];
+        naula_refusal why = cli_fresh_refusal();
+        snprintf(entry, sizeof entry, "dependencies[%zu]", index);
+        if (file->dependencies[index].reference.id == NULL) {
+            continue;
+        }
+        status = pin_confirm_entry(context, &file->dependencies[index], entry, &why);
+        if (status == NAULA_REFUSED && index < first) {
+            warn_of(&why);
+            status = NAULA_OK;
+        } else if (status == NAULA_REFUSED) {
+            *refusal = why;
         }
     }
     return status;
