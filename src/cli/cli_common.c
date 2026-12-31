@@ -13,7 +13,7 @@
 #define CONCEALED "its address"
 #define WORD_ENDS " \t\r\n'\""
 
-static const char usage_text[] =
+static const char commands_text[] =
     "usage: naula <command> [options]\n"
     "  init <folder> <top org home>         make a root that holds an org; naula sync then lays it out\n"
     "  hold <org home>                      hold another org in this root, then sync\n"
@@ -49,7 +49,10 @@ static const char usage_text[] =
     "  ci run <job> [--repo <dir>]          run a job of ci.json here as a git host would, and hold the files it made to\n"
     "                                       its writes; ends with the exit code of the command that failed\n"
     "  ci write | ci check [--repo <dir>]   write the file each git host needs from ci.json, or refuse one that is not\n"
-    "                                       what write would make; this naula has no host's writer yet\n"
+    "                                       what write would make; this naula has no host's writer yet\n";
+
+/** Apart from the commands, as C promises no literal longer than 4095 characters. */
+static const char options_text[] =
     "A home is a place: github:<number>, gitea@<host>:<number>, web:<domain> or a git url.\n"
     "Options: --root <folder>, --json (resolve, check, repos, stamp, status, update --chain),\n"
     "  --offline, --accept-rewrite <commit>,\n"
@@ -59,8 +62,13 @@ static const char usage_text[] =
     "  --accept-account <provider>[@<host>]:<account> (sync: move an org into the account its new name gives).\n"
     "  Exit 0 done, 1 refused, 2 usage; ci run also with the code of a command that failed.\n";
 
+static void print_usage(FILE *stream) {
+    fputs(commands_text, stream);
+    fputs(options_text, stream);
+}
+
 void cli_usage(void) {
-    fputs(usage_text, stdout);
+    print_usage(stdout);
 }
 
 int cli_usage_error(const char *command, const char *format, ...) {
@@ -70,7 +78,7 @@ int cli_usage_error(const char *command, const char *format, ...) {
     vfprintf(stderr, format, arguments);
     fputc('\n', stderr);
     va_end(arguments);
-    fputs(usage_text, stderr);
+    print_usage(stderr);
     return CLI_USAGE;
 }
 
