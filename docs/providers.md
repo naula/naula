@@ -54,7 +54,8 @@ without a writer states too. GitHub has a writer; Gitea and Forgejo have none ye
 - **Each action is pinned by its commit**, with the version beside it, and naula is asked for by its number. A
   host serves the commit of a stranger's pull request from the repo's own address, so both jobs also ask that naula's
   commit stands on its `development` branch, and end where the answer is anything else.
-- **GitHub**: one file `naula-<job>.yml` for each job. Runs of a job with `writes` wait for each other on one branch, and a
+- **GitHub**: one file `naula-<job>.yml` for each job. `minutes` limits the step that runs the commands, not the build of
+  naula before it. Runs of a job with `writes` wait for each other on one branch, and a
   newer one replaces one that still waits; other jobs run at once, since each of their runs says something of its own
   commit. A push to the default branch is asked for with a condition, since a
   trigger takes no expression, so a push to another branch shows the job as skipped. `development` is that name.

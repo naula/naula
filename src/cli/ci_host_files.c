@@ -26,7 +26,8 @@ static naula_status make_graph(const ci_file *file, naula_ci_job **jobs, naula_c
                                         .tag = job->on.tag,
                                         .manual = job->on.manual,
                                         .schedule = job->on.schedule,
-                                        .writes = job->writes.count > 0};
+                                        .writes = job->writes.count > 0,
+                                        .minutes = job->minutes};
     }
     *graph = (naula_ci_graph){file->naula, *jobs, file->job_count};
     return NAULA_OK;

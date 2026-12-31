@@ -123,7 +123,10 @@ typedef struct naula_check {
 
 void naula_check_list_release(naula_check *checks, size_t count);
 
-/** What a host's file has to say of one job of ci.json. `writes` says a second job commits files it made. */
+/**
+ * What a host's file has to say of one job of ci.json. `writes` says a second job commits files it made, `minutes` how long
+ * its commands may run, 0 where that is the host's to say.
+ */
 typedef struct naula_ci_job {
     const char *name;
     int push_default;
@@ -133,6 +136,7 @@ typedef struct naula_ci_job {
     int manual;
     const char *schedule;
     int writes;
+    int minutes;
 } naula_ci_job;
 
 /** The jobs of one ci.json and the whole commit of naula that runs them. */

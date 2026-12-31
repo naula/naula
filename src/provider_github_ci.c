@@ -175,7 +175,11 @@ static void append_job(growing_text *text, const naula_ci_graph *graph, const na
     append_checkout(text, job->writes);
     append_naula(text, graph->naula);
     append_check(text);
-    append(text, "      - name: Run the job\n        run: '\"$RUNNER_TEMP/naula/build/bin/naula\" ci run %s%s'\n", job->name,
+    append(text, "      - name: Run the job\n");
+    if (job->minutes > 0) {
+        append(text, "        timeout-minutes: %d\n", job->minutes);
+    }
+    append(text, "        run: '\"$RUNNER_TEMP/naula/build/bin/naula\" ci run %s%s'\n", job->name,
            job->writes ? " --files \"$RUNNER_TEMP/files\"" : "");
     if (job->writes) {
         append(text, "      - uses: " UPLOAD_ARTIFACT "\n        with:\n          name: '%s'\n"
