@@ -22,10 +22,11 @@ static void hear_verdict(const naula_resolution *resolution, naula_refusal *hear
     naula_refuse(heard, "true-tip-unreadable", NULL, "no home serves its true tip in this run");
 }
 
-naula_status pin_confirm(cli_context *context, const naula_dependency *dependency, const naula_resolution *resolution,
-                         naula_refusal *refusal) {
+naula_status pin_find_holder(cli_context *context, const naula_dependency *dependency, const naula_resolution *resolution,
+                             const naula_repository **holder, naula_refusal *refusal) {
     naula_refusal heard = *refusal;
     int is_denied = 0;
+    *holder = NULL;
     for (size_t home = 0; resolution->state == NAULA_CURRENT && home < resolution->home_count; home++) {
         const char *url = resolution->repositories[home].clone_url;
         naula_refusal why = cli_fresh_refusal();
@@ -35,6 +36,7 @@ naula_status pin_confirm(cli_context *context, const naula_dependency *dependenc
         naula_status status =
             cli_history_check_commit(context->history, url, dependency->commit, dependency->reference.id, &why);
         if (status == NAULA_OK || status == NAULA_OUT_OF_MEMORY) {
+            *holder = status == NAULA_OK ? &resolution->repositories[home] : NULL;
             return status;
         }
         if (is_denial(&why)) {
@@ -56,6 +58,12 @@ naula_status pin_confirm(cli_context *context, const naula_dependency *dependenc
     return NAULA_UNREACHABLE;
 }
 
+naula_status pin_confirm(cli_context *context, const naula_dependency *dependency, const naula_resolution *resolution,
+                         naula_refusal *refusal) {
+    const naula_repository *holder = NULL;
+    return pin_find_holder(context, dependency, resolution, &holder, refusal);
+}
+
 /** Resolves the entry and confirms its pin; `*why` says what is wrong with one that is denied or was not checked. */
 static naula_status resolve_and_confirm(cli_context *context, const naula_dependency *dependency, naula_refusal *why) {
     naula_resolution resolution;
@@ -73,8 +81,8 @@ static void warn_of(const naula_refusal *why) {
     fputc('\n', stderr);
 }
 
-naula_status pin_confirm_entry(cli_context *context, const naula_dependency *dependency, const char *entry,
-                               naula_refusal *refusal) {
+static naula_status confirm_entry(cli_context *context, const naula_dependency *dependency, const char *entry,
+                                  naula_refusal *refusal) {
     naula_refusal why = cli_fresh_refusal();
     if (!address_update_is_confirmable(context, &dependency->reference)) {
         return NAULA_OK;
@@ -101,7 +109,7 @@ naula_status pin_confirm_every(cli_context *context, const naula_repo_file *file
         if (file->dependencies[index].reference.id == NULL) {
             continue;
         }
-        status = pin_confirm_entry(context, &file->dependencies[index], entry, &why);
+        status = confirm_entry(context, &file->dependencies[index], entry, &why);
         if (status == NAULA_REFUSED && index < first) {
             warn_of(&why);
             status = NAULA_OK;

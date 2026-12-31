@@ -1048,48 +1048,102 @@ static void expect_nothing_is_run(const char *code) {
     expect_text(here.last.output, "\nstarted", 0, "a command before the one that needs the source");
 }
 
-static void a_shared_workflow_is_written_from_an_address_and_run_from_its_home(void) {
+/** What stands in the way of a shared workflow is said by both, and `ci write` leaves no resolved form. */
+static void expect_neither_written_nor_checked(const char *code, const char *why) {
+    static const char *const commands[] = {"write", "check"};
+    for (size_t index = 0; index < sizeof commands / sizeof commands[0]; index++) {
+        char said[128];
+        snprintf(said, sizeof said, "%s: shared.flow: ", code);
+        expect_exit(naula("ci", commands[index], "--repo", repo, NULL), 1, commands[index]);
+        expect_text(here.last.error, said, 1, commands[index]);
+        expect_text(here.last.error, why, 1, commands[index]);
+        expect_text(here.last.output, "wrote ", 0, commands[index]);
+        expect_text(here.last.error, "ci-no-host", 0, commands[index]);
+    }
+}
+
+static void a_shared_workflow_needs_its_home_to_answer(void) {
     make_shared("", "\"run\":[" SAY("started") "," SHOW("{\"source\":\"words/hello.txt\"}") "]", "");
     serve_flows_at(MIRROR, "flows");
     write_site_at("{\"url\":\"" MIRROR "\"}," FLOW_PLACE, flow_commit, "flow.json", "");
     lose_the_forge();
-    write_resolved();
-    expect_text(here.last.error, "warning pin-unchecked: shared.flow", 1, "what was not checked is said");
-    expect_nothing_is_run("home-unheard");
+    expect_neither_written_nor_checked("home-unheard", "not counted as gone");
+    CHECK(!site_has(RESOLVED));
     find_served(201)->timed_out = 0;
     write_forge();
+    write_resolved();
     expect_run(0);
     expect_text(here.last.output, "\nhello from the pin", 1, "a file of the pinned commit");
     lose_the_forge();
+    expect_neither_written_nor_checked("true-tip-unreadable", "counts as not asked");
+    expect_text(here.last.error, "gone", 0, "a home that is silent");
     expect_nothing_is_run("true-tip-unreadable");
+    write_site_at(FLOW_PLACE, flow_commit, "flow.json", "");
+    expect_neither_written_nor_checked("home-unheard", "not counted as gone");
+}
+
+/** A copy of `flows` in the folder `name` with one commit more on the branch `next`, and its main branch as it was. */
+static void copy_with_a_commit(const char *name, const char *file, const char *text, char commit[65]) {
+    char flows[1024];
+    char copy[1024];
+    path_in(flows, "flows");
+    path_in(copy, name);
+    git(NULL, "clone", "--quiet", flows, copy, NULL);
+    git(copy, "checkout", "--quiet", "-b", "next", NULL);
+    commit_file(name, file, text);
+    revision(copy, "HEAD", commit);
+    git(copy, "checkout", "--quiet", "-", NULL);
 }
 
 static void a_strangers_source_is_never_run(void) {
-    char evil[1024];
-    char flows[1024];
     char tip[65];
     make_shared("", "\"run\":[" SAY("started") "," SHOW("{\"source\":\"words/hello.txt\"}") "]", "");
-    path_in(flows, "flows");
-    path_in(evil, "evil");
-    git(NULL, "clone", "--quiet", flows, evil, NULL);
-    commit_file("evil", "words/hello.txt", "stolen\n");
-    revision(evil, "HEAD", tip);
+    copy_with_a_commit("evil", "words/hello.txt", "stolen\n", tip);
     serve_flows_at(MIRROR, "evil");
     write_site_at("{\"url\":\"" MIRROR "\"}," FLOW_PLACE, tip, "flow.json", "");
-    lose_the_forge();
+    path_in(find_served(201)->path, "evil");
+    write_forge();
     write_resolved();
-    find_served(201)->timed_out = 0;
+    path_in(find_served(201)->path, "flows");
     write_forge();
     expect_nothing_is_run("commit-not-on-home");
     expect_text(here.last.output, "stolen", 0, "the stranger's file");
 }
 
-static void a_source_at_addresses_alone_is_never_run(void) {
-    make_shared("", "\"run\":[" SAY("started") "," SHOW("{\"source\":\"words/hello.txt\"}") "]", "");
+static void a_shared_workflow_at_addresses_alone_is_refused(void) {
+    make_shared("", "\"run\":[" SAY("shared") "]", "");
     serve_flows_at(MIRROR, "flows");
     write_site_at("{\"url\":\"" MIRROR "\"}", flow_commit, "flow.json", "");
-    write_resolved();
-    expect_nothing_is_run("ci-source-unconfirmed");
+    expect_neither_written_nor_checked("ci-source-unconfirmed", "no home can say that the commit is its own");
+    CHECK(!site_has(RESOLVED));
+}
+
+#define NEXT_FLOW "{\"format\":1,\"job\":{\"run\":[" SHOW("{\"source\":\"words/hello.txt\"}") "]}}"
+#define SECOND_PLACE "{\"url\":\"https://forge.invalid/n/202\",\"number\":\"forge:202\"}"
+
+static void a_workflow_may_be_on_any_confirmed_home_and_on_no_other(void) {
+    static const char *const homes[] = {"{\"provider\":\"forge\",\"account\":\"alpha\"}",
+                                        "{\"provider\":\"forge\",\"account\":\"alpha\"},"
+                                        "{\"provider\":\"forge\",\"account\":\"delta\"}"};
+    for (int is_stated = 0; is_stated < 2; is_stated++) {
+        char file[TEXT_SIZE];
+        char commit[65];
+        make_shared("", "\"run\":[" SAY("shared") "]", "");
+        snprintf(file, sizeof file, "{\"format\":4,\"name\":\"flows\",\"homes\":[%s]}\n", homes[is_stated]);
+        commit_file("flows", "repo.json", file);
+        copy_with_a_commit("second", "flow.json", NEXT_FLOW, commit);
+        serve(202, "delta", "flows", "second", NULL);
+        write_forge();
+        write_site_at(FLOW_PLACE "," SECOND_PLACE, commit, "flow.json", "");
+        if (is_stated) {
+            write_resolved();
+            expect_run(0);
+            expect_text(here.last.output, "\nhello from the tip", 1, "a file of the commit the second home alone has");
+        } else {
+            expect_neither_written_nor_checked("commit-not-on-home", "no branch of the home holds");
+            CHECK(!site_has(RESOLVED));
+        }
+    }
 }
 
 static void a_strangers_workflow_is_refused_where_the_number_answers(void) {
@@ -1203,9 +1257,10 @@ static const named_case tests[] = {
     CASE(a_value_of_the_wrong_kind_reaches_no_run),
     CASE(a_workflow_brings_its_own_program),
     CASE(a_shared_workflow_is_read_from_its_own_repo_alone),
-    CASE(a_shared_workflow_is_written_from_an_address_and_run_from_its_home),
+    CASE(a_shared_workflow_needs_its_home_to_answer),
     CASE(a_strangers_source_is_never_run),
-    CASE(a_source_at_addresses_alone_is_never_run),
+    CASE(a_shared_workflow_at_addresses_alone_is_refused),
+    CASE(a_workflow_may_be_on_any_confirmed_home_and_on_no_other),
     CASE(a_strangers_workflow_is_refused_where_the_number_answers),
     CASE(no_refusal_tells_the_new_name_of_a_private_workflow_repo),
     CASE(other_words_are_a_usage_error),

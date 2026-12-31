@@ -18,13 +18,6 @@ char *address_fetch_url(const char *address);
 naula_status address_pin_find(cli_context *context, const naula_dependency *dependency, char **url,
                               naula_refusal *refusal);
 
-/**
- * That of the home custody admits now by the dependency's number, which must have the commit on a branch; no address of
- * `at` is taken at its word. `true-tip-unreadable`, or what the home said, where it could not be asked.
- */
-naula_status address_pin_locate_at_home(cli_context *context, const naula_dependency *dependency, char **url,
-                                        naula_refusal *refusal);
-
 /** address_pin_find, and where no address has the commit the home custody admits now by the dependency's number. */
 naula_status address_pin_locate(cli_context *context, const naula_dependency *dependency, char **url,
                                 naula_refusal *refusal);
