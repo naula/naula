@@ -22,9 +22,11 @@
 
 #include "disk.h"
 #include "disk_posix_internal.h"
+#include "download/sha256.h"
 #include "naula/memory.h"
 
 #define FILE_LIMIT (16 * 1024 * 1024)
+#define HASH_BUFFER_SIZE (64 * 1024)
 
 #ifndef PATH_MAX
 #define PATH_MAX 4096
@@ -787,6 +789,48 @@ naula_status disk_real_folder(const char *path, char **real, unsigned long *erro
         *real = copy_of(resolved, strlen(resolved));
         status = *real == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
     }
+    return status;
+}
+
+static naula_status hash_descriptor(int descriptor, uint8_t digest[DISK_HASH_SIZE], unsigned long *error) {
+    uint8_t *buffer = naula_memory_allocate(HASH_BUFFER_SIZE);
+    download_sha256 hash;
+    ssize_t got = 1;
+    if (buffer == NULL) {
+        return NAULA_OUT_OF_MEMORY;
+    }
+    download_sha256_start(&hash);
+    while (got > 0 || (got < 0 && errno == EINTR)) {
+        got = read(descriptor, buffer, HASH_BUFFER_SIZE);
+        if (got > 0) {
+            download_sha256_add(&hash, buffer, (size_t)got);
+        }
+    }
+    naula_status status = got < 0 ? refused(error) : NAULA_OK;
+    download_sha256_finish(&hash, digest);
+    naula_memory_release(buffer);
+    return status;
+}
+
+naula_status disk_file_hash(const char *path, uint8_t digest[DISK_HASH_SIZE], int *is_executable, unsigned long *error) {
+    struct stat found;
+    *is_executable = 0;
+    *error = 0;
+    int descriptor = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
+    if (descriptor < 0) {
+        *error = (unsigned long)errno;
+        return errno == ENOENT ? NAULA_NOT_FOUND : NAULA_REFUSED;
+    }
+    naula_status status = fstat(descriptor, &found) == 0 ? NAULA_OK : refused(error);
+    if (status == NAULA_OK && !S_ISREG(found.st_mode)) {
+        *error = EINVAL;
+        status = NAULA_REFUSED;
+    }
+    if (status == NAULA_OK) {
+        *is_executable = (found.st_mode & S_IXUSR) != 0;
+        status = hash_descriptor(descriptor, digest, error);
+    }
+    close(descriptor);
     return status;
 }
 

@@ -1,7 +1,7 @@
 #ifndef NAULA_CI_REMOTE_H
 #define NAULA_CI_REMOTE_H
 
-#include "ci_git.h"
+#include "ci_commit_git.h"
 #include "naula/status.h"
 
 /**
@@ -11,14 +11,14 @@
  * else: git asks for it by the variable's name, and it is cut from what git says.
  */
 typedef struct ci_remote {
-    const ci_git *git;
+    const ci_commit_git *git;
     char *url;
     char *branch;
     /** The setting that hands the token to git, NULL without one. */
     char *login;
 } ci_remote;
 
-naula_status ci_remote_open(ci_git *git, const char *repository, ci_remote *remote, naula_refusal *refusal);
+naula_status ci_remote_open(ci_commit_git *git, const char *repository, ci_remote *remote, naula_refusal *refusal);
 
 /** Fetches the default branch as it stands now, without its history, and answers its commit. */
 naula_status ci_remote_fetch_tip(const ci_remote *remote, char tip[65], naula_refusal *refusal);

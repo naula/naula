@@ -163,12 +163,18 @@ static void append_naula(growing_text *text, const char *commit) {
                  "          cmake --build \"$RUNNER_TEMP/naula/build\" -j \"$(nproc)\"\n");
 }
 
+/** Before anything the repo brings is run or believed: a command changed by hand in a made file stands in no review of ci.json. */
+static void append_check(growing_text *text) {
+    append(text, "      - name: Check the made files\n        run: '\"$RUNNER_TEMP/naula/build/bin/naula\" ci check'\n");
+}
+
 static void append_job(growing_text *text, const naula_ci_graph *graph, const naula_ci_job *job) {
     append(text, "  '%s':\n", job->name);
     append_branch_condition(text, job);
     append(text, "    runs-on: ubuntu-24.04\n    permissions:\n      contents: read\n");
     append_checkout(text, job->writes);
     append_naula(text, graph->naula);
+    append_check(text);
     append(text, "      - name: Run the job\n        run: '\"$RUNNER_TEMP/naula/build/bin/naula\" ci run %s%s'\n", job->name,
            job->writes ? " --files \"$RUNNER_TEMP/files\"" : "");
     if (job->writes) {
@@ -186,6 +192,7 @@ static void append_commit_job(growing_text *text, const naula_ci_graph *graph, c
     append(text, "    runs-on: ubuntu-24.04\n    timeout-minutes: 15\n    permissions:\n      contents: write\n");
     append_checkout(text, 1);
     append_naula(text, graph->naula);
+    append_check(text);
     append(text, "      - uses: " DOWNLOAD_ARTIFACT "\n        with:\n          name: '%s'\n"
                  "          path: ${{ runner.temp }}/files\n", job->name);
     append(text, "      - name: Commit the files\n        env:\n"

@@ -58,7 +58,7 @@ naula_strict_warnings(naula)
 
 # The git-driving half: linked by the command line and the helper, never by naula.
 if(WIN32)
-    set(naula_run_platform_source src/run_windows.c)
+    set(naula_run_platform_source src/run_windows.c src/run_batch_windows.c)
 else()
     set(naula_run_platform_source src/run_posix.c)
 endif()
@@ -87,9 +87,12 @@ set(NAULA_CLI_SOURCES src/cli/cli_common.c src/cli/cli_text.c src/cli/cli_platfo
     src/cli/chain_print.c src/cli/command_chain.c src/cli/dependency_pin.c src/cli/repo_file_edit.c
     src/cli/chain_clone.c src/cli/chain_prepare.c src/cli/chain_decide.c
     src/cli/chain_ground.c src/cli/chain_land.c src/cli/chain_report.c
-    src/cli/ci_file.c src/cli/ci_schedule.c src/cli/ci_output.c src/cli/ci_changes.c src/cli/ci_run.c
-    src/cli/ci_disk.c src/cli/ci_before.c src/cli/ci_git.c src/cli/ci_hosts.c src/cli/ci_host_files.c src/cli/ci_made.c src/cli/ci_remote.c src/cli/ci_commit.c
-    src/cli/command_ci.c)
+    src/cli/ci_file.c src/cli/ci_schedule.c src/cli/ci_output.c src/cli/ci_scope.c src/cli/ci_texts.c
+    src/cli/ci_command.c src/cli/ci_job.c src/cli/ci_shared.c src/cli/ci_resolved.c src/cli/ci_graph.c
+    src/cli/ci_source.c src/cli/ci_environment.c src/cli/ci_changes.c src/cli/ci_git.c src/cli/folder_scan.c
+    src/cli/ignore_pattern.c src/cli/ignore_rules.c src/cli/ci_run.c
+    src/cli/ci_disk.c src/cli/ci_before.c src/cli/ci_made.c src/cli/ci_commit_git.c src/cli/ci_remote.c
+    src/cli/ci_commit.c src/cli/ci_hosts.c src/cli/ci_host_files.c src/cli/command_ci.c)
 list(TRANSFORM NAULA_CLI_SOURCES PREPEND ${CMAKE_CURRENT_SOURCE_DIR}/)
 set(NAULA_HELPER_SOURCES src/helper/git_remote_naula.c src/helper/helper_protocol.c src/helper/helper_resolve.c
     src/helper/helper_transfer.c src/helper/helper_push.c src/helper/helper_after.c src/helper/helper_refs.c

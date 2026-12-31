@@ -181,6 +181,15 @@ void naula_disk_test_depth_limit(size_t levels);
  */
 naula_status disk_file_read(const char *path, uint8_t **bytes, size_t *length, unsigned long *error);
 
+#define DISK_HASH_SIZE 32
+
+/**
+ * The sha256 of the bytes of the regular file at `path`, of any length and never through a link, and whether its owner may
+ * run it, which Windows has no mark for. NAULA_NOT_FOUND when there is none. A file another program writes to is read as
+ * it is.
+ */
+naula_status disk_file_hash(const char *path, uint8_t digest[DISK_HASH_SIZE], int *is_executable, unsigned long *error);
+
 /**
  * Gives `below` under `root` exactly `bytes`: written to `<below>.naula-tmp`, flushed to the disk, then renamed over
  * `below`, so a crash leaves either the old file or the new one. A hidden file stays hidden on Windows.

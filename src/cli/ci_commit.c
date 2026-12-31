@@ -3,7 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "ci_git.h"
+#include "ci_commit_git.h"
 #include "ci_made.h"
 #include "ci_remote.h"
 #include "cli.h"
@@ -73,12 +73,12 @@ static naula_status keep_named(tree_files *tree, size_t length, const ci_job *jo
 }
 
 /** The files of `commit` the job's `writes` name. */
-static naula_status read_tree(const ci_git *git, const char *commit, const ci_job *job, tree_files *tree,
+static naula_status read_tree(const ci_commit_git *git, const char *commit, const ci_job *job, tree_files *tree,
                               naula_refusal *refusal) {
     const char *list[] = {"ls-tree", "-r", "-z", "--full-tree", commit, NULL};
     naula_run_result listed;
     memset(tree, 0, sizeof *tree);
-    naula_status status = ci_git_run(git, list, &listed, refusal);
+    naula_status status = ci_commit_git_run(git, list, &listed, refusal);
     if (status != NAULA_OK) {
         return status;
     }
@@ -121,16 +121,16 @@ static naula_status add_change(const char *path, const ci_made_file *made, const
         return ci_made_refuse_contradiction(path, refusal);
     }
     if (tip != NULL && strcmp(tip->mode, PLAIN_MODE) != 0 && strcmp(tip->mode, PROGRAM_MODE) != 0) {
-        naula_refuse(refusal, "ci-file-not-plain", "take it out of writes, or make it a plain file by hand",
-                     "%.600s is a link or a submodule in the default branch", path);
+        naula_refuse_on_one_line(refusal, "ci-file-not-plain", "take it out of writes, or make it a plain file by hand",
+                                 "%.600s is a link or a submodule in the default branch", path);
         return NAULA_REFUSED;
     }
     if (is_same_blob(blob, tip_blob)) {
         return NAULA_OK;
     }
     if (!is_same_blob(tip_blob, base == NULL ? NULL : base->blob)) {
-        naula_refuse(refusal, "ci-changed-meanwhile", "run the job again, from the newest commit",
-                     "somebody changed %.600s in the default branch after the job started", path);
+        naula_refuse_on_one_line(refusal, "ci-changed-meanwhile", "run the job again, from the newest commit",
+                                 "somebody changed %.600s in the default branch after the job started", path);
         return NAULA_REFUSED;
     }
     if (is_unchanged) {
@@ -165,7 +165,7 @@ static naula_status compare(const ci_made *made, const tree_files *tip, const tr
  *
  * @implNote git takes a file out only where it knows a work tree, and touches nothing in the one named here.
  */
-static naula_status stage_batch(const ci_git *git, const tree_entry *changes, size_t count, naula_refusal *refusal) {
+static naula_status stage_batch(const ci_commit_git *git, const tree_entry *changes, size_t count, naula_refusal *refusal) {
     const char *arguments[2 * BATCH_LIMIT + 5] = {"--git-dir=.", "--work-tree=.", "update-index", "--add"};
     char *entries[BATCH_LIMIT];
     size_t used = 4;
@@ -180,48 +180,49 @@ static naula_status stage_batch(const ci_git *git, const tree_entry *changes, si
         arguments[used++] = change->blob == NULL ? "--force-remove" : "--cacheinfo";
         arguments[used++] = entries[made];
     }
-    naula_status status = made < count ? NAULA_OUT_OF_MEMORY : ci_git_ask(git, arguments, NULL, refusal);
+    naula_status status = made < count ? NAULA_OUT_OF_MEMORY : ci_commit_git_ask(git, arguments, NULL, refusal);
     for (size_t index = 0; index < made; index++) {
         naula_memory_release(entries[index]);
     }
     return status;
 }
 
-static naula_status make_commit(const ci_git *git, const ci_job *job, const char *tip, const change_list *changes,
+static naula_status make_commit(const ci_commit_git *git, const ci_job *job, const char *tip, const change_list *changes,
                                 char commit[65], naula_refusal *refusal) {
     char tree[65];
-    char message[CI_JOB_NAME_LIMIT + 64];
-    snprintf(message, sizeof message, "chore(%.*s): update the files the job makes", CI_JOB_NAME_LIMIT, job->name);
+    char message[128];
+    snprintf(message, sizeof message, "chore(%.64s): update the files the job makes", job->name);
     const char *read[] = {"read-tree", tip, NULL};
     const char *write[] = {"write-tree", NULL};
     const char *make[] = {"commit-tree", "-p", tip, "-m", message, tree, NULL};
-    naula_status status = ci_git_ask(git, read, NULL, refusal);
+    naula_status status = ci_commit_git_ask(git, read, NULL, refusal);
     for (size_t first = 0; status == NAULA_OK && first < changes->count; first += BATCH_LIMIT) {
         size_t rest = changes->count - first;
         status = stage_batch(git, changes->items + first, rest < BATCH_LIMIT ? rest : BATCH_LIMIT, refusal);
     }
     if (status == NAULA_OK) {
-        status = ci_git_ask(git, write, tree, refusal);
+        status = ci_commit_git_ask(git, write, tree, refusal);
     }
-    return status == NAULA_OK ? ci_git_ask(git, make, commit, refusal) : status;
+    return status == NAULA_OK ? ci_commit_git_ask(git, make, commit, refusal) : status;
 }
 
 /** Hands git the `name <mail>` of the variable `source` as the two it reads for `role`. */
-static naula_status set_person(ci_git *git, const char *source, const char *role, naula_refusal *refusal) {
+static naula_status set_person(ci_commit_git *git, const char *source, const char *role, naula_refusal *refusal) {
     char *person = cli_environment(source);
     size_t name_length = person == NULL ? 0 : strcspn(person, "<>\r\n");
     const char *mail = person == NULL ? "" : person + name_length;
     size_t mail_length = *mail == '<' ? strcspn(mail + 1, "<>\r\n") : 0;
     naula_status status = NAULA_OK;
     if (name_length < 2 || person[name_length - 1] != ' ' || mail_length == 0 || strcmp(mail + 1 + mail_length, ">") != 0) {
-        naula_refuse(refusal, "ci-person-invalid", "set it to name <mail>", "%s is not a name and a mail address", source);
+        naula_refuse_on_one_line(refusal, "ci-person-invalid", "set it to name <mail>",
+                                 "%s is not a name and a mail address", source);
         status = NAULA_REFUSED;
     }
     if (status == NAULA_OK) {
-        status = ci_git_set(git, cli_format("GIT_%s_NAME=%.*s", role, (int)name_length - 1, person));
+        status = ci_commit_git_set(git, cli_format("GIT_%s_NAME=%.*s", role, (int)name_length - 1, person));
     }
     if (status == NAULA_OK) {
-        status = ci_git_set(git, cli_format("GIT_%s_EMAIL=%.*s", role, (int)mail_length, mail + 1));
+        status = ci_commit_git_set(git, cli_format("GIT_%s_EMAIL=%.*s", role, (int)mail_length, mail + 1));
     }
     naula_memory_release(person);
     return status;
@@ -290,11 +291,11 @@ static naula_status commit_on_newest(const ci_remote *remote, const ci_job *job,
     return status;
 }
 
-static naula_status commit_with(ci_git *git, const char *repository, const ci_job *job, const char *folder,
+static naula_status commit_with(ci_commit_git *git, const char *repository, const ci_job *job, const char *folder,
                                 ci_made *made, naula_refusal *refusal) {
     ci_remote remote;
     memset(&remote, 0, sizeof remote);
-    naula_status status = ci_git_open(folder, made->base, git, refusal);
+    naula_status status = ci_commit_git_open(folder, made->base, git, refusal);
     if (status == NAULA_OK) {
         status = set_person(git, "NAULA_CI_AUTHOR", "AUTHOR", refusal);
     }
@@ -326,18 +327,18 @@ static void keep_on_one_line(naula_refusal *refusal) {
 
 naula_status ci_commit_job(const char *repository, const ci_job *job, const char *folder, naula_refusal *refusal) {
     ci_made made;
-    ci_git git;
+    ci_commit_git git;
     memset(&git, 0, sizeof git);
     if (job->writes.count == 0) {
-        naula_refuse(refusal, "ci-job-writes-nothing", "name the files it makes in its writes",
-                     "%s has no writes, so there is nothing to commit", job->name);
+        naula_refuse_on_one_line(refusal, "ci-job-writes-nothing", "name the files it makes in its writes",
+                                 "%s has no writes, so there is nothing to commit", job->name);
         return NAULA_REFUSED;
     }
     naula_status status = ci_made_handed_over(job, folder, &made, refusal);
     if (status == NAULA_OK) {
         status = commit_with(&git, repository, job, folder, &made, refusal);
     }
-    naula_status closed = ci_git_close(&git, status == NAULA_OK ? refusal : NULL);
+    naula_status closed = ci_commit_git_close(&git, status == NAULA_OK ? refusal : NULL);
     ci_made_release(&made);
     keep_on_one_line(refusal);
     return status == NAULA_OK ? closed : status;

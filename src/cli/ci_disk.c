@@ -10,7 +10,8 @@
 naula_status ci_disk_refuse(const char *path, unsigned long error, naula_refusal *refusal) {
     char why[256];
     disk_error_text(error, why, sizeof why);
-    naula_refuse(refusal, "ci-file-failed", "check it can be read and written", "cannot read or write %s: %s", path, why);
+    naula_refuse_on_one_line(refusal, "ci-file-failed", "check it can be read and written",
+                             "cannot read or write %s: %s", path, why);
     return NAULA_REFUSED;
 }
 

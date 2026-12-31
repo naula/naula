@@ -24,5 +24,7 @@ configuration and hooks stay in force for the pushes.
 | somebody pushes another file while the job runs | one commit on top of it |
 | a protected default branch | the commit job is red with GitHub's own words |
 | actions of the repo allowed to read only | the commit job still may write, since its rights stand in the file; where the organization forbids it, it is red |
+| a made file or `ci.resolved.json` changed by hand | both jobs are red at `naula ci check`, before a program of the repo runs |
+| a job with `use` | green, its commands those of `ci.resolved.json` |
 | the pinned naula stands on another branch alone, or in a stranger's pull request | both jobs are red with `is not on naula's development branch`, before anything is built |
 | two pushes to the default branch at once | the second run waits for the first |

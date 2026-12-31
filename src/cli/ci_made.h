@@ -5,7 +5,7 @@
 
 #include "ci_before.h"
 #include "ci_file.h"
-#include "ci_git.h"
+#include "ci_commit_git.h"
 #include "naula/status.h"
 
 /** A file a job made: its path in the repo, the id git gives its bytes, and whether they are those it had before the job. */
@@ -41,7 +41,7 @@ naula_status ci_made_hand_over(const char *repository, const ci_job *job, const 
 naula_status ci_made_handed_over(const ci_job *job, const char *folder, ci_made *made, naula_refusal *refusal);
 
 /** Stores the bytes of those files in `git` and fills in their ids. */
-naula_status ci_made_store(const ci_git *git, const char *folder, ci_made *made, naula_refusal *refusal);
+naula_status ci_made_store(const ci_commit_git *git, const char *folder, ci_made *made, naula_refusal *refusal);
 
 #define CI_MADE_COUNT_LIMIT 10000
 #define CI_MADE_BYTE_LIMIT (100u * 1024 * 1024)

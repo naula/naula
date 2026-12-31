@@ -5,6 +5,7 @@
 #include <windows.h>
 
 #include "naula/memory.h"
+#include "run_batch_windows.h"
 #include "run_internal.h"
 #include "wide_path.h"
 
@@ -378,24 +379,24 @@ static int collect(HANDLE process, run_handles *handles, run_buffer *output, run
 #define LONGEST_DIRECTORY (MAX_PATH - 2)
 
 static naula_status refuse_long_directory(const char *directory, naula_refusal *refusal) {
-    naula_refuse(refusal, "run-directory-too-long", "use a folder with a shorter path",
-                 "Windows starts no program in a folder whose path is longer than %d characters, as %s is",
-                 LONGEST_DIRECTORY, directory);
+    naula_refuse_on_one_line(refusal, "run-directory-too-long", "use a folder with a shorter path",
+                             "Windows starts no program in a folder whose path is longer than %d characters, as %s is",
+                             LONGEST_DIRECTORY, directory);
     return NAULA_REFUSED;
 }
 
 static naula_status refuse_create_failure(DWORD error, const char *program, const char *directory, naula_refusal *refusal) {
     if (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND) {
-        naula_refuse(refusal, "program-not-found", "install it and put it on PATH", "%s was not found", program);
+        naula_refuse_on_one_line(refusal, "program-not-found", "install it and put it on PATH", "%s was not found", program);
         return NAULA_NOT_FOUND;
     }
     if (error == ERROR_DIRECTORY) {
-        naula_refuse(refusal, "run-directory-missing", "run it from a folder that exists", "cannot enter %s",
-                     directory == NULL ? "" : directory);
+        naula_refuse_on_one_line(refusal, "run-directory-missing", "run it from a folder that exists", "cannot enter %s",
+                                 directory == NULL ? "" : directory);
         return NAULA_REFUSED;
     }
-    naula_refuse(refusal, "run-failed", "check the program is executable", "cannot run %s: Windows error %lu", program,
-                 (unsigned long)error);
+    naula_refuse_on_one_line(refusal, "run-failed", "check the program is executable", "cannot run %s: Windows error %lu", program,
+                             (unsigned long)error);
     return NAULA_REFUSED;
 }
 
@@ -411,9 +412,9 @@ static naula_status run_prepared(const run_inputs *inputs, const char *const *ar
     if (limits != NULL) {
         watch.job = open_job();
         if (watch.job == NULL) {
-            naula_refuse(refusal, "run-failed", "close some programs and try again",
-                         "cannot make a job object for %s: Windows error %lu", arguments[0],
-                         (unsigned long)GetLastError());
+            naula_refuse_on_one_line(refusal, "run-failed", "close some programs and try again",
+                                     "cannot make a job object for %s: Windows error %lu", arguments[0],
+                                     (unsigned long)GetLastError());
             return NAULA_REFUSED;
         }
     }
@@ -430,8 +431,8 @@ static naula_status run_prepared(const run_inputs *inputs, const char *const *ar
         CloseHandle(information.hThread);
         CloseHandle(information.hProcess);
         close_handle(&watch.job);
-        naula_refuse(refusal, "run-failed", "close some programs and try again",
-                     "cannot start %s inside a job object: Windows error %lu", arguments[0], (unsigned long)failure);
+        naula_refuse_on_one_line(refusal, "run-failed", "close some programs and try again",
+                                 "cannot start %s inside a job object: Windows error %lu", arguments[0], (unsigned long)failure);
         return NAULA_REFUSED;
     }
     watch.clock.started = now_milliseconds();
@@ -486,44 +487,105 @@ static wchar_t *long_form(const wchar_t *path, int *out_of_memory) {
     return wide;
 }
 
-static wchar_t *search_path(const wchar_t *path, const wchar_t *name, int *out_of_memory) {
-    DWORD capacity = MAX_PATH;
-    for (;;) {
-        wchar_t *found = naula_memory_allocate(capacity * sizeof *found);
-        if (found == NULL) {
-            *out_of_memory = 1;
-            return NULL;
+static int is_slash(wchar_t character) {
+    return character == L'\\' || character == L'/';
+}
+
+/** Whether the entry names one folder wherever this process is: from a drive's root or on a named machine. */
+static int is_whole_entry(const wchar_t *entry) {
+    int has_drive = ((entry[0] >= L'A' && entry[0] <= L'Z') || (entry[0] >= L'a' && entry[0] <= L'z')) &&
+                    entry[1] == L':' && is_slash(entry[2]);
+    return has_drive || (is_slash(entry[0]) && is_slash(entry[1]));
+}
+
+/** What a program's name may end in as a person's shell finds it, and as every other start does. */
+static const wchar_t *const TYPED_EXTENSIONS[] = {L".com", L".exe", L".bat", L".cmd", NULL};
+static const wchar_t *const PROGRAM_EXTENSION[] = {L".exe", NULL};
+
+static int has_program_extension(const wchar_t *name) {
+    size_t length = wcslen(name);
+    for (const wchar_t *const *extension = TYPED_EXTENSIONS; *extension != NULL; extension++) {
+        if (length > 4 && _wcsicmp(name + length - 4, *extension) == 0) {
+            return 1;
         }
-        DWORD length = SearchPathW(path, name, L".exe", capacity, found, NULL);
-        if (length > 0 && length < capacity) {
-            return found;
-        }
-        naula_memory_release(found);
-        if (length == 0) {
-            return NULL;
-        }
-        capacity = length + 1;
     }
+    return 0;
+}
+
+static int is_file(const wchar_t *path, int *out_of_memory) {
+    wchar_t *whole = long_form(path, out_of_memory);
+    DWORD attributes = whole == NULL ? INVALID_FILE_ATTRIBUTES : GetFileAttributesW(whole);
+    naula_memory_release(whole);
+    return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) == 0;
+}
+
+/** `folder` (`folder_length` of it, none for a `name` that is a path) and `name` with the first extension that is there. */
+static wchar_t *find_runnable(const wchar_t *folder, size_t folder_length, const wchar_t *name,
+                              const wchar_t *const *extensions, int *out_of_memory) {
+    static const wchar_t *const none[] = {L"", NULL};
+    size_t capacity = folder_length + wcslen(name) + 6;
+    wchar_t *path = naula_memory_allocate(capacity * sizeof *path);
+    *out_of_memory = path == NULL;
+    for (extensions = has_program_extension(name) ? none : extensions; !*out_of_memory && *extensions != NULL; extensions++) {
+        swprintf(path, capacity, L"%.*ls%ls%ls%ls", (int)folder_length, folder, folder_length > 0 ? L"\\" : L"", name,
+                 *extensions);
+        if (is_file(path, out_of_memory)) {
+            return path;
+        }
+    }
+    naula_memory_release(path);
+    return NULL;
 }
 
 /**
- * The full path of the program, searched on PATH only; NULL when absent.
+ * The full path of the program `name`, searched on PATH only; NULL when absent.
  *
- * @implNote SearchPathW given an explicit path never looks in the current directory, which a bare CreateProcessW
- * does first, so a program planted beside the caller cannot stand in for a tool.
+ * @implNote A bare CreateProcessW looks in the current directory first, and an entry of PATH that is empty or relative
+ * leads there, so a program planted beside the caller could stand in for a tool.
  */
-static wchar_t *resolve_program(const wchar_t *name, int *out_of_memory) {
-    if (has_separator(name)) {
-        return wcslen(name) < MAX_PATH ? copy_or_fail(name, out_of_memory) : long_form(name, out_of_memory);
-    }
-    DWORD path_length = GetEnvironmentVariableW(L"PATH", NULL, 0);
-    wchar_t *path = path_length == 0 ? NULL : naula_memory_allocate(path_length * sizeof *path);
-    *out_of_memory = path_length != 0 && path == NULL;
+static wchar_t *find_on_path(const wchar_t *name, const wchar_t *const *extensions, int *out_of_memory) {
+    DWORD length = GetEnvironmentVariableW(L"PATH", NULL, 0);
+    wchar_t *path = length == 0 ? NULL : naula_memory_allocate(length * sizeof *path);
     wchar_t *found = NULL;
-    if (path != NULL && GetEnvironmentVariableW(L"PATH", path, path_length) != 0) {
-        found = search_path(path, name, out_of_memory);
+    *out_of_memory = length != 0 && path == NULL;
+    if (path != NULL && GetEnvironmentVariableW(L"PATH", path, length) == 0) {
+        path[0] = L'\0';
+    }
+    for (const wchar_t *folder = path; folder != NULL && found == NULL && !*out_of_memory && *folder != L'\0';) {
+        size_t folder_length = wcscspn(folder, L";");
+        if (is_whole_entry(folder)) {
+            found = find_runnable(folder, folder_length, name, extensions, out_of_memory);
+        }
+        folder += folder_length + (folder[folder_length] == L';');
     }
     naula_memory_release(path);
+    return found;
+}
+
+static wchar_t *resolve_program(const wchar_t *name, int *out_of_memory) {
+    if (!has_separator(name)) {
+        return find_on_path(name, PROGRAM_EXTENSION, out_of_memory);
+    }
+    return wcslen(name) < MAX_PATH ? copy_or_fail(name, out_of_memory) : long_form(name, out_of_memory);
+}
+
+/**
+ * The program as a person's shell finds it: in the first folder of PATH, or at the path named, that has the name as
+ * .com, .exe, .bat or .cmd. A path to a file with none of these is taken as it is.
+ */
+static wchar_t *resolve_as_typed(const wchar_t *name, int *out_of_memory) {
+    if (!has_separator(name)) {
+        return find_on_path(name, TYPED_EXTENSIONS, out_of_memory);
+    }
+    wchar_t *found = find_runnable(L"", 0, name, TYPED_EXTENSIONS, out_of_memory);
+    if (found == NULL && !*out_of_memory) {
+        return resolve_program(name, out_of_memory);
+    }
+    if (found != NULL && wcslen(found) >= MAX_PATH) {
+        wchar_t *whole = long_form(found, out_of_memory);
+        naula_memory_release(found);
+        return whole;
+    }
     return found;
 }
 
@@ -680,8 +742,25 @@ static int build_environment(const char *const *environment, run_inputs *inputs,
     return inputs->environment != NULL;
 }
 
+/** Puts the shell in the place of a batch file, which CreateProcessW would hand its words to unquoted. */
+static naula_status give_batch_to_shell(const char *const *arguments, const char *directory, run_inputs *inputs,
+                                        naula_refusal *refusal) {
+    wchar_t *shell = NULL;
+    wchar_t *line = NULL;
+    naula_status status = run_batch_command(inputs->application, arguments, directory, &shell, &line, refusal);
+    if (status == NAULA_OK) {
+        naula_memory_release(inputs->application);
+        naula_memory_release(inputs->line);
+        inputs->application = shell;
+        inputs->line = line;
+    }
+    return status;
+}
+
+typedef wchar_t *(*program_resolver)(const wchar_t *name, int *out_of_memory);
+
 static naula_status build_inputs(const char *const *arguments, const char *directory, const char *const *environment,
-                                 run_inputs *inputs, naula_refusal *refusal) {
+                                 program_resolver resolve, run_inputs *inputs, naula_refusal *refusal) {
     memset(inputs, 0, sizeof *inputs);
     run_buffer text = {NULL, 0, 0};
     int out_of_memory = !build_command_line(arguments, &text);
@@ -689,11 +768,17 @@ static naula_status build_inputs(const char *const *arguments, const char *direc
     inputs->line = out_of_memory ? NULL : widen(text.bytes, &out_of_memory);
     run_buffer_discard(&text);
     wchar_t *name = inputs->line == NULL ? NULL : widen(arguments[0], &out_of_memory);
-    inputs->application = name == NULL ? NULL : resolve_program(name, &out_of_memory);
+    inputs->application = name == NULL ? NULL : resolve(name, &out_of_memory);
     naula_memory_release(name);
     if (!out_of_memory && name != NULL && inputs->application == NULL) {
-        naula_refuse(refusal, "program-not-found", "install it and put it on PATH", "%s was not found", arguments[0]);
+        naula_refuse_on_one_line(refusal, "program-not-found", "install it and put it on PATH", "%s was not found", arguments[0]);
         return NAULA_NOT_FOUND;
+    }
+    if (inputs->application != NULL && run_is_batch(inputs->application)) {
+        naula_status status = give_batch_to_shell(arguments, directory, inputs, refusal);
+        if (status != NAULA_OK) {
+            return status;
+        }
     }
     if (!out_of_memory && directory != NULL) {
         inputs->wide_directory = widen(directory, &out_of_memory);
@@ -703,15 +788,16 @@ static naula_status build_inputs(const char *const *arguments, const char *direc
         return NAULA_OK;
     }
     if (!out_of_memory) {
-        naula_refuse(refusal, "run-failed", "pass UTF-8 text", "an argument, the directory or an environment entry is not UTF-8");
+        naula_refuse_on_one_line(refusal, "run-failed", "pass UTF-8 text",
+                                 "an argument, the directory or an environment entry is not UTF-8");
     }
     return out_of_memory ? NAULA_OUT_OF_MEMORY : NAULA_MALFORMED;
 }
 
 /** build_inputs, refusing a folder no program can be started in. */
 static naula_status prepare_inputs(const char *const *arguments, const char *directory, const char *const *environment,
-                                   run_inputs *inputs, naula_refusal *refusal) {
-    naula_status status = build_inputs(arguments, directory, environment, inputs, refusal);
+                                   program_resolver resolve, run_inputs *inputs, naula_refusal *refusal) {
+    naula_status status = build_inputs(arguments, directory, environment, resolve, inputs, refusal);
     if (status == NAULA_OK && inputs->wide_directory != NULL && wcslen(inputs->wide_directory) > LONGEST_DIRECTORY) {
         return refuse_long_directory(directory, refusal);
     }
@@ -729,14 +815,14 @@ naula_status naula_run_limited(const char *const *arguments, const char *directo
         return status;
     }
     run_inputs inputs;
-    status = prepare_inputs(arguments, directory, environment, &inputs, refusal);
+    status = prepare_inputs(arguments, directory, environment, resolve_program, &inputs, refusal);
     if (status == NAULA_OK) {
         run_handles handles;
         if (prepare(&handles, input, input_length)) {
             status = run_prepared(&inputs, arguments, directory, &handles, limits, result, refusal);
         } else {
-            naula_refuse(refusal, "run-failed", "close some programs and try again", "cannot prepare to run %s",
-                         arguments[0]);
+            naula_refuse_on_one_line(refusal, "run-failed", "close some programs and try again", "cannot prepare to run %s",
+                                     arguments[0]);
             status = NAULA_REFUSED;
         }
         release_handles(&handles);
@@ -800,14 +886,14 @@ naula_status naula_run_shown(const char *const *arguments, const char *directory
         return status;
     }
     run_inputs inputs;
-    status = prepare_inputs(arguments, directory, environment, &inputs, refusal);
+    status = prepare_inputs(arguments, directory, environment, resolve_as_typed, &inputs, refusal);
     if (status == NAULA_OK) {
         run_handles handles;
         if (prepare_shown(&handles)) {
             status = run_in_own_console(&inputs, &handles, arguments[0], directory, exit_code, refusal);
         } else {
-            naula_refuse(refusal, "run-failed", "close some programs and try again", "cannot prepare to run %s",
-                         arguments[0]);
+            naula_refuse_on_one_line(refusal, "run-failed", "close some programs and try again", "cannot prepare to run %s",
+                                     arguments[0]);
             status = NAULA_REFUSED;
         }
         release_handles(&handles);

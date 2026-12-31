@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "ci_disk.h"
+#include "ci_git.h"
 #include "ci_made.h"
 #include "cli.h"
 #include "disk.h"
@@ -56,8 +57,9 @@ static naula_status read_file(const char *repository, const ci_job *job, const c
         return ci_disk_refuse(path, error, refusal);
     }
     if (status == NAULA_OK && kind == DISK_MISSING && !is_promised(job, path)) {
-        naula_refuse(refusal, "ci-file-not-checked-out", "check out every file the job's writes name",
-                     "%.600s is committed and not in the checkout, so it would be taken for a file the job removed", path);
+        naula_refuse_on_one_line(refusal, "ci-file-not-checked-out", "check out every file the job's writes name",
+                                 "%.600s is committed and not in the checkout, so it would be taken for a file the job removed",
+                                 path);
         return NAULA_REFUSED;
     }
     if (status == NAULA_OK && kind == DISK_FILE) {
@@ -70,7 +72,7 @@ static naula_status read_file(const char *repository, const ci_job *job, const c
 static naula_status read_base(const char *repository, char base[65], naula_refusal *refusal) {
     const char *find[] = {"rev-parse", "--verify", "HEAD^{commit}", NULL};
     naula_run_result found;
-    naula_status status = cli_git(repository, find, &found, refusal);
+    naula_status status = ci_git_answer(repository, find, &found, refusal);
     if (status == NAULA_OK) {
         snprintf(base, 65, "%.*s", (int)strcspn(found.output, "\r\n"), found.output);
         naula_run_result_release(&found);
@@ -81,7 +83,7 @@ static naula_status read_base(const char *repository, char base[65], naula_refus
 static naula_status read_files(const char *repository, const ci_job *job, ci_before *before, naula_refusal *refusal) {
     const char *list[] = {"ls-tree", "-r", "-z", "--name-only", "--full-tree", before->base, NULL};
     naula_run_result listed;
-    naula_status status = cli_git(repository, list, &listed, refusal);
+    naula_status status = ci_git_answer(repository, list, &listed, refusal);
     if (status != NAULA_OK) {
         return status;
     }

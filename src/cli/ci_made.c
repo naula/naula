@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "ci_disk.h"
+#include "ci_git.h"
 #include "ci_output.h"
 #include "cli.h"
 #include "disk.h"
@@ -20,8 +21,8 @@
 
 static naula_status keep_path(ci_made *made, const char *path, naula_refusal *refusal) {
     if (made->count == CI_MADE_COUNT_LIMIT) {
-        naula_refuse(refusal, "ci-files-too-large", "have the job make fewer files",
-                     "the job made more than %d files", CI_MADE_COUNT_LIMIT);
+        naula_refuse_on_one_line(refusal, "ci-files-too-large", "have the job make fewer files",
+                                 "the job made more than %d files", CI_MADE_COUNT_LIMIT);
         return NAULA_REFUSED;
     }
     ci_made_file *grown = naula_memory_reallocate(made->files, (made->count + 1) * sizeof *grown);
@@ -58,8 +59,8 @@ static naula_status check_promised(const ci_made *made, const ci_job *job, naula
     for (size_t index = 0; index < job->writes.count; index++) {
         const char *entry = job->writes.items[index];
         if (!ci_output_has_star(entry) && find_kept(made, entry) == NULL) {
-            naula_refuse(refusal, "ci-output-missing", "see why the job does not make it",
-                         "writes names %s, and no such file is there to commit", entry);
+            naula_refuse_on_one_line(refusal, "ci-output-missing", "see why the job does not make it",
+                                     "writes names %s, and no such file is there to commit", entry);
             return NAULA_REFUSED;
         }
     }
@@ -80,7 +81,8 @@ static naula_status keep_in_checkout(const char *repository, const char *path, c
         return status == NAULA_OUT_OF_MEMORY ? status : NAULA_OK;
     }
     if (kind != DISK_FILE) {
-        naula_refuse(refusal, "ci-file-not-plain", "have the job make a plain file", "%s is no plain file", path);
+        naula_refuse_on_one_line(refusal, "ci-file-not-plain", "have the job make a plain file",
+                                 "%s is no plain file", path);
         return NAULA_REFUSED;
     }
     return find_kept(made, path) != NULL ? NAULA_OK : keep_path(made, path, refusal);
@@ -88,9 +90,9 @@ static naula_status keep_in_checkout(const char *repository, const char *path, c
 
 /** Finds the files with git, ignored ones too: a file left out here would be removed where the files are committed. */
 static naula_status list_checkout(const char *repository, const ci_job *job, ci_made *made, naula_refusal *refusal) {
-    const char *list[] = {"-c", "core.fsmonitor=false", "ls-files", "-z", "--cached", "--others", NULL};
+    const char *list[] = {"ls-files", "-z", "--cached", "--others", NULL};
     naula_run_result listed;
-    naula_status status = cli_git(repository, list, &listed, refusal);
+    naula_status status = ci_git_answer(repository, list, &listed, refusal);
     if (status != NAULA_OK) {
         return status;
     }
@@ -118,7 +120,7 @@ static naula_status keep_ids(ci_made *made, size_t first, size_t count, const ch
 }
 
 /** Hashes the files from `*first` on, as many as one command line takes, and moves `*first` past them. */
-static naula_status hash_batch(const ci_git *git, const char *files, ci_made *made, size_t *first,
+static naula_status hash_batch(const ci_commit_git *git, const char *files, ci_made *made, size_t *first,
                                naula_refusal *refusal) {
     const char *arguments[HASH_ARGUMENTS + BATCH_LIMIT + 1] = {"hash-object", "-w", "--no-filters", "--"};
     char *paths[BATCH_LIMIT];
@@ -136,7 +138,7 @@ static naula_status hash_batch(const ci_git *git, const char *files, ci_made *ma
     arguments[HASH_ARGUMENTS + count] = NULL;
     naula_run_result hashed = {0};
     if (status == NAULA_OK) {
-        status = ci_git_run(git, arguments, &hashed, refusal);
+        status = ci_commit_git_run(git, arguments, &hashed, refusal);
     }
     if (status == NAULA_OK) {
         status = keep_ids(made, *first, count, hashed.output);
@@ -149,7 +151,7 @@ static naula_status hash_batch(const ci_git *git, const char *files, ci_made *ma
     return status;
 }
 
-naula_status ci_made_store(const ci_git *git, const char *folder, ci_made *made, naula_refusal *refusal) {
+naula_status ci_made_store(const ci_commit_git *git, const char *folder, ci_made *made, naula_refusal *refusal) {
     char *files = cli_join(folder, FILES_FOLDER);
     naula_status status = files == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
     for (size_t first = 0; status == NAULA_OK && first < made->count;) {
@@ -160,8 +162,8 @@ naula_status ci_made_store(const ci_git *git, const char *folder, ci_made *made,
 }
 
 static naula_status refuse_size(naula_refusal *refusal) {
-    naula_refuse(refusal, "ci-files-too-large", "have the job make smaller files",
-                 "the files of the job are larger than %u bytes together", CI_MADE_BYTE_LIMIT);
+    naula_refuse_on_one_line(refusal, "ci-files-too-large", "have the job make smaller files",
+                             "the files of the job are larger than %u bytes together", CI_MADE_BYTE_LIMIT);
     return NAULA_REFUSED;
 }
 
@@ -188,7 +190,8 @@ static naula_status copy_file(const char *repository, const char *files, const c
 
 static naula_status make_new_folder(const char *folder, const char *files, naula_refusal *refusal) {
     if (cli_exists(folder)) {
-        naula_refuse(refusal, "ci-files-folder-taken", "name a folder that is not there yet", "%s is there already", folder);
+        naula_refuse_on_one_line(refusal, "ci-files-folder-taken", "name a folder that is not there yet",
+                                 "%s is there already", folder);
         return NAULA_REFUSED;
     }
     return cli_make_folders(files, refusal);
@@ -246,8 +249,8 @@ naula_status ci_made_hand_over(const char *repository, const ci_job *job, const 
 }
 
 static naula_status refuse_no_hand_over(const char *folder, const ci_job *job, naula_refusal *refusal) {
-    naula_refuse(refusal, "ci-files-not-handed-over", "make the folder with naula ci run <job> --files <folder>",
-                 "%s does not hold the files of %s", folder, job->name);
+    naula_refuse_on_one_line(refusal, "ci-files-not-handed-over", "make the folder with naula ci run <job> --files <folder>",
+                             "%s does not hold the files of %s", folder, job->name);
     return NAULA_REFUSED;
 }
 
@@ -267,8 +270,9 @@ static naula_status read_handed_base(const char *folder, const ci_job *job, ci_m
 }
 
 naula_status ci_made_refuse_contradiction(const char *path, naula_refusal *refusal) {
-    naula_refuse(refusal, "ci-files-contradict", "make the folder again with naula ci run <job> --files <folder>",
-                 "the list of unchanged files says \"%.600s\", which the files beside it or the commit contradict", path);
+    naula_refuse_on_one_line(refusal, "ci-files-contradict", "make the folder again with naula ci run <job> --files <folder>",
+                             "the list of unchanged files says \"%.600s\", which the files beside it or the commit contradict",
+                             path);
     return NAULA_REFUSED;
 }
 
@@ -308,8 +312,8 @@ static naula_status read_unchanged(const char *folder, const ci_job *job, ci_mad
 
 static naula_status keep_handed_over(const ci_job *job, const char *path, ci_made *made, naula_refusal *refusal) {
     if (!ci_made_is_named(job, path) || ci_output_reaches_protected(path)) {
-        naula_refuse(refusal, "ci-file-unnamed", "name each file the job makes in its writes",
-                     "the files of %s hold %.600s, which its writes does not name", job->name, path);
+        naula_refuse_on_one_line(refusal, "ci-file-unnamed", "name each file the job makes in its writes",
+                                 "the files of %s hold %.600s, which its writes does not name", job->name, path);
         return NAULA_REFUSED;
     }
     return keep_path(made, path, refusal);
@@ -328,9 +332,9 @@ static naula_status take_entry(handed_folder *handed, const char *path, naula_re
     disk_kind kind = DISK_MISSING;
     unsigned long error = 0;
     if (!ci_output_is_plain_path(path)) {
-        naula_refuse(refusal, "ci-file-unsafe", "name the job's files with letters, digits, ., _ and - alone",
-                     "the files of %s hold \"%.600s\", which another file system could read as another file",
-                     handed->job->name, path);
+        naula_refuse_on_one_line(refusal, "ci-file-unsafe", "name the job's files with letters, digits, ., _ and - alone",
+                                 "the files of %s hold \"%.600s\", which another file system could read as another file",
+                                 handed->job->name, path);
         return NAULA_REFUSED;
     }
     char *whole = cli_join(handed->root, path);
@@ -343,8 +347,8 @@ static naula_status take_entry(handed_folder *handed, const char *path, naula_re
         return walk(handed, path, refusal);
     }
     if (kind != DISK_FILE) {
-        naula_refuse(refusal, "ci-file-not-plain", "have the job make a plain file", "%.600s is a link or no plain file",
-                     path);
+        naula_refuse_on_one_line(refusal, "ci-file-not-plain", "have the job make a plain file",
+                                 "%.600s is a link or no plain file", path);
         return NAULA_REFUSED;
     }
     return keep_handed_over(handed->job, path, handed->made, refusal);

@@ -4,21 +4,82 @@
 #include <string.h>
 
 #include "ci_changes.h"
+#include "ci_environment.h"
 #include "ci_output.h"
 #include "cli.h"
 #include "disk.h"
 #include "naula/memory.h"
 #include "naula/run.h"
+#include "parallel.h"
 
-static void print_command(const ci_texts *words) {
-    fputs("run:", stdout);
+static void print_word(FILE *file, const char *word) {
+    int is_quoted = word[0] == '\0' || strpbrk(word, " \t\r\n\"") != NULL;
+    cli_print_plain_format(file, is_quoted ? " \"%s\"" : " %s", word);
+}
+
+static void print_words(FILE *file, const ci_texts *words) {
     for (size_t index = 0; index < words->count; index++) {
-        const char *word = words->items[index];
-        int is_quoted = word[0] == '\0' || strpbrk(word, " \t\r\n\"") != NULL;
-        cli_print_plain_format(stdout, is_quoted ? " \"%s\"" : " %s", word);
+        print_word(file, words->items[index]);
     }
+}
+
+static void print_command(const ci_command *command, const ci_texts *words) {
+    fputs("run:", stdout);
+    print_words(stdout, &command->variables);
+    print_words(stdout, words);
     fputs("\n", stdout);
     fflush(stdout);
+}
+
+/** Says how the command ended; a crash on Windows is a number below 0, known by its digits in hex. */
+static void print_failure(const ci_job *job, const ci_texts *words, int exit_code) {
+    fputs("naula: ", stderr);
+    cli_print_plain_format(stderr, exit_code < 0 ? "%s ended with 0x%08X:" : "%s ended with %d:", job->name, exit_code);
+    print_words(stderr, words);
+    fputs("\n", stderr);
+}
+
+static naula_status expand_source(const ci_run *run, const ci_word *word, char **text, naula_refusal *refusal) {
+    const char *folder = NULL;
+    naula_status status = ci_source_folder(run->source, ci_file_shared(run->file, run->job->uses), &folder, refusal);
+    if (status == NAULA_OK) {
+        *text = strcmp(word->text, ".") == 0 ? naula_memory_duplicate_text(folder) : cli_join(folder, word->text);
+    }
+    return status;
+}
+
+/** The words as the program gets them, for the caller to release whatever this answers. */
+static naula_status expand_words(const ci_run *run, const ci_command *command, ci_texts *words,
+                                 naula_refusal *refusal) {
+    naula_status status = NAULA_OK;
+    memset(words, 0, sizeof *words);
+    for (size_t index = 0; status == NAULA_OK && index < command->word_count; index++) {
+        const ci_word *word = &command->words[index];
+        char *text = NULL;
+        if (word->kind == CI_WORD_SOURCE) {
+            status = expand_source(run, word, &text, refusal);
+        } else if (word->kind == CI_WORD_PROCESSORS) {
+            text = cli_format("%zu", cli_processor_count());
+        } else {
+            text = naula_memory_duplicate_text(word->text);
+        }
+        if (status == NAULA_OK) {
+            status = ci_texts_append(words, text);
+        }
+    }
+    return status;
+}
+
+/** A source is named as it is written, since nothing is fetched for a command that does not run. */
+static void print_skipped(const ci_command *command) {
+    fputs("skip:", stdout);
+    for (size_t index = 0; index < command->word_count; index++) {
+        const char *text = command->words[index].text;
+        print_word(stdout, text == NULL ? "<processors>" : text);
+    }
+    fputs(", which runs only on", stdout);
+    print_words(stdout, &command->systems);
+    fputs("\n", stdout);
 }
 
 static int is_path_from_the_repo(const char *program) {
@@ -30,14 +91,16 @@ static int is_path_from_the_repo(const char *program) {
  * A program named by a path is the repo's own, so it is given whole: Windows would look for it from naula's folder, not
  * from the one the program starts in.
  */
-static naula_status run_command(const char *repository, const ci_texts *words, int *exit_code, naula_refusal *refusal) {
+static naula_status start_program(const char *repository, const ci_texts *words, const ci_texts *environment,
+                                  int *exit_code, naula_refusal *refusal) {
     char *named = words->items[0];
     char *whole = is_path_from_the_repo(named) ? cli_join(repository, named) : named;
     if (whole == NULL) {
         return NAULA_OUT_OF_MEMORY;
     }
     words->items[0] = whole;
-    naula_status status = naula_run_shown((const char *const *)words->items, repository, NULL, exit_code, refusal);
+    naula_status status = naula_run_shown((const char *const *)words->items, repository,
+                                          (const char *const *)environment->items, exit_code, refusal);
     words->items[0] = named;
     if (whole != named) {
         naula_memory_release(whole);
@@ -45,17 +108,62 @@ static naula_status run_command(const char *repository, const ci_texts *words, i
     return status;
 }
 
-static naula_status run_commands(const char *repository, const ci_job *job, int *exit_code, naula_refusal *refusal) {
+static naula_status run_command(const ci_run *run, const ci_command *command, int *exit_code, naula_refusal *refusal) {
+    ci_texts environment = {NULL, 0};
+    ci_texts words;
+    naula_status status = expand_words(run, command, &words, refusal);
+    if (status == NAULA_OK) {
+        print_command(command, &words);
+        status = ci_environment_build(&command->variables, &environment);
+    }
+    if (status == NAULA_OK) {
+        status = start_program(run->repository, &words, &environment, exit_code, refusal);
+    }
+    if (status == NAULA_OK && *exit_code != 0) {
+        print_failure(run->job, &words, *exit_code);
+    }
+    ci_texts_release(&environment);
+    ci_texts_release(&words);
+    return status;
+}
+
+/** A job of which nothing runs here would end as one that went well. */
+static naula_status refuse_idle_job(const ci_job *job, naula_refusal *refusal) {
+    for (size_t index = 0; index < job->command_count; index++) {
+        if (ci_command_runs_on(&job->commands[index], ci_system_here())) {
+            return NAULA_OK;
+        }
+    }
+    naula_refuse_on_one_line(refusal, "ci-nothing-runs-here", "run it on one of the systems its commands name",
+                             "no command of %s runs on %s", job->name, ci_system_here());
+    return NAULA_REFUSED;
+}
+
+/** Fetches every source the job will ask for: once one of its commands ran, git may do what that command set up. */
+static naula_status fetch_sources(const ci_run *run, naula_refusal *refusal) {
+    naula_status status = NAULA_OK;
+    for (size_t index = 0; status == NAULA_OK && index < run->job->command_count; index++) {
+        const ci_command *command = &run->job->commands[index];
+        if (ci_command_runs_on(command, ci_system_here())) {
+            ci_texts words;
+            status = expand_words(run, command, &words, refusal);
+            ci_texts_release(&words);
+        }
+    }
+    return status;
+}
+
+static naula_status run_commands(const ci_run *run, int *exit_code, naula_refusal *refusal) {
+    const ci_job *job = run->job;
     naula_status status = NAULA_OK;
     *exit_code = 0;
     for (size_t index = 0; status == NAULA_OK && *exit_code == 0 && index < job->command_count; index++) {
-        print_command(&job->commands[index]);
-        status = run_command(repository, &job->commands[index], exit_code, refusal);
-    }
-    if (status == NAULA_OK && *exit_code != 0) {
-        fprintf(stderr, "naula: ");
-        cli_print_plain_format(stderr, "%s ended with %d", job->name, *exit_code);
-        fprintf(stderr, "\n");
+        const ci_command *command = &job->commands[index];
+        if (ci_command_runs_on(command, ci_system_here())) {
+            status = run_command(run, command, exit_code, refusal);
+        } else {
+            print_skipped(command);
+        }
     }
     return status;
 }
@@ -85,9 +193,9 @@ static naula_status refuse_unnamed(const ci_job *job, const char *paths, size_t 
     if (others > 0) {
         snprintf(more, sizeof more, " and %zu more", others);
     }
-    naula_refuse(refusal, "ci-output-unnamed",
-                 "name each file the job makes in its writes, or have the job remove it, or let .gitignore name it",
-                 "%s changed %.600s%s, which its writes does not name", job->name, first, more);
+    naula_refuse_on_one_line(refusal, "ci-output-unnamed",
+                             "name each file the job makes in its writes, or have the job remove it, or let .gitignore name it",
+                             "%s changed %.600s%s, which its writes does not name", job->name, first, more);
     return NAULA_REFUSED;
 }
 
@@ -106,11 +214,11 @@ static naula_status check_plain_file(const char *repository, const char *path, i
         return status == NAULA_OUT_OF_MEMORY ? status : NAULA_OK;
     }
     if (kind == DISK_MISSING) {
-        naula_refuse(refusal, "ci-output-missing", "have the job make it, or take it out of writes",
-                     "writes names %s, and the job left no such file", path);
+        naula_refuse_on_one_line(refusal, "ci-output-missing", "have the job make it, or take it out of writes",
+                                 "writes names %s, and the job left no such file", path);
     } else {
-        naula_refuse(refusal, "ci-output-not-a-file", "name the files in it, for example with /* behind it",
-                     "%s is a folder or no plain file", path);
+        naula_refuse_on_one_line(refusal, "ci-output-not-a-file", "name the files in it, for example with /* behind it",
+                                 "%s is a folder or no plain file", path);
     }
     return NAULA_REFUSED;
 }
@@ -127,24 +235,20 @@ static naula_status check_named(const ci_changes *changes, const ci_job *job, na
     naula_status status = NAULA_OK;
     for (size_t index = 0; status == NAULA_OK && index < job->writes.count; index++) {
         const char *entry = job->writes.items[index];
-        int ignored = 0;
         if (ci_output_has_star(entry)) {
             continue;
         }
         status = check_plain_file(changes->repository, entry, 1, refusal);
-        if (status == NAULA_OK) {
-            status = ci_changes_ignored(changes, entry, &ignored, refusal);
-        }
-        if (status == NAULA_OK && ignored) {
-            naula_refuse(refusal, "ci-output-ignored", "take it out of .gitignore, or out of writes",
-                         "git ignores %s, which writes names, so it would never be committed", entry);
+        if (status == NAULA_OK && ci_changes_ignored(changes, entry)) {
+            naula_refuse_on_one_line(refusal, "ci-output-ignored", "take it out of .gitignore, or out of writes",
+                                     "git ignores %s, which writes names, so it would never be committed", entry);
             status = NAULA_REFUSED;
         }
     }
     return status;
 }
 
-static void print_outputs(const ci_changes *changes, const char *paths, size_t length) {
+static void print_outputs(const char *paths, size_t length) {
     for (const char *path = paths; path < paths + length; path += strlen(path) + 1) {
         fputs("wrote ", stdout);
         cli_print_plain(stdout, path, strlen(path));
@@ -152,9 +256,6 @@ static void print_outputs(const ci_changes *changes, const char *paths, size_t l
     }
     if (length == 0) {
         fputs("the job changed no file\n", stdout);
-    }
-    if (changes->was_changed) {
-        fputs("the folder had changes of its own before the job, so a host may make other files\n", stdout);
     }
     fputs("nothing is committed: naula ci run only runs the job\n", stdout);
 }
@@ -173,24 +274,32 @@ static naula_status judge_outputs(ci_changes *changes, const ci_job *job, naula_
         status = check_named(changes, job, refusal);
     }
     if (status == NAULA_OK) {
-        print_outputs(changes, paths, length);
+        print_outputs(paths, length);
     }
     naula_memory_release(paths);
     return status;
 }
 
-naula_status ci_run_job(const char *repository, const ci_job *job, int *exit_code, naula_refusal *refusal) {
-    if (job->writes.count == 0) {
-        return run_commands(repository, job, exit_code, refusal);
-    }
+static naula_status run_and_judge(const ci_run *run, int *exit_code, naula_refusal *refusal) {
     ci_changes changes;
-    naula_status status = ci_changes_start(repository, &changes, refusal);
+    naula_status status = ci_changes_start(run->repository, &changes, refusal);
     if (status == NAULA_OK) {
-        status = run_commands(repository, job, exit_code, refusal);
+        status = run_commands(run, exit_code, refusal);
     }
     if (status == NAULA_OK && *exit_code == 0) {
-        status = judge_outputs(&changes, job, refusal);
+        status = judge_outputs(&changes, run->job, refusal);
     }
     ci_changes_end(&changes);
     return status;
+}
+
+naula_status ci_run_job(const ci_run *run, int *exit_code, naula_refusal *refusal) {
+    naula_status status = refuse_idle_job(run->job, refusal);
+    if (status == NAULA_OK) {
+        status = fetch_sources(run, refusal);
+    }
+    if (status != NAULA_OK) {
+        return status;
+    }
+    return run->job->writes.count == 0 ? run_commands(run, exit_code, refusal) : run_and_judge(run, exit_code, refusal);
 }

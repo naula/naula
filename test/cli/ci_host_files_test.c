@@ -114,6 +114,27 @@ static void only_the_commit_job_may_write(void) {
     CHECK(checkouts == 2 && without_login == 2);
 }
 
+/** Whether `check` stands between the build and `next`, so a file changed by hand ends the job before that. */
+static void expect_checked_before(const char *job, const char *next) {
+    const char *build = strstr(job, "- name: Build naula\n");
+    const char *check = strstr(job, "/naula\" ci check'\n");
+    const char *then = strstr(job, next);
+    CHECK(build != NULL && check > build && then > check);
+}
+
+static void every_job_checks_the_made_files_first(void) {
+    make_site(NUMBERS "," TEST);
+    expect_done("write");
+    expect_checked_before(read(TEST_FILE), " ci run ");
+    expect_checked_before(read(NUMBERS_FILE), " ci run ");
+    const char *commit_job = strstr(text, "  'numbers-commit':\n");
+    CHECK(commit_job != NULL);
+    if (commit_job != NULL) {
+        expect_checked_before(commit_job, "actions/download-artifact@");
+        expect_checked_before(commit_job, " ci commit ");
+    }
+}
+
 static void every_action_is_pinned_by_its_commit(void) {
     make_site(NUMBERS "," TEST);
     expect_done("write");
@@ -317,6 +338,7 @@ static const named_case tests[] = {
     CASE(a_job_without_writes_gets_no_right_to_write),
     CASE(only_the_commit_job_may_write),
     CASE(every_action_is_pinned_by_its_commit),
+    CASE(every_job_checks_the_made_files_first),
     CASE(no_command_or_path_of_the_file_stands_in_it),
     CASE(no_text_of_the_file_becomes_yaml_or_shell),
     CASE(a_job_that_writes_never_runs_on_a_pull_request),

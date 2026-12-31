@@ -52,8 +52,8 @@ static int is_listed(const naula_ci_file *files, size_t count, const char *path)
 }
 
 static naula_status refuse_left(const char *path, naula_refusal *refusal) {
-    naula_refuse(refusal, "ci-file-left", "remove it, or rename it if you wrote it by hand",
-                 "%s is named like a file naula writes, and no job of ci.json makes it", path);
+    naula_refuse_on_one_line(refusal, "ci-file-left", "remove it, or rename it if you wrote it by hand",
+                             "%s is named like a file naula writes, and no job of ci.json makes it", path);
     return NAULA_REFUSED;
 }
 
@@ -141,9 +141,10 @@ static naula_status check_file(const char *repository, const naula_ci_file *file
     if (is_same || status == NAULA_OUT_OF_MEMORY) {
         return status;
     }
-    naula_refuse(refusal, "ci-file-stale", "run naula ci write and commit what it wrote",
-                 status == NAULA_OK ? "%s is not what naula ci write makes of ci.json" : "%s is missing or no plain file",
-                 file->path);
+    naula_refuse_on_one_line(refusal, "ci-file-stale", "run naula ci write and commit what it wrote",
+                             status == NAULA_OK ? "%s is not what naula ci write makes of ci.json"
+                                                : "%s is missing or no plain file",
+                             file->path);
     return NAULA_REFUSED;
 }
 
@@ -154,8 +155,8 @@ static naula_status visit_host(const char *repository, const naula_ci_graph *gra
     naula_ci_file *files = NULL;
     size_t count = 0;
     if (writer == NULL) {
-        naula_refuse(refusal, "ci-no-writer", "write that host's file by hand and let it call naula ci run <job>",
-                     "this naula has no writer for %s", word);
+        naula_refuse_on_one_line(refusal, "ci-no-writer", "write that host's file by hand and let it call naula ci run <job>",
+                                 "this naula has no writer for %s", word);
         return NAULA_REFUSED;
     }
     naula_status status = writer->ci_files(graph, &files, &count, refusal);

@@ -3,6 +3,9 @@
 
 #include <stddef.h>
 
+/** How many processors the machine has, at least 1. */
+size_t cli_processor_count(void);
+
 /** As many workers as the machine has processors, from 1 to 64. */
 size_t cli_worker_count(void);
 

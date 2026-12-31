@@ -610,6 +610,21 @@ static void nothing_the_repo_sets_up_runs_or_changes_a_byte(void) {
     expect_nothing_ran("the repo's configuration");
 }
 
+/** The mark is taken away at the end of the job, so what is found after it a git of naula's started. */
+static void a_monitor_the_job_leaves_is_not_started(void) {
+    char command[1100];
+    char commands[TEXT_SIZE];
+    make_home("[\"PAGE.md\",\"charts/*.svg\"]");
+    make_marker(command, sizeof command);
+    snprintf(commands, sizeof commands,
+             "[\"git\",\"config\",\"core.fsmonitor\",\"%s\"],[\"git\",\"update-index\",\"--fsmonitor\"],"
+             "[\"" NAULA_CI_TOOL "\",\"write\",\"PAGE.md\",\"new\"],[\"" NAULA_CI_TOOL "\",\"write\",\"../ran\",\"x\"],"
+             "[\"" NAULA_CI_TOOL "\",\"remove\",\"../ran\"]", command);
+    run_as_page(commands);
+    expect_exit(hand_over(), 0, "naula ci run page --files");
+    expect_nothing_ran("the file monitor of the job");
+}
+
 static void nothing_the_person_sets_up_runs_or_changes_a_byte(void) {
     char command[1100];
     char text[TEXT_SIZE];
@@ -764,6 +779,17 @@ static void a_job_without_writes_and_a_repo_without_a_remote_are_refused(void) {
     expect_refused(naula("ci", "commit", "pages", "--repo", runner, "--files", files, NULL), "ci-job-unknown", "pages");
     git(runner, "remote", "remove", "origin", NULL);
     expect_refused(commit_handed(), "ci-no-remote", "runner");
+}
+
+/** What such a job writes stands in the resolved form alone. */
+static void a_shared_workflow_is_committed_by_its_resolved_form(void) {
+    make_home("[\"PAGE.md\",\"charts/*.svg\"]");
+    hand_over_page();
+    put(runner, "ci.json",
+        "{\"format\":1,\"naula\":\"" COMMIT "\",\"shared\":{\"flow\":{\"id\":\"git:" COMMIT "\","
+        "\"at\":[\"web:flows.example.invalid\"],\"commit\":\"" COMMIT "\",\"path\":\"flow.json\"}},"
+        "\"jobs\":{\"page\":{\"on\":{\"manual\":true},\"use\":\"flow\"}}}");
+    expect_refused(commit_handed(), "ci-resolved-missing", "ci.resolved.json");
 }
 
 static void a_person_out_of_shape_is_refused(void) {
@@ -991,6 +1017,7 @@ static const named_case tests[] = {
     CASE(a_protected_file_is_refused_again_where_it_is_committed),
     CASE(a_folder_without_its_base_is_refused),
     CASE(nothing_the_repo_sets_up_runs_or_changes_a_byte),
+    CASE(a_monitor_the_job_leaves_is_not_started),
     CASE(nothing_the_person_sets_up_runs_or_changes_a_byte),
     CASE(what_the_machine_sets_up_runs_nothing),
     CASE(only_the_checkout_itself_names_the_home),
@@ -1002,6 +1029,7 @@ static const named_case tests[] = {
     CASE(the_checkout_and_the_handed_files_stay_as_they_are),
     CASE(words_of_the_home_stay_on_one_line),
     CASE(a_job_without_writes_and_a_repo_without_a_remote_are_refused),
+    CASE(a_shared_workflow_is_committed_by_its_resolved_form),
     CASE(a_person_out_of_shape_is_refused),
     CASE(the_token_reaches_the_home_and_nothing_that_is_kept),
     CASE(a_login_of_the_person_is_never_sent),

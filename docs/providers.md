@@ -46,6 +46,9 @@ without a writer states too. GitHub has a writer; Gitea and Forgejo have none ye
   are the limit.
 - **Only a second job may write**, and it runs `naula ci commit` alone. It builds naula itself and takes nothing from the
   first but the files.
+- **Every job runs `naula ci check` first**, before a program of the repo and before the handed files are there, so a made
+  file or a `ci.resolved.json` changed by hand ends it. A job with `use` reaches the workflow's repo there without a login,
+  so that repo has to be public.
 - **No command and no path of ci.json stands in the file.** The job's name, naula's commit and the schedule do, each held
   to a few characters (`ci-text-unsafe`) and quoted, so none can become YAML, an expression or shell.
 - **Each action is pinned by its commit**, with the version beside it, and naula is asked for by its number. A
@@ -132,6 +135,13 @@ docs.gitea.com/api (rename-org, org-create, org-get-user-permissions), the merge
 - **On GitHub an org rename is `"transfer"` or a rename by hand**, as spec 7.4's assumption said: `describe` answers
   `NAULA_OP_ACCOUNT_ROLE` alone of the three, and `create_account` and `rename_account` refuse
   `unsupported_operation` with the fix to do it on the website.
+
+## The file that runs jobs, on every provider
+
+No host has a writer of it yet. Whoever adds one sees to it that the machine has a folder for naula's cache: a job with
+`writes` takes its lock there, and `naula ci run` refuses it as `no-cache-folder` where neither `NAULA_CACHE` nor the user's
+folder is set (`HOME` or `XDG_CACHE_HOME`, on Windows `LOCALAPPDATA`). GitHub's own machines set `HOME`; a runner started as a service or in a bare container may not, and there the
+file sets `NAULA_CACHE` to a folder of the runner that is not in the checkout.
 
 ## A commit's checks, on every provider
 

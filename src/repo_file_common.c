@@ -74,7 +74,7 @@ naula_status repo_file_refuse(naula_refusal *refusal, const member_path *path, c
     va_start(arguments, format);
     vsnprintf(reason, sizeof reason, format, arguments);
     va_end(arguments);
-    naula_refuse(refusal, path->file->refusal_code, fix, "%s: %s", path->text, reason);
+    naula_refuse_on_one_line(refusal, path->file->refusal_code, fix, "%s: %s", path->text, reason);
     return NAULA_REFUSED;
 }
 
@@ -682,8 +682,8 @@ naula_status repo_file_parse_json(const uint8_t *bytes, size_t length, cJSON **j
     const char *reason = NULL;
     naula_status status = naula_json_parse(bytes, length, json, &reason);
     if (status == NAULA_MALFORMED) {
-        naula_refuse(refusal, "repo-file-not-json", "write repo.json as one JSON object in UTF-8", "repo.json %s",
-                     reason);
+        naula_refuse_on_one_line(refusal, "repo-file-not-json", "write repo.json as one JSON object in UTF-8", "repo.json %s",
+                                 reason);
     }
     return status;
 }
