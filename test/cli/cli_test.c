@@ -3636,13 +3636,25 @@ static void make_app_with_two_mirrors(char *root) {
     init_root(root);
 }
 
+static int sync_every_home(const char *root) {
+    return naula("sync", "--root", root, "--accept-home", "forge:mirror", "--accept-home", "forge:second", NULL);
+}
+
+/** Syncs while somebody changes a repo by hand, `change` as the forge's `NAULA_TEST_FORGE_CHANGED_AFTER` takes it. */
+static int sync_while(const char *root, const char *change) {
+    static char variable[1200];
+    snprintf(variable, sizeof variable, "NAULA_TEST_FORGE_CHANGED_AFTER=%s", change);
+    here.environment[0] = variable;
+    sync_every_home(root);
+    here.environment[0] = NULL;
+    return here.last.exit_code;
+}
+
 /** Syncs while somebody moves `moving` to a stranger once the last read of the plan is answered. */
 static void sync_while_a_home_moves(const char *root, unsigned moving) {
-    char moved[100];
-    snprintf(moved, sizeof moved, "NAULA_TEST_FORGE_MOVED_AFTER=read_metadata 503 %u stranger", moving);
-    here.environment[0] = moved;
-    naula("sync", "--root", root, "--accept-home", "forge:mirror", "--accept-home", "forge:second", NULL);
-    here.environment[0] = NULL;
+    char change[100];
+    snprintf(change, sizeof change, "read_metadata 503 1 %u account stranger", moving);
+    sync_while(root, change);
     expect_exit(here.last.exit_code, 1, "a sync while a home moves");
     CHECK(count_text(here.last.output, "warning home-moved: ") >= 1);
     check_text(served(moving)->account, "stranger", "it moved");
@@ -3707,24 +3719,158 @@ static void a_serving_home_that_moved_after_the_plan_gives_no_branches(void) {
     expect_output("forge:501 was in account alpha", 1, "the serving home is named");
 }
 
-static void a_home_that_moved_after_the_plan_is_not_transferred(void) {
-    start_case();
+/** alpha's tool, whose file places it in beta, an account the root holds. */
+static void make_tool_bound_for_beta(char *root) {
     char alpha[65];
     char beta_app[65];
     char gamma[65];
-    char root[1024];
     char file[TEXT_SIZE];
     make_orgs(alpha, beta_app, gamma);
     init_root(root);
     expect_exit(naula("hold", "forge:201", "--root", root, NULL), 0, "hold beta");
     app_file(file, "tool", "beta", ",\"topics\":[\"tools\"]");
     commit_file("alpha-tool", "repo.json", file);
-    here.environment[0] = "NAULA_TEST_FORGE_MOVED_AFTER=read_metadata 102 102 stranger";
-    expect_exit(naula("sync", "--root", root, NULL), 1, "a sync while the tool moves");
-    here.environment[0] = NULL;
+}
+
+static void a_home_that_moved_after_the_plan_is_not_transferred(void) {
+    start_case();
+    char root[1024];
+    make_tool_bound_for_beta(root);
+    expect_exit(sync_while(root, "read_metadata 102 1 102 account stranger"), 1, "a sync while the tool moves");
     expect_output("warning home-moved: forge:102 was in account alpha", 1, "the tool is named");
     CHECK(log_holds("transfer 102 beta") == 0 && log_holds("topics 102 1") == 0);
     check_text(served(102)->account, "stranger", "the stranger keeps it");
+}
+
+static void a_home_somebody_moved_where_the_file_wants_it_is_taken_by_the_next_sync(void) {
+    start_case();
+    char root[1024];
+    make_tool_bound_for_beta(root);
+    expect_exit(sync_while(root, "read_metadata 102 1 102 account beta"), 1, "a sync while somebody moves the tool to beta");
+    expect_output("warning home-moved: forge:102 was in account alpha", 1, "the tool is named");
+    expect_text(here.last.error, "run naula sync again if", 1, "the fix covers it");
+    expect_exit(naula("sync", "--root", root, NULL), 0, "the next sync");
+    CHECK(log_holds("transfer 102 beta") == 0 && log_holds("topics 102 1") == 1);
+}
+
+static void a_home_whose_host_still_shows_the_account_it_left_takes_its_settings(void) {
+    start_case();
+    char root[1024];
+    make_tool_bound_for_beta(root);
+    snprintf(served(102)->facts, sizeof served(102)->facts, "\"old_account_shown_for\":1,");
+    expect_exit(sync_every_home(root), 0, "a sync whose host shows the transfer late");
+    CHECK(log_holds("transfer 102 beta") == 1 && log_holds("topics 102 1") == 1);
+}
+
+/** `app` of alpha, whose file names a mirror nobody made yet. */
+static void make_app_wanting_a_mirror(char *root) {
+    char file[TEXT_SIZE];
+    make_alpha_docs(NULL);
+    homes_file(file, "app", "alpha", "mirror", ",\"topics\":[\"tools\"]");
+    const char *files[] = {"repo.json", file, NULL};
+    make_repo("app", files);
+    serve(501, "alpha", "app", "app", "\"tools\"");
+    init_root(root);
+}
+
+static void expect_the_mirror_made_by_the_next_sync(const char *root) {
+    CHECK(log_holds("create 900 mirror/app") == 0);
+    snprintf(served(501)->account, sizeof served(501)->account, "alpha");
+    expect_exit(sync_every_home(root), 0, "the next sync");
+    CHECK(log_holds("create 900 mirror/app") == 1);
+    if (find_served(900) != NULL) {
+        expect_same_branch(served(501)->path, served(900)->path, 1, "the new mirror holds the branches");
+    }
+}
+
+static void no_mirror_is_made_while_the_serving_home_is_elsewhere(void) {
+    start_case();
+    char root[1024];
+    make_app_wanting_a_mirror(root);
+    expect_exit(sync_while(root, "read_metadata 501 1 501 account stranger"), 1, "a sync while the serving home moves");
+    expect_output("warning home-moved: forge:501 was in account alpha", 1, "the serving home is named");
+    expect_the_mirror_made_by_the_next_sync(root);
+}
+
+static void no_mirror_is_made_while_the_serving_home_is_silent(void) {
+    start_case();
+    char root[1024];
+    make_app_wanting_a_mirror(root);
+    expect_exit(sync_while(root, "read_metadata 501 1 501 timed_out true"), 1, "a sync while the serving home is silent");
+    expect_output("warning home-unheard: ", 1, "the silence is said");
+    expect_the_mirror_made_by_the_next_sync(root);
+}
+
+/** `app` with its two mirrors, renamed in its file once a sync cloned a checkout that knows the old name alone. */
+static void make_app_renamed_in_its_file(char *root) {
+    char file[TEXT_SIZE];
+    make_app_with_two_mirrors(root);
+    expect_exit(sync_every_home(root), 0, "the first sync");
+    file_of_three_homes(file, "app2");
+    commit_file("app", "repo.json", file);
+}
+
+static void expect_the_next_sync_converges(const char *root) {
+    expect_exit(sync_every_home(root), 0, "the next sync");
+    for (unsigned number = 501; number <= 503; number++) {
+        check_text(served(number)->name, "app2", "the home has the new name");
+        expect_same_branch(served(501)->path, served(number)->path, 1, "and the branches");
+    }
+    size_t written = strlen(here.log);
+    expect_exit(sync_every_home(root), 0, "a converged repo");
+    CHECK(strlen(here.log) == written);
+}
+
+static void a_serving_home_left_out_after_its_rename_is_found_again(void) {
+    start_case();
+    char root[1024];
+    make_app_renamed_in_its_file(root);
+    snprintf(served(501)->topics, sizeof served(501)->topics, "\"old\"");
+    expect_exit(sync_while(root, "lookup 503 2 501 account stranger"), 1, "a sync while the renamed home moves");
+    CHECK(log_holds("rename 501 app2") == 1);
+    expect_output("warning home-moved: forge:501 was in account alpha", 1, "the serving home is named");
+    snprintf(served(501)->account, sizeof served(501)->account, "alpha");
+    expect_the_next_sync_converges(root);
+}
+
+/** Gives the serving home a new address once `times` lookups of it are answered; the old one holds `foreign` too. */
+static int sync_while_the_serving_home_gets_a_new_address(const char *root, unsigned times) {
+    char change[1200];
+    char moved[1024];
+    bare_clone("app", "app-moved.git");
+    git(served(501)->path, "update-ref", "refs/heads/foreign", "refs/heads/main", NULL);
+    path_in(moved, "app-moved.git");
+    snprintf(change, sizeof change, "lookup 501 %u 501 path %s", times, moved);
+    return sync_while(root, change);
+}
+
+static void refs_of(const char *repository, char *out, size_t capacity);
+
+static void expect_nothing_foreign_in_the_mirrors(void) {
+    for (unsigned number = 502; number <= 503; number++) {
+        static char refs[TEXT_SIZE];
+        refs_of(served(number)->path, refs, sizeof refs);
+        expect_text(refs, "refs/heads/foreign", 0, "no mirror holds a branch of the repo at the old address");
+    }
+}
+
+static void branches_come_from_the_address_the_serving_home_has_now(void) {
+    start_case();
+    char root[1024];
+    make_app_renamed_in_its_file(root);
+    expect_exit(sync_while_the_serving_home_gets_a_new_address(root, 2), 0, "a sync while the address changes");
+    expect_nothing_foreign_in_the_mirrors();
+    expect_the_next_sync_converges(root);
+}
+
+static void branches_fetched_while_the_address_changed_are_sent_nowhere(void) {
+    start_case();
+    char root[1024];
+    make_app_renamed_in_its_file(root);
+    expect_exit(sync_while_the_serving_home_gets_a_new_address(root, 3), 1, "a sync while the address changes");
+    expect_output("warning home-moved: forge:501 got another address", 1, "the serving home is named");
+    expect_nothing_foreign_in_the_mirrors();
+    expect_the_next_sync_converges(root);
 }
 
 /** Clones the bare repo `bare` into `work`, commits `name` holding `text` there and pushes it back. */
@@ -15176,6 +15322,18 @@ static const test_entry tests[] = {
     {"a_serving_home_that_moved_after_the_plan_gives_no_branches",
      a_serving_home_that_moved_after_the_plan_gives_no_branches},
     {"a_home_that_moved_after_the_plan_is_not_transferred", a_home_that_moved_after_the_plan_is_not_transferred},
+    {"a_home_somebody_moved_where_the_file_wants_it_is_taken_by_the_next_sync",
+     a_home_somebody_moved_where_the_file_wants_it_is_taken_by_the_next_sync},
+    {"a_home_whose_host_still_shows_the_account_it_left_takes_its_settings",
+     a_home_whose_host_still_shows_the_account_it_left_takes_its_settings},
+    {"no_mirror_is_made_while_the_serving_home_is_elsewhere", no_mirror_is_made_while_the_serving_home_is_elsewhere},
+    {"no_mirror_is_made_while_the_serving_home_is_silent", no_mirror_is_made_while_the_serving_home_is_silent},
+    {"a_serving_home_left_out_after_its_rename_is_found_again",
+     a_serving_home_left_out_after_its_rename_is_found_again},
+    {"branches_come_from_the_address_the_serving_home_has_now",
+     branches_come_from_the_address_the_serving_home_has_now},
+    {"branches_fetched_while_the_address_changed_are_sent_nowhere",
+     branches_fetched_while_the_address_changed_are_sent_nowhere},
     {"resolve_prints_tip_and_admitted_as_json", resolve_prints_tip_and_admitted_as_json},
     {"sync_reconciles_from_the_true_tip_and_catches_up_stale_homes",
      sync_reconciles_from_the_true_tip_and_catches_up_stale_homes},

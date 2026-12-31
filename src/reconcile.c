@@ -446,6 +446,15 @@ static naula_status add_hint(cJSON *homes, const char *word, const char *host, c
     return NAULA_OK;
 }
 
+/**
+ * A home left out may already have its new name, which the checkout does not know. One made by this run and left out is
+ * empty and proves no id.
+ */
+static int is_worth_a_hint(const planned_home *home) {
+    int is_left_as_found = home->left_out && !home->writes.create;
+    return home->found.number != 0 && (!home->failed || is_left_as_found);
+}
+
 /** Keeps where each home was found for the next run; a hint that cannot be kept only costs that run a search. */
 static void write_hints(const reconciler *subject) {
     if (subject->options == NULL || subject->options->cache_directory == NULL) {
@@ -457,7 +466,7 @@ static void write_hints(const reconciler *subject) {
     naula_status status = accepted == NULL ? NAULA_OUT_OF_MEMORY : add_every_accepted(subject, accepted);
     for (size_t index = 0; status == NAULA_OK && index < subject->planned_count; index++) {
         const planned_home *home = &subject->planned[index];
-        if (home->found.number != 0 && !home->failed) {
+        if (is_worth_a_hint(home)) {
             status = add_hint(homes, home->wanted->provider, home->wanted->host, home->wanted->account,
                               home->found.number);
         }
@@ -1689,7 +1698,8 @@ static naula_status look_afresh(reconciler *subject, const naula_provider *provi
 static naula_status refuse_moved(const char *word, const char *host, const naula_repository *found, const char *planned,
                                  naula_refusal *refusal) {
     char *text = place_text(word, host, found->number);
-    naula_refuse(refusal, "home-moved", "move it back, or state its new account in the file, then run naula sync again",
+    naula_refuse(refusal, "home-moved",
+                 "run naula sync again if it is where the file wants it, else move it back or state its account first",
                  "%s was in account %s when this run planned its writes and is in %s now, so it takes none",
                  text == NULL ? "a home" : text, planned, found->account == NULL ? "an unnamed one" : found->account);
     naula_memory_release(text);
@@ -1781,36 +1791,6 @@ static void transfer_home(reconciler *subject, planned_home *home) {
     naula_memory_release(text);
 }
 
-static void create_home(reconciler *subject, planned_home *home) {
-    if (!home->writes.create) {
-        return;
-    }
-    naula_refusal refusal = fresh_refusal();
-    uint64_t number = 0;
-    naula_status status = home->provider->create(home->provider->context, home->wanted->host, home->wanted->account,
-                                                 subject->file.name, &subject->file.metadata,
-                                                 home_token(subject, home), &number, &refusal);
-    if (status != NAULA_OK) {
-        naula_refusal heard = refusal;
-        naula_refuse(&refusal, "create-refused", "the next naula sync tries again",
-                     "%s account %s refused creating %s: %s: %s", home->wanted->provider, home->wanted->account,
-                     subject->file.name, heard.code, heard.detail);
-        home->failed = 1;
-        record_failure(subject, &refusal);
-        return;
-    }
-    home->found.number = number;
-    home->found.repository.size = sizeof home->found.repository;
-    subject->report->changed++;
-    home->wrote = 1;
-    say_write(subject, home, WRITE_CREATE, 0);
-    if (!subject->dry_run) {
-        char *text = place_text(home->wanted->provider, home->wanted->host, number);
-        say(subject, "note created: %s is %s", home->label, text == NULL ? "(home)" : text);
-        naula_memory_release(text);
-    }
-}
-
 static naula_status run_quietly(reconciler *subject, const char *const *arguments, naula_refusal *refusal) {
     char *output = NULL;
     naula_status status = git_output(subject->repository, arguments, &output, refusal);
@@ -1839,52 +1819,115 @@ static void drop_temporary_refs(reconciler *subject) {
     naula_memory_release(output);
 }
 
-/**
- * Whether the serving home is still where the plan found it, asked after its branches were fetched, so what a push sends
- * never came from a repo somebody else held.
- */
-static naula_status check_the_source_stayed(reconciler *subject, naula_refusal *refusal) {
-    naula_repository found = fresh_repository();
+/** Looks the serving home up afresh: only one still where the plan found it is answered. */
+static naula_status look_at_the_source(reconciler *subject, naula_repository *found, naula_refusal *refusal) {
     naula_status status = NAULA_OK;
     const planned_home *planned = NULL;
     for (size_t index = 0; index < subject->planned_count && planned == NULL; index++) {
         planned = is_serving_home(subject, &subject->planned[index]) ? &subject->planned[index] : NULL;
     }
     if (planned != NULL) {
-        status = look_where_planned(subject, planned, &found, refusal);
-    } else {
-        status = look_afresh(subject, subject->serving_provider, subject->serving_word, subject->serving_host,
-                             subject->serving.number, &found, refusal);
-        if (status == NAULA_OK && !same_text(found.account, subject->serving.repository.account)) {
-            status = refuse_moved(subject->serving_word, subject->serving_host, &found,
-                                  subject->serving.repository.account, refusal);
-        }
+        return look_where_planned(subject, planned, found, refusal);
+    }
+    status = look_afresh(subject, subject->serving_provider, subject->serving_word, subject->serving_host,
+                         subject->serving.number, found, refusal);
+    if (status == NAULA_OK && !same_text(found->account, subject->serving.repository.account)) {
+        return refuse_moved(subject->serving_word, subject->serving_host, found, subject->serving.repository.account,
+                            refusal);
+    }
+    return status;
+}
+
+/** Whether the serving home still answers the address its branches came from: another repo may stand there by now. */
+static naula_status check_the_source_kept(reconciler *subject, const char *url, naula_refusal *refusal) {
+    naula_repository found = fresh_repository();
+    naula_status status = look_at_the_source(subject, &found, refusal);
+    if (status == NAULA_OK && (found.clone_url == NULL || strcmp(found.clone_url, url) != 0)) {
+        char *text = place_text(subject->serving_word, subject->serving_host, subject->serving.number);
+        naula_refuse(refusal, "home-moved", "run naula sync again",
+                     "%s got another address while its branches were fetched, so they are sent nowhere",
+                     text == NULL ? "the serving home" : text);
+        naula_memory_release(text);
+        status = NAULA_REFUSED;
     }
     naula_repository_release(&found);
     return status;
 }
 
-static naula_status fetch_every_ref(reconciler *subject, naula_refusal *refusal) {
-    if (subject->refs_fetched) {
-        return NAULA_OK;
-    }
-    drop_temporary_refs(subject);
-    const char *fetch[] = {"fetch", "--quiet", "--no-tags", "--end-of-options", subject->serving.repository.clone_url,
-                           "+refs/heads/*:refs/naula-reconcile/heads/*", "+refs/tags/*:refs/naula-reconcile/tags/*",
-                           NULL};
-    naula_status status = run_quietly(subject, fetch, refusal);
-    status = status == NAULA_OK ? check_the_source_stayed(subject, refusal) : status;
-    subject->refs_fetched = status == NAULA_OK;
-    return status;
-}
-
-static naula_status check_push_url(const reconciler *subject, const naula_repository *repository, naula_refusal *refusal) {
+static naula_status check_git_url(const reconciler *subject, const naula_repository *repository, naula_refusal *refusal) {
     if (url_is_allowed(subject, repository->clone_url)) {
         return NAULA_OK;
     }
     naula_refuse(refusal, "clone-url-refused", "ask the host for an https url",
                  "the home answers no url naula hands to git");
     return NAULA_REFUSED;
+}
+
+static naula_status fetch_every_ref_from(reconciler *subject, const char *url, naula_refusal *refusal) {
+    drop_temporary_refs(subject);
+    const char *fetch[] = {"fetch", "--quiet", "--no-tags", "--end-of-options", url,
+                           "+refs/heads/*:refs/naula-reconcile/heads/*", "+refs/tags/*:refs/naula-reconcile/tags/*",
+                           NULL};
+    return run_quietly(subject, fetch, refusal);
+}
+
+/**
+ * Fetches the serving home's branches and tags once a run, from the address it has now, so what a push sends never came
+ * from a repo somebody else holds or one that took its old address.
+ */
+static naula_status fetch_every_ref(reconciler *subject, naula_refusal *refusal) {
+    if (subject->refs_fetched) {
+        return NAULA_OK;
+    }
+    naula_repository source = fresh_repository();
+    naula_status status = look_at_the_source(subject, &source, refusal);
+    if (status == NAULA_OK) {
+        status = check_git_url(subject, &source, refusal);
+    }
+    if (status == NAULA_OK) {
+        status = fetch_every_ref_from(subject, source.clone_url, refusal);
+    }
+    if (status == NAULA_OK) {
+        status = check_the_source_kept(subject, source.clone_url, refusal);
+    }
+    subject->refs_fetched = status == NAULA_OK;
+    naula_repository_release(&source);
+    return status;
+}
+
+/** @implNote An empty home whose push never came would hold its name against the next run, so the branches come first. */
+static void create_home(reconciler *subject, planned_home *home) {
+    if (!home->writes.create) {
+        return;
+    }
+    naula_refusal refusal = fresh_refusal();
+    if (!subject->dry_run && fetch_every_ref(subject, &refusal) != NAULA_OK) {
+        leave_out(subject, home, &refusal);
+        return;
+    }
+    uint64_t number = 0;
+    naula_status status = home->provider->create(home->provider->context, home->wanted->host, home->wanted->account,
+                                                 subject->file.name, &subject->file.metadata,
+                                                 home_token(subject, home), &number, &refusal);
+    if (status != NAULA_OK) {
+        naula_refusal heard = refusal;
+        naula_refuse(&refusal, "create-refused", "the next naula sync tries again",
+                     "%s account %s refused creating %s: %s: %s", home->wanted->provider, home->wanted->account,
+                     subject->file.name, heard.code, heard.detail);
+        home->failed = 1;
+        record_failure(subject, &refusal);
+        return;
+    }
+    home->found.number = number;
+    home->found.repository.size = sizeof home->found.repository;
+    subject->report->changed++;
+    home->wrote = 1;
+    say_write(subject, home, WRITE_CREATE, 0);
+    if (!subject->dry_run) {
+        char *text = place_text(home->wanted->provider, home->wanted->host, number);
+        say(subject, "note created: %s is %s", home->label, text == NULL ? "(home)" : text);
+        naula_memory_release(text);
+    }
 }
 
 static void rehearse_push(reconciler *subject, planned_home *home) {
@@ -1894,7 +1937,7 @@ static void rehearse_push(reconciler *subject, planned_home *home) {
     if (!home->writes.create) {
         status = home->provider->lookup(home->provider->context, home->wanted->host, home->found.number,
                                         home_token(subject, home), &repository, &refusal);
-        status = status == NAULA_OK ? check_push_url(subject, &repository, &refusal) : status;
+        status = status == NAULA_OK ? check_git_url(subject, &repository, &refusal) : status;
     }
     if (status == NAULA_OK) {
         say_write(subject, home, WRITE_PUSH, 0);
@@ -1915,7 +1958,7 @@ static naula_status send_branches(reconciler *subject, planned_home *home, naula
         home->left_out = status != NAULA_OK;
     }
     if (status == NAULA_OK) {
-        status = check_push_url(subject, &repository, refusal);
+        status = check_git_url(subject, &repository, refusal);
     }
     if (status == NAULA_OK) {
         const char *push[] = {"push", "--porcelain", "--end-of-options", repository.clone_url,
@@ -2373,7 +2416,8 @@ naula_status naula_reconcile(naula_session *session, const char *repository, con
         }
         if (report->failed > 0) {
             *refusal = report->first_failure;
-            naula_refuse(refusal, "reconcile-incomplete", "run naula sync again once the hosts answer",
+            const char *fix = report->first_failure.fix;
+            naula_refuse(refusal, "reconcile-incomplete", fix == NULL ? "run naula sync again once the hosts answer" : fix,
                          "%zu of the changes %s's file asks for failed; the first: %s: %s", report->failed,
                          subject.file.name, report->first_failure.code, report->first_failure.detail);
             status = NAULA_REFUSED;

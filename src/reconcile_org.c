@@ -482,7 +482,8 @@ static naula_status check_at_source(org_run *run, const planned_move *planned, s
         return NAULA_UNREACHABLE;
     }
     if (!same_text(found.account, move->from_account)) {
-        naula_refuse(refusal, "repo-elsewhere", "move the repo back by hand, or take it out of the org",
+        naula_refuse(refusal, "repo-elsewhere",
+                     "run naula sync again if the repo is where it goes, else move it back or take it out of the org",
                      "%s (%llu) was at %s when this run planned the move and is at %s now", move->names[repo],
                      (unsigned long long)move->numbers[repo], move->from_account, found.account);
         status = NAULA_REFUSED;
@@ -741,7 +742,9 @@ naula_status naula_reconcile_org(naula_session *session, const char *root, const
     }
     release_run(&run);
     if (status == NAULA_OK && report->failed > 0) {
-        naula_refuse(refusal, "reconcile-incomplete", "run naula sync again; it resumes from what the hosts show",
+        const char *fix = report->first_failure.fix;
+        naula_refuse(refusal, "reconcile-incomplete",
+                     fix == NULL ? "run naula sync again; it resumes from what the hosts show" : fix,
                      "org %s moved part of the way: %s", org, report->first_failure.detail);
         status = NAULA_REFUSED;
     }

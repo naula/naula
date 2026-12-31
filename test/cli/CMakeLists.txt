@@ -119,6 +119,13 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         a_home_that_moved_after_the_plan_takes_no_settings
         a_serving_home_that_moved_after_the_plan_gives_no_branches
         a_home_that_moved_after_the_plan_is_not_transferred
+        a_home_somebody_moved_where_the_file_wants_it_is_taken_by_the_next_sync
+        a_home_whose_host_still_shows_the_account_it_left_takes_its_settings
+        no_mirror_is_made_while_the_serving_home_is_elsewhere
+        no_mirror_is_made_while_the_serving_home_is_silent
+        a_serving_home_left_out_after_its_rename_is_found_again
+        branches_come_from_the_address_the_serving_home_has_now
+        branches_fetched_while_the_address_changed_are_sent_nowhere
         sync_reconciles_from_the_true_tip_and_catches_up_stale_homes resolve_prints_tip_and_admitted_as_json
         two_homes_extended_while_each_was_down_diverge_and_resolve_prints_the_merge
         rename_is_refused_before_push_when_a_home_has_the_name

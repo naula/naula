@@ -34,8 +34,9 @@
  * `NAULA_TEST_FORGE_RATE_LIMITED` is set every read past the number it names is refused `rate_limited`, as a host whose
  * budget ran out answers; while `NAULA_TEST_FORGE_SPENT_AT` names a number, the first read of that number is refused so. So
  * is every one while the file `NAULA_TEST_FORGE_SPENT_WHILE` names is there, until `NAULA_TEST_FORGE_RESET`. While
- * `NAULA_TEST_FORGE_MOVED_AFTER` is `<operation> <number> <moved> <account>`, somebody moves the repo `moved` to that
- * account by hand once the run's first such read is answered. While
+ * `NAULA_TEST_FORGE_CHANGED_AFTER` is `<operation> <number> <times> <changed> <member> <value>`, somebody sets that
+ * member of the repo `changed` by hand once that many such reads of the run are answered. A transferred repo's next
+ * `old_account_shown_for` lookups still show the account it left. While
  * `NAULA_TEST_FORGE_TOKEN_HIDES` is set the credential says it may not see every repo, and while
  * `NAULA_TEST_FORGE_HIDING_SILENT` is set it answers nothing about that; while `NAULA_TEST_FORGE_NO_ROLES` is set the forge
  * tells no account's role. `NAULA_TEST_FORGE_WITHOUT_CHECKS` makes it a provider built before a commit's checks could be
@@ -95,35 +96,40 @@ static const cJSON *by_number(uint64_t number, naula_refusal *refusal, naula_sta
 static naula_status keep(const char *format, ...);
 static naula_status set_member(cJSON *repo, const char *name, cJSON *made);
 
-static uint64_t moves_by_hand;
-static char moves_to[64];
+/** What somebody changes by hand before the next call to the forge is answered; number 0 is nothing. */
+typedef struct hand_change {
+    unsigned long long number;
+    char member[40];
+    char value[1024];
+} hand_change;
 
-/** Whether this read is the one after which somebody moves a repo by hand, which the next call then finds. */
-static void watch_for_the_move(const char *operation, uint64_t number) {
-    static int is_seen;
+static hand_change by_hand;
+
+static void watch_for_the_change(const char *operation, uint64_t number) {
+    static unsigned seen;
     char wanted_operation[32];
-    char account[64];
     unsigned long long wanted = 0;
-    unsigned long long moved = 0;
-    char *given = cli_environment("NAULA_TEST_FORGE_MOVED_AFTER");
-    if (given != NULL && !is_seen &&
-        sscanf(given, "%31s %llu %llu %63s", wanted_operation, &wanted, &moved, account) == 4 &&
-        wanted == number && strcmp(wanted_operation, operation) == 0) {
-        is_seen = 1;
-        moves_by_hand = moved;
-        snprintf(moves_to, sizeof moves_to, "%s", account);
+    unsigned times = 0;
+    hand_change change;
+    char *given = cli_environment("NAULA_TEST_FORGE_CHANGED_AFTER");
+    if (given != NULL &&
+        sscanf(given, "%31s %llu %u %llu %39s %1023[^\n]", wanted_operation, &wanted, &times, &change.number,
+               change.member, change.value) == 6 &&
+        wanted == number && strcmp(wanted_operation, operation) == 0 && ++seen == times) {
+        by_hand = change;
     }
     naula_memory_release(given);
 }
 
-static void move_by_hand(void) {
-    uint64_t number = moves_by_hand;
-    moves_by_hand = 0;
+static void change_by_hand(void) {
+    uint64_t number = by_hand.number;
+    by_hand.number = 0;
     cJSON *repo = NULL;
     cJSON_ArrayForEach(repo, cJSON_GetObjectItemCaseSensitive(forge, "repos")) {
         if (number != 0 && number_of(repo, "number") == number) {
-            set_member(repo, "account", cJSON_CreateString(moves_to));
-            keep("by hand %llu %s", (unsigned long long)number, moves_to);
+            int is_flag = strcmp(by_hand.value, "true") == 0;
+            set_member(repo, by_hand.member, is_flag ? cJSON_CreateTrue() : cJSON_CreateString(by_hand.value));
+            keep("by hand %llu %s", (unsigned long long)number, by_hand.member);
         }
     }
 }
@@ -142,8 +148,8 @@ static void note_read(const char *operation, const char *subject, uint64_t numbe
 
 /** Counts one read and refuses it while the forge's budget is spent. */
 static naula_status take_read(const char *operation, const char *subject, uint64_t number, naula_refusal *refusal) {
-    move_by_hand();
-    watch_for_the_move(operation, number);
+    change_by_hand();
+    watch_for_the_change(operation, number);
     note_read(operation, subject, number);
     static unsigned taken;
     char *spent = cli_environment("NAULA_TEST_FORGE_RATE_LIMITED");
@@ -254,6 +260,24 @@ static naula_status forge_describe(void *context, uint32_t *supported, int *anon
     return NAULA_OK;
 }
 
+/** Counts one lookup of a transferred repo, whose answer names the account it left while it still shows that. */
+static naula_status show_the_old_account(cJSON *repo, naula_repository *out) {
+    uint64_t shown_for = number_of(repo, "old_account_shown_for");
+    const char *old_account = text_of(repo, "old_account");
+    if (shown_for == 0 || old_account == NULL) {
+        return NAULA_OK;
+    }
+    char *shown = copy(old_account);
+    if (shown == NULL ||
+        set_member(repo, "old_account_shown_for", cJSON_CreateNumber((double)(shown_for - 1))) != NAULA_OK) {
+        naula_memory_release(shown);
+        return NAULA_OUT_OF_MEMORY;
+    }
+    naula_memory_release(out->account);
+    out->account = shown;
+    return NAULA_OK;
+}
+
 static naula_status forge_lookup(void *context, const char *host, uint64_t number, const char *token,
                                  naula_repository *out, naula_refusal *refusal) {
     naula_status budget = take_read("lookup", NULL, number, refusal);
@@ -264,8 +288,9 @@ static naula_status forge_lookup(void *context, const char *host, uint64_t numbe
     (void)host;
     (void)token;
     naula_status status = NAULA_OK;
-    const cJSON *repo = by_number(number, refusal, &status);
+    cJSON *repo = (cJSON *)by_number(number, refusal, &status);
     status = repo == NULL ? status : fill(repo, &told_whole, out);
+    status = status == NAULA_OK ? show_the_old_account(repo, out) : status;
     return status == NAULA_OK && flag_of(repo, "language_apart") ? hide_language(out) : status;
 }
 
@@ -490,7 +515,7 @@ static naula_status keep(const char *format, ...) {
 }
 
 static cJSON *writable(uint64_t number, naula_refusal *refusal, naula_status *status) {
-    move_by_hand();
+    change_by_hand();
     return (cJSON *)by_number(number, refusal, status);
 }
 
@@ -627,7 +652,10 @@ static naula_status forge_transfer(void *context, const char *host, uint64_t num
     if (name_is_taken(account, text_of(repo, "name"))) {
         return refuse(refusal, NAULA_REFUSED, "name_taken", "the name is taken");
     }
-    status = set_member(repo, "account", cJSON_CreateString(account));
+    status = set_member(repo, "old_account", cJSON_CreateString(text_of(repo, "account")));
+    if (status == NAULA_OK) {
+        status = set_member(repo, "account", cJSON_CreateString(account));
+    }
     return status == NAULA_OK ? keep("transfer %llu %s", (unsigned long long)number, account) : status;
 }
 

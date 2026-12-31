@@ -559,10 +559,12 @@ A C library and command line that lays out, identifies and renames git repos fro
   one converges and changes nothing once the hosts match. Right before each rename, transfer, push and metadata write
   the home is looked up afresh and must still be in the account the plan proved it in. One somebody moved meanwhile is
   refused (`home-moved`), as is one whose host does not answer (`home-unheard`): it takes no further write in that run,
-  and the other homes go on. The branches a push sends are fetched before that lookup, and the home serving them is
-  asked the same after the fetch. An org's move asks it of each repo before its transfer (`repo-elsewhere`), leaves that
-  one where it is and stays unfinished; before an account's rename it asks it of every repo, and renames nothing if one
-  left. A repo moved between that answer and the write itself is not noticed.
+  and the other homes go on. The branches a push sends are fetched before the first missing home is created, so no
+  empty home is left to hold the name when they cannot be had. The home serving them is asked the same before and after
+  the fetch, and must answer the address they came from both times.
+  An org's move asks it of each repo before its transfer (`repo-elsewhere`), leaves that one where it is
+  and stays unfinished; before an account's rename it asks it of every repo, and renames nothing if one left. A repo
+  moved between that answer and the write itself is not noticed.
   `naula sync --dry-run` runs the same code against a
   rehearsal of the providers (`naula_providers_rehearse`): reads go to the hosts, no write is sent, each write is said
   as `would <the line a real run says>` and later reads answer as the hosts would after it, the identity cache is a
