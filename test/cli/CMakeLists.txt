@@ -264,6 +264,9 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         sync_reads_the_whole_history_where_the_commits_alone_are_broken
         init_never_asks_a_shallow_repo_for_the_commits_it_lacks
         sync_reads_the_whole_history_where_the_commits_alone_are_too_slow
+        sync_reads_the_commits_alone_again_after_a_git_was_killed
+        a_git_killed_over_the_config_leaves_no_host_in_the_commits_store
+        sync_reads_a_whole_history_again_after_a_git_was_killed
         sync_never_gives_a_hand_made_clone_of_an_archived_repo_to_a_live_fork
         repos_never_answers_from_an_earlier_fetch_where_the_home_is_now_shallow
         sync_never_gives_an_archived_repos_checkout_to_a_live_fork_in_its_account
@@ -837,6 +840,23 @@ target_link_libraries(repo_file_edit_test PRIVATE naula_cli_testing naula_alloca
 naula_strict_warnings(repo_file_edit_test)
 add_test(NAME repo_file_edit_test COMMAND repo_file_edit_test)
 set_tests_properties(repo_file_edit_test PROPERTIES TIMEOUT 60)
+
+list(TRANSFORM naula_run_platform_source PREPEND ${PROJECT_SOURCE_DIR}/ OUTPUT_VARIABLE facts_run_platform_source)
+# Against the library with its test hooks, which send the provider for GitHub to the fixture.
+add_executable(facts_test facts_test.c ${PROJECT_SOURCE_DIR}/test/fact_routes.c ${PROJECT_SOURCE_DIR}/test/http_fixture.c
+    ${PROJECT_SOURCE_DIR}/test/schema_json.c ${PROJECT_SOURCE_DIR}/test/schema_pattern.c
+    ${PROJECT_SOURCE_DIR}/test/schema_validate.c
+    ${PROJECT_SOURCE_DIR}/src/cli/facts.c ${PROJECT_SOURCE_DIR}/src/cli/facts_form.c ${PROJECT_SOURCE_DIR}/src/cli/cli_text.c
+    ${PROJECT_SOURCE_DIR}/src/cli/cli_common.c ${PROJECT_SOURCE_DIR}/src/git.c ${PROJECT_SOURCE_DIR}/src/run.c
+    ${facts_run_platform_source})
+target_include_directories(facts_test PRIVATE ${PROJECT_SOURCE_DIR}/src/cli ${PROJECT_SOURCE_DIR}/test
+    ${download_SOURCE_DIR}/src)
+target_link_libraries(facts_test PRIVATE naula_test_hooks naula_allocator_counting $<$<PLATFORM_ID:Windows>:ws2_32>)
+target_compile_definitions(facts_test PRIVATE NAULA_TEST_SCRATCH="${CMAKE_CURRENT_BINARY_DIR}"
+    NAULA_FACTS_SCHEMA="${PROJECT_SOURCE_DIR}/schema/facts.schema.json")
+naula_strict_warnings(facts_test)
+add_test(NAME facts_test COMMAND facts_test)
+set_tests_properties(facts_test PROPERTIES TIMEOUT 300)
 
 add_executable(raw_printing_test raw_printing_test.c)
 target_include_directories(raw_printing_test PRIVATE ${PROJECT_SOURCE_DIR}/src ${PROJECT_SOURCE_DIR}/test)
