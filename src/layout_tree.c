@@ -1133,12 +1133,20 @@ size_t layout_tree_named(const layout_tree *tree, const char *name, int *ambiguo
     return *ambiguous ? LAYOUT_NONE : found;
 }
 
+static size_t length_around(const char *folder, const char *path) {
+    return folder != NULL && layout_path_encloses(folder, path) ? strlen(folder) : 0;
+}
+
 size_t layout_tree_enclosing(const layout_tree *tree, const char *path) {
     size_t deepest = 0;
+    size_t longest = strlen(tree->orgs[0].folder);
     for (size_t index = 1; index < tree->count; index++) {
-        if (layout_path_encloses(tree->orgs[index].folder, path) &&
-            strlen(tree->orgs[index].folder) > strlen(tree->orgs[deepest].folder)) {
+        size_t by_folder = length_around(tree->orgs[index].folder, path);
+        size_t by_name = length_around(tree->orgs[index].shown, path);
+        size_t length = by_folder > by_name ? by_folder : by_name;
+        if (length > longest) {
             deepest = index;
+            longest = length;
         }
     }
     return deepest;

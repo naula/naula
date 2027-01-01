@@ -554,6 +554,18 @@ naula_status sync_run(cli_context *context, sync_request *request, naula_refusal
 void sync_rules_files_release(sync_request *request);
 
 /**
+ * Whether the plan takes everything out of `folder`: each entry is a checkout it moves, a link or file it removes, or a
+ * folder naula makes or the plan takes from, of which the same holds. A missing folder has nothing left.
+ */
+naula_status sync_all_leaves(const naula_layout_plan *plan, const char *folder, int *leaves);
+
+/** Whether the plan moves or removes anything below `folder`. */
+int sync_is_taken_from(const naula_layout_plan *plan, const char *folder);
+
+/** Removes `folder`, of which sync_all_leaves holds, from the inside out by steps before the one at `at`, which it moves on. */
+naula_status sync_remove_left(naula_layout_plan *plan, const char *folder, size_t *at);
+
+/**
  * Has the plan clear every org folder all checkouts leave for another org folder, and that it lays nothing out in: the
  * CLAUDE.md there while it holds what the plan writes in the new folder, `repos` and the folder itself, each only once
  * empty. Moves of this run that are done already, in `request->put_back`, count as the plan's own.

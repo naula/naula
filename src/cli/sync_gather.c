@@ -11,7 +11,7 @@
 #include "worktrees.h"
 
 #define ACCOUNT_LIMIT 256
-#define SCAN_DEPTH 8
+#define SCAN_DEPTH 32
 
 typedef struct account_list {
     const naula_home *items[ACCOUNT_LIMIT];
@@ -1278,7 +1278,7 @@ static const naula_layout_link *link_of_empty(const sync_model *model, const syn
     for (size_t index = 0; index < model->links.count; index++) {
         const naula_layout_link *link = &model->links.links[index];
         if (link->made_by_naula && link->target != NULL && is_named(link, empty->name) &&
-            !is_claimed_checkout(model, link->target)) {
+            sync_is_checkout(link->target) && !is_claimed_checkout(model, link->target)) {
             return link;
         }
     }

@@ -205,7 +205,8 @@ void layout_keep_links_left_out(const naula_layout_input *input, layout_tree *tr
 /** Whether something at `folder` or below it is there once the plan has run. */
 static int is_needed(const naula_layout_input *input, const layout_tree *tree, const layout_placements *placements,
                      const char *folder) {
-    if (layout_tree_folder_within(tree, folder) != NULL) {
+    int makes_way_for_an_org = layout_tree_org_link_at(tree, folder) != NULL;
+    if (!makes_way_for_an_org && layout_tree_folder_within(tree, folder) != NULL) {
         return 1;
     }
     for (size_t index = 0; index < placements->count; index++) {

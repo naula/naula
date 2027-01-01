@@ -642,6 +642,20 @@ static naula_status leave_out_link(naula_layout_step *step) {
     return NAULA_OK;
 }
 
+/** A folder the plan takes everything out of makes way for the link that goes there; any other keeps its place. */
+static naula_status weigh_folder_at_link(const char *root, naula_layout_plan *plan, size_t *index,
+                                         cli_paths *without_link) {
+    naula_layout_step *step = &plan->steps[*index];
+    int leaves = 0;
+    naula_status status = sync_is_taken_from(plan, step->path) ? sync_all_leaves(plan, step->path, &leaves) : NAULA_OK;
+    if (status == NAULA_OK && leaves) {
+        return sync_remove_left(plan, step->path, index);
+    }
+    status = status == NAULA_OK ? import_past_link(plan, root, step->path, step->target) : status;
+    status = status == NAULA_OK ? cli_paths_add(without_link, step->target) : status;
+    return status == NAULA_OK ? leave_out_link(step) : status;
+}
+
 static naula_status weigh_steps(const char *root, naula_layout_plan *plan, cli_paths *without_link,
                                 naula_refusal *refusal) {
     for (size_t index = 0; index < plan->step_count; index++) {
@@ -659,8 +673,10 @@ static naula_status weigh_steps(const char *root, naula_layout_plan *plan, cli_p
             naula_refuse(refusal, "path-occupied", "move that file away, then run again",
                          "%s is a file, where a folder of the layout goes", step->path);
             status = NAULA_REFUSED;
-        } else if (status == NAULA_OK && step->kind == NAULA_MAKE_LINK && (kind == DISK_FILE || kind == DISK_FOLDER) &&
+        } else if (status == NAULA_OK && step->kind == NAULA_MAKE_LINK && kind == DISK_FOLDER &&
                    !is_vacated(plan, step->path)) {
+            status = weigh_folder_at_link(root, plan, &index, without_link);
+        } else if (status == NAULA_OK && step->kind == NAULA_MAKE_LINK && kind == DISK_FILE) {
             status = import_past_link(plan, root, step->path, step->target);
             status = status == NAULA_OK ? cli_paths_add(without_link, step->target) : status;
             status = status == NAULA_OK ? leave_out_link(step) : status;

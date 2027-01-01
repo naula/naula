@@ -92,7 +92,7 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         update_asks_a_home_that_is_gone_once_more_than_resolving_does
         update_asks_a_spent_host_once_and_leaves_the_rest
         update_says_why_a_copy_stays sync_is_a_no_op_on_a_laid_out_root
-        hold_adds_an_org_and_lays_it_out init_keeps_the_quiet_list_of_a_root_not_yet_made a_released_orgs_link_goes_with_the_last_of_its_clones release_removes_an_orgs_links_but_never_a_dirty_clone
+        hold_adds_an_org_and_lays_it_out init_keeps_the_quiet_list_of_a_root_not_yet_made a_released_orgs_link_goes_with_the_last_of_its_clones an_empty_repo_named_like_an_org_is_only_noted an_org_four_levels_down_is_found_again a_plain_folder_the_clones_leave_makes_way_for_the_orgs_link a_plain_folder_with_a_persons_file_keeps_the_orgs_place a_category_of_an_orgs_name_makes_way_once_its_rule_is_changed a_renamed_entry_leaves_no_folder_of_the_org_inside_it a_released_orgs_link_goes_with_the_last_clone_of_the_org_inside_it what_a_released_org_leaves_is_named_once_another_takes_its_name release_removes_an_orgs_links_but_never_a_dirty_clone
         clone_names_the_folder_by_twelve_hex siblings_refuses_a_link_in_its_own_siblings_folder
         siblings_refuses_a_link_a_dependency_tracks siblings_compares_paths_ignoring_case
         siblings_checks_every_commit_on_its_own_home_before_cloning siblings_stops_a_fetch_past_its_byte_limit
@@ -343,7 +343,7 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         a_hold_killed_inside_the_links_removal_is_finished_by_the_next_run_2
         a_hold_killed_inside_the_links_removal_is_finished_by_the_next_run_3
         a_hold_killed_inside_the_links_removal_is_finished_by_the_next_run_4
-        a_dry_run_says_the_link_goes_before_the_org_is_cloned
+        a_dry_run_says_the_link_that_makes_way_for_an_org_once
         a_settled_fork_never_takes_an_unsettled_repos_checkout
         an_archived_fork_never_takes_the_checkout_of_a_repo_that_left
         an_archived_fork_in_the_same_org_never_takes_the_checkout_of_a_repo_that_left

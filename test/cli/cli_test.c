@@ -11727,6 +11727,212 @@ static void hold_clears_the_link_naula_made_where_the_org_goes(void) {
     expect_beta_laid_out(root);
 }
 
+#define NESTED(name, inner)                                                                                            \
+    "\"" name "\":{\"accounts\":[{\"provider\":\"forge\",\"account\":\"" name "\"}],\"rules\":\"RULES.md\"" inner "}"
+#define INNER(entry) ",\"suborgs\":{" entry "}"
+#define ALPHA_WITH(entries)                                                                                            \
+    "{\"format\":4,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\"}],\"rules\":"           \
+    "\"RULES.md\",\"suborgs\":{" entries "}}}\n"
+
+static void serve_gear_of(const char *alpha, unsigned number, const char *org) {
+    char member_of[300];
+    char file[TEXT_SIZE];
+    char folder[64];
+    char name[32];
+    snprintf(member_of, sizeof member_of, ",\"org\":{\"memberOf\":{\"id\":\"git:%s\",\"at\":[" AT("101") "]}}", alpha);
+    snprintf(name, sizeof name, "%sgear", org);
+    snprintf(folder, sizeof folder, "%s-gear", org);
+    app_file(file, name, org, member_of);
+    const char *files[] = {"repo.json", file, NULL};
+    make_repo(folder, files);
+    serve(number, org, name, folder, NULL);
+}
+
+static void make_alpha_with(const char *file, char root[1024], char alpha[65]) {
+    char path[1024];
+    const char *docs[] = {"repo.json", file, "RULES.md", "rules\n", NULL};
+    make_repo("alpha-docs", docs);
+    serve(101, "alpha", "docs", "alpha-docs", NULL);
+    path_in(path, "alpha-docs");
+    root_commit(path, alpha);
+    path_in(root, "root");
+}
+
+static void expect_idle_sync(const char *root) {
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync after it");
+    expect_output("link ", 0, "has nothing to link");
+    expect_output("clone ", 0, "nor to clone");
+    expect_output("remove", 0, "nor to remove");
+    expect_output("path-occupied", 0, "and finds nothing in the way");
+}
+
+static void an_empty_repo_named_like_an_org_is_only_noted(void) {
+    start_case();
+    char ids[3][65];
+    char root[1024];
+    char empty[1024];
+    make_orgs(ids[0], ids[1], ids[2]);
+    init_root(root);
+    expect_exit(hold_beta(root), 0, "hold beta");
+    path_in(empty, "alpha-beta");
+    make_folder(empty);
+    git(empty, "init", "--quiet", "-b", "main", NULL);
+    serve(104, "alpha", "beta", "alpha-beta", NULL);
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync beside an empty repo of the org's name");
+    expect_output("empty-linked", 0, "the org's link is no link of that repo");
+}
+
+static void an_org_four_levels_down_is_found_again(void) {
+    start_case();
+    char root[1024];
+    char alpha[65];
+    make_alpha_with(ALPHA_WITH(NESTED("kita", INNER(NESTED("kitb", INNER(NESTED("kitc", INNER(NESTED("kitd", "")))))))),
+                    root, alpha);
+    serve_gear_of(alpha, 401, "kita");
+    serve_gear_of(alpha, 404, "kitd");
+    expect_exit(init_and_sync(root, "forge:101"), 0, "init");
+    expect_path(root, "kita/kitb/kitc/kitd/kitdgear", 1, "the innermost org's repo is linked");
+    expect_idle_sync(root);
+}
+
+static void a_plain_folder_the_clones_leave_makes_way_for_the_orgs_link(void) {
+    start_case();
+    char ids[3][65];
+    char root[1024];
+    char url[1100];
+    char path[1100];
+    make_orgs(ids[0], ids[1], ids[2]);
+    init_root(root);
+    snprintf(path, sizeof path, "%s/beta", root);
+    make_folder(path);
+    snprintf(path, sizeof path, "%s/beta/app", root);
+    forge_url("beta-app", url);
+    git(NULL, "clone", "--quiet", url, path, NULL);
+    expect_exit(hold_beta(root), 0, "hold beta");
+    expect_path(root, "beta", 1, "the emptied folder made way for the link");
+    expect_path(root, "beta/app", 1, "and the clone is linked there");
+    expect_idle_sync(root);
+}
+
+static void a_plain_folder_with_a_persons_file_keeps_the_orgs_place(void) {
+    start_case();
+    char ids[3][65];
+    char root[1024];
+    char url[1100];
+    char path[1100];
+    make_orgs(ids[0], ids[1], ids[2]);
+    init_root(root);
+    snprintf(path, sizeof path, "%s/beta", root);
+    make_folder(path);
+    snprintf(path, sizeof path, "%s/beta/app", root);
+    forge_url("beta-app", url);
+    git(NULL, "clone", "--quiet", url, path, NULL);
+    snprintf(path, sizeof path, "%s/beta/notes.txt", root);
+    write_text(path, "mine\n");
+    expect_exit(hold_beta(root), 0, "hold beta");
+    expect_output("path-occupied", 1, "says what stands there");
+    expect_path(root, "beta/notes.txt", 0, "the person's file stays");
+}
+
+static void a_category_of_an_orgs_name_makes_way_once_its_rule_is_changed(void) {
+    start_case();
+    char ids[3][65];
+    char root[1024];
+    make_orgs(ids[0], ids[1], ids[2]);
+    init_root(root);
+    set_folder_rules(root, "{\"name\":\"tool\",\"folder\":\"beta\"}");
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync with the rule");
+    expect_path(root, "beta/tool", 1, "the tool is linked in beta");
+    naula("hold", "forge:201", "--root", root, NULL);
+    set_folder_rules(root, "{\"name\":\"tool\",\"folder\":\"apps\"}");
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync with the other rule");
+    expect_path(root, "apps/tool", 1, "the tool is linked in apps");
+    expect_path(root, "beta", 1, "and the org's link takes the folder's place");
+    expect_path(root, "beta/app", 1, "its repo is found there");
+    expect_idle_sync(root);
+}
+
+static void a_renamed_entry_leaves_no_folder_of_the_org_inside_it(void) {
+    start_case();
+    char root[1024];
+    char alpha[65];
+    char before[32];
+    make_alpha_with(ALPHA_WITH(NESTED("kita", INNER(NESTED("kitb", "")))), root, alpha);
+    serve_gear_of(alpha, 401, "kita");
+    serve_gear_of(alpha, 402, "kitb");
+    expect_exit(init_and_sync(root, "forge:101"), 0, "init");
+    entry_folder(alpha, "kita", before);
+    expect_path(root, before, 0, "kita's folder");
+    commit_file("alpha-docs", "repo.json",
+                ALPHA_WITH("\"box\":{\"accounts\":[{\"provider\":\"forge\",\"account\":\"kita\"}],\"rules\":"
+                           "\"RULES.md\"" INNER(NESTED("kitb", "")) "}"));
+    expect_exit(naula("sync", "--root", root, "--accept-org", "alpha", "--accept-account", "forge:kita",
+                      "--accept-account", "forge:kitb", "--dry-run", NULL),
+                0, "a dry run of the rename");
+    CHECK(output_count("would remove the empty folder ") == 5);
+    expect_exit(naula("sync", "--root", root, "--accept-org", "alpha", "--accept-account", "forge:kita",
+                      "--accept-account", "forge:kitb", NULL),
+                0, "the rename accepted");
+    expect_path(root, "box/kitb/kitbgear", 1, "the inner org went along");
+    expect_absent(root, before, "the folder kita had");
+    expect_idle_sync(root);
+}
+
+static void a_released_orgs_link_goes_with_the_last_clone_of_the_org_inside_it(void) {
+    start_case();
+    char root[1024];
+    char alpha[65];
+    char path[1100];
+    make_alpha_with(ALPHA_WITH(NESTED("spare", "")), root, alpha);
+    const char *docs[] = {"repo.json",
+                          "{\"format\":4,\"name\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":\"beta\"}],"
+                          "\"org\":{\"name\":\"beta\",\"accounts\":[{\"provider\":\"forge\",\"account\":\"beta\"}],"
+                          "\"rules\":\"RULES.md\",\"suborgs\":{" NESTED("kitb", "") "}}}\n",
+                          "RULES.md", "rules\n", NULL};
+    char beta[65];
+    make_repo("beta-docs", docs);
+    serve(201, "beta", "docs", "beta-docs", NULL);
+    path_in(path, "beta-docs");
+    root_commit(path, beta);
+    char member_of[300];
+    char file[TEXT_SIZE];
+    snprintf(member_of, sizeof member_of, ",\"org\":{\"memberOf\":{\"id\":\"git:%s\",\"at\":[" AT("201") "]}}", beta);
+    app_file(file, "kitbgear", "kitb", member_of);
+    const char *files[] = {"repo.json", file, NULL};
+    make_repo("kitb-gear", files);
+    serve(402, "kitb", "kitbgear", "kitb-gear", NULL);
+    expect_exit(init_and_sync(root, "forge:101"), 0, "init");
+    expect_exit(hold_beta(root), 0, "hold beta");
+    expect_path(root, "beta/kitb/kitbgear", 1, "the inner org's repo");
+    expect_exit(naula("release", "beta", "--root", root, NULL), 0, "release beta");
+    expect_path(root, "beta/kitb/repos", 0, "its clones are still found by both names");
+    snprintf(path, sizeof path, "%s/beta/kitb/repos", root);
+    remove_folder(path);
+    snprintf(path, sizeof path, "%s/beta/repos", root);
+    remove_folder(path);
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync once the clones are gone");
+    expect_absent(root, "beta", "the link to nothing");
+    expect_idle_sync(root);
+}
+
+static void what_a_released_org_leaves_is_named_once_another_takes_its_name(void) {
+    start_case();
+    char ids[3][65];
+    char root[1024];
+    make_orgs(ids[0], ids[1], ids[2]);
+    init_root(root);
+    expect_exit(hold_beta(root), 0, "hold beta");
+    expect_exit(naula("release", "beta", "--root", root, NULL), 0, "release beta");
+    const char *files[] = {"repo.json",
+                           "{\"format\":4,\"name\":\"gdocs\",\"homes\":[{\"provider\":\"forge\",\"account\":\"gamma\"}],"
+                           "\"org\":{\"name\":\"beta\",\"accounts\":[{\"provider\":\"forge\",\"account\":\"gamma\"}]}}\n",
+                           NULL};
+    make_repo("gamma-docs", files);
+    serve(302, "gamma", "gdocs", "gamma-docs", NULL);
+    expect_exit(naula("hold", "forge:302", "--root", root, NULL), 0, "hold another beta");
+    expect_output("org-folder-unnamed", 1, "says where the first one's clones are");
+}
+
 static void hold_refuses_a_link_naula_did_not_make_where_the_org_goes(void) {
     start_case();
     char root[1024];
@@ -11871,7 +12077,7 @@ static void a_hold_killed_inside_the_links_removal_is_finished_by_the_next_run_4
     kill_a_hold_inside_the_links_removal(4);
 }
 
-static void a_dry_run_says_the_link_goes_before_the_org_is_cloned(void) {
+static void a_dry_run_says_the_link_that_makes_way_for_an_org_once(void) {
     start_case();
     char root[1024];
     make_orgs_and_a_repo_named_beta();
@@ -11879,9 +12085,7 @@ static void a_dry_run_says_the_link_goes_before_the_org_is_cloned(void) {
     link_a_repo_where_beta_goes(root);
     CHECK(hold_dies_after(root, 1));
     expect_exit(naula("sync", "--root", root, "--accept-org", "beta", "--dry-run", NULL), 0, "a dry run");
-    const char *unlinked = strstr(here.last.output, "would unlink ");
-    const char *cloned = strstr(here.last.output, "would clone app ");
-    CHECK(unlinked != NULL && cloned != NULL && unlinked < cloned);
+    expect_output("would clone app ", 1, "says what it clones");
     CHECK(output_count("would unlink ") == 1);
     expect_path(root, "beta", 1, "the link is still there");
 }
@@ -12100,7 +12304,7 @@ static void an_unsettled_repo_keeps_its_link_while_its_org_is_renamed(void) {
     hold_alpha_and_beta(root, checkout);
     path_in(path, "alpha-docs");
     root_commit(path, alpha);
-    checkout_of_served(202, "beta", app);
+    checkout_of_served(202, "delta", app);
     move_by_hand(202, "gamma");
     snprintf(renamed, sizeof renamed,
              "{\"format\":4,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
@@ -12110,9 +12314,9 @@ static void an_unsettled_repo_keeps_its_link_while_its_org_is_renamed(void) {
     commit_file("beta-docs", "repo.json", renamed);
     naula("sync", "--root", root, "--accept-org", "beta", NULL);
     expect_path(root, "delta/docs", 1, "the org goes by its new name");
-    expect_path(root, "beta/app", 1, "the app keeps its link");
+    expect_path(root, "delta/app", 1, "the app keeps its link");
     naula("sync", "--root", root, NULL);
-    expect_path(root, "beta/app", 1, "and the next sync leaves it");
+    expect_path(root, "delta/app", 1, "and the next sync leaves it");
     expect_path(root, app, 0, "with its checkout");
 }
 
@@ -15665,6 +15869,19 @@ static const test_entry tests[] = {
     {"hold_adds_an_org_and_lays_it_out", hold_adds_an_org_and_lays_it_out},
     {"init_keeps_the_quiet_list_of_a_root_not_yet_made", init_keeps_the_quiet_list_of_a_root_not_yet_made},
     {"a_released_orgs_link_goes_with_the_last_of_its_clones", a_released_orgs_link_goes_with_the_last_of_its_clones},
+    {"an_empty_repo_named_like_an_org_is_only_noted", an_empty_repo_named_like_an_org_is_only_noted},
+    {"an_org_four_levels_down_is_found_again", an_org_four_levels_down_is_found_again},
+    {"a_plain_folder_the_clones_leave_makes_way_for_the_orgs_link",
+     a_plain_folder_the_clones_leave_makes_way_for_the_orgs_link},
+    {"a_plain_folder_with_a_persons_file_keeps_the_orgs_place",
+     a_plain_folder_with_a_persons_file_keeps_the_orgs_place},
+    {"a_category_of_an_orgs_name_makes_way_once_its_rule_is_changed",
+     a_category_of_an_orgs_name_makes_way_once_its_rule_is_changed},
+    {"a_renamed_entry_leaves_no_folder_of_the_org_inside_it", a_renamed_entry_leaves_no_folder_of_the_org_inside_it},
+    {"a_released_orgs_link_goes_with_the_last_clone_of_the_org_inside_it",
+     a_released_orgs_link_goes_with_the_last_clone_of_the_org_inside_it},
+    {"what_a_released_org_leaves_is_named_once_another_takes_its_name",
+     what_a_released_org_leaves_is_named_once_another_takes_its_name},
     {"release_removes_an_orgs_links_but_never_a_dirty_clone", release_removes_an_orgs_links_but_never_a_dirty_clone},
     {"clone_names_the_folder_by_twelve_hex", clone_names_the_folder_by_twelve_hex},
     {"siblings_refuses_a_link_in_its_own_siblings_folder", siblings_refuses_a_link_in_its_own_siblings_folder},
@@ -15937,7 +16154,7 @@ static const test_entry tests[] = {
      a_hold_killed_inside_the_links_removal_is_finished_by_the_next_run_3},
     {"a_hold_killed_inside_the_links_removal_is_finished_by_the_next_run_4",
      a_hold_killed_inside_the_links_removal_is_finished_by_the_next_run_4},
-    {"a_dry_run_says_the_link_goes_before_the_org_is_cloned", a_dry_run_says_the_link_goes_before_the_org_is_cloned},
+    {"a_dry_run_says_the_link_that_makes_way_for_an_org_once", a_dry_run_says_the_link_that_makes_way_for_an_org_once},
     {"a_settled_fork_never_takes_an_unsettled_repos_checkout", a_settled_fork_never_takes_an_unsettled_repos_checkout},
     {"an_archived_fork_never_takes_the_checkout_of_a_repo_that_left",
      an_archived_fork_never_takes_the_checkout_of_a_repo_that_left},

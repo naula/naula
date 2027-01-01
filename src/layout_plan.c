@@ -643,29 +643,24 @@ static int is_checkout_name(const char *name) {
 }
 
 /**
- * Whether `below`, the folders under the org folder `folder` that lead to a link, may hold naula's links: `archive` alone,
- * or folders none of which is reserved or a laid-out org's, since a category that nothing answers any more, or one of an
- * org no longer held, is named nowhere. -1 where memory ran out.
+ * Whether `below`, the folders under an org folder that lead to a link, may hold naula's links: `archive` alone, or
+ * folders none of which is reserved, since a category that nothing answers any more is named nowhere.
  */
-static int may_hold_links(const layout_tree *tree, const char *folder, char *below) {
+static int may_hold_links(char *below) {
     if (layout_same_name(below, "archive")) {
         return 1;
     }
-    char *reached = naula_memory_duplicate_text(folder);
-    int answer = reached == NULL ? -1 : 1;
-    for (char *segment = below; answer == 1 && segment != NULL;) {
+    for (char *segment = below; segment != NULL;) {
         char *end = strchr(segment, '/');
         if (end != NULL) {
             *end = '\0';
         }
-        char *joined = layout_join(reached, segment);
-        naula_memory_release(reached);
-        reached = joined;
-        answer = joined == NULL ? -1 : !layout_is_reserved(segment) && layout_tree_org_link_at(tree, joined) == NULL;
+        if (layout_is_reserved(segment)) {
+            return 0;
+        }
         segment = end == NULL ? NULL : end + 1;
     }
-    naula_memory_release(reached);
-    return answer;
+    return 1;
 }
 
 static int is_inside_a_checkout(const naula_layout_input *input, const char *path) {
@@ -699,7 +694,7 @@ static int is_naula_link_place(const naula_layout_input *input, const layout_tre
         return -1;
     }
     const char *name = cut_last_segment(rest);
-    int answer = name == NULL ? !layout_is_reserved(rest) : leads_to_a_checkout ? may_hold_links(tree, folder, rest) : 0;
+    int answer = name == NULL ? !layout_is_reserved(rest) : leads_to_a_checkout && may_hold_links(rest);
     naula_memory_release(rest);
     return answer;
 }
