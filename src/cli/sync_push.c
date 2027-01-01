@@ -134,7 +134,12 @@ static naula_status derive_for_reconcile(void *opaque, const char *id, const nau
         naula_org_chain owned_chain = {sizeof owned_chain, owned_levels, 2};
         return naula_homes_derive(&owned_chain, file->name, homes, count, refusal);
     }
-    if (status == NAULA_OK && level_count == 0) {
+    if (status == NAULA_OK && !orgs->read) {
+        naula_refuse(refusal, "home-unheard", "run again once the host answers, or name what naula check refuses there",
+                     "the org of the account %s that serves %s could not be read whole, so the repo's homes are unknown",
+                     served->account, id);
+        status = NAULA_UNREACHABLE;
+    } else if (status == NAULA_OK && level_count == 0) {
         naula_refuse(refusal, "homes-underivable", "state the repo's homes, or hold the org of the account serving it",
                      "no org of this root holds the account %s that serves %s", served->account, id);
         status = NAULA_REFUSED;

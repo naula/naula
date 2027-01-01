@@ -535,6 +535,7 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         sync_refuses_a_pre_naula_checkout_served_outside_its_placement
         sync_finds_a_pre_naula_checkout_only_once_every_account_answers
         sync_refuses_a_pre_naula_checkout_whose_copy_sits_in_the_parent_orgs_account
+        sync_never_calls_an_org_it_could_not_read_unheld
         sync_refuses_a_pre_naula_checkout_whose_placement_is_unheard
         sync_refuses_to_serve_a_pre_naula_checkout_from_an_unaccepted_account
         sync_serves_a_pre_naula_checkout_from_an_account_accepted_for_the_run
