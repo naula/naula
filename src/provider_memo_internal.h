@@ -11,4 +11,6 @@ void naula_memo_release(void *owned);
 void naula_memo_forget(void *owned);
 void naula_memo_forget_passing(void *owned);
 
+int naula_memo_is_spent(const void *owned, const char *host, naula_refusal *refusal);
+
 #endif

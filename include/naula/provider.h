@@ -503,6 +503,13 @@ void naula_providers_forget(naula_providers *providers);
  */
 void naula_providers_forget_passing(naula_providers *providers);
 
+/**
+ * Whether `host` of the provider named `provider` answered `rate_limited` in this run, so that it is asked nothing more;
+ * `refusal` then takes what it answered. An answer had without asking it must not hide that from who would have asked.
+ */
+int naula_providers_is_spent(const naula_providers *providers, const char *provider, const char *host,
+                             naula_refusal *refusal);
+
 /** GitHub and GitHub Enterprise: host NULL or github.com is api.github.com, another host is https://<host>/api/v3. */
 const naula_provider *naula_provider_github(void);
 

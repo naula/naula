@@ -286,3 +286,13 @@ void naula_providers_forget_passing(naula_providers *providers) {
         naula_memo_forget_passing(providers->memos[index]);
     }
 }
+
+int naula_providers_is_spent(const naula_providers *providers, const char *provider, const char *host,
+                             naula_refusal *refusal) {
+    for (size_t index = 0; providers->memos != NULL && index < providers->count; index++) {
+        if (strcmp(providers->entries[index]->word, provider) == 0) {
+            return naula_memo_is_spent(providers->memos[index], host, refusal);
+        }
+    }
+    return 0;
+}
