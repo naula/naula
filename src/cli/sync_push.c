@@ -20,6 +20,7 @@
 struct sync_held {
     naula_resolution resolutions[HELD_ORG_LIMIT];
     const char *declaring_ids[HELD_ORG_LIMIT];
+    naula_id ids[HELD_ORG_LIMIT];
     size_t resolution_count;
     int has_top;
     naula_home homes[HELD_ACCOUNT_LIMIT];
@@ -330,6 +331,13 @@ static naula_resolution *hold(cli_context *context, sync_held *held, const naula
         naula_resolution_release(resolution);
         return NULL;
     }
+    naula_id *id = &held->ids[held->resolution_count];
+    memset(id, 0, sizeof *id);
+    id->size = sizeof *id;
+    if (reference->id == NULL || naula_id_parse(reference->id, strlen(reference->id), id, &ignored) != NAULA_OK) {
+        naula_resolution_release(resolution);
+        return NULL;
+    }
     held->declaring_ids[held->resolution_count++] = reference->id;
     return resolution;
 }
@@ -384,43 +392,12 @@ const naula_home *sync_held_named(const sync_held *held, size_t *count) {
 void sync_held_release(sync_held *held) {
     for (size_t index = 0; held != NULL && index < held->resolution_count; index++) {
         naula_resolution_release(&held->resolutions[index]);
+        naula_id_release(&held->ids[index]);
     }
     if (held != NULL) {
         naula_memory_release(held->named);
     }
     naula_memory_release(held);
-}
-
-static int is_separator(char character) {
-    return character == '/' || character == '\\';
-}
-
-/**
- * Whether the checkout at `<org folder>/repos/<hex>` lies in the folder of the org named `filter`: the root's own
- * `repos` is the top org's.
- */
-static int is_checkout_of_org(const char *root, const char *path, const char *top_name, const char *filter) {
-    size_t length = strlen(path);
-    for (int segment = 0; segment < 2 && length > 0; segment++) {
-        while (length > 0 && !is_separator(path[length - 1])) {
-            length--;
-        }
-        while (length > 0 && is_separator(path[length - 1])) {
-            length--;
-        }
-    }
-    size_t root_length = strlen(root);
-    while (root_length > 0 && is_separator(root[root_length - 1])) {
-        root_length--;
-    }
-    if (length == root_length && strncmp(path, root, length) == 0) {
-        return top_name != NULL && same_text(top_name, filter);
-    }
-    size_t start = length;
-    while (start > 0 && !is_separator(path[start - 1])) {
-        start--;
-    }
-    return length - start == strlen(filter) && strncmp(path + start, filter, length - start) == 0;
 }
 
 /**
@@ -552,27 +529,33 @@ int sync_read_checkout_file(const char *path, naula_repo_file *file) {
     return read;
 }
 
-/** Every account the org whose folder the checkout lies in names, as the gate judged its file. */
-static naula_status accounts_of_its_org(const sync_held *held, const sync_request *request, const char *path,
-                                        const naula_home ***accounts, size_t *count) {
-    const naula_org_declaration *orgs[HELD_ORG_LIMIT];
-    const naula_org_declaration *top = NULL;
-    size_t org_count = 0;
+/** The orgs held, each as the gate judged its file, the top's first; answers how many. */
+static size_t named_orgs(const sync_held *held, const sync_request *request, sync_named_org orgs[HELD_ORG_LIMIT + 1]) {
+    size_t count = 1;
+    orgs[0] = (sync_named_org){NULL, NULL};
     for (size_t index = 0; index < held->resolution_count; index++) {
         const naula_org_declaration *org =
             held->declaring_ids[index] == NULL
                 ? NULL
                 : sync_gate_declaration(request->gate, held->declaring_ids[index], held->resolutions[index].file.org);
+        sync_named_org named = {org, &held->ids[index]};
         if (index == 0 && held->has_top) {
-            top = org;
+            orgs[0] = named;
         } else if (org != NULL) {
-            orgs[org_count++] = org;
+            orgs[count++] = named;
         }
     }
+    return count;
+}
+
+/** Every account the org whose folder the checkout lies in names, as the gate judged its file. */
+static naula_status accounts_of_its_org(const sync_held *held, const sync_request *request, const char *path,
+                                        const naula_home ***accounts, size_t *count) {
+    sync_named_org orgs[HELD_ORG_LIMIT + 1];
+    size_t org_count = named_orgs(held, request, orgs);
     char *folder = sync_org_folder_of(path);
-    naula_status status =
-        folder == NULL ? NAULA_OUT_OF_MEMORY
-                       : sync_accounts_of_folder(request->root, folder, top, orgs, org_count, accounts, count);
+    naula_status status = folder == NULL ? NAULA_OUT_OF_MEMORY
+                                         : sync_accounts_of_folder(request->root, folder, orgs, org_count, accounts, count);
     naula_memory_release(folder);
     return status;
 }
@@ -700,9 +683,8 @@ naula_status sync_push_half(cli_context *context, const sync_request *request, i
     }
     context->org_change_pending = sync_gate_any_pending(request->gate);
     context->gate = request->gate;
-    const char *top_name = held->resolution_count > 0 && held->resolutions[0].file.org != NULL
-                               ? held->resolutions[0].file.org->name
-                               : NULL;
+    sync_named_org orgs[HELD_ORG_LIMIT + 1];
+    size_t org_count = named_orgs(held, request, orgs);
     layout_only_accounts *layout_only = naula_memory_allocate(sizeof *layout_only);
     if (layout_only == NULL) {
         sync_held_release(held);
@@ -717,7 +699,8 @@ naula_status sync_push_half(cli_context *context, const sync_request *request, i
     naula_status status = sync_scan_checkouts(&model, request->root);
     for (size_t index = 0; status == NAULA_OK && index < model.checkout_count; index++) {
         const char *path = model.checkouts[index].path;
-        if (request->org_filter != NULL && !is_checkout_of_org(request->root, path, top_name, request->org_filter)) {
+        if (request->org_filter != NULL &&
+            !sync_is_checkout_of_org(request->root, path, orgs, org_count, request->org_filter)) {
             continue;
         }
         naula_reconcile_report report;

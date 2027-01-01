@@ -353,20 +353,19 @@ static void rename_beta(void) {
     commit_file("beta-docs", "repo.json", renamed);
 }
 
-static void what_a_renamed_org_leaves_is_shown_before_it_goes(void) {
-    static const char *const LEFT[] = {"beta/CLAUDE.md", "beta/repos", "beta"};
+static void the_link_of_a_renamed_org_is_shown_before_it_goes(void) {
     char line[1200];
     rename_beta();
     expect_exit(naula("sync", "--root", root, "--accept-org", "beta", "--dry-run", NULL), 0, "a dry run of the rename");
-    for (size_t index = 0; index < 3; index++) {
-        snprintf(line, sizeof line, "would remove %s%s/%s", index == 0 ? "" : "the empty folder ", root, LEFT[index]);
-        expect_output(line, 1, "it says what goes");
-    }
-    CHECK(times_said("would remove ") == 3);
+    snprintf(line, sizeof line, "would unlink %s/beta", root);
+    expect_output(line, 1, "it says that the old name goes");
+    snprintf(line, sizeof line, "would link %s/delta", root);
+    expect_output(line, 1, "and the new one comes");
+    CHECK(times_said("would remove ") == 0 && times_said("would move ") == 0);
     here.environment[0] = SAYS_YES;
     expect_exit(naula("sync", "--root", root, "--accept-org", "beta", NULL), 0, "the rename, shown and confirmed");
-    expect_absent(root, "beta", "the folder the org left");
-    expect_path(root, "delta/CLAUDE.md", 0, "the rules in the new folder");
+    expect_absent(root, "beta", "the old name");
+    expect_path(root, "delta/CLAUDE.md", 0, "the rules under the new name");
 }
 
 static void a_no_says_what_the_run_before_it_left_was_finished(void) {
@@ -406,7 +405,7 @@ static const named_test tests[] = {
     {"a_host_changed_after_nothing_was_shown_is_not_written_to", a_host_changed_after_nothing_was_shown_is_not_written_to},
     {"a_rules_file_edited_after_the_answer_is_never_replaced", a_rules_file_edited_after_the_answer_is_never_replaced},
     {"a_link_gone_after_the_answer_is_not_made_again_unsaid", a_link_gone_after_the_answer_is_not_made_again_unsaid},
-    {"what_a_renamed_org_leaves_is_shown_before_it_goes", what_a_renamed_org_leaves_is_shown_before_it_goes},
+    {"the_link_of_a_renamed_org_is_shown_before_it_goes", the_link_of_a_renamed_org_is_shown_before_it_goes},
     {"a_no_says_what_the_run_before_it_left_was_finished", a_no_says_what_the_run_before_it_left_was_finished},
 };
 

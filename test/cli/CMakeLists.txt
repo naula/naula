@@ -92,7 +92,7 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         update_asks_a_home_that_is_gone_once_more_than_resolving_does
         update_asks_a_spent_host_once_and_leaves_the_rest
         update_says_why_a_copy_stays sync_is_a_no_op_on_a_laid_out_root
-        hold_adds_an_org_and_lays_it_out init_keeps_the_quiet_list_of_a_root_not_yet_made release_removes_an_orgs_links_but_never_a_dirty_clone
+        hold_adds_an_org_and_lays_it_out init_keeps_the_quiet_list_of_a_root_not_yet_made a_released_orgs_link_goes_with_the_last_of_its_clones an_empty_repo_named_like_an_org_is_only_noted an_org_four_levels_down_is_found_again a_plain_folder_the_clones_leave_makes_way_for_the_orgs_link a_plain_folder_with_a_persons_file_keeps_the_orgs_place a_category_of_an_orgs_name_makes_way_once_its_rule_is_changed a_renamed_entry_leaves_no_folder_of_the_org_inside_it a_released_orgs_link_goes_with_the_last_clone_of_the_org_inside_it what_a_released_org_leaves_is_named_once_another_takes_its_name release_removes_an_orgs_links_but_never_a_dirty_clone
         clone_names_the_folder_by_twelve_hex siblings_refuses_a_link_in_its_own_siblings_folder
         siblings_refuses_a_link_a_dependency_tracks siblings_compares_paths_ignoring_case
         siblings_checks_every_commit_on_its_own_home_before_cloning siblings_stops_a_fetch_past_its_byte_limit
@@ -105,11 +105,11 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         check_fails_closed_past_its_finding_limit check_takes_zeros_as_no_previous check_ignores_an_inherited_git_dir
         check_prints_findings_as_json_with_the_verdict check_exempts_uses_only_as_a_step_key
         check_reads_a_repo_in_a_folder_named_outside_the_code_page sync_resumes_a_move_with_its_memory_bank
-        the_org_folder_moves_journalled_with_its_memory_banks
+        the_folder_of_a_renamed_entry_moves_journalled_with_its_memory_banks
         check_counts_an_unheard_home_as_unverifiable sync_takes_the_lock_before_cloning
         init_and_sync_take_a_root_with_a_trailing_separator sync_skips_a_fork_whose_parent_serves_its_id
         sync_keeps_our_repo_when_a_stated_home_holds_another_repo sync_notes_an_empty_repo_as_unadopted
-        sync_keeps_a_linked_copys_checkout_from_a_fork_of_its_id sync_refuses_a_fork_taking_a_checkout_naula_linked
+        sync_keeps_a_linked_copys_checkout_from_a_fork_of_its_id an_acceptance_is_recorded_though_another_repo_is_refused sync_refuses_a_fork_taking_a_checkout_naula_linked
         sync_refuses_an_empty_repo_naula_linked release_keeps_an_edited_one_line_rules_file
         sync_refuses_a_fork_of_our_name_in_another_held_account
         sync_moves_nothing_when_our_repo_beside_a_fork_of_its_name_is_made_a_copy
@@ -343,7 +343,7 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         a_hold_killed_inside_the_links_removal_is_finished_by_the_next_run_2
         a_hold_killed_inside_the_links_removal_is_finished_by_the_next_run_3
         a_hold_killed_inside_the_links_removal_is_finished_by_the_next_run_4
-        a_dry_run_says_the_link_goes_before_the_org_is_cloned
+        a_dry_run_says_the_link_that_makes_way_for_an_org_once
         a_settled_fork_never_takes_an_unsettled_repos_checkout
         an_archived_fork_never_takes_the_checkout_of_a_repo_that_left
         an_archived_fork_in_the_same_org_never_takes_the_checkout_of_a_repo_that_left
@@ -355,7 +355,7 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         a_kept_repo_moved_by_hand_stops_nothing_else
         a_link_in_an_orgs_way_names_the_unsettled_repo_it_is_for
         an_unsettled_repo_keeps_its_link_while_its_org_is_renamed
-        a_file_where_an_orgs_folder_goes_is_refused_before_anything_is_written
+        a_file_where_an_orgs_link_goes_stays_and_the_org_has_none
         a_folder_where_a_link_goes_stops_nothing_else
         a_linked_worktree_is_never_taken_for_the_checkout
         a_layout_run_prints_no_path_as_a_command_to_the_terminal
@@ -522,7 +522,7 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         a_failed_listing_of_a_moving_account_refuses_the_move
         a_journalled_move_stops_when_the_true_tip_no_longer_asks_for_it
         an_org_change_beyond_the_move_limit_refuses_before_any_write
-        an_org_rename_removes_the_old_folders_generated_rules
+        an_org_rename_moves_nothing_but_its_link
         an_org_move_reads_the_workflows_of_every_branch_and_tag
         stamp_prints_the_coordinates_a_release_takes
         stamp_refuses_an_unadopted_checkout_and_an_unresolvable_home
@@ -1065,7 +1065,7 @@ set(asking_cases init_lays_nothing_out sync_without_a_terminal_needs_yes a_no_ch
     a_repo_new_after_nothing_was_shown_stops_the_run
     a_host_changed_after_nothing_was_shown_is_not_written_to
     a_rules_file_edited_after_the_answer_is_never_replaced a_link_gone_after_the_answer_is_not_made_again_unsaid
-    what_a_renamed_org_leaves_is_shown_before_it_goes a_no_says_what_the_run_before_it_left_was_finished)
+    the_link_of_a_renamed_org_is_shown_before_it_goes a_no_says_what_the_run_before_it_left_was_finished)
 set(folders_cases the_first_rule_that_answers_counts a_new_rule_moves_the_link_and_takes_the_empty_folder
     an_unread_fact_leaves_its_repo_alone a_repo_not_downloaded_is_left_out_and_never_removed
     a_folder_that_cannot_be_leaves_its_repo_alone_out a_repo_named_to_clone_is_cloned_where_its_rule_says

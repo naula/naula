@@ -451,16 +451,34 @@ naula_status sync_gather_owned(cli_context *context, const sync_request *request
 /** The org folder of a checkout at `<org folder>/repos/<folder>`, "" for a path of another shape; NULL out of memory. */
 char *sync_org_folder_of(const char *checkout);
 
-/** Whether `folder`, an org folder, is that of the org `name` or of one nested in it: orgs nest only in org folders. */
-int sync_is_below_org_folder(const char *root, const char *folder, const char *name);
+/**
+ * Whether `folder`, an org folder, is the one the link naula made by the name `name` leads to, or lies in it: the links
+ * name an org the root released, whose declaration this run does not read.
+ */
+int sync_is_below_org_folder(const naula_layout_links *links, const char *folder, const char *name);
+
+/** An org of the run with the repo declaring it. In a list of them the first is the top org, `declaration` NULL if unread. */
+typedef struct sync_named_org {
+    const naula_org_declaration *declaration;
+    const naula_id *declaring;
+} sync_named_org;
+
+/** The orgs of the model, pointing into it, for naula_memory_release; NULL out of memory. */
+sync_named_org *sync_named_orgs(const sync_model *model);
+
+/** The name of the org whose folder is `folder`, the top's for the root itself; NULL where it is none of `orgs`. */
+const char *sync_org_name_of(const char *root, const char *folder, const sync_named_org *orgs, size_t count);
+
+/** Whether the checkout at `<org folder>/repos/<folder>` lies in the folder of the org `name`. */
+int sync_is_checkout_of_org(const char *root, const char *checkout, const sync_named_org *orgs, size_t count,
+                            const char *name);
 
 /**
  * Every account the org whose folder is `folder` names, its sub-orgs' included, each pointing into its declaration; the
- * root's own folder is the top's. None for a folder no org of the run is named like. Two orgs of one name answer both.
- * Release the list with naula_memory_release.
+ * root's own folder is the top's. None for a folder of none of `orgs`. Two orgs of one name answer both. Release the list
+ * with naula_memory_release.
  */
-naula_status sync_accounts_of_folder(const char *root, const char *folder, const naula_org_declaration *top,
-                                     const naula_org_declaration *const *orgs, size_t org_count,
+naula_status sync_accounts_of_folder(const char *root, const char *folder, const sync_named_org *orgs, size_t org_count,
                                      const naula_home ***accounts, size_t *count);
 
 /**
@@ -471,6 +489,9 @@ size_t sync_visit_kept_places(const char *path, void (*visit)(void *context, con
 
 /** Whether the root released the org of this name. */
 int sync_is_dropped(const sync_request *request, const char *name);
+
+/** Whether `target` is where naula keeps a checkout, directly in a `repos`. */
+int sync_is_checkout(const char *target);
 
 /** Whether `target` is a checkout folder of `id`: it ends in `repos/<12 hex>`. */
 int sync_is_checkout_of(const char *target, const naula_id *id);
@@ -531,6 +552,18 @@ void sync_model_release(sync_model *model);
 naula_status sync_run(cli_context *context, sync_request *request, naula_refusal *refusal);
 
 void sync_rules_files_release(sync_request *request);
+
+/**
+ * Whether the plan takes everything out of `folder`: each entry is a checkout it moves, a link or file it removes, or a
+ * folder naula makes or the plan takes from, of which the same holds. A missing folder has nothing left.
+ */
+naula_status sync_all_leaves(const naula_layout_plan *plan, const char *folder, int *leaves);
+
+/** Whether the plan moves or removes anything below `folder`. */
+int sync_is_taken_from(const naula_layout_plan *plan, const char *folder);
+
+/** Removes `folder`, of which sync_all_leaves holds, from the inside out by steps before the one at `at`, which it moves on. */
+naula_status sync_remove_left(naula_layout_plan *plan, const char *folder, size_t *at);
 
 /**
  * Has the plan clear every org folder all checkouts leave for another org folder, and that it lays nothing out in: the

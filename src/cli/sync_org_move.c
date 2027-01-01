@@ -371,17 +371,13 @@ static int is_listed_member(const judged_move *judged, const naula_id *id) {
 static naula_status is_in_an_org_of_the_source(const judged_move *judged, const char *checkout, int *is_in) {
     const sync_model *model = judged->model;
     *is_in = 0;
-    const naula_org_declaration **orgs = naula_memory_allocate(model->org_count * sizeof *orgs);
+    sync_named_org *orgs = sync_named_orgs(model);
     char *folder = sync_org_folder_of(checkout);
     const naula_home **accounts = NULL;
     size_t count = 0;
     naula_status status = orgs == NULL || folder == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
-    for (size_t index = 1; status == NAULA_OK && index < model->org_count; index++) {
-        orgs[index - 1] = model->orgs[index].declaration;
-    }
     if (status == NAULA_OK) {
-        status = sync_accounts_of_folder(judged->root, folder, model->orgs[0].declaration, orgs, model->org_count - 1,
-                                         &accounts, &count);
+        status = sync_accounts_of_folder(judged->root, folder, orgs, model->org_count, &accounts, &count);
     }
     for (size_t index = 0; index < count; index++) {
         *is_in |= cli_same_account(accounts[index], &judged->source);

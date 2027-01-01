@@ -6,32 +6,29 @@ permissions:
   contents: read
 
 jobs:
-  debug:
+  # The suite starts git thousands of times, so each job runs every second test, or every fifth on Windows, the slowest.
+  unix:
+    strategy:
+      fail-fast: false
+      matrix:
+        configuration: [Debug, Release]
+        runner: [ubuntu-latest, macos-latest]
+        part: [1, 2]
     uses: naula/workflows/.github/workflows/test.yml@main
     with:
       toolchains: cmake
-      runners: '["ubuntu-latest","macos-latest"]'
+      runners: '["${{ matrix.runner }}"]'
       timeout_minutes: 90
-      cmake_configure: '-S . -B build -DCMAKE_BUILD_TYPE=Debug'
-      cmake_build: '--build build --config Debug'
-      cmake_test: 'ctest --test-dir build --output-on-failure -C Debug -j $(getconf _NPROCESSORS_ONLN)'
-  release:
-    uses: naula/workflows/.github/workflows/test.yml@main
-    with:
-      toolchains: cmake
-      runners: '["ubuntu-latest","macos-latest"]'
-      timeout_minutes: 90
-      cmake_configure: '-S . -B build -DCMAKE_BUILD_TYPE=Release'
-      cmake_build: '--build build --config Release'
-      cmake_test: 'ctest --test-dir build --output-on-failure -C Release -j $(getconf _NPROCESSORS_ONLN)'
+      cmake_configure: '-S . -B build -DCMAKE_BUILD_TYPE=${{ matrix.configuration }}'
+      cmake_build: '--build build --config ${{ matrix.configuration }}'
+      cmake_test: 'ctest --test-dir build --output-on-failure -C ${{ matrix.configuration }} -j $(getconf _NPROCESSORS_ONLN) -I ${{ matrix.part }},,2'
 
-  # Git starts slowly on Windows and the suite took over an hour there, so each job runs every fourth test.
   windows:
     strategy:
       fail-fast: false
       matrix:
         configuration: [Debug, Release]
-        part: [1, 2, 3, 4]
+        part: [1, 2, 3, 4, 5]
     uses: naula/workflows/.github/workflows/test.yml@main
     with:
       toolchains: cmake
@@ -39,10 +36,10 @@ jobs:
       timeout_minutes: 90
       cmake_configure: '-S . -B build -DCMAKE_BUILD_TYPE=${{ matrix.configuration }}'
       cmake_build: '--build build --config ${{ matrix.configuration }}'
-      cmake_test: 'ctest --test-dir build --output-on-failure -C ${{ matrix.configuration }} -j $(getconf _NPROCESSORS_ONLN) -I ${{ matrix.part }},,4'
+      cmake_test: 'ctest --test-dir build --output-on-failure -C ${{ matrix.configuration }} -j $(getconf _NPROCESSORS_ONLN) -I ${{ matrix.part }},,5'
 
   promote:
-    needs: [debug, release, windows]
+    needs: [unix, windows]
     uses: intisy/workflows/.github/workflows/promote.yml@main
     permissions:
       contents: write

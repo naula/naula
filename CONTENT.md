@@ -409,7 +409,8 @@ A C library and command line that lays out, identifies and renames git repos fro
   since. A pending org is laid out and written from its applied state's `accounts`, placements, `hold`, `rules` and
   `visibility`, beside the tip's `members`, `naming`, `projects`, `registries` and `incoming`; an org with no applied
   state yet holds nothing until accepted; `new` and `adopt <sub-org>` refuse while their org waits
-  (`org-change-pending`). No home is derived while a change waits, and the tip is recorded once a run applies it.
+  (`org-change-pending`). No home is derived while a change waits, and the tip is recorded once a run applies it, whatever repo that run
+  refuses: only an org whose own move did not end keeps waiting.
   `--accept-org` names the org by its declaring repo's id or its applied name, never the tip's. No caller answers the hosts-match question yet (it needs
   `account_role`), so a change no listed key signed waits for an acceptance. `naula org commit <org>` is the only writer
   of the trailer: it commits the declaring repo's repo.json, refused when the change reaches past its `org` member,
@@ -491,8 +492,13 @@ A C library and command line that lays out, identifies and renames git repos fro
   it left unfinished refuses every run (`journal-step-retired`), naming what to look at before that file is moved
   away, the memory bank too that stayed behind where the run stopped between a clone's move and its bank's (`note
   memory-bank-left`). An archived repo is cloned and laid out as any other, its link at `<org>/archive/<name>`.
-  The only folders it takes away in a root are those a link it removed lay in, an org folder the org moved out of and
-  that one's `repos`, and only by a call the system refuses for a folder that holds anything.
+  The only folders it takes away in a root are those a link it removed lay in, an org folder the org moved out of or
+  was released from and that one's `repos`, and only by a call the system refuses for a folder that holds anything.
+  **The top org is the root; every other org's folder is `orgs/<12 hex>` in its parent's, linked there by its name**, the
+  digits of its declaring repo's id, so a renamed org moves no clone. A `suborgs` entry without a repo of its own has the
+  digits of a hash of the repo that declares it and its name, so its rename does move the folder. An import that leaves
+  the org's folder is written absolute, since `..` leads elsewhere through a link. The link of a released org stays while
+  its folder holds anything, and goes with the next `naula sync` after that.
   **A checkout is of the repo it came from, never of any repo of its id**: the places its `naula-at` keeps, else what its
   first remote names, else, where no remote names a place, the homes its `repo.json` states, each by the number the id was
   admitted at there before or the one its host finds. Where that repo is unsettled, or is none this run lays out (it lives
@@ -525,8 +531,8 @@ A C library and command line that lays out, identifies and renames git repos fro
   What git keeps of a lost worktree's submodules keeps no clone, and one marked bare moves like any other. Two paths to
   one folder are one worktree. No advice says to remove a folder that holds a clone or a worktree.
   A folder or file where a link goes keeps its place and only that link is left out, and an org's `CLAUDE.md` then imports
-  its rules from the checkout, never from what stands there; a file where an org's folder goes refuses the plan before the
-  first write (both `path-occupied`). An
+  its rules from the checkout, never from what stands there; an org whose link finds such a one is laid out without it
+  (both `path-occupied`). An
   empty repo with no branch is unadopted, a note, unless naula linked a repo of its name to a checkout no repo of the
   run holds: then it refuses (`empty-linked`) rather than remove that link. From the first write on, the run holds the
   root's lock: it writes

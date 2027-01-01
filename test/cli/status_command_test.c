@@ -517,6 +517,18 @@ static void a_linked_checkout_is_shown_under_its_link(void) {
     }
 }
 
+static void a_checkout_of_an_org_below_the_top_is_shown_by_both_names(void) {
+    start_case();
+    char root[1024];
+    char roots[3][65];
+    make_orgs(roots[0], roots[1], roots[2]);
+    init_root(root);
+    expect_exit(naula("hold", "forge:201", "--root", root, NULL), 0, "hold beta");
+    scan_below(root, root, 1);
+    CHECK(repo_of("beta/app")->read);
+    CHECK(repo_of("beta/docs")->read);
+}
+
 static void only_what_lies_below_the_folder_is_read(void) {
     start_case();
     char below[1024];
@@ -1097,6 +1109,7 @@ static const struct {
     CASE(an_ignored_worktree_never_folds_its_repo),
     CASE(an_ignored_checkout_without_a_remote_is_counted_and_not_read),
     CASE(a_linked_checkout_is_shown_under_its_link),
+    CASE(a_checkout_of_an_org_below_the_top_is_shown_by_both_names),
     CASE(only_what_lies_below_the_folder_is_read),
     CASE(a_folder_inside_a_checkout_keeps_the_rules_of_the_checkout),
     CASE(a_config_tells_only_what_it_surely_tells),

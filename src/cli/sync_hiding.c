@@ -190,7 +190,7 @@ static naula_status is_unsettled(cli_context *context, const sync_model *model, 
 }
 
 static naula_status judge_link(cli_context *context, const sync_request *request, const sync_model *model,
-                               const naula_org_declaration *const *orgs, const char *checkout, int *keeps) {
+                               const sync_named_org *orgs, const char *checkout, int *keeps) {
     *keeps = 0;
     char *folder = sync_org_folder_of(checkout);
     if (folder == NULL) {
@@ -199,10 +199,9 @@ static naula_status judge_link(cli_context *context, const sync_request *request
     const naula_home **accounts = NULL;
     size_t count = 0;
     naula_status status = NAULA_OK;
-    int is_released = request->released != NULL && sync_is_below_org_folder(request->root, folder, request->released);
+    int is_released = request->released != NULL && sync_is_below_org_folder(&model->links, folder, request->released);
     if (!is_released) {
-        status = sync_accounts_of_folder(request->root, folder, model->orgs[0].declaration, orgs, model->org_count - 1,
-                                         &accounts, &count);
+        status = sync_accounts_of_folder(request->root, folder, orgs, model->org_count, &accounts, &count);
     }
     *keeps = status == NAULA_OK && count > 0 && may_belong(model, checkout, accounts, count);
     if (status == NAULA_OK && !is_released && !*keeps) {
@@ -216,18 +215,15 @@ static naula_status judge_link(cli_context *context, const sync_request *request
 naula_status sync_keep_hidden_links(cli_context *context, const sync_request *request, sync_model *model,
                                     const naula_layout_plan *plan, size_t *kept) {
     *kept = 0;
-    const naula_org_declaration **orgs = naula_memory_allocate(model->org_count * sizeof *orgs);
+    sync_named_org *orgs = sync_named_orgs(model);
     if (orgs == NULL) {
         return NAULA_OUT_OF_MEMORY;
-    }
-    for (size_t index = 1; index < model->org_count; index++) {
-        orgs[index - 1] = model->orgs[index].declaration;
     }
     naula_status status = NAULA_OK;
     for (size_t index = 0; status == NAULA_OK && index < model->links.count; index++) {
         naula_layout_link *link = &model->links.links[index];
         int keeps = 0;
-        if (link->made_by_naula && link->target != NULL && plan_takes(plan, link->path) &&
+        if (link->made_by_naula && link->target != NULL && sync_is_checkout(link->target) && plan_takes(plan, link->path) &&
             !plan_knows(plan, link->target)) {
             status = judge_link(context, request, model, orgs, link->target, &keeps);
         }

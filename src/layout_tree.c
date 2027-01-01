@@ -566,7 +566,7 @@ static naula_status report_left_out(const layout_tree *tree, layout_builder *bui
         const char *parent_folder = NULL;
         for (size_t org = 0; org < tree->count; org++) {
             if (tree->orgs[org].declaration == left_out->parent) {
-                parent_folder = tree->orgs[org].folder;
+                parent_folder = tree->orgs[org].shown;
             }
         }
         char *folder = parent_folder == NULL ? NULL : layout_join(parent_folder, name);
@@ -587,6 +587,10 @@ static naula_status set_folder(layout_tree *tree, size_t index, naula_refusal *r
     }
     if (org->is_top) {
         org->folder = naula_memory_duplicate_text(tree->root);
+        org->shown = naula_memory_duplicate_text(tree->root);
+        if (org->shown == NULL) {
+            return NAULA_OUT_OF_MEMORY;
+        }
     } else {
         const char *name = org->declaration->name;
         if (name == NULL || !repo_file_is_folder_name(name)) {
@@ -598,7 +602,17 @@ static naula_status set_folder(layout_tree *tree, size_t index, naula_refusal *r
         if (status != NAULA_OK) {
             return status;
         }
-        org->folder = layout_join(tree->orgs[org->parent].folder, name);
+        const char *parent = tree->orgs[org->parent].folder;
+        char folder[13];
+        layout_org_folder_name(org->repository, org->rules_repository, name, folder);
+        char *orgs = layout_join(parent, "orgs");
+        org->folder = orgs == NULL ? NULL : layout_join(orgs, folder);
+        naula_memory_release(orgs);
+        org->link = layout_join(parent, name);
+        org->shown = layout_join(tree->orgs[org->parent].shown, name);
+        if (org->link == NULL || org->shown == NULL) {
+            return NAULA_OUT_OF_MEMORY;
+        }
     }
     org->repos_folder = org->folder == NULL ? NULL : layout_join(org->folder, "repos");
     return org->repos_folder == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
@@ -634,9 +648,12 @@ static naula_status check_org_folder(const layout_tree *tree, size_t index, naul
             layout_same_name(tree->orgs[other].declaration->name, name)) {
             collides = "another org";
         }
+        if (other != index && layout_path_equal(tree->orgs[other].folder, org->folder)) {
+            collides = "an org whose id starts with the same twelve digits";
+        }
     }
     if (collides != NULL) {
-        naula_refuse(refusal, "name-collides", COLLISION_FIX, "the org folder %s collides with %s", org->folder,
+        naula_refuse(refusal, "name-collides", COLLISION_FIX, "the org folder %s collides with %s", org->shown,
                      collides);
         return NAULA_REFUSED;
     }
@@ -900,17 +917,17 @@ static naula_status report_unowned_accounts(const layout_tree *tree, const layou
             continue;
         }
         if (why == LAYOUT_SET_ASIDE_CONTESTED) {
-            status = layout_report(builder, "member-of-contested", org->folder, NULL,
+            status = layout_report(builder, "member-of-contested", org->shown, NULL,
                                    "%s holds the account %s on %s only through memberOf or its owner, and another "
                                    "org claims it too, so %s does not hold it",
                                    name_of(org), name, provider, name_of(org));
         } else if (why == LAYOUT_SET_ASIDE_PARENT_ACCOUNT) {
-            status = layout_report(builder, "suborg-lists-parent-account", org->folder, NULL,
+            status = layout_report(builder, "suborg-lists-parent-account", org->shown, NULL,
                                    "the sub-org %s lists the account %s on %s, which the org declaring it holds, so "
                                    "the entry's claim is ignored",
                                    name_of(org), name, provider);
         } else if (!owns_account(tree, org, account)) {
-            status = layout_report(builder, "account-not-owned", org->folder, NULL,
+            status = layout_report(builder, "account-not-owned", org->shown, NULL,
                                    "%s names the account %s on %s, but the repo declaring it is not under that "
                                    "account, no repo of that account confirms it with memberOf, and the credential "
                                    "in use is not shown to own both accounts, so the claim is ignored",
@@ -927,7 +944,7 @@ static naula_status report_claims(const layout_tree *tree, layout_builder *build
         const layout_org *org = &tree->orgs[index];
         status = report_unowned_accounts(tree, org, builder);
         if (status == NAULA_OK && org->not_listing) {
-            status = layout_report(builder, "parent-not-listing", org->folder, NULL,
+            status = layout_report(builder, "parent-not-listing", org->shown, NULL,
                                    "%s names a parent that neither lists it nor holds its repo's account, so it is "
                                    "laid out under the root",
                                    name_of(org));
@@ -944,7 +961,7 @@ static naula_status report_suborgs_declaring_themselves(const layout_tree *tree,
             if (name == NULL || !has_own_declaration(tree, index, name)) {
                 continue;
             }
-            char *folder = layout_join(tree->orgs[index].folder, name);
+            char *folder = layout_join(tree->orgs[index].shown, name);
             naula_status status = folder == NULL
                                       ? NAULA_OUT_OF_MEMORY
                                       : layout_report(builder, "suborg-declares-itself", folder, NULL,
@@ -1036,6 +1053,8 @@ void layout_tree_release(layout_tree *tree) {
     for (size_t index = 0; index < tree->count; index++) {
         naula_memory_release(tree->orgs[index].folder);
         naula_memory_release(tree->orgs[index].repos_folder);
+        naula_memory_release(tree->orgs[index].link);
+        naula_memory_release(tree->orgs[index].shown);
         naula_memory_release(tree->orgs[index].set_aside);
     }
     naula_memory_release(tree->orgs);
@@ -1114,12 +1133,20 @@ size_t layout_tree_named(const layout_tree *tree, const char *name, int *ambiguo
     return *ambiguous ? LAYOUT_NONE : found;
 }
 
+static size_t length_around(const char *folder, const char *path) {
+    return folder != NULL && layout_path_encloses(folder, path) ? strlen(folder) : 0;
+}
+
 size_t layout_tree_enclosing(const layout_tree *tree, const char *path) {
     size_t deepest = 0;
+    size_t longest = strlen(tree->orgs[0].folder);
     for (size_t index = 1; index < tree->count; index++) {
-        if (layout_path_encloses(tree->orgs[index].folder, path) &&
-            strlen(tree->orgs[index].folder) > strlen(tree->orgs[deepest].folder)) {
+        size_t by_folder = length_around(tree->orgs[index].folder, path);
+        size_t by_name = length_around(tree->orgs[index].shown, path);
+        size_t length = by_folder > by_name ? by_folder : by_name;
+        if (length > longest) {
             deepest = index;
+            longest = length;
         }
     }
     return deepest;
@@ -1134,14 +1161,18 @@ const char *layout_tree_folder_within(const layout_tree *tree, const char *path)
         if (layout_path_encloses(path, org->repos_folder)) {
             return org->repos_folder;
         }
+        if (org->link != NULL && layout_path_encloses(path, org->link)) {
+            return org->link;
+        }
     }
     return NULL;
 }
 
-const char *layout_tree_org_folder_at(const layout_tree *tree, const char *path) {
+const char *layout_tree_org_link_at(const layout_tree *tree, const char *path) {
     for (size_t index = 0; index < tree->count; index++) {
-        if (layout_path_equal(tree->orgs[index].folder, path)) {
-            return tree->orgs[index].folder;
+        const char *link = tree->orgs[index].link;
+        if (link != NULL && layout_path_equal(link, path)) {
+            return link;
         }
     }
     return NULL;

@@ -13,6 +13,7 @@ void sync_subjects_release(sync_subject *subjects, size_t count) {
     for (size_t index = 0; subjects != NULL && index < count; index++) {
         sync_facts_release(&subjects[index].told);
         naula_memory_release(subjects[index].org_folder);
+        naula_memory_release(subjects[index].org_shown);
     }
     naula_memory_release(subjects);
 }
@@ -31,6 +32,7 @@ static void read_facts(sync_subject *subject) {
 static naula_status describe(const sync_model *model, const sync_repo *repo, const layout_holding *holding,
                              sync_subject *subject) {
     subject->org_folder = holding->folder;
+    subject->org_shown = holding->shown;
     subject->name = repo->layout.name;
     if (repo->layout.id.kind != NAULA_ID_GIT) {
         return NAULA_OK;

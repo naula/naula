@@ -4,7 +4,7 @@
 #include "naula/memory.h"
 #include "windows_name.h"
 
-static const char *const RESERVED_NAMES[] = {"repos",   "archive",     "CLAUDE.md",      "CLAUDE.local.md",
+static const char *const RESERVED_NAMES[] = {"repos",   "orgs",        "archive",        "CLAUDE.md", "CLAUDE.local.md",
                                              ".claude", ".naula.json", ".naula-journal", "repo.json", NULL};
 
 static char folded(char character) {

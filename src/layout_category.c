@@ -36,8 +36,8 @@ static naula_status enter_folder(const layout_tree *tree, layout_placement *plac
     if (folder == NULL) {
         return NAULA_OUT_OF_MEMORY;
     }
-    const char *org = layout_tree_org_folder_at(tree, folder);
-    return org != NULL ? leave_out(placement, "that is the folder of an org", org) : NAULA_OK;
+    const char *org = layout_tree_org_link_at(tree, folder);
+    return org != NULL ? leave_out(placement, "an org goes there", org) : NAULA_OK;
 }
 
 naula_status layout_enter_category(const layout_tree *tree, layout_placement *placement, const char *category,
@@ -69,7 +69,7 @@ int layout_placement_has_link(const layout_placement *placement) {
 /** Whether the link of `placement` keeps what lies below it out, which one that is refused for its own place does not. */
 static int may_hold_a_place(const layout_tree *tree, const layout_placement *placement) {
     return layout_placement_has_link(placement) && !layout_is_reserved(layout_basename(placement->link)) &&
-           layout_tree_org_folder_at(tree, placement->link) == NULL;
+           layout_tree_org_link_at(tree, placement->link) == NULL;
 }
 
 /** The repo whose link stands where a folder on the way to `link` goes, the outermost of several, NULL for none. */
@@ -205,7 +205,8 @@ void layout_keep_links_left_out(const naula_layout_input *input, layout_tree *tr
 /** Whether something at `folder` or below it is there once the plan has run. */
 static int is_needed(const naula_layout_input *input, const layout_tree *tree, const layout_placements *placements,
                      const char *folder) {
-    if (layout_tree_folder_within(tree, folder) != NULL) {
+    int makes_way_for_an_org = layout_tree_org_link_at(tree, folder) != NULL;
+    if (!makes_way_for_an_org && layout_tree_folder_within(tree, folder) != NULL) {
         return 1;
     }
     for (size_t index = 0; index < placements->count; index++) {
