@@ -538,6 +538,9 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         sync_refuses_a_pre_naula_checkout_whose_placement_is_unheard
         sync_refuses_to_serve_a_pre_naula_checkout_from_an_unaccepted_account
         sync_serves_a_pre_naula_checkout_from_an_account_accepted_for_the_run
+        sync_searches_an_account_by_its_listing_from_the_second_checkout_on
+        sync_searches_by_name_where_a_listing_may_hide_repos
+        sync_finds_a_copy_by_an_accounts_listing
         sync_names_the_accounts_searched_for_a_pre_naula_checkout_found_nowhere
         new_makes_a_private_repo_in_a_public_org_and_nothing_widens)
     add_test(NAME cli/${name} COMMAND cli_test ${name})

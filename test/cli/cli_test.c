@@ -9206,6 +9206,59 @@ static size_t count_reads(const char *variable, char *reads, size_t capacity, co
     return lines;
 }
 
+/** alpha in its two accounts, its tool and its kit both cloned before naula. */
+static void make_two_pre_naula_checkouts(char *root) {
+    char hex[65];
+    make_alpha_in_two_accounts(root);
+    const char *kit_files[] = {"repo.json", "{\"format\":4,\"name\":\"kit\"}\n", NULL};
+    make_repo("alpha-kit", kit_files);
+    serve(103, "alpha", "kit", "alpha-kit", NULL);
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync that lays out the kit");
+    place_a_pre_naula_checkout(root, "alpha-tool", NULL, hex);
+    place_a_pre_naula_checkout(root, "alpha-kit", NULL, hex);
+}
+
+/** How many names a dry run asks alpha2 for: one for the declaring repo's home there, and any more for a search. */
+static size_t count_names_asked_of_alpha2(const char *root, const char *variable, int exit_code) {
+    char reads[1100];
+    char asked[TEXT_SIZE];
+    count_reads(variable, reads, sizeof reads, "sync", "--dry-run", "--root", root, NULL);
+    expect_exit(here.last.exit_code, exit_code, "a dry run over two pre-naula checkouts");
+    read_text(reads, asked, sizeof asked);
+    return count_text(asked, "find alpha2 ");
+}
+
+/** The first search asks an account by name; its listing answers every later one. */
+static void sync_searches_an_account_by_its_listing_from_the_second_checkout_on(void) {
+    start_case();
+    char root[1024];
+    make_two_pre_naula_checkouts(root);
+    CHECK(count_names_asked_of_alpha2(root, NULL, 0) == 1 + 1);
+    expect_output("no-home-found", 0, "both checkouts are found");
+}
+
+/** A listing that may lack repos without a word answers no search. */
+static void sync_searches_by_name_where_a_listing_may_hide_repos(void) {
+    start_case();
+    char root[1024];
+    make_two_pre_naula_checkouts(root);
+    CHECK(count_names_asked_of_alpha2(root, "NAULA_TEST_FORGE_TOKEN_HIDES=1", 0) == 1 + 2);
+}
+
+/** Copies of both repos in alpha2 are found, the one searched for by name and the one by alpha2's listing. */
+static void sync_finds_a_copy_by_an_accounts_listing(void) {
+    start_case();
+    char root[1024];
+    make_two_pre_naula_checkouts(root);
+    bare_clone("alpha-tool", "alpha-tool-two.git");
+    serve(112, "alpha2", "tool", "alpha-tool-two.git", NULL);
+    bare_clone("alpha-kit", "alpha-kit-two.git");
+    serve(113, "alpha2", "kit", "alpha-kit-two.git", NULL);
+    CHECK(count_names_asked_of_alpha2(root, NULL, 1) == 1 + 1);
+    expect_output("forge:112 and forge:102 carry", 1, "the copy of the tool is found");
+    expect_output("forge:113 and forge:103 carry", 1, "the copy of the kit is found");
+}
+
 #define TEST_WORKFLOW ".github/workflows/test.yml"
 #define RUN_OF(branch, state) \
     "{\"workflow\":\"" TEST_WORKFLOW "\",\"branch\":\"" branch "\",\"event\":\"push\",\"state\":\"" state "\"}"
@@ -16034,6 +16087,9 @@ static const test_entry tests[] = {
     {"sync_refuses_a_pre_naula_checkout_whose_placement_is_unheard", sync_refuses_a_pre_naula_checkout_whose_placement_is_unheard},
     {"sync_refuses_to_serve_a_pre_naula_checkout_from_an_unaccepted_account", sync_refuses_to_serve_a_pre_naula_checkout_from_an_unaccepted_account},
     {"sync_serves_a_pre_naula_checkout_from_an_account_accepted_for_the_run", sync_serves_a_pre_naula_checkout_from_an_account_accepted_for_the_run},
+    {"sync_searches_an_account_by_its_listing_from_the_second_checkout_on", sync_searches_an_account_by_its_listing_from_the_second_checkout_on},
+    {"sync_searches_by_name_where_a_listing_may_hide_repos", sync_searches_by_name_where_a_listing_may_hide_repos},
+    {"sync_finds_a_copy_by_an_accounts_listing", sync_finds_a_copy_by_an_accounts_listing},
     {"sync_names_the_accounts_searched_for_a_pre_naula_checkout_found_nowhere", sync_names_the_accounts_searched_for_a_pre_naula_checkout_found_nowhere},
     {"new_makes_a_private_repo_in_a_public_org_and_nothing_widens", new_makes_a_private_repo_in_a_public_org_and_nothing_widens},
 };

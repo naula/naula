@@ -592,7 +592,8 @@ A C library and command line that lays out, identifies and renames git repos fro
   is trusted only once the host confirms it again, and serves the file only for an account that history listed and
   a run may write to (`serving-unproven` otherwise). A checkout whose `repo.json` states no homes, found by neither
   its `naula-at` nor a hint (one cloned before naula), is looked for by name under every account the root's orgs and
-  sub-orgs hold or name, and is served only by the one repo found holding its id (`id-contested` when two are), once
+  sub-orgs hold or name (from the second such checkout of a run on by the account's listing, where the credential sees
+  all of the account), and is served only by the one repo found holding its id (`id-contested` when two are), once
   every account answered (`home-unheard` otherwise), under an account a run may write to (`serving-unaccepted`
   otherwise: an account only named is a rival, never a server, until `--accept-home` names it), and only where its
   org places it (`serving-misplaced` otherwise). A host's refusal is reported and the sync answers `reconcile-incomplete` after laying

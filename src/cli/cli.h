@@ -468,6 +468,13 @@ naula_status cli_account_ownership(cli_context *context, const naula_home *accou
 /** Whether the provider says the account does not exist, from the same one question. */
 naula_status cli_account_is_absent(cli_context *context, const naula_home *account, int *is_absent);
 
+/**
+ * Takes the account's listing, where the credential sees all of it, so the searches by name that follow need no question
+ * each. The first search of a run asks by name, which is cheaper for a single checkout. What goes wrong here is no fault:
+ * the search then asks by name.
+ */
+void cli_account_learn_names(cli_context *context, const naula_home *account);
+
 /** Forgets every role the run heard, once it changed an account on a host. */
 void cli_account_roles_forget(cli_context *context);
 

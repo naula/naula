@@ -510,6 +510,26 @@ void naula_providers_forget_passing(naula_providers *providers);
 int naula_providers_is_spent(const naula_providers *providers, const char *provider, const char *host,
                              naula_refusal *refusal);
 
+/**
+ * Takes a listing of `account` that lacks no repository the token can find, until a write through a provider forgets it: a
+ * `find` of a name it holds is answered from it, and naula_providers_lacks_name from the names it lacks. Only the caller
+ * can know that a listing lacks nothing (`listing_may_hide`, `account_role`).
+ */
+void naula_providers_keep_names(naula_providers *providers, const char *provider, const char *host, const char *account,
+                                const char *token, const naula_repository *listed, size_t count);
+
+/** Whether such a listing of `account` is kept. */
+int naula_providers_keeps_names(const naula_providers *providers, const char *provider, const char *host,
+                                const char *account, const char *token);
+
+/**
+ * Whether a kept listing of `account` holds no repository named `name`, in any letters. `find` never answers this from
+ * memory, since somebody may make the repository a moment later; it is for a search among repositories that exist, and
+ * no ground to create one on.
+ */
+int naula_providers_lacks_name(const naula_providers *providers, const char *provider, const char *host,
+                               const char *account, const char *name, const char *token);
+
 /** GitHub and GitHub Enterprise: host NULL or github.com is api.github.com, another host is https://<host>/api/v3. */
 const naula_provider *naula_provider_github(void);
 

@@ -162,6 +162,10 @@ static naula_status reconcile_from_fresh_fetches(cli_context *context, const cha
     return status;
 }
 
+static void learn_names(void *context, const naula_home *account) {
+    cli_account_learn_names(context, account);
+}
+
 naula_status cli_reconcile(cli_context *context, const char *repository, const naula_home *held, size_t held_count,
                            const naula_home *named, size_t named_count, naula_reconcile_report *report,
                            naula_refusal *refusal) {
@@ -180,6 +184,7 @@ naula_status cli_reconcile(cli_context *context, const char *repository, const n
     options.named_accounts = named;
     options.named_account_count = named_count;
     options.planned = hear_write;
+    options.searching = learn_names;
     options.context = context;
     memset(report, 0, sizeof *report);
     report->size = sizeof *report;

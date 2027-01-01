@@ -7,7 +7,8 @@
 /**
  * What the hosts said of one account in this run, so its role is asked once. `role_asked` says the members down to
  * `why` are filled, `sight_asked` those down to `sight_why`, what the host said of the repos the credential may see,
- * which holds for every account on it; the rest say which warning about the account the run has printed.
+ * which holds for every account on it; `hiding_said` and `undecided_said` say which warning about the account the run has
+ * printed, `searched_before` that it was searched by name.
  */
 typedef struct cli_account_answer {
     naula_home account;
@@ -21,6 +22,7 @@ typedef struct cli_account_answer {
     naula_refusal sight_why;
     int hiding_said;
     int undecided_said;
+    int searched_before;
 } cli_account_answer;
 
 static int duplicate(const char *text, char **slot) {
@@ -229,4 +231,33 @@ naula_status cli_say_once(cli_context *context, const naula_home *account, cli_a
     *is_first = !*said;
     *said = 1;
     return NAULA_OK;
+}
+
+static int is_searched_again(cli_context *context, const naula_home *account) {
+    cli_account_answer *answer = answer_for(context, account);
+    int again = answer != NULL && answer->searched_before;
+    if (answer != NULL) {
+        answer->searched_before = 1;
+    }
+    return again;
+}
+
+void cli_account_learn_names(cli_context *context, const naula_home *account) {
+    const naula_provider *provider = naula_providers_find(context->providers, account->provider, NULL);
+    const char *token = cli_credentials_token(context->credentials, account->provider, account->host);
+    cli_listing_doubt doubt = CLI_LISTING_ANONYMOUS;
+    naula_refusal ignored = cli_fresh_refusal();
+    if (provider == NULL || !is_searched_again(context, account) ||
+        naula_providers_keeps_names(context->providers, account->provider, account->host, account->account, token) ||
+        cli_listing_doubt_of(context, account, &doubt, &ignored) != NAULA_OK || doubt != CLI_LISTING_WHOLE) {
+        return;
+    }
+    naula_repository *listed = NULL;
+    size_t count = 0;
+    if (provider->list_repos(provider->context, account->host, account->account, token, &listed, &count, &ignored) ==
+        NAULA_OK) {
+        naula_providers_keep_names(context->providers, account->provider, account->host, account->account, token, listed,
+                                   count);
+        naula_repository_list_release(listed, count);
+    }
 }

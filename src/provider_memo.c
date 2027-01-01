@@ -6,11 +6,12 @@
 #include "repository_internal.h"
 #include "resolve_internal.h"
 
-typedef enum memo_kind { MEMO_LOOKUP, MEMO_FIND, MEMO_FILE, MEMO_ROLE, MEMO_HIDING } memo_kind;
+typedef enum memo_kind { MEMO_LOOKUP, MEMO_FIND, MEMO_FILE, MEMO_ROLE, MEMO_HIDING, MEMO_NAMES } memo_kind;
 
 /**
  * One answer a host gave in this run, keyed by what was asked and the token it was asked with. `repository` holds
  * a lookup's answer, `found` a find's answer, `bytes` a file, `role` a role, `may_hide` what a token may miss.
+ * A `MEMO_NAMES` entry holds nothing: it says every name of its account is kept as a find.
  * `is_passing` is set on what naula_providers_forget_passing forgets.
  */
 typedef struct memo_entry {
@@ -519,6 +520,46 @@ void naula_memo_forget_passing(void *owned) {
     if (owned != NULL) {
         forget_passing(owned);
     }
+}
+
+static int is_name_kept(memo *subject, const char *host, const char *account, const char *name,
+                        const char *token) {
+    for (size_t index = 0; index < subject->count; index++) {
+        const memo_entry *entry = &subject->entries[index];
+        if (entry->kind == MEMO_FIND && same_host(subject, entry->host, host) && same_text(entry->token, token) &&
+            same_text(entry->first, account) && naula_forge_equals_ignoring_case(entry->second, name)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+int naula_memo_keeps_names(void *owned, const char *host, const char *account, const char *token) {
+    return owned != NULL && find_entry(owned, MEMO_NAMES, host, token, 0, account, NULL) != NULL;
+}
+
+int naula_memo_lacks_name(void *owned, const char *host, const char *account, const char *name, const char *token) {
+    return naula_memo_keeps_names(owned, host, account, token) && !is_name_kept(owned, host, account, name, token);
+}
+
+void naula_memo_keep_names(void *owned, const char *host, const char *account, const char *token,
+                           const naula_repository *listed, size_t count) {
+    memo *subject = owned;
+    if (subject == NULL || naula_memo_keeps_names(owned, host, account, token)) {
+        return;
+    }
+    for (size_t index = 0; index < count; index++) {
+        if (listed[index].name == NULL || listed[index].number == 0) {
+            return;
+        }
+        memo_entry *entry = find_entry(subject, MEMO_FIND, host, token, 0, account, listed[index].name);
+        entry = entry != NULL ? entry : add_entry(subject, MEMO_FIND, host, token, 0, account, listed[index].name);
+        if (entry == NULL) {
+            return;
+        }
+        entry->found = listed[index].number;
+    }
+    add_entry(subject, MEMO_NAMES, host, token, 0, account, NULL);
 }
 
 int naula_memo_is_spent(const void *owned, const char *host, naula_refusal *refusal) {
