@@ -5,6 +5,7 @@
 
 #include "ci_disk.h"
 #include "ci_output.h"
+#include "ci_run.h"
 #include "cli.h"
 #include "disk.h"
 #include "naula/memory.h"
@@ -34,7 +35,9 @@ static naula_status make_graph(const ci_file *file, naula_ci_job **jobs, naula_c
                                         .needs = (const char *const *)job->needs.items,
                                         .need_count = job->needs.count,
                                         .checks = job->checks,
-                                        .promotes = job->promotes};
+                                        .promotes = job->promotes,
+                                        .fetches = job->has_siblings,
+                                        .asks_a_home = ci_job_has_source(job)};
     }
     *graph = (naula_ci_graph){file->naula, *jobs, file->job_count};
     return NAULA_OK;

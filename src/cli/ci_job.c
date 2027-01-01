@@ -197,7 +197,10 @@ naula_status ci_job_read_triggers(const cJSON *json, const member_path *path, ci
         member_path systems_path = member_path_child(path, "systems");
         status = ci_systems_read(systems, &systems_path, NULL, &job->systems, refusal);
     }
-    return status == NAULA_OK ? ci_texts_read_member(json, path, "needs", &needs, NULL, &job->needs, refusal) : status;
+    if (status == NAULA_OK) {
+        status = ci_texts_read_member(json, path, "needs", &needs, NULL, &job->needs, refusal);
+    }
+    return status == NAULA_OK ? read_switch(json, path, "siblings", &job->has_siblings, refusal) : status;
 }
 
 const char *ci_job_start_lacking(const ci_job *job, const ci_job *needed) {

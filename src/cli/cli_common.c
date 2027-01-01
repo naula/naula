@@ -45,7 +45,11 @@ static const char commands_text[] =
     "  org commit <org> [<sub-org> <id>]    commit the declaring repo's org change, signed, with its Naula-Org line\n"
     "  stamp [<checkout>] [--json]          print the coordinates a release is published under, as key=value lines\n"
     "  status [<folder>] [--all] [--json]   show every repo beneath the root with work only on this disk or out of\n"
-    "                                       date; asks no host and changes nothing\n"
+    "                                       date; asks no host and changes nothing\n";
+
+/** Apart, as C promises no literal longer than 4095 characters. */
+static const char ci_text[] =
+    "  ci fetch <job> [--repo <dir>]        place the dependencies the job asks for, as ci run does first\n"
     "  ci run <job> [--repo <dir>] [--files <new folder>]   run a job of ci.json here as a git host would, and hold the\n"
     "                                       files it made to its writes; ends with the exit code of the command that\n"
     "                                       failed; --files also copies them there for a commit elsewhere\n"
@@ -56,7 +60,6 @@ static const char commands_text[] =
     "  ci write | ci check [--repo <dir>]   write the file each git host needs from ci.json, or refuse one that is not\n"
     "                                       what write would make\n";
 
-/** Apart from the commands, as C promises no literal longer than 4095 characters. */
 static const char options_text[] =
     "A home is a place: github:<number>, gitea@<host>:<number>, web:<domain> or a git url.\n"
     "Options: --root <folder>, --json (resolve, check, repos, stamp, status, update --chain),\n"
@@ -69,6 +72,7 @@ static const char options_text[] =
 
 static void print_usage(FILE *stream) {
     fputs(commands_text, stream);
+    fputs(ci_text, stream);
     fputs(options_text, stream);
 }
 

@@ -326,9 +326,19 @@ static void append_machines(growing_text *text, const naula_ci_job *job) {
 }
 
 /**
- * naula asks git for its login, and git here gets it from this step's environment alone: nothing of the repo runs in it, and
- * no later step or file holds it.
+ * naula asks git for its login, and git gets it here from the step's environment alone: nothing of the repo runs in such a
+ * step, and where the variable is gone, in every later one, git is answered with none.
  */
+#define LOGIN                                                                                                           \
+    "          answer='!f() { test \"$1\" != get || test -z \"$TOKEN\" || "                                                \
+    "printf \"username=x-access-token\\npassword=%%s\\n\" \"$TOKEN\"; }; f'\n"                                            \
+    "          git config --global \"credential.$GITHUB_SERVER_URL.helper\" \"$answer\"\n"
+
+static void append_fetch(growing_text *text, const char *job) {
+    append(text, "      - name: Place the dependencies\n        env:\n          TOKEN: ${{ github.token }}\n"
+                 "        run: |\n" LOGIN "          \"$RUNNER_TEMP/naula/build/bin/naula\" ci fetch %s\n", job);
+}
+
 static void append_change_check(growing_text *text) {
     append(text, "      - name: Check the change\n        env:\n"
                  "          TOKEN: ${{ github.token }}\n"
@@ -336,8 +346,7 @@ static void append_change_check(growing_text *text) {
                  "          PUSHED_REF: ${{ github.ref }}\n"
                  "          PREVIOUS: ${{ github.event.pull_request.base.sha || github.event.before }}\n"
                  "        run: |\n"
-                 "          answer='!f() { test \"$1\" != get || printf \"username=x-access-token\\npassword=%%s\\n\" \"$TOKEN\"; }; f'\n"
-                 "          git config --global \"credential.$GITHUB_SERVER_URL.helper\" \"$answer\"\n"
+                 LOGIN
                  "          previous=()\n"
                  "          [ -z \"$PREVIOUS\" ] || previous=(--previous \"$PREVIOUS\")\n"
                  "          \"$RUNNER_TEMP/naula/build/bin/naula\" check --home \"$PLACE\" --ref \"$PUSHED_REF\" \"${previous[@]}\"\n");
@@ -380,12 +389,15 @@ static void append_job(growing_text *text, const job_group *group, const naula_c
         append_push(text, "Promote the commit", "promote", job->name, "");
         return;
     }
+    if (job->fetches) {
+        append_fetch(text, job->name);
+    }
     append(text, "      - name: Run the job\n");
     if (job->minutes > 0) {
         append(text, "        timeout-minutes: %d\n", job->minutes);
     }
-    append(text, "        run: '\"$RUNNER_TEMP/naula/build/bin/naula\" ci run %s%s'\n", job->name,
-           job->writes ? " --files \"$RUNNER_TEMP/files\"" : "");
+    append(text, "        run: '\"$RUNNER_TEMP/naula/build/bin/naula\" ci run %s%s%s'\n", job->name,
+           job->fetches && !job->asks_a_home ? " --offline" : "", job->writes ? " --files \"$RUNNER_TEMP/files\"" : "");
     if (job->writes) {
         append(text, "      - uses: " UPLOAD_ARTIFACT "\n        with:\n          name: '%s'\n"
                      "          path: ${{ runner.temp }}/files\n"

@@ -12,7 +12,7 @@
 #include "cli.h"
 #include "naula/memory.h"
 
-typedef enum ci_action { CI_RUN, CI_COMMIT, CI_PROMOTE, CI_WRITE, CI_CHECK, CI_UNKNOWN } ci_action;
+typedef enum ci_action { CI_FETCH, CI_RUN, CI_COMMIT, CI_PROMOTE, CI_WRITE, CI_CHECK, CI_UNKNOWN } ci_action;
 
 static naula_status refuse_unknown_job(const ci_file *file, const char *name, naula_refusal *refusal) {
     char known[512] = "";
@@ -46,6 +46,32 @@ static naula_status run_and_hand_over(const ci_run *run, const char *folder, int
     return status;
 }
 
+/** It says itself why it ends with another code than 0. */
+static int place_siblings(const ci_run *run, const cli_arguments *arguments) {
+    char repo[] = "--repo";
+    char offline[] = "--offline";
+    char *values[] = {repo, (char *)run->repository, arguments->offline ? offline : NULL, NULL};
+    int code = run->job->has_siblings ? cli_command_siblings(arguments->offline ? 3 : 2, values) : CLI_DONE;
+    fflush(stdout);
+    return code;
+}
+
+static naula_status fetch(const ci_run *run, const cli_arguments *arguments, int *exit_code, naula_refusal *refusal) {
+    if (!run->job->has_siblings) {
+        naula_refuse_on_one_line(refusal, "ci-nothing-to-fetch", "give it \"siblings\": true, or run it as it is",
+                                 "%s asks for no dependencies", run->job->name);
+        return NAULA_REFUSED;
+    }
+    *exit_code = place_siblings(run, arguments);
+    return NAULA_OK;
+}
+
+static naula_status place_and_run(const ci_run *run, const cli_arguments *arguments, const char *folder, int *exit_code,
+                                  naula_refusal *refusal) {
+    *exit_code = place_siblings(run, arguments);
+    return *exit_code == CLI_DONE ? run_and_hand_over(run, folder, exit_code, refusal) : NAULA_OK;
+}
+
 static naula_status act_on_job(const char *repository, ci_action action, const cli_arguments *arguments, ci_source *source,
                                int *exit_code, naula_refusal *refusal) {
     ci_file file;
@@ -60,7 +86,8 @@ static naula_status act_on_job(const char *repository, ci_action action, const c
         status = run.job == NULL        ? refuse_unknown_job(&file, name, refusal)
                  : action == CI_COMMIT  ? ci_commit_job(repository, run.job, folder, refusal)
                  : action == CI_PROMOTE ? ci_promote(repository, &file, run.job, folder, refusal)
-                                        : run_and_hand_over(&run, folder, exit_code, refusal);
+                 : action == CI_FETCH   ? fetch(&run, arguments, exit_code, refusal)
+                                        : place_and_run(&run, arguments, folder, exit_code, refusal);
     }
     ci_file_release(&file);
     naula_memory_release(folder);
@@ -97,7 +124,7 @@ static naula_status write_or_check(const char *repository, ci_action action, ci_
 }
 
 static ci_action read_action(const char *word) {
-    static const char *const words[] = {"run", "commit", "promote", "write", "check"};
+    static const char *const words[] = {"fetch", "run", "commit", "promote", "write", "check"};
     for (size_t index = 0; index < sizeof words / sizeof words[0]; index++) {
         if (strcmp(word, words[index]) == 0) {
             return (ci_action)index;
@@ -113,15 +140,18 @@ int cli_command_ci(int count, char **values) {
         return CLI_USAGE;
     }
     ci_action action = read_action(arguments.positional[0]);
-    int takes_job = action == CI_RUN || action == CI_COMMIT || action == CI_PROMOTE;
+    int takes_job = action == CI_FETCH || action == CI_RUN || action == CI_COMMIT || action == CI_PROMOTE;
     if (action == CI_UNKNOWN) {
-        return cli_usage_error("ci", "takes run, commit, promote, write or check");
+        return cli_usage_error("ci", "takes fetch, run, commit, promote, write or check");
     }
     if (takes_job && arguments.positional_count != 2) {
-        return cli_usage_error("ci", "run, commit and promote take the name of one job");
+        return cli_usage_error("ci", "fetch, run, commit and promote take the name of one job");
     }
     if (action == CI_COMMIT && arguments.files == NULL) {
         return cli_usage_error("ci", "commit takes --files with the folder naula ci run --files made");
+    }
+    if (action == CI_FETCH && arguments.files != NULL) {
+        return cli_usage_error("ci", "fetch takes no --files");
     }
     if (action == CI_PROMOTE && arguments.files == NULL) {
         return cli_usage_error("ci", "promote takes --files with a folder naula may work in");
