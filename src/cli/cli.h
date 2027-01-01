@@ -168,8 +168,8 @@ void cli_git_refusal(const char *const *arguments, const naula_run_result *resul
 void cli_refusal_conceal(naula_refusal *refusal, const char *url);
 
 /**
- * The names of the folders directly in `folder`, never a link or other reparse point; none for a folder that is
- * missing. Release each name and the list with naula_memory_release.
+ * The names of the folders directly in `folder` in byte order, never a link or other reparse point; none for a folder
+ * that is missing. Release each name and the list with naula_memory_release.
  */
 naula_status cli_folder_names(const char *folder, char ***names, size_t *count);
 

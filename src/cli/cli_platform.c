@@ -157,6 +157,7 @@ naula_status cli_subfolders(const char *folder, char ***names, size_t *count, ch
         (*names)[(*count)++] = name;
     } while (FindNextFileW(search, &found));
     FindClose(search);
+    disk_names_sort(*names, *count);
     return status;
 }
 #else
@@ -194,6 +195,7 @@ naula_status cli_subfolders(const char *folder, char ***names, size_t *count, ch
         }
     }
     closedir(listing);
+    disk_names_sort(*names, *count);
     return status;
 }
 

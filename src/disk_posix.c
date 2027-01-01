@@ -954,13 +954,6 @@ naula_status disk_file_replace(const char *root, const char *below, const uint8_
     return status;
 }
 
-void disk_names_release(char **names, size_t count) {
-    for (size_t index = 0; index < count; index++) {
-        naula_memory_release(names[index]);
-    }
-    naula_memory_release(names);
-}
-
 static naula_status append_name(char ***names, size_t *count, size_t *capacity, const char *name) {
     if (*count == *capacity) {
         size_t grown = *capacity == 0 ? 16 : *capacity * 2;
@@ -1028,6 +1021,7 @@ naula_status disk_names(const char *path, char ***names, size_t *count, unsigned
         *names = NULL;
         *count = 0;
     }
+    disk_names_sort(*names, *count);
     return status;
 }
 

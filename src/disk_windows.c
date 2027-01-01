@@ -1072,13 +1072,6 @@ disk_writability disk_file_writability(const char *path) {
     return DISK_WRITABLE;
 }
 
-void disk_names_release(char **names, size_t count) {
-    for (size_t index = 0; index < count; index++) {
-        naula_memory_release(names[index]);
-    }
-    naula_memory_release(names);
-}
-
 static naula_status append_name(char ***names, size_t *count, size_t *capacity, const wchar_t *wide) {
     if (*count == *capacity) {
         size_t grown = *capacity == 0 ? 16 : *capacity * 2;
@@ -1126,6 +1119,7 @@ naula_status disk_names(const char *path, char ***names, size_t *count, unsigned
         *names = NULL;
         *count = 0;
     }
+    disk_names_sort(*names, *count);
     return status;
 }
 

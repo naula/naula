@@ -242,9 +242,12 @@ naula_status disk_lock_try(const char *root, const char *below, int *busy, disk_
 /** Unlocks and closes the file, leaving it in place. NULL does nothing. */
 void disk_lock_release(disk_lock *lock);
 
-/** The names in the folder `path`, without `.` and `..`. Release with disk_names_release. */
+/** The names in the folder `path`, without `.` and `..`, in byte order. Release with disk_names_release. */
 naula_status disk_names(const char *path, char ***names, size_t *count, unsigned long *error);
 void disk_names_release(char **names, size_t count);
+
+/** Puts names a system listed in its own order into byte order, so that every system walks a folder alike. */
+void disk_names_sort(char **names, size_t count);
 
 /** A file only ever appended to, each append flushed to the disk before it returns. */
 typedef struct disk_appender disk_appender;
