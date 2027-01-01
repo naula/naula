@@ -7337,6 +7337,43 @@ static void init_reads_a_repo_whose_file_was_once_a_folder(void) {
     CHECK(scratch_holds(store, newer));
 }
 
+static void expect_odd_repo_stops_a_sync(void) {
+    char root[1024];
+    serve(104, "alpha", "odd", "alpha-odd", NULL);
+    path_in(root, "root");
+    CHECK(init_and_sync(root, "forge:101") != 0);
+    expect_output("repo-file-unreadable", 1, "what is no file is never read as a repo without one");
+    expect_absent(root, "tool", "nothing is laid out");
+}
+
+static void sync_refuses_a_repo_whose_file_is_a_folder_now(void) {
+    start_case();
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    make_orgs(alpha, beta_app, gamma);
+    const char *files[] = {"repo.json/inside.txt", "a folder\n", NULL};
+    make_repo("alpha-odd", files);
+    expect_odd_repo_stops_a_sync();
+}
+
+static void sync_refuses_a_repo_whose_file_is_a_submodule_now(void) {
+    start_case();
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    char odd[1024];
+    char entry[128];
+    make_orgs(alpha, beta_app, gamma);
+    const char *files[] = {"readme.txt", "no file\n", NULL};
+    make_repo("alpha-odd", files);
+    path_in(odd, "alpha-odd");
+    snprintf(entry, sizeof entry, "160000,%.40s,repo.json", "1234567890123456789012345678901234567890");
+    git(odd, "update-index", "--add", "--cacheinfo", entry, NULL);
+    git(odd, "commit", "--quiet", "-m", "a submodule", NULL);
+    expect_odd_repo_stops_a_sync();
+}
+
 /** Git says `missing` of a file a host kept back as of one that is not there, which custody would take for a drop. */
 static void init_never_reads_a_repo_whose_host_keeps_a_version_of_its_file_back(void) {
     start_case();
@@ -7451,6 +7488,34 @@ static void repos_never_answers_from_an_earlier_fetch_where_the_home_is_now_shal
     CHECK(rename(shallow, served(191)->path) == 0);
     naula("repos", "forge:101", NULL);
     expect_output("unread history-incomplete", 1, "the shallow home is unread");
+}
+
+static size_t count_history_fetches_of(const char *trace, const char *url);
+
+static void repos_tries_a_home_again_alone_whose_fetch_beside_others_failed(void) {
+    start_case();
+    char tip[65];
+    char noise[65];
+    char url[1100];
+    char shallow[1024];
+    char trace[1024];
+    char variable[1100];
+    serve_an_unadopted_vast_repo(tip, noise);
+    here.fetches_alone = 0;
+    commit_file("alpha-vast", "more.txt", "a commit past the cut\n");
+    forge_url("alpha-vast", url);
+    path_in(shallow, "alpha-shallow");
+    git(NULL, "clone", "--quiet", "--bare", "--depth", "1", url, shallow, NULL);
+    git(shallow, "config", "uploadpack.allowFilter", "true", NULL);
+    path_in(served(191)->path, "alpha-shallow");
+    path_in(trace, "together.json");
+    snprintf(variable, sizeof variable, "GIT_TRACE2_EVENT=%s", trace);
+    here.environment[0] = variable;
+    naula("repos", "forge:101", NULL);
+    here.environment[0] = NULL;
+    expect_output("unread history-incomplete", 1, "the shallow home is unread");
+    expect_output("homes forge:102", 1, "the home fetched beside it is read");
+    CHECK(count_history_fetches_of(trace, "alpha-shallow") > 1);
 }
 
 static int names_a_remote(const char *store) {
@@ -15578,6 +15643,10 @@ static const test_entry tests[] = {
      init_reads_a_hundred_versions_of_a_file_without_the_whole_history},
     {"init_reads_a_repo_whose_file_was_once_a_folder",
      init_reads_a_repo_whose_file_was_once_a_folder},
+    {"sync_refuses_a_repo_whose_file_is_a_folder_now", sync_refuses_a_repo_whose_file_is_a_folder_now},
+    {"sync_refuses_a_repo_whose_file_is_a_submodule_now", sync_refuses_a_repo_whose_file_is_a_submodule_now},
+    {"repos_tries_a_home_again_alone_whose_fetch_beside_others_failed",
+     repos_tries_a_home_again_alone_whose_fetch_beside_others_failed},
     {"init_never_reads_a_repo_whose_host_keeps_a_version_of_its_file_back",
      init_never_reads_a_repo_whose_host_keeps_a_version_of_its_file_back},
     {"init_reads_an_unadopted_repos_id_from_its_commits_alone",

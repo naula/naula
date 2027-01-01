@@ -449,8 +449,8 @@ naula_status cli_make_folders_below(const char *root, const char *below, naula_r
         if (!cli_is_folder(path)) {
             status = disk_folder_make(root, prefix, DISK_FOR_PLAN_STEP, &error);
             status = status == NAULA_OUT_OF_MEMORY ? status
-                     : status == NAULA_OK          ? NAULA_OK
-                                                   : refuse_folder(path, error, refusal);
+                     : status == NAULA_OK || cli_is_folder(path) ? NAULA_OK
+                                                                 : refuse_folder(path, error, refusal);
         }
         naula_memory_release(path);
         naula_memory_release(prefix);

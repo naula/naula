@@ -277,6 +277,9 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         init_reads_the_version_only_a_merge_holds_whatever_git_shows_of_merges
         init_reads_a_hundred_versions_of_a_file_without_the_whole_history
         init_reads_a_repo_whose_file_was_once_a_folder
+        sync_refuses_a_repo_whose_file_is_a_folder_now
+        sync_refuses_a_repo_whose_file_is_a_submodule_now
+        repos_tries_a_home_again_alone_whose_fetch_beside_others_failed
         init_never_reads_a_repo_whose_host_keeps_a_version_of_its_file_back
         init_reads_an_unadopted_repos_id_from_its_commits_alone
         sync_reads_the_whole_history_where_the_commits_alone_are_broken

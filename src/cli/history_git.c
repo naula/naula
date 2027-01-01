@@ -467,7 +467,8 @@ static naula_status lock_own(const cli_history *history, const fetched_home *hom
 /**
  * Runs the fetch `arguments` name, every object kept in a pack (`fetch.unpackLimit=1`) so the bytes it brings can be
  * counted while it runs: a home that sends past the byte limit, or is still sending at the time limit however slowly it
- * trickles, is stopped and refused. All fetches of a home at one depth share these limits.
+ * trickles, is stopped and refused. All fetches of a home at one depth share these limits; a home whose fetch beside
+ * others failed is tried once more alone, within new ones, since the others took their share of the line.
  */
 static naula_status run_fetch(cli_history *history, fetched_home *home, const char *const *arguments,
                               naula_refusal *refusal) {
@@ -1576,13 +1577,29 @@ static naula_status branch_tip(const cli_history *history, const fetched_home *h
     return status;
 }
 
-/** The `repo.json` of `commit`, from the index where it holds the commit; `*bytes` stays NULL where it has none. */
-static naula_status file_of_commit(const cli_history *history, fetched_home *home, const char *commit, uint8_t **bytes,
-                                   size_t *length, naula_refusal *refusal) {
-    int known = 0;
-    naula_status status =
-        home->index == NULL ? NAULA_OK : commit_index_file(home->index, commit, &known, bytes, length, refusal);
-    return status == NAULA_OK && !known ? ask_file(history, home, commit, "repo.json", bytes, length, refusal) : status;
+/** Whether the tree of `commit` names `path` at all, as a file, a folder, a link or a submodule. */
+static naula_status names_path(const cli_history *history, const fetched_home *home, const char *commit,
+                               const char *path, int *named, naula_refusal *refusal) {
+    const char *arguments[] = {"ls-tree", commit, "--", path, NULL};
+    naula_run_result result;
+    naula_status status = succeed_in_scratch(history, home, arguments, &result, refusal);
+    *named = status == NAULA_OK && result.output_length > 0;
+    if (status == NAULA_OK) {
+        naula_run_result_release(&result);
+    }
+    return status;
+}
+
+/** The `repo.json` of `commit`; `*known` is 0 where its tree names one that is no file, which its host answers for. */
+static naula_status file_of_commit(const cli_history *history, fetched_home *home, const char *commit, int *known,
+                                   uint8_t **bytes, size_t *length, naula_refusal *refusal) {
+    int named = 0;
+    naula_status status = commit_index_file(home->index, commit, known, bytes, length, refusal);
+    if (status == NAULA_OK && *known && *bytes == NULL) {
+        status = names_path(history, home, commit, "repo.json", &named, refusal);
+        *known = status == NAULA_OK && !named;
+    }
+    return status;
 }
 
 naula_status cli_history_tip_file(cli_history *history, const char *url, const char *branch, int *known, uint8_t **bytes,
@@ -1596,13 +1613,12 @@ naula_status cli_history_tip_file(cli_history *history, const char *url, const c
         int serves = serves_as(&history->homes[index], url, DEPTH_FILES) && history->homes[index].status == NAULA_OK;
         home = serves ? &history->homes[index] : NULL;
     }
-    if (home == NULL || !is_safe_branch(branch)) {
+    if (home == NULL || home->index == NULL || !is_safe_branch(branch)) {
         return NAULA_OK;
     }
     naula_status status = branch_tip(history, home, branch, tip, refusal);
     if (status == NAULA_OK && tip[0] != '\0') {
-        status = file_of_commit(history, home, tip, bytes, length, refusal);
-        *known = status == NAULA_OK;
+        status = file_of_commit(history, home, tip, known, bytes, length, refusal);
     }
     return status;
 }

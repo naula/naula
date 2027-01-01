@@ -431,10 +431,12 @@ A C library and command line that lays out, identifies and renames git repos fro
   refused below with the fix), fetching each home's history once a run into `<cache>/history`, and takes a host's token
   from `git credential fill`. Where only an id or a pinned commit is asked for, it fetches the commits alone, into a
   scratch repo of that home (`history/commits`); where custody is read, every commit, its trees and each version of
-  `repo.json`, but no other file (`history/files`), which takes git 2.27. The trees name every version by its id, so one
-  the home keeps back is missed. The repos an account lists are fetched so eight at a time, each store under a lock of
-  its own; one that does not arrive is fetched again alone when its turn comes, and refused then. The whole history is fetched where a workflow or a checkout is taken out of it, and
-  where less than it does not arrive complete, within a minute for the commits and three for the files; git never asks
+  `repo.json`, but no other file (`history/files`), which takes git 2.27. The trees name every version by its id, so
+  one the home keeps back is missed. The repos an account lists are fetched so eight at a time, each store under a
+  lock of its own; one that does not arrive is fetched again alone when its turn comes, within limits of its own, and
+  refused then. A listed repo's own `repo.json` is read from that fetch; its host is asked only where the fetch does
+  not say, as for a folder of that name. The whole history is fetched where a workflow or a checkout is taken out of
+  it, and where less than it does not arrive complete, within a minute for the commits and three for the files; git never asks
   that home for an object it left out (`GIT_NO_LAZY_FETCH`, git 2.45; an older one asks until that time is over).
   Every git it runs has the variables that would point it at another repository, configuration or program (`GIT_DIR`,
   `GIT_CONFIG_*`, `GIT_EXEC_PATH`, `GIT_SSH` and the like) removed, so a hook or a
