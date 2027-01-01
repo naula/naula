@@ -679,7 +679,8 @@ static naula_status fetch_blobs(cli_history *history, fetched_home *home, char (
 }
 
 /**
- * Fetches every version of `repo.json` the home's trees name and the store lacks; `*complete` is 1 once none is missing.
+ * Fetches every version of `repo.json` the home's trees name and the store lacks, unless the run is offline; `*complete` is
+ * 1 once none is missing.
  *
  * @implNote Without the noop negotiation (git 2.27) a fetch tells the host it has the commits, and the host sends none of
  * their files. An older git refuses the setting, and the whole history is fetched as for a host that cannot filter.
@@ -691,15 +692,13 @@ static naula_status complete_files(cli_history *history, fetched_home *home, int
     *complete = 0;
     snprintf(branches, sizeof branches, "refs/naula/%s/", home->space);
     naula_status status = version_files_missing(home->own, branches, &ids, &count, refusal);
-    if (status == NAULA_OK && count == 0) {
-        *complete = 1;
-    }
-    for (size_t first = 0; status == NAULA_OK && first < count; first += BLOBS_ASKED) {
+    *complete = status == NAULA_OK && count == 0;
+    for (size_t first = 0; !history->is_offline && status == NAULA_OK && first < count; first += BLOBS_ASKED) {
         size_t left = count - first;
         status = fetch_blobs(history, home, ids + first, left < BLOBS_ASKED ? left : BLOBS_ASKED, refusal);
     }
     naula_memory_release(ids);
-    if (status == NAULA_OK && !*complete) {
+    if (status == NAULA_OK && !*complete && !history->is_offline) {
         status = version_files_missing(home->own, branches, &ids, &count, refusal);
         *complete = status == NAULA_OK && count == 0;
         naula_memory_release(ids);
@@ -709,11 +708,10 @@ static naula_status complete_files(cli_history *history, fetched_home *home, int
 
 /** Whether the store of less than the whole lacks nothing its depth promises, what it lacks fetched where it can be. */
 static int is_proven(cli_history *history, fetched_home *home) {
-    int complete = holds_every_commit(home);
-    if (complete && home->depth == DEPTH_FILES) {
-        complete = complete_files(history, home, &complete, &home->refusal) == NAULA_OK && complete;
-    }
-    return complete;
+    int complete = 1;
+    return holds_every_commit(home) && (home->depth != DEPTH_FILES ||
+                                        complete_files(history, home, &complete, &home->refusal) == NAULA_OK) &&
+           complete;
 }
 
 static char *own_store_of(const cli_history *history, const fetched_home *home) {
