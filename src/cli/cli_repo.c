@@ -209,3 +209,19 @@ naula_status cli_remote_urls(const char *repository, char **urls, size_t *count,
     naula_run_result_release(&result);
     return status;
 }
+
+naula_status cli_fetch_listed(cli_context *context, const naula_repository *listed, size_t count) {
+    const char **urls = naula_memory_allocate((count + 1) * sizeof *urls);
+    size_t allowed = 0;
+    if (urls == NULL) {
+        return NAULA_OUT_OF_MEMORY;
+    }
+    for (size_t index = 0; index < count; index++) {
+        if (listed[index].clone_url != NULL) {
+            urls[allowed++] = listed[index].clone_url;
+        }
+    }
+    cli_history_fetch_together(context->history, urls, allowed);
+    naula_memory_release((void *)urls);
+    return NAULA_OK;
+}
