@@ -51,6 +51,8 @@ static const char commands_text[] =
     "                                       failed; --files also copies them there for a commit elsewhere\n"
     "  ci commit <job> --files <folder> [--repo <dir>]   commit the files of that folder to the default branch of origin\n"
     "                                       and push them; the checkout stays as it is\n"
+    "  ci promote <job> --files <folder> [--repo <dir>]   merge the checked out commit of development into the\n"
+    "                                       default branch of origin and push that; folder is one naula may work in\n"
     "  ci write | ci check [--repo <dir>]   write the file each git host needs from ci.json, or refuse one that is not\n"
     "                                       what write would make\n";
 
@@ -418,4 +420,10 @@ naula_status cli_refuse_links_below(const char *repository, const char *relative
         end += *end == '/';
     }
     return status;
+}
+
+void cli_keep_on_one_line(naula_refusal *refusal) {
+    for (char *at = refusal->detail; *at != '\0'; at++) {
+        *at = *at == '\n' || *at == '\r' ? ' ' : *at;
+    }
 }

@@ -747,6 +747,27 @@ foreach(line IN LISTS ci_commit_cases)
     set_tests_properties(ci_commit/${name} PROPERTIES TIMEOUT 300 ENVIRONMENT "${NAULA_CLI_ENVIRONMENT}")
 endforeach()
 
+# naula ci promote as the program, against bare repos in case folders of its own.
+set(NAULA_CI_PROMOTE_SCRATCH "${CMAKE_CURRENT_BINARY_DIR}/ci_promote")
+file(MAKE_DIRECTORY "${NAULA_CI_PROMOTE_SCRATCH}")
+add_executable(ci_promote_test ci_promote_test.c cli_fixture.c)
+add_dependencies(ci_promote_test naula_cli_test)
+target_include_directories(ci_promote_test PRIVATE ${PROJECT_SOURCE_DIR}/test)
+target_link_libraries(ci_promote_test PRIVATE naula_cli_testing naula_allocator)
+target_compile_definitions(ci_promote_test PRIVATE NAULA_PROGRAM="$<TARGET_FILE:naula_cli_test>"
+    NAULA_TEST_SCRATCH="${NAULA_CI_PROMOTE_SCRATCH}" NAULA_CMAKE="${CMAKE_COMMAND}")
+naula_strict_warnings(ci_promote_test)
+if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
+    target_compile_options(ci_promote_test PRIVATE -Wno-format-truncation -Wno-restrict)
+endif()
+file(STRINGS ci_promote_test.c ci_promote_cases REGEX "^    CASE\\(")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ci_promote_test.c)
+foreach(line IN LISTS ci_promote_cases)
+    string(REGEX REPLACE "^    CASE\\((.*)\\).*$" "\\1" name "${line}")
+    add_test(NAME ci_promote/${name} COMMAND ci_promote_test ${name})
+    set_tests_properties(ci_promote/${name} PROPERTIES TIMEOUT 300 ENVIRONMENT "${NAULA_CLI_ENVIRONMENT}")
+endforeach()
+
 # The files naula ci write makes for each git host.
 set(NAULA_CI_HOST_FILES_SCRATCH "${CMAKE_CURRENT_BINARY_DIR}/ci_host_files")
 file(MAKE_DIRECTORY "${NAULA_CI_HOST_FILES_SCRATCH}")

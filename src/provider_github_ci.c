@@ -117,7 +117,7 @@ static naula_status check_texts(const naula_ci_graph *graph, const naula_ci_job 
     return NAULA_OK;
 }
 
-static void append_push(growing_text *text, const naula_ci_job *job) {
+static void append_push_trigger(growing_text *text, const naula_ci_job *job) {
     if (!job->push_default && !job->push_development && !job->push_any && !job->tag) {
         return;
     }
@@ -188,7 +188,7 @@ static void append_triggers(growing_text *text, const job_group *group) {
     const naula_ci_job starts = starts_of(group);
     const naula_ci_job *job = &starts;
     append(text, "on:\n");
-    append_push(text, job);
+    append_push_trigger(text, job);
     if (job->pull) {
         append(text, "  pull_request:\n");
     }
@@ -259,8 +259,8 @@ static void append_needs(growing_text *text, const naula_ci_graph *graph, const 
 }
 
 /** A scheduled run may name no repository in its event, and its ref is the default branch. */
-static void append_checkout(growing_text *text, int is_default_branch) {
-    append(text, "    steps:\n      - uses: " CHECKOUT "\n        with:\n");
+static void append_checkout(growing_text *text, int is_default_branch, int has_history) {
+    append(text, "    steps:\n      - uses: " CHECKOUT "\n        with:\n%s", has_history ? "          fetch-depth: 0\n" : "");
     if (is_default_branch) {
         append(text, "          ref: ${{ github.event.repository.default_branch || github.ref }}\n");
     }
@@ -325,6 +325,37 @@ static void append_machines(growing_text *text, const naula_ci_job *job) {
     append(text, "    runs-on: ${{ matrix.runner }}\n");
 }
 
+/**
+ * naula asks git for its login, and git here gets it from this step's environment alone: nothing of the repo runs in it, and
+ * no later step or file holds it.
+ */
+static void append_change_check(growing_text *text) {
+    append(text, "      - name: Check the change\n        env:\n"
+                 "          TOKEN: ${{ github.token }}\n"
+                 "          PLACE: github:${{ github.repository_id }}\n"
+                 "          PUSHED_REF: ${{ github.ref }}\n"
+                 "          PREVIOUS: ${{ github.event.pull_request.base.sha || github.event.before }}\n"
+                 "        run: |\n"
+                 "          answer='!f() { test \"$1\" != get || printf \"username=x-access-token\\npassword=%%s\\n\" \"$TOKEN\"; }; f'\n"
+                 "          git config --global \"credential.$GITHUB_SERVER_URL.helper\" \"$answer\"\n"
+                 "          previous=()\n"
+                 "          [ -z \"$PREVIOUS\" ] || previous=(--previous \"$PREVIOUS\")\n"
+                 "          \"$RUNNER_TEMP/naula/build/bin/naula\" check --home \"$PLACE\" --ref \"$PUSHED_REF\" \"${previous[@]}\"\n");
+}
+
+/** A naula that pushes, as the person who started the run. */
+static void append_push(growing_text *text, const char *title, const char *action, const char *job, const char *folder) {
+    append(text, "      - name: %s\n        env:\n"
+                 "          NAULA_CI_USER: x-access-token\n"
+                 "          NAULA_CI_TOKEN: ${{ github.token }}\n"
+                 "          NAULA_CI_COMMITTER: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>\n"
+                 "        run: |\n"
+                 "          mail=\"$GITHUB_ACTOR_ID+$GITHUB_ACTOR@users.noreply.${GITHUB_SERVER_URL#https://}\"\n"
+                 "          export NAULA_CI_AUTHOR=\"$GITHUB_ACTOR <$mail>\"\n"
+                 "          \"$RUNNER_TEMP/naula/build/bin/naula\" ci %s %s --files \"$RUNNER_TEMP%s\"\n",
+           title, action, job, folder);
+}
+
 static void append_job(growing_text *text, const job_group *group, const naula_ci_job *job) {
     append(text, "  '%s':\n", job->name);
     append_needs(text, group->graph, job);
@@ -337,10 +368,18 @@ static void append_job(growing_text *text, const job_group *group, const naula_c
     if (job->minutes > 0) {
         append(text, "    timeout-minutes: %d\n", job->minutes + MINUTES_AROUND_THE_COMMANDS);
     }
-    append(text, "    permissions:\n      contents: read\n");
-    append_checkout(text, job->writes);
+    append(text, "    permissions:\n      contents: %s\n", job->promotes ? "write" : "read");
+    append_checkout(text, job->writes, job->checks);
     append_naula(text, group->graph->naula);
     append_check(text);
+    if (job->checks) {
+        append_change_check(text);
+        return;
+    }
+    if (job->promotes) {
+        append_push(text, "Promote the commit", "promote", job->name, "");
+        return;
+    }
     append(text, "      - name: Run the job\n");
     if (job->minutes > 0) {
         append(text, "        timeout-minutes: %d\n", job->minutes);
@@ -360,19 +399,12 @@ static void append_job(growing_text *text, const job_group *group, const naula_c
 static void append_commit_job(growing_text *text, const naula_ci_graph *graph, const naula_ci_job *job) {
     append(text, "  '%s" COMMIT_ENDING "':\n    needs: '%s'\n", job->name, job->name);
     append(text, "    runs-on: ubuntu-24.04\n    timeout-minutes: 15\n    permissions:\n      contents: write\n");
-    append_checkout(text, 1);
+    append_checkout(text, 1, 0);
     append_naula(text, graph->naula);
     append_check(text);
     append(text, "      - uses: " DOWNLOAD_ARTIFACT "\n        with:\n          name: '%s'\n"
                  "          path: ${{ runner.temp }}/files\n", job->name);
-    append(text, "      - name: Commit the files\n        env:\n"
-                 "          NAULA_CI_USER: x-access-token\n"
-                 "          NAULA_CI_TOKEN: ${{ github.token }}\n"
-                 "          NAULA_CI_COMMITTER: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>\n"
-                 "        run: |\n"
-                 "          mail=\"$GITHUB_ACTOR_ID+$GITHUB_ACTOR@users.noreply.${GITHUB_SERVER_URL#https://}\"\n"
-                 "          export NAULA_CI_AUTHOR=\"$GITHUB_ACTOR <$mail>\"\n"
-                 "          \"$RUNNER_TEMP/naula/build/bin/naula\" ci commit %s --files \"$RUNNER_TEMP/files\"\n", job->name);
+    append_push(text, "Commit the files", "commit", job->name, "/files");
 }
 
 static naula_status write_file(const job_group *group, naula_ci_file *file) {

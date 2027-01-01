@@ -29,6 +29,9 @@ naula_status ci_commit_git_open(const char *parent, const char *commit, ci_commi
 /** Hands git `variable`, `NAME=value`, from now on, and owns it; NULL is answered as no memory. */
 naula_status ci_commit_git_set(ci_commit_git *git, char *variable);
 
+/** Makes its commits by `NAULA_CI_AUTHOR` and `NAULA_CI_COMMITTER`, each `name <mail>`; both must be given. */
+naula_status ci_commit_git_set_people(ci_commit_git *git, naula_refusal *refusal);
+
 /** Keeps the token for ci_commit_git_run_with_token, and out of every word of git's from now on. */
 naula_status ci_commit_git_set_login(ci_commit_git *git, const char *user, const char *token);
 

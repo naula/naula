@@ -26,6 +26,9 @@ naula_status ci_remote_fetch_tip(const ci_remote *remote, char tip[65], naula_re
 /** Fetches `commit`, a whole id, without its history. */
 naula_status ci_remote_fetch_commit(const ci_remote *remote, const char *commit, naula_refusal *refusal);
 
+/** Fetches both long-lived branches with their history, and answers the default branch's tip and development's. */
+naula_status ci_remote_fetch_branches(const ci_remote *remote, char tip[65], char development[65], naula_refusal *refusal);
+
 /** Moves the default branch forward to `commit`; refused with git's own words where the host does not take it. */
 naula_status ci_remote_push(const ci_remote *remote, const char *commit, naula_refusal *refusal);
 

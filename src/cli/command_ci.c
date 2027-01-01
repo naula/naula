@@ -7,11 +7,12 @@
 #include "ci_host_files.h"
 #include "ci_hosts.h"
 #include "ci_made.h"
+#include "ci_promote.h"
 #include "ci_run.h"
 #include "cli.h"
 #include "naula/memory.h"
 
-typedef enum ci_action { CI_RUN, CI_COMMIT, CI_WRITE, CI_CHECK, CI_UNKNOWN } ci_action;
+typedef enum ci_action { CI_RUN, CI_COMMIT, CI_PROMOTE, CI_WRITE, CI_CHECK, CI_UNKNOWN } ci_action;
 
 static naula_status refuse_unknown_job(const ci_file *file, const char *name, naula_refusal *refusal) {
     char known[512] = "";
@@ -26,6 +27,11 @@ static naula_status refuse_unknown_job(const ci_file *file, const char *name, na
 
 static naula_status run_and_hand_over(const ci_run *run, const char *folder, int *exit_code, naula_refusal *refusal) {
     ci_before before;
+    if (run->job->promotes) {
+        naula_refuse_on_one_line(refusal, "ci-job-pushes", "push to development, where the host runs it after its tests",
+                                 "%s promotes what was tested there, and ci run pushes nothing", run->job->name);
+        return NAULA_REFUSED;
+    }
     if (folder == NULL || run->job->writes.count == 0) {
         return ci_run_job(run, exit_code, refusal);
     }
@@ -51,9 +57,10 @@ static naula_status act_on_job(const char *repository, ci_action action, const c
     naula_status status = ci_graph_read(repository, &file, refusal);
     if (status == NAULA_OK) {
         ci_run run = {repository, &file, ci_file_job(&file, name), source};
-        status = run.job == NULL       ? refuse_unknown_job(&file, name, refusal)
-                 : action == CI_COMMIT ? ci_commit_job(repository, run.job, folder, refusal)
-                                       : run_and_hand_over(&run, folder, exit_code, refusal);
+        status = run.job == NULL        ? refuse_unknown_job(&file, name, refusal)
+                 : action == CI_COMMIT  ? ci_commit_job(repository, run.job, folder, refusal)
+                 : action == CI_PROMOTE ? ci_promote(repository, &file, run.job, folder, refusal)
+                                        : run_and_hand_over(&run, folder, exit_code, refusal);
     }
     ci_file_release(&file);
     naula_memory_release(folder);
@@ -90,7 +97,7 @@ static naula_status write_or_check(const char *repository, ci_action action, ci_
 }
 
 static ci_action read_action(const char *word) {
-    static const char *const words[] = {"run", "commit", "write", "check"};
+    static const char *const words[] = {"run", "commit", "promote", "write", "check"};
     for (size_t index = 0; index < sizeof words / sizeof words[0]; index++) {
         if (strcmp(word, words[index]) == 0) {
             return (ci_action)index;
@@ -106,15 +113,18 @@ int cli_command_ci(int count, char **values) {
         return CLI_USAGE;
     }
     ci_action action = read_action(arguments.positional[0]);
-    int takes_job = action == CI_RUN || action == CI_COMMIT;
+    int takes_job = action == CI_RUN || action == CI_COMMIT || action == CI_PROMOTE;
     if (action == CI_UNKNOWN) {
-        return cli_usage_error("ci", "takes run, commit, write or check");
+        return cli_usage_error("ci", "takes run, commit, promote, write or check");
     }
     if (takes_job && arguments.positional_count != 2) {
-        return cli_usage_error("ci", "run and commit take the name of one job");
+        return cli_usage_error("ci", "run, commit and promote take the name of one job");
     }
     if (action == CI_COMMIT && arguments.files == NULL) {
         return cli_usage_error("ci", "commit takes --files with the folder naula ci run --files made");
+    }
+    if (action == CI_PROMOTE && arguments.files == NULL) {
+        return cli_usage_error("ci", "promote takes --files with a folder naula may work in");
     }
     if (!takes_job && (arguments.positional_count != 1 || arguments.files != NULL)) {
         return cli_usage_error("ci", "write and check take no job and no --files");

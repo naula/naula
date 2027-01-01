@@ -135,6 +135,33 @@ naula_status ci_commit_git_ask(const ci_commit_git *git, const char *const *argu
     return status;
 }
 
+/** Hands git the `name <mail>` of the variable `source` as the two it reads for `role`. */
+static naula_status set_person(ci_commit_git *git, const char *source, const char *role, naula_refusal *refusal) {
+    char *person = cli_environment(source);
+    size_t name_length = person == NULL ? 0 : strcspn(person, "<>\r\n");
+    const char *mail = person == NULL ? "" : person + name_length;
+    size_t mail_length = *mail == '<' ? strcspn(mail + 1, "<>\r\n") : 0;
+    naula_status status = NAULA_OK;
+    if (name_length < 2 || person[name_length - 1] != ' ' || mail_length == 0 || strcmp(mail + 1 + mail_length, ">") != 0) {
+        naula_refuse_on_one_line(refusal, "ci-person-invalid", "set it to name <mail>",
+                                 "%s is not a name and a mail address", source);
+        status = NAULA_REFUSED;
+    }
+    if (status == NAULA_OK) {
+        status = ci_commit_git_set(git, cli_format("GIT_%s_NAME=%.*s", role, (int)name_length - 1, person));
+    }
+    if (status == NAULA_OK) {
+        status = ci_commit_git_set(git, cli_format("GIT_%s_EMAIL=%.*s", role, (int)mail_length, mail + 1));
+    }
+    naula_memory_release(person);
+    return status;
+}
+
+naula_status ci_commit_git_set_people(ci_commit_git *git, naula_refusal *refusal) {
+    naula_status status = set_person(git, "NAULA_CI_AUTHOR", "AUTHOR", refusal);
+    return status == NAULA_OK ? set_person(git, "NAULA_CI_COMMITTER", "COMMITTER", refusal) : status;
+}
+
 static naula_status make_folder(ci_commit_git *git, naula_refusal *refusal) {
     disk_kind kind = DISK_MISSING;
     unsigned long error = 0;
