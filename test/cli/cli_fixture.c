@@ -355,7 +355,7 @@ int run_program(const char *const *arguments) {
     snprintf(cache, sizeof cache, "NAULA_CACHE=%s/cache", here.folder);
     snprintf(banks, sizeof banks, "NAULA_MEMORY_BANKS=%s/banks", here.folder);
     snprintf(secrets, sizeof secrets, "NAULA_SECRETS=%s/secrets", here.folder);
-    const char *environment[CASE_VARIABLES + 6] = {NULL};
+    const char *environment[CASE_VARIABLES + 7] = {NULL};
     size_t entry_count = 0;
     for (size_t index = 0; index < CASE_VARIABLES && here.environment[index] != NULL; index++) {
         environment[entry_count++] = here.environment[index];
@@ -365,6 +365,9 @@ int run_program(const char *const *arguments) {
         if (!names_variable(here.environment, defaults[index])) {
             environment[entry_count++] = defaults[index];
         }
+    }
+    if (here.fetches_alone) {
+        environment[entry_count++] = "NAULA_TEST_FETCH_ALONE=1";
     }
     environment[entry_count] = NULL;
     naula_run_result_release(&here.last);

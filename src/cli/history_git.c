@@ -9,6 +9,7 @@
 #include "download/sha256.h"
 #include "naula/git.h"
 #include "naula/memory.h"
+#include "parallel.h"
 #include "repo_file_internal.h"
 #include "version_files.h"
 
@@ -18,6 +19,7 @@
 #define COMMITS_TIME_LIMIT_MILLISECONDS (60u * 1000u)
 #define FILES_TIME_LIMIT_MILLISECONDS (3u * 60u * 1000u)
 #define BLOBS_ASKED 40
+#define WORKERS_AT_A_HOST 8
 #define FETCH_BYTE_LIMIT (1024ull * 1024ull * 1024ull)
 
 typedef enum object_format { FORMAT_SHA1 = 0, FORMAT_SHA256 = 1 } object_format;
@@ -369,7 +371,7 @@ static naula_status remove_locks_in(const char *folder, int below) {
 /**
  * Removes the locks a killed git left on the scratch repo and on the home's branches, which fail every later fetch.
  *
- * @implNote Only for a holder of lock_scratch: no other git writes there then.
+ * @implNote Only for a holder of the lock of `scratch`: no other git writes there then.
  */
 static naula_status remove_left_locks(const char *scratch, const fetched_home *home) {
     char *branches = cli_format("%s/refs/naula/%s", scratch, home->space);
@@ -400,26 +402,27 @@ static unsigned cache_wait_milliseconds(void) {
 }
 #endif
 
-static naula_status refuse_cache_busy(const char *path, object_format format, unsigned waited,
-                                      naula_refusal *refusal) {
-    static const char *const fixes[2] = {
-        "run again once the other naula holding history/sha1.git.lock in the history cache has finished",
-        "run again once the other naula holding history/sha256.git.lock in the history cache has finished"};
-    naula_refuse(refusal, "cache-busy", fixes[format],
+static naula_status refuse_cache_busy(const char *path, const char *name, unsigned waited, naula_refusal *refusal) {
+    const char *fix = strcmp(name, scratch_lock_names[FORMAT_SHA1]) == 0
+                          ? "run again once the other naula holding history/sha1.git.lock in the history cache has finished"
+                      : strcmp(name, scratch_lock_names[FORMAT_SHA256]) == 0
+                          ? "run again once the other naula holding history/sha256.git.lock in the history cache has "
+                            "finished"
+                          : "run again once the other naula holding that lock in the history cache has finished";
+    naula_refuse(refusal, "cache-busy", fix,
                  "another naula has held %s, fetching into this history cache, for over %u ms", path, waited);
     return NAULA_REFUSED;
 }
 
 /**
- * Locks the scratch repo of `format` for one fetch and its cleanup, waiting a bounded time for another run's lock, so
+ * Locks the scratch repo whose lock file `name` is for one fetch and its cleanup, waiting a bounded time for another run's lock, so
  * no run removes or is refused for a pack another run writes.
  *
  * @implNote An operating system lock on a file that stays in place, never a file whose presence is the lock: the system
  * drops it when its holder ends however it ends, so no run ever judges another's lock abandoned and removes it.
  */
-static naula_status lock_scratch(const cli_history *history, object_format format, disk_lock **lock,
-                                 naula_refusal *refusal) {
-    char *path = cli_join(history->folder, scratch_lock_names[format]);
+static naula_status lock_named(const cli_history *history, const char *name, disk_lock **lock, naula_refusal *refusal) {
+    char *path = cli_join(history->folder, name);
     if (path == NULL) {
         return NAULA_OUT_OF_MEMORY;
     }
@@ -429,7 +432,7 @@ static naula_status lock_scratch(const cli_history *history, object_format forma
     for (;;) {
         int busy = 0;
         unsigned long error = 0;
-        status = disk_lock_try(history->folder, scratch_lock_names[format], &busy, lock, &error);
+        status = disk_lock_try(history->folder, name, &busy, lock, &error);
         if (status == NAULA_REFUSED && !busy) {
             naula_refuse(refusal, "cache-unwritable", "check the history cache folder is writable",
                          "cannot lock %s: error %lu", path, error);
@@ -438,7 +441,7 @@ static naula_status lock_scratch(const cli_history *history, object_format forma
             break;
         }
         if (waited >= wait) {
-            status = refuse_cache_busy(path, format, waited, refusal);
+            status = refuse_cache_busy(path, name, waited, refusal);
             break;
         }
         cli_pause_milliseconds(CACHE_POLL_MILLISECONDS);
@@ -446,6 +449,19 @@ static naula_status lock_scratch(const cli_history *history, object_format forma
     }
     naula_memory_release(path);
     return status;
+}
+
+static const char *own_folder_of(history_depth depth) {
+    return depth == DEPTH_COMMITS ? "commits" : "files";
+}
+
+/** Locks the store of less than the whole this home alone has, so fetches of other homes go on beside it. */
+static naula_status lock_own(const cli_history *history, const fetched_home *home, history_depth depth, disk_lock **lock,
+                             naula_refusal *refusal) {
+    char name[64];
+    naula_status status = cli_make_folders_below(history->folder, own_folder_of(depth), refusal);
+    snprintf(name, sizeof name, "%s/%s.git.lock", own_folder_of(depth), home->space);
+    return status == NAULA_OK ? lock_named(history, name, lock, refusal) : status;
 }
 
 /**
@@ -602,8 +618,12 @@ static naula_status refuse_rejected_branches(const cli_history *history, const f
     }
     if (status == NAULA_OK) {
         int any = result.output_length > 0;
-        for (char *line = any ? strtok(result.output, "\r\n") : NULL; status == NAULA_OK && line != NULL;
-             line = strtok(NULL, "\r\n")) {
+        size_t line_length = 0;
+        for (char *line = result.output; any && status == NAULA_OK && *line != '\0'; line += line_length) {
+            line_length = strcspn(line, "\r\n");
+            size_t gap = strspn(line + line_length, "\r\n");
+            line[line_length] = '\0';
+            line_length += gap;
             status = fetched == NULL || strstr((const char *)fetched, line) == NULL ? refuse_incomplete(refusal) : NAULA_OK;
         }
         naula_run_result_release(&result);
@@ -736,7 +756,7 @@ static int is_proven(cli_history *history, fetched_home *home) {
 }
 
 static char *own_store_of(const cli_history *history, const fetched_home *home) {
-    return cli_format("%s/%s/%s.git", history->folder, home->depth == DEPTH_COMMITS ? "commits" : "files", home->space);
+    return cli_format("%s/%s/%s.git", history->folder, own_folder_of(home->depth), home->space);
 }
 
 /** The file that says the home's whole history was fetched after what its store of less holds, below the history cache. */
@@ -790,16 +810,25 @@ static naula_status put_mark(const cli_history *history, const fetched_home *hom
     }
     int is_kept = cli_exists(store);
     naula_memory_release(store);
+    if (!is_kept) {
+        return NAULA_OK;
+    }
+    disk_lock *lock = NULL;
+    naula_status status = lock_own(history, home, DEPTH_FILES, &lock, refusal);
+    if (status != NAULA_OK) {
+        return status;
+    }
     passed_mark_of(home, below);
-    return !is_kept || disk_file_replace(history->folder, below, (const uint8_t *)"", 0, DISK_FOR_NAULA_FILE,
-                                          &error) == NAULA_OK
-               ? NAULA_OK
-               : refuse_mark(below, error, refusal);
+    if (disk_file_replace(history->folder, below, (const uint8_t *)"", 0, DISK_FOR_NAULA_FILE, &error) != NAULA_OK) {
+        status = refuse_mark(below, error, refusal);
+    }
+    disk_lock_release(lock);
+    return status;
 }
 
 static naula_status fetch_into(cli_history *history, fetched_home *home, naula_refusal *refusal) {
     disk_lock *lock = NULL;
-    naula_status status = lock_scratch(history, home->format, &lock, refusal);
+    naula_status status = lock_named(history, scratch_lock_names[home->format], &lock, refusal);
     if (status == NAULA_OK) {
         status = prepare_scratch(history, home->format, refusal);
     }
@@ -826,7 +855,7 @@ static naula_status fetch_own(cli_history *history, fetched_home *home) {
         return NAULA_OUT_OF_MEMORY;
     }
     disk_lock *lock = NULL;
-    naula_status status = lock_scratch(history, FORMAT_SHA1, &lock, &home->refusal);
+    naula_status status = lock_own(history, home, home->depth, &lock, &home->refusal);
     if (status == NAULA_OK) {
         status = prepare_own(home, &home->refusal);
     }
@@ -883,7 +912,7 @@ static naula_status recall_own(cli_history *history, fetched_home *home, int *fo
     if (home->own == NULL) {
         return NAULA_OUT_OF_MEMORY;
     }
-    naula_status status = cli_exists(home->own) ? lock_scratch(history, FORMAT_SHA1, &lock, &home->refusal) : NAULA_OK;
+    naula_status status = cli_exists(home->own) ? lock_own(history, home, home->depth, &lock, &home->refusal) : NAULA_OK;
     *found = status == NAULA_OK && lock != NULL && !is_passed(history, home) && has_any_branch(history, home);
     if (*found && (!forgets_its_host(home) || !is_proven(history, home))) {
         home->refusal = cli_fresh_refusal();
@@ -986,6 +1015,73 @@ static naula_status fetch_home(cli_history *history, const char *url, history_de
         *refusal = home->refusal;
     }
     return home->status;
+}
+
+static int is_fetched(const cli_history *history, const char *url) {
+    for (size_t index = 0; index < history->count; index++) {
+        if (serves_as(&history->homes[index], url, DEPTH_FILES)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+typedef struct together {
+    cli_history *history;
+    size_t first;
+} together;
+
+static void fetch_one(void *context, size_t index) {
+    const together *run = context;
+    fetched_home *home = &run->history->homes[run->first + index];
+    home->status = fetch_own(run->history, home);
+}
+
+#ifdef NAULA_TEST_HOOKS
+/** NAULA_TEST_FETCH_ALONE has each home fetched when it is asked for, as one a fetch beside others did not bring is. */
+static int is_fetching_alone(void) {
+    char *text = cli_environment("NAULA_TEST_FETCH_ALONE");
+    int alone = text != NULL;
+    naula_memory_release(text);
+    return alone;
+}
+#else
+static int is_fetching_alone(void) {
+    return 0;
+}
+#endif
+
+void cli_history_fetch_together(cli_history *history, const char *const *urls, size_t count) {
+    size_t first = history->count;
+    if (history->is_offline || history->is_whole || is_fetching_alone()) {
+        return;
+    }
+    for (size_t index = 0; index < count && history->count < FETCHED_LIMIT; index++) {
+        fetched_home *home = &history->homes[history->count];
+        if (!cli_clone_url_is_allowed(urls[index]) || is_fetched(history, urls[index])) {
+            continue;
+        }
+        memset(home, 0, sizeof *home);
+        home->url = naula_memory_duplicate_text(urls[index]);
+        if (home->url == NULL) {
+            break;
+        }
+        home->depth = DEPTH_FILES;
+        home->refusal = cli_fresh_refusal();
+        space_of(home->url, home->space);
+        history->count++;
+    }
+    together run = {history, first};
+    cli_for_each(history->count - first, WORKERS_AT_A_HOST, fetch_one, &run);
+    size_t kept = first;
+    for (size_t index = first; index < history->count; index++) {
+        if (history->homes[index].status == NAULA_OK) {
+            history->homes[kept++] = history->homes[index];
+        } else {
+            naula_memory_release(history->homes[index].url);
+        }
+    }
+    history->count = kept;
 }
 
 static int is_safe_branch(const char *ref) {

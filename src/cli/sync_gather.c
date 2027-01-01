@@ -951,6 +951,9 @@ static naula_status list_account(cli_context *context, const sync_request *reque
     if (status == NAULA_OK) {
         status = sync_note_hiding(context, model, account);
     }
+    if (status == NAULA_OK) {
+        status = cli_fetch_listed(context, listed, count);
+    }
     for (size_t index = 0; status == NAULA_OK && index < count; index++) {
         status = gather_listed(context, request, model, provider, account, &listed[index], accounts, refusal);
     }

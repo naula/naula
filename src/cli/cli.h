@@ -255,6 +255,11 @@ naula_status cli_history_open(const char *cache_directory, naula_providers *prov
 void cli_history_stay_offline(cli_history *history);
 /** From now on each fetch brings trees and files too, so a commit found is one to check out with no second fetch. */
 void cli_history_fetch_whole(cli_history *history);
+/**
+ * Fetches the homes at `urls` several at a time, for the questions that follow about each. One that does not arrive
+ * complete is left for its own question, which fetches it again and says why it fails.
+ */
+void cli_history_fetch_together(cli_history *history, const char *const *urls, size_t count);
 const naula_history *cli_history_reader(cli_history *history);
 void cli_history_close(cli_history *history);
 
@@ -332,6 +337,9 @@ typedef struct cli_context {
     size_t host_changes;
     struct cli_paths *shown_writes;
 } cli_context;
+
+/** Fetches the histories of an account's `listed` repos several at a time (cli_history_fetch_together). */
+naula_status cli_fetch_listed(cli_context *context, const naula_repository *listed, size_t count);
 
 naula_status cli_context_open(const cli_arguments *arguments, cli_context *context, naula_refusal *refusal);
 

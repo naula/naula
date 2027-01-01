@@ -81,6 +81,8 @@ typedef struct test_case {
     unsigned clock;
     naula_run_result last;
     const char *environment[CASE_VARIABLES];
+    /** Has each home fetched when it is asked for, never several at a time. */
+    int fetches_alone;
     char log[TEXT_SIZE * 2];
 } test_case;
 

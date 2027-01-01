@@ -7172,6 +7172,7 @@ static void serve_an_unadopted_vast_repo(char tip[65], char noise[65]) {
     char gamma[65];
     char vast[1024];
     char file[1100];
+    here.fetches_alone = 1;
     make_orgs(alpha, beta_app, gamma);
     const char *files[] = {"readme.txt", "no repo.json here\n", NULL};
     make_repo("alpha-vast", files);

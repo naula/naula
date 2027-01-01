@@ -293,6 +293,9 @@ static naula_status list_account(repos_run *run, size_t which) {
         account->visibility_unknown = status != NAULA_OK;
         status = status == NAULA_OUT_OF_MEMORY ? status : NAULA_OK;
     }
+    if (status == NAULA_OK) {
+        status = cli_fetch_listed(run->context, listed, count);
+    }
     for (size_t index = 0; status == NAULA_OK && index < count; index++) {
         status = add_listing(run, which, &listed[index], anonymous, anonymous_count);
     }
