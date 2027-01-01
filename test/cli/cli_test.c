@@ -9218,14 +9218,26 @@ static void make_two_pre_naula_checkouts(char *root) {
     place_a_pre_naula_checkout(root, "alpha-kit", NULL, hex);
 }
 
-/** How many names a dry run asks alpha2 for: one for the declaring repo's home there, and any more for a search. */
-static size_t count_names_asked_of_alpha2(const char *root, const char *variable, int exit_code) {
+static size_t count_asked(const char *root, const char *variable, int exit_code, const char *question) {
     char reads[1100];
     char asked[TEXT_SIZE];
     count_reads(variable, reads, sizeof reads, "sync", "--dry-run", "--root", root, NULL);
     expect_exit(here.last.exit_code, exit_code, "a dry run over two pre-naula checkouts");
     read_text(reads, asked, sizeof asked);
-    return count_text(asked, "find alpha2 ");
+    return count_text(asked, question);
+}
+
+/** How many names a dry run asks alpha2 for: one for the declaring repo's home there, and any more for a search. */
+static size_t count_names_asked_of_alpha2(const char *root, const char *variable, int exit_code) {
+    return count_asked(root, variable, exit_code, "find alpha2 ");
+}
+
+/** What org holds alpha is read from all its repos, once for every checkout served there; the layout lists it again. */
+static void sync_reads_an_accounts_org_once_for_all_its_checkouts(void) {
+    start_case();
+    char root[1024];
+    make_two_pre_naula_checkouts(root);
+    CHECK(count_asked(root, "NAULA_TEST_FORGE_TOKEN_HIDES=1", 0, "list_repos alpha ") == 1 + 1);
 }
 
 /** The first search asks an account by name; its listing answers every later one. */
@@ -16089,6 +16101,7 @@ static const test_entry tests[] = {
     {"sync_serves_a_pre_naula_checkout_from_an_account_accepted_for_the_run", sync_serves_a_pre_naula_checkout_from_an_account_accepted_for_the_run},
     {"sync_searches_an_account_by_its_listing_from_the_second_checkout_on", sync_searches_an_account_by_its_listing_from_the_second_checkout_on},
     {"sync_searches_by_name_where_a_listing_may_hide_repos", sync_searches_by_name_where_a_listing_may_hide_repos},
+    {"sync_reads_an_accounts_org_once_for_all_its_checkouts", sync_reads_an_accounts_org_once_for_all_its_checkouts},
     {"sync_finds_a_copy_by_an_accounts_listing", sync_finds_a_copy_by_an_accounts_listing},
     {"sync_names_the_accounts_searched_for_a_pre_naula_checkout_found_nowhere", sync_names_the_accounts_searched_for_a_pre_naula_checkout_found_nowhere},
     {"new_makes_a_private_repo_in_a_public_org_and_nothing_widens", new_makes_a_private_repo_in_a_public_org_and_nothing_widens},

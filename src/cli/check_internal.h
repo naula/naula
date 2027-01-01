@@ -262,6 +262,14 @@ typedef struct cli_org_chain {
 naula_status cli_org_of_account(cli_context *context, const naula_home *account, cli_org_chain *out);
 void cli_org_chain_release(cli_org_chain *out);
 
+/**
+ * cli_org_of_account read once a run for each account, since it reads every repo of the account. Kept until
+ * cli_context_forget_hosts, which every write of a run ends in; one that could not be read is read again. `orgs` stays
+ * the context's.
+ */
+naula_status cli_kept_org_of_account(cli_context *context, const naula_home *account, const cli_org_chain **orgs);
+void cli_kept_orgs_forget(cli_context *context);
+
 /** Whether the clone holds `commit` as a commit. */
 int check_git_has_commit(const char *repository, const char *commit);
 

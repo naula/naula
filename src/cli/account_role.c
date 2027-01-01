@@ -30,6 +30,18 @@ static int duplicate(const char *text, char **slot) {
     return text == NULL || *slot != NULL;
 }
 
+naula_status cli_copy_account(const naula_home *account, naula_home *out) {
+    memset(out, 0, sizeof *out);
+    out->size = sizeof *out;
+    out->kind = NAULA_HOME_PROVIDER;
+    if (!duplicate(account->provider, &out->provider) || !duplicate(account->host, &out->host) ||
+        !duplicate(account->account, &out->account)) {
+        naula_home_release(out);
+        return NAULA_OUT_OF_MEMORY;
+    }
+    return NAULA_OK;
+}
+
 /** The entry of `account`, made when the run has none yet; NULL when memory ran out. */
 static cli_account_answer *answer_for(cli_context *context, const naula_home *account) {
     for (size_t index = 0; index < context->answer_count; index++) {
@@ -45,11 +57,7 @@ static cli_account_answer *answer_for(cli_context *context, const naula_home *ac
     context->answers = grown;
     cli_account_answer *made = &grown[context->answer_count];
     memset(made, 0, sizeof *made);
-    made->account.size = sizeof made->account;
-    made->account.kind = NAULA_HOME_PROVIDER;
-    if (!duplicate(account->provider, &made->account.provider) || !duplicate(account->host, &made->account.host) ||
-        !duplicate(account->account, &made->account.account)) {
-        naula_home_release(&made->account);
+    if (cli_copy_account(account, &made->account) != NAULA_OK) {
         return NULL;
     }
     context->answer_count++;

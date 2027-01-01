@@ -541,6 +541,7 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         sync_searches_an_account_by_its_listing_from_the_second_checkout_on
         sync_searches_by_name_where_a_listing_may_hide_repos
         sync_finds_a_copy_by_an_accounts_listing
+        sync_reads_an_accounts_org_once_for_all_its_checkouts
         sync_names_the_accounts_searched_for_a_pre_naula_checkout_found_nowhere
         new_makes_a_private_repo_in_a_public_org_and_nothing_widens)
     add_test(NAME cli/${name} COMMAND cli_test ${name})

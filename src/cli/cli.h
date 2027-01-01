@@ -326,7 +326,7 @@ naula_status cli_history_lookup(cli_history *history, const naula_place *place, 
 
 /**
  * Everything a command that reaches homes needs, opened from its arguments. `host_changes` counts what it wrote to hosts
- * or, as a dry run, would write. `shown_writes`, NULL for none, is the list sync_shown_hear_write keeps or holds to.
+ * or, as a dry run, would write. `kept_orgs` is what cli_kept_org_of_account read. `shown_writes`, NULL for none, is the list sync_shown_hear_write keeps or holds to.
  */
 typedef struct cli_context {
     const cli_arguments *arguments;
@@ -344,6 +344,7 @@ typedef struct cli_context {
     size_t answer_count;
     size_t host_changes;
     struct cli_paths *shown_writes;
+    struct cli_kept_org *kept_orgs;
 } cli_context;
 
 /** Fetches the histories of an account's `listed` repos several at a time (cli_history_fetch_together). */
@@ -537,6 +538,9 @@ char *cli_account_text(const naula_home *account);
 
 /** The same provider, host and account, ignoring the case of the last two. */
 int cli_same_account(const naula_home *left, const naula_home *right);
+
+/** Copies what names an account; `out` is released with naula_home_release. */
+naula_status cli_copy_account(const naula_home *account, naula_home *out);
 
 /** Whether `home` is one of `held`, or one the run accepted with `--accept-home <provider>[@<host>]:<account>`. */
 int cli_home_is_allowed(const cli_context *context, const naula_home *home, const naula_home *held, size_t held_count);

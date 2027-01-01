@@ -115,32 +115,30 @@ static naula_status derive_for_reconcile(void *opaque, const char *id, const nau
                                          const naula_home *served, naula_home **homes, size_t *count,
                                          naula_refusal *refusal) {
     cli_context *context = opaque;
-    cli_org_chain orgs;
-    naula_status status = cli_org_of_account(context, served, &orgs);
+    const cli_org_chain *orgs = NULL;
+    naula_status status = cli_kept_org_of_account(context, served, &orgs);
+    size_t level_count = orgs == NULL ? 0 : orgs->chain.level_count;
     const naula_org_declaration *parent = NULL;
     const naula_org_declaration *suborg =
-        status == NAULA_OK && orgs.chain.level_count == 0 ? accepted_suborg_of(context, served, &parent) : NULL;
+        status == NAULA_OK && level_count == 0 ? accepted_suborg_of(context, served, &parent) : NULL;
     if (suborg != NULL) {
         const naula_org_declaration *owned_levels[] = {suborg, parent};
         naula_org_chain owned_chain = {sizeof owned_chain, owned_levels, 2};
-        status = naula_homes_derive(&owned_chain, file->name, homes, count, refusal);
-        cli_org_chain_release(&orgs);
-        return status;
+        return naula_homes_derive(&owned_chain, file->name, homes, count, refusal);
     }
-    if (status == NAULA_OK && orgs.chain.level_count == 0) {
+    if (status == NAULA_OK && level_count == 0) {
         naula_refuse(refusal, "homes-underivable", "state the repo's homes, or hold the org of the account serving it",
                      "no org of this root holds the account %s that serves %s", served->account, id);
         status = NAULA_REFUSED;
     }
     const naula_org_declaration *levels[CHECK_NAMING_DEPTH];
-    for (size_t index = 0; status == NAULA_OK && index < orgs.chain.level_count; index++) {
-        levels[index] = sync_gate_declaration(context->gate, orgs.declaring_ids[index], orgs.chain.levels[index]);
+    for (size_t index = 0; status == NAULA_OK && index < level_count; index++) {
+        levels[index] = sync_gate_declaration(context->gate, orgs->declaring_ids[index], orgs->chain.levels[index]);
     }
-    naula_org_chain chain = {sizeof chain, levels, orgs.chain.level_count};
+    naula_org_chain chain = {sizeof chain, levels, level_count};
     if (status == NAULA_OK) {
         status = naula_homes_derive(&chain, file->name, homes, count, refusal);
     }
-    cli_org_chain_release(&orgs);
     return status;
 }
 
