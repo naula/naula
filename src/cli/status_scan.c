@@ -17,26 +17,46 @@ typedef struct scan_run {
     naula_status *statuses;
 } scan_run;
 
-/** naula lays a checkout out in `repos/<12 hex>` and links it from its org's folder, the name a person knows it by. */
-static char *shown_path(const scan_run *run, const char *path) {
-    const naula_layout_link *known = NULL;
-    const char *inside = NULL;
+/** The link whose target is `path` or the closest folder above it, the first by name of several; NULL where none is. */
+static const naula_layout_link *closest_link(const scan_run *run, const char *path) {
+    const naula_layout_link *closest = NULL;
     for (size_t index = 0; index < run->links.count; index++) {
         const naula_layout_link *link = &run->links.links[index];
-        const char *rest = apply_below(link->target, path);
-        int reaches = rest != NULL || apply_same_path(link->target, path);
-        if (reaches && (known == NULL || strcmp(link->path, known->path) < 0)) {
-            known = link;
-            inside = rest;
+        if (apply_below(link->target, path) == NULL && !apply_same_path(link->target, path)) {
+            continue;
+        }
+        size_t length = strlen(link->target);
+        size_t known = closest == NULL ? 0 : strlen(closest->target);
+        if (closest == NULL || length > known || (length == known && strcmp(link->path, closest->path) < 0)) {
+            closest = link;
         }
     }
-    const char *from = known == NULL ? path : known->path;
-    if (apply_same_path(run->root, from)) {
-        return naula_memory_duplicate_text(".");
+    return closest;
+}
+
+/**
+ * naula lays a checkout out in `repos/<12 hex>` and its org in `orgs/<12 hex>`, and links both, the names a person knows
+ * them by. A link into an org's folder lies in such a folder itself, so each name found is looked up again.
+ */
+static char *shown_path(const scan_run *run, const char *path) {
+    char *named = naula_memory_duplicate_text(path);
+    for (size_t follow = 0; named != NULL && follow < run->links.count; follow++) {
+        const naula_layout_link *link = closest_link(run, named);
+        if (link == NULL) {
+            break;
+        }
+        const char *inside = apply_below(link->target, named);
+        char *next = inside == NULL ? naula_memory_duplicate_text(link->path) : cli_join(link->path, inside);
+        naula_memory_release(named);
+        named = next;
     }
-    const char *below = apply_below(run->root, from);
-    below = below == NULL ? from : below;
-    return inside == NULL ? naula_memory_duplicate_text(below) : cli_join(below, inside);
+    if (named == NULL) {
+        return NULL;
+    }
+    const char *below = apply_below(run->root, named);
+    char *shown = naula_memory_duplicate_text(apply_same_path(run->root, named) ? "." : below == NULL ? named : below);
+    naula_memory_release(named);
+    return shown;
 }
 
 static naula_status take_found(scan_run *run, status_found_list *found) {

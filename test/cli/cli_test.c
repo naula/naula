@@ -13,6 +13,7 @@
 #include "redirecting_home.h"
 #include "disk.h"
 #include "download/sha256.h"
+#include "layout_internal.h"
 #include "naula/json.h"
 #include "naula/layout_apply.h"
 #include "naula/memory.h"
@@ -1703,6 +1704,28 @@ static void release_removes_an_orgs_links_but_never_a_dirty_clone(void) {
     expect_path(root, "docs", 1, "alpha's docs link stays");
 }
 
+/** What release leaves is found by the org's name as long as there is any, and then the name goes too. */
+static void a_released_orgs_link_goes_with_the_last_of_its_clones(void) {
+    start_case();
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    char root[1024];
+    char path[1100];
+    make_orgs(alpha, beta_app, gamma);
+    init_root(root);
+    expect_exit(naula("hold", "forge:201", "--root", root, NULL), 0, "hold beta");
+    expect_exit(naula("release", "beta", "--root", root, NULL), 0, "release beta");
+    expect_path(root, "beta", 1, "the link to the clones it leaves");
+    snprintf(path, sizeof path, "%s/beta/repos", root);
+    remove_folder(path);
+    make_folder(path);
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync once the clones are gone");
+    expect_absent(root, "beta", "the link to nothing");
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync after it");
+    expect_output("unlink ", 0, "has nothing left to do");
+}
+
 static void clone_names_the_folder_by_twelve_hex(void) {
     start_case();
     char alpha[65];
@@ -2816,56 +2839,75 @@ static int journal_holds(const char *root, const char *names, const char *text) 
  * beta, held beside the top org, is renamed delta: its folder, unlike the top org's, is its own, so the rename moves
  * it, journalled, and the memory banks of the checkouts inside follow them.
  */
-static void the_org_folder_moves_journalled_with_its_memory_banks(void) {
+/** The folder of the sub-org `name` of the repo `declaring`, which has no repo of its own, below the top org's. */
+static void entry_folder(const char *declaring, const char *name, char folder[32]) {
+    naula_id id;
+    memset(&id, 0, sizeof id);
+    id.size = sizeof id;
+    id.kind = NAULA_ID_GIT;
+    snprintf(id.commit, sizeof id.commit, "%s", declaring);
+    char leaf[13];
+    layout_org_folder_name(NULL, &id, name, leaf);
+    snprintf(folder, 32, "orgs/%s", leaf);
+}
+
+#define ALPHA_WITH_ENTRY(name)                                                                                        \
+    "{\"format\":4,\"name\":\"docs\",\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\"}],\"rules\":"           \
+    "\"RULES.md\",\"suborgs\":{\"" name "\":{\"accounts\":[{\"provider\":\"forge\",\"account\":\"kit\"}],\"rules\":"           \
+    "\"RULES.md\"}}}}\n"
+
+/** A sub-org that is an entry alone is known by its name, so a new name is a new folder. */
+static void the_folder_of_a_renamed_entry_moves_journalled_with_its_memory_banks(void) {
     start_case();
     char alpha[65];
-    char beta_app[65];
-    char gamma[65];
-    char beta_docs[65];
+    char gear[65];
     char root[1024];
     char banks[1024];
-    char app_before[128];
-    char app_after[128];
-    char docs_before[128];
-    char docs_after[128];
-    make_orgs(alpha, beta_app, gamma);
-    char docs_path[1024];
-    path_in(docs_path, "beta-docs");
-    root_commit(docs_path, beta_docs);
+    char path[1024];
+    char before[32];
+    char after[32];
+    char gear_before[128];
+    char gear_after[128];
+    const char *docs_files[] = {"repo.json", ALPHA_WITH_ENTRY("kit"), "RULES.md", "rules\n", NULL};
+    make_repo("alpha-docs", docs_files);
+    serve(101, "alpha", "docs", "alpha-docs", NULL);
+    path_in(path, "alpha-docs");
+    root_commit(path, alpha);
+    char gear_file[TEXT_SIZE];
+    char member_of[300];
+    snprintf(member_of, sizeof member_of, ",\"org\":{\"memberOf\":{\"id\":\"git:%s\",\"at\":[" AT("101") "]}}", alpha);
+    app_file(gear_file, "gear", "kit", member_of);
+    const char *gear_files[] = {"repo.json", gear_file, NULL};
+    make_repo("kit-gear", gear_files);
+    serve(401, "kit", "gear", "kit-gear", NULL);
+    path_in(path, "kit-gear");
+    root_commit(path, gear);
     init_root(root);
-    expect_exit(naula("hold", "forge:201", "--root", root, NULL), 0, "hold beta");
+    expect_path(root, "kit/gear", 1, "kit holds its gear");
+    entry_folder(alpha, "kit", before);
+    entry_folder(alpha, "box", after);
+    checkout_of(gear, gear_before, before);
+    checkout_of(gear, gear_after, after);
     path_in(banks, "banks");
-    checkout_of(beta_app, app_before, "beta");
-    checkout_of(beta_docs, docs_before, "beta");
-    checkout_of(beta_app, app_after, "delta");
-    checkout_of(beta_docs, docs_after, "delta");
-    bank_for(banks, root, app_before);
-    bank_for(banks, root, docs_before);
+    bank_for(banks, root, gear_before);
     static char journals_before[TEXT_SIZE];
     static char journals_after[TEXT_SIZE];
     names_in(root, ".naula-journal", journals_before, sizeof journals_before);
-    char renamed[TEXT_SIZE];
-    snprintf(renamed, sizeof renamed,
-             "{\"format\":4,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
-             "\"beta\"}],\"org\":{\"name\":\"delta\",\"parent\":{\"id\":\"git:%s\",\"at\":[" AT("101") "]},"
-             "\"accounts\":[{\"provider\":\"forge\",\"account\":\"beta\"}],\"rules\":\"RULES.md\"}}\n",
-             alpha);
-    commit_file("beta-docs", "repo.json", renamed);
-    expect_exit(naula("sync", "--root", root, "--accept-org", "beta", NULL), 0, "the rename accepted");
-    expect_path(root, app_after, 0, "the app checkout under delta");
-    expect_path(root, docs_after, 0, "the docs checkout under delta");
-    expect_absent(root, app_before, "no app checkout left under beta");
-    expect_absent(root, docs_before, "no docs checkout left under beta");
-    expect_absent(root, "beta/app", "no app link left under beta");
-    expect_absent(root, "beta/docs", "no docs link left under beta");
+    commit_file("alpha-docs", "repo.json", ALPHA_WITH_ENTRY("box"));
+    expect_exit(naula("sync", "--root", root, "--accept-org", "alpha", "--accept-account", "forge:kit", NULL), 0,
+                "the rename accepted");
+    expect_path(root, gear_after, 0, "the gear checkout under box");
+    expect_path(root, "box/gear", 1, "and its link");
+    expect_path(root, "box/CLAUDE.md", 0, "box's rules are written");
+    expect_absent(root, before, "the folder kit had");
+    expect_absent(root, "kit", "and its link");
     names_in(root, ".naula-journal", journals_after, sizeof journals_after);
     CHECK(strcmp(journals_after, journals_before) != 0);
     char move[3000];
-    snprintf(move, sizeof move, "\"kind\":4,\"path\":\"%s/%s\",\"target\":\"%s/%s\"", root, app_before, root,
-             app_after);
+    snprintf(move, sizeof move, "\"kind\":4,\"path\":\"%s/%s\",\"target\":\"%s/%s\"", root, gear_before, root,
+             gear_after);
     CHECK(journal_holds(root, journals_after, move));
-    CHECK(has_bank_for(banks, root, app_after) && has_bank_for(banks, root, docs_after));
-    CHECK(!has_bank_for(banks, root, app_before) && !has_bank_for(banks, root, docs_before));
+    CHECK(has_bank_for(banks, root, gear_after) && !has_bank_for(banks, root, gear_before));
 }
 
 static void init_and_sync_take_a_root_with_a_trailing_separator(void) {
@@ -11638,7 +11680,7 @@ static void expect_beta_laid_out(const char *root) {
     char checkout[128];
     char path[1100];
     snprintf(path, sizeof path, "%s/beta", root);
-    CHECK(exists(path) && !is_link(path));
+    CHECK(is_link(path));
     expect_path(root, "beta/app", 1, "beta's app is linked");
     expect_path(root, "beta/docs", 1, "and its docs");
     checkout_of_served(105, NULL, checkout);
@@ -11657,9 +11699,6 @@ static void hold_clears_the_link_naula_made_where_the_org_goes(void) {
     link_a_repo_where_beta_goes(root);
     expect_exit(hold_beta(root), 0, "hold beta");
     expect_output("folder-not-made", 0, "its folder is made");
-    const char *unlinked = strstr(here.last.output, "unlink ");
-    const char *cloned = strstr(here.last.output, "clone ");
-    CHECK(unlinked != NULL && cloned != NULL && unlinked < cloned);
     CHECK(output_count("unlink ") == 1);
     expect_beta_laid_out(root);
 }
@@ -12053,29 +12092,28 @@ static void an_unsettled_repo_keeps_its_link_while_its_org_is_renamed(void) {
     expect_path(root, app, 0, "with its checkout");
 }
 
-static void a_file_where_an_orgs_folder_goes_is_refused_before_anything_is_written(void) {
+static void a_file_where_an_orgs_link_goes_stays_and_the_org_has_none(void) {
     start_case();
     char root[1024];
     char alpha[65];
     char beta_app[65];
     char gamma[65];
     char path[1100];
-    char before[TEXT_SIZE];
     char after[TEXT_SIZE];
+    char docs_path[1024];
+    char beta_docs[65];
     make_orgs(alpha, beta_app, gamma);
+    path_in(docs_path, "beta-docs");
+    root_commit(docs_path, beta_docs);
     init_root(root);
     snprintf(path, sizeof path, "%s/beta", root);
     write_text(path, "a file of mine");
-    snprintf(path, sizeof path, "%s/.naula.json", root);
-    read_text(path, before, sizeof before);
-    expect_exit(hold_beta(root), 1, "hold beta");
-    expect_output("path-occupied", 1, "refuses");
-    expect_output("folder-not-made", 0, "before it makes a folder");
+    expect_exit(hold_beta(root), 0, "hold beta");
+    expect_output("path-occupied", 1, "says what stands where the link goes");
     read_text(path, after, sizeof after);
-    check_text(after, before, "the root file is as it was");
-    snprintf(path, sizeof path, "%s/beta", root);
-    read_text(path, after, sizeof after);
-    check_text(after, "a file of mine", "and so is his file");
+    check_text(after, "a file of mine", "his file is as it was");
+    snprintf(path, sizeof path, "orgs/%.12s/app", beta_docs);
+    expect_path(root, path, 1, "beta is laid out all the same");
 }
 
 /** A folder of his stands where a repo's link goes: it stays, and only that link is not made. */
@@ -14734,7 +14772,7 @@ static void an_org_change_beyond_the_move_limit_refuses_before_any_write(void) {
  * beta renamed delta: its old folder loses the CLAUDE.md naula wrote and its empty repos folder, and keeps a file of
  * the person's, named.
  */
-static void an_org_rename_removes_the_old_folders_generated_rules(void) {
+static void an_org_rename_moves_nothing_but_its_link(void) {
     start_case();
     char alpha[65];
     char beta_app[65];
@@ -14759,11 +14797,13 @@ static void an_org_rename_removes_the_old_folders_generated_rules(void) {
              alpha);
     commit_file("beta-docs", "repo.json", renamed);
     expect_exit(naula("sync", "--root", root, "--accept-org", "beta", NULL), 0, "the rename");
-    expect_path(root, "delta/CLAUDE.md", 0, "delta's rules are written");
-    expect_absent(root, "beta/CLAUDE.md", "the old folder's generated rules");
-    expect_absent(root, "beta/repos", "the old folder's empty repos folder");
-    expect_path(root, "beta/notes.txt", 0, "the person's own file stays");
-    expect_output("left-alone", 1, "what stays in the old folder is named");
+    expect_path(root, "delta", 1, "the folder is linked by its new name");
+    expect_path(root, "delta/CLAUDE.md", 0, "its rules are read there");
+    expect_path(root, "delta/notes.txt", 0, "and so is the person's own file");
+    expect_absent(root, "beta", "the old name");
+    expect_output("move ", 0, "no clone moves");
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync after it");
+    expect_output("link ", 0, "has nothing left to link");
 }
 
 /**
@@ -15600,6 +15640,7 @@ static const test_entry tests[] = {
     {"sync_is_a_no_op_on_a_laid_out_root", sync_is_a_no_op_on_a_laid_out_root},
     {"hold_adds_an_org_and_lays_it_out", hold_adds_an_org_and_lays_it_out},
     {"init_keeps_the_quiet_list_of_a_root_not_yet_made", init_keeps_the_quiet_list_of_a_root_not_yet_made},
+    {"a_released_orgs_link_goes_with_the_last_of_its_clones", a_released_orgs_link_goes_with_the_last_of_its_clones},
     {"release_removes_an_orgs_links_but_never_a_dirty_clone", release_removes_an_orgs_links_but_never_a_dirty_clone},
     {"clone_names_the_folder_by_twelve_hex", clone_names_the_folder_by_twelve_hex},
     {"siblings_refuses_a_link_in_its_own_siblings_folder", siblings_refuses_a_link_in_its_own_siblings_folder},
@@ -15627,7 +15668,8 @@ static const test_entry tests[] = {
     {"check_reads_a_repo_in_a_folder_named_outside_the_code_page",
      check_reads_a_repo_in_a_folder_named_outside_the_code_page},
     {"sync_resumes_a_move_with_its_memory_bank", sync_resumes_a_move_with_its_memory_bank},
-    {"the_org_folder_moves_journalled_with_its_memory_banks", the_org_folder_moves_journalled_with_its_memory_banks},
+    {"the_folder_of_a_renamed_entry_moves_journalled_with_its_memory_banks",
+     the_folder_of_a_renamed_entry_moves_journalled_with_its_memory_banks},
     {"check_counts_an_unheard_home_as_unverifiable", check_counts_an_unheard_home_as_unverifiable},
     {"sync_skips_a_fork_whose_parent_serves_its_id", sync_skips_a_fork_whose_parent_serves_its_id},
     {"sync_keeps_our_repo_when_a_stated_home_holds_another_repo", sync_keeps_our_repo_when_a_stated_home_holds_another_repo},
@@ -15890,8 +15932,8 @@ static const test_entry tests[] = {
      a_link_in_an_orgs_way_names_the_unsettled_repo_it_is_for},
     {"an_unsettled_repo_keeps_its_link_while_its_org_is_renamed",
      an_unsettled_repo_keeps_its_link_while_its_org_is_renamed},
-    {"a_file_where_an_orgs_folder_goes_is_refused_before_anything_is_written",
-     a_file_where_an_orgs_folder_goes_is_refused_before_anything_is_written},
+    {"a_file_where_an_orgs_link_goes_stays_and_the_org_has_none",
+     a_file_where_an_orgs_link_goes_stays_and_the_org_has_none},
     {"a_folder_where_a_link_goes_stops_nothing_else", a_folder_where_a_link_goes_stops_nothing_else},
     {"a_linked_worktree_is_never_taken_for_the_checkout", a_linked_worktree_is_never_taken_for_the_checkout},
     {"a_layout_run_prints_no_path_as_a_command_to_the_terminal", a_layout_run_prints_no_path_as_a_command_to_the_terminal},
@@ -16114,7 +16156,7 @@ static const test_entry tests[] = {
     {"a_failed_listing_of_a_moving_account_refuses_the_move", a_failed_listing_of_a_moving_account_refuses_the_move},
     {"a_journalled_move_stops_when_the_true_tip_no_longer_asks_for_it", a_journalled_move_stops_when_the_true_tip_no_longer_asks_for_it},
     {"an_org_change_beyond_the_move_limit_refuses_before_any_write", an_org_change_beyond_the_move_limit_refuses_before_any_write},
-    {"an_org_rename_removes_the_old_folders_generated_rules", an_org_rename_removes_the_old_folders_generated_rules},
+    {"an_org_rename_moves_nothing_but_its_link", an_org_rename_moves_nothing_but_its_link},
     {"an_org_move_reads_the_workflows_of_every_branch_and_tag", an_org_move_reads_the_workflows_of_every_branch_and_tag},
     {"first_contact_takes_the_id_as_the_first_parent_root", first_contact_takes_the_id_as_the_first_parent_root},
     {"sync_holds_an_id_two_repos_of_one_account_serve_and_lays_out_the_rest", sync_holds_an_id_two_repos_of_one_account_serve_and_lays_out_the_rest},

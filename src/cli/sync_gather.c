@@ -1166,17 +1166,19 @@ static const char *last_segment(const char *path, size_t length) {
     return path + length;
 }
 
+int sync_is_checkout(const char *target) {
+    size_t length = strlen(target);
+    const char *name = last_segment(target, length);
+    size_t holding_length = name == target ? 0 : (size_t)(name - target) - 1;
+    const char *holding = last_segment(target, holding_length);
+    return (size_t)(target + holding_length - holding) == strlen("repos") && strncmp(holding, "repos", strlen("repos")) == 0;
+}
+
 int sync_is_checkout_of(const char *target, const naula_id *id) {
     char folder[13];
     naula_id_folder(id, folder);
     size_t length = strlen(target);
-    const char *name = last_segment(target, length);
-    if (folder[0] == '\0' || strcmp(name, folder) != 0 || name == target) {
-        return 0;
-    }
-    size_t parent_length = (size_t)(name - target) - 1;
-    const char *parent = last_segment(target, parent_length);
-    return (size_t)(target + parent_length - parent) == strlen("repos") && strncmp(parent, "repos", 5) == 0;
+    return folder[0] != '\0' && strcmp(last_segment(target, length), folder) == 0 && sync_is_checkout(target);
 }
 
 /** Whether a link is the repo `name`'s own: a link's last segment is always the name of the repo it is made for. */

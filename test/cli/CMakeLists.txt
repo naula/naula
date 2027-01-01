@@ -92,7 +92,7 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         update_asks_a_home_that_is_gone_once_more_than_resolving_does
         update_asks_a_spent_host_once_and_leaves_the_rest
         update_says_why_a_copy_stays sync_is_a_no_op_on_a_laid_out_root
-        hold_adds_an_org_and_lays_it_out init_keeps_the_quiet_list_of_a_root_not_yet_made release_removes_an_orgs_links_but_never_a_dirty_clone
+        hold_adds_an_org_and_lays_it_out init_keeps_the_quiet_list_of_a_root_not_yet_made a_released_orgs_link_goes_with_the_last_of_its_clones release_removes_an_orgs_links_but_never_a_dirty_clone
         clone_names_the_folder_by_twelve_hex siblings_refuses_a_link_in_its_own_siblings_folder
         siblings_refuses_a_link_a_dependency_tracks siblings_compares_paths_ignoring_case
         siblings_checks_every_commit_on_its_own_home_before_cloning siblings_stops_a_fetch_past_its_byte_limit
@@ -105,7 +105,7 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         check_fails_closed_past_its_finding_limit check_takes_zeros_as_no_previous check_ignores_an_inherited_git_dir
         check_prints_findings_as_json_with_the_verdict check_exempts_uses_only_as_a_step_key
         check_reads_a_repo_in_a_folder_named_outside_the_code_page sync_resumes_a_move_with_its_memory_bank
-        the_org_folder_moves_journalled_with_its_memory_banks
+        the_folder_of_a_renamed_entry_moves_journalled_with_its_memory_banks
         check_counts_an_unheard_home_as_unverifiable sync_takes_the_lock_before_cloning
         init_and_sync_take_a_root_with_a_trailing_separator sync_skips_a_fork_whose_parent_serves_its_id
         sync_keeps_our_repo_when_a_stated_home_holds_another_repo sync_notes_an_empty_repo_as_unadopted
@@ -355,7 +355,7 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         a_kept_repo_moved_by_hand_stops_nothing_else
         a_link_in_an_orgs_way_names_the_unsettled_repo_it_is_for
         an_unsettled_repo_keeps_its_link_while_its_org_is_renamed
-        a_file_where_an_orgs_folder_goes_is_refused_before_anything_is_written
+        a_file_where_an_orgs_link_goes_stays_and_the_org_has_none
         a_folder_where_a_link_goes_stops_nothing_else
         a_linked_worktree_is_never_taken_for_the_checkout
         a_layout_run_prints_no_path_as_a_command_to_the_terminal
@@ -522,7 +522,7 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         a_failed_listing_of_a_moving_account_refuses_the_move
         a_journalled_move_stops_when_the_true_tip_no_longer_asks_for_it
         an_org_change_beyond_the_move_limit_refuses_before_any_write
-        an_org_rename_removes_the_old_folders_generated_rules
+        an_org_rename_moves_nothing_but_its_link
         an_org_move_reads_the_workflows_of_every_branch_and_tag
         stamp_prints_the_coordinates_a_release_takes
         stamp_refuses_an_unadopted_checkout_and_an_unresolvable_home

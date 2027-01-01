@@ -190,7 +190,8 @@ typedef enum naula_layout_step_kind {
  * - REMOVE_LINK removes the link at `path` only while it is a link to `target`, never what it points at. Only a link
  *   naula's record says it made is removed, and of those only one at an org folder's top, in its `archive`, or in folders
  *   below it none of which is reserved or a laid-out org (a category nothing answers any more is named nowhere),
- *   pointing at a checkout folder (twelve lowercase hex, or `local-...`) directly in that org folder's `repos`, and
+ *   pointing at a checkout folder (twelve lowercase hex, or `local-...`) directly in that org folder's `repos`, or one at
+ *   its top pointing at an org's folder (twelve lowercase hex) directly in its `orgs`, and
  *   outside every checkout, never at or above a `current_path`. Task 14 removes it only after verifying that `path`
  *   is a reparse point or symlink whose target is exactly the recorded one, and never falls back to removing a folder.
  * - REMOVE_FOLDER removes the folder at `path` only where it is empty, and leaves it where anything is in it. It is one

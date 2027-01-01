@@ -387,30 +387,11 @@ static int same_name(const char *left, const char *right) {
     return *left == *right;
 }
 
-/** Whether the checkout lies in the folder of the org named `name`: its org folder ends with that name. */
-static int is_in_org(const sync_request *request, const naula_org_declaration *top, const char *checkout,
-                     const char *name) {
-    const char *repos = strstr(checkout + strlen(request->root), "/repos/");
-    if (repos == NULL) {
-        return 0;
-    }
-    size_t folder_length = (size_t)(repos - checkout);
-    if (folder_length == strlen(request->root)) {
-        return top->name != NULL && same_name(top->name, name);
-    }
-    const char *start = repos;
-    while (start > checkout && *(start - 1) != '/') {
-        start--;
-    }
-    return (size_t)(repos - start) == strlen(name) && strncmp(start, name, (size_t)(repos - start)) == 0;
-}
-
 /** Whether a run may clone into `checkout`: `sync <org>` and a relink are kept to their org. */
-static int may_clone_at(const sync_request *request, const naula_org_declaration *top, const char *checkout) {
-    if (request->relink_only) {
-        return request->relink_org != NULL && is_in_org(request, top, checkout, request->relink_org);
-    }
-    return request->org_filter == NULL || is_in_org(request, top, checkout, request->org_filter);
+static int may_clone_at(const sync_request *request, const sync_named_org *orgs, size_t count, const char *checkout) {
+    const char *kept_to = request->relink_only ? request->relink_org : request->org_filter;
+    return kept_to == NULL ? !request->relink_only
+                           : sync_is_checkout_of_org(request->root, checkout, orgs, count, kept_to);
 }
 
 static char *parent_of(const char *path) {
@@ -704,67 +685,29 @@ naula_status sync_resume_unfinished(sync_request *request, naula_refusal *refusa
     return status;
 }
 
-static void forget_link(sync_model *model, const char *path) {
-    for (size_t index = 0; index < model->links.count; index++) {
-        naula_layout_link *link = &model->links.links[index];
-        if (layout_path_equal(link->path, path)) {
-            naula_memory_release(link->path);
-            naula_memory_release(link->target);
-            memmove(link, link + 1, (model->links.count - index - 1) * sizeof *link);
-            model->links.count--;
-            return;
-        }
-    }
-}
-
-/**
- * Removes the link naula made at `checkout` or above it before the clone needs the folder there, as the plan would once
- * every repo is cloned. It is a plan of its own with its own journal, so a run killed here resumes as any other; only a
- * step the plan holds is taken, so a link naula has no record of is never one.
- */
-static naula_status clear_the_way(sync_request *request, sync_model *model, naula_layout_plan *plan,
-                                  const char *checkout, naula_refusal *refusal) {
-    for (size_t index = 0; index < plan->step_count; index++) {
-        naula_layout_step *step = &plan->steps[index];
-        if (step->kind != NAULA_REMOVE_LINK || !layout_path_encloses(step->path, checkout)) {
-            continue;
-        }
-        naula_layout_plan removal = {sizeof removal, step, 1};
-        naula_status status = apply(request, &removal, refusal);
-        if (status == NAULA_OK) {
-            forget_link(model, step->path);
-            sync_drop_step(plan, index);
-        }
-        return status;
-    }
-    return NAULA_OK;
-}
-
 /** Where each repo the run clones goes, in the order of the model, NULL for one it does not clone. */
 static naula_status find_missing(const sync_request *request, sync_model *model, const naula_layout_plan *plan,
                                  char **checkouts, naula_refusal *refusal) {
-    naula_status status = NAULA_OK;
+    sync_named_org *orgs = sync_named_orgs(model);
+    naula_status status = orgs == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
     for (size_t index = 0; status == NAULA_OK && index < model->repo_count; index++) {
         const naula_layout_repo *repo = &model->repos[index].layout;
         if (repo->current_path != NULL || repo->id.kind != NAULA_ID_GIT || repo->left_code != NULL) {
             continue;
         }
         status = planned_checkout_of(request, model, plan, index, &checkouts[index], refusal);
-        if (checkouts[index] != NULL && !may_clone_at(request, model->orgs[0].declaration, checkouts[index])) {
+        if (checkouts[index] != NULL && !may_clone_at(request, orgs, model->org_count, checkouts[index])) {
             naula_memory_release(checkouts[index]);
             checkouts[index] = NULL;
         }
     }
+    naula_memory_release(orgs);
     return status;
 }
 
-static naula_status clone_into(sync_request *request, sync_model *model, naula_layout_plan *plan, sync_repo *repo,
-                               const char *checkout, naula_refusal *refusal) {
+static naula_status clone_into(sync_request *request, sync_repo *repo, const char *checkout, naula_refusal *refusal) {
     int naula_remote = 0;
     naula_status status = check_clone(request->root, repo, checkout, &naula_remote, refusal);
-    if (status == NAULA_OK) {
-        status = clear_the_way(request, model, plan, checkout, refusal);
-    }
     if (status == NAULA_OK && !request->dry_run) {
         status = clone_one(request->root, repo, checkout, refusal);
         count_change_for_test(status);
@@ -879,7 +822,7 @@ static naula_status settle_what_is_shown(sync_request *request, sync_model *mode
 
 /**
  * Clones every placed repo that has no checkout yet straight into the checkout the plan gives it, so the plan made
- * afterwards moves nothing. The plan already refused every link at or above those folders but one it removes itself.
+ * afterwards moves nothing. The plan already refused every link at or above those folders.
  */
 static naula_status clone_missing(sync_request *request, sync_model *model, naula_layout_plan *plan,
                                   int *cloned, naula_refusal *refusal) {
@@ -892,7 +835,7 @@ static naula_status clone_missing(sync_request *request, sync_model *model, naul
         if (checkouts[index] == NULL) {
             continue;
         }
-        status = clone_into(request, model, plan, &model->repos[index], checkouts[index], refusal);
+        status = clone_into(request, &model->repos[index], checkouts[index], refusal);
         if (status == NAULA_OK) {
             model->repos[index].layout.current_path = checkouts[index];
             checkouts[index] = NULL;

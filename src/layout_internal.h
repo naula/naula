@@ -59,6 +59,19 @@ int layout_is_clean_absolute(const char *path);
 /** Whether every segment of the relative `path` is a name Windows holds as itself, see windows_name_is_safe. */
 int layout_is_portable_relative(const char *path);
 const char *layout_basename(const char *path);
+/**
+ * The folder of an org in the `orgs` of its parent's: the one naula_id_folder names after its own declaring repo, or for a
+ * `suborgs` entry, where `own` is NULL, twelve hex digits of the sha256 of the repo `declaring` it and its name, the two
+ * it is known by.
+ */
+void layout_org_folder_name(const naula_id *own, const naula_id *declaring, const char *name, char folder[13]);
+/**
+ * The line importing `imported` into the CLAUDE.md of the org folder `folder`, both below `root`: relative within that
+ * folder and absolute out of it, since `..` leads elsewhere where the org folder is reached through its link.
+ */
+char *layout_import_line(const char *root, const char *folder, const char *imported);
+/** The path a line of layout_import_line imports, NULL out of memory. */
+char *layout_imported(const char *folder, const char *line);
 char *layout_relative(const char *from, const char *to);
 const char *layout_below_root(const char *root, const char *path);
 int layout_same_repository(const naula_id *left, const naula_id *right);
@@ -77,7 +90,9 @@ int layout_repo_homed_in(const naula_layout_repo *repo, const naula_home *accoun
  * nested by its parent's agreement, which outranks an org at the root by default; `replaces_entry` one that takes the
  * place of its parent's
  * `suborgs` entry of the same name. `set_aside[i]`, once the tree is built, is why the claim on the declaration's
- * account `i` gave way to another org's, 0 while the claim stands.
+ * account `i` gave way to another org's, 0 while the claim stands. `folder` is `<parent folder>/orgs/<12 hex>`, or the root
+ * for the top org, and `link`, NULL for the top org, the link to it by the org's name; `shown` names the org the way a
+ * person goes, by the links alone.
  */
 typedef struct layout_org {
     const naula_org_declaration *declaration;
@@ -92,6 +107,8 @@ typedef struct layout_org {
     unsigned char *set_aside;
     char *folder;
     char *repos_folder;
+    char *link;
+    char *shown;
 } layout_org;
 
 /** A repo's `memberOf`, `declaring` the held repo it names, NULL when it names none that declares a held org. */
@@ -144,9 +161,9 @@ size_t layout_tree_account_owner(const layout_tree *tree, const naula_home *home
 size_t layout_tree_named(const layout_tree *tree, const char *name, int *ambiguous);
 /** The deepest org whose folder holds `path`, the top org when none does. */
 size_t layout_tree_enclosing(const layout_tree *tree, const char *path);
-/** The folder of the org that is laid out at `path`, NULL when none is. */
-const char *layout_tree_org_folder_at(const layout_tree *tree, const char *path);
-/** The org or `repos` folder at or below `path`, NULL when there is none. */
+/** The link of the org that goes at `path`, NULL when none does. */
+const char *layout_tree_org_link_at(const layout_tree *tree, const char *path);
+/** The org folder, its link or its `repos` at or below `path`, NULL when there is none. */
 const char *layout_tree_folder_within(const layout_tree *tree, const char *path);
 /**
  * `member-of-unknown`, `member-of-unlisted`, or `org-name-taken` for an org left out, when `repo`'s `memberOf` confirms
@@ -249,16 +266,17 @@ naula_status layout_checkout_of(const naula_layout_input *input, size_t index, c
 
 /**
  * The org a repo is laid out in, NULL for one no org holds, one without a home and one that is left or lies outside the
- * root. `folder` is the folder of that org. `serves_the_org` marks the repo that declares an org or holds its rules,
+ * root. `folder` is the folder of that org and `shown` its path by the links alone. `serves_the_org` marks the repo that declares an org or holds its rules,
  * which no layout can do without.
  */
 typedef struct layout_holding {
     const naula_org_declaration *org;
     char *folder;
+    char *shown;
     int serves_the_org;
 } layout_holding;
 
-/** Answers in `holdings` one for each repo of `input`, empty on anything but NAULA_OK. Release each `folder`. */
+/** Answers in `holdings` one for each repo of `input`, empty on anything but NAULA_OK. Release each `folder` and `shown`. */
 naula_status layout_holdings_of(const naula_layout_input *input, layout_holding *holdings, naula_refusal *refusal);
 
 #endif

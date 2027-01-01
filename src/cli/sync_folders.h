@@ -6,12 +6,13 @@
 
 /**
  * One repo of the run as the rules see it. `org` is the org it is laid out in, NULL for one that is laid out in none or
- * is left as it is: no rule places it, and it has no facts here. `org_folder` is that org's folder. `id` is empty for a repo without a `git:` id. `facts`
- * point into `told`, the model and the declaration of the org.
+ * is left as it is: no rule places it, and it has no facts here. `org_folder` is that org's folder and
+ * `org_shown` its path by the links alone. `id` is empty for a repo without a `git:` id. `facts` point into `told`, the model and the declaration of the org.
  */
 typedef struct sync_subject {
     const naula_org_declaration *org;
     char *org_folder;
+    char *org_shown;
     int serves_the_org;
     char id[80];
     const char *name;

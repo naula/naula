@@ -555,15 +555,11 @@ static naula_status import_past_link(naula_layout_plan *plan, const char *root, 
             continue;
         }
         char *folder = cli_format("%.*s", (int)(name - step->path - 1), step->path);
-        char *imported = cli_format("%s/%.*s", folder == NULL ? "" : folder, (int)strcspn(step->content + 1, "\r\n"),
-                                    step->content + 1);
+        char *imported = folder == NULL ? NULL : layout_imported(folder, step->content);
         int is_through = folder != NULL && imported != NULL && layout_path_encloses(link, imported);
         char *past = is_through ? cli_format("%s%s", checkout, imported + strlen(link)) : NULL;
-        char *relative = past == NULL ? NULL
-                                      : layout_relative(layout_below_root(root, folder), layout_below_root(root, past));
-        char *content = relative == NULL ? NULL : cli_format("@%s\n", relative);
+        char *content = past == NULL ? NULL : layout_import_line(root, folder, past);
         int failed = folder == NULL || imported == NULL || (is_through && content == NULL);
-        naula_memory_release(relative);
         naula_memory_release(past);
         naula_memory_release(imported);
         naula_memory_release(folder);

@@ -25,21 +25,67 @@ char *sync_org_folder_of(const char *checkout) {
     return folder;
 }
 
-int sync_is_below_org_folder(const char *root, const char *folder, const char *name) {
-    const char *below = layout_below_root(root, folder);
-    for (const char *at = below; at != NULL && *at != '\0';) {
-        size_t length = strcspn(at, "/\\");
-        char segment[256];
-        if (length < sizeof segment) {
-            memcpy(segment, at, length);
-            segment[length] = '\0';
-            if (layout_same_name(segment, name)) {
-                return 1;
-            }
+int sync_is_below_org_folder(const naula_layout_links *links, const char *folder, const char *name) {
+    for (size_t index = 0; index < links->count; index++) {
+        const naula_layout_link *link = &links->links[index];
+        if (link->made_by_naula && link->target != NULL && layout_same_name(layout_basename(link->path), name) &&
+            layout_path_encloses(link->target, folder)) {
+            return 1;
         }
-        at += length + (at[length] != '\0');
     }
     return 0;
+}
+
+/** The name of the org below `org`, a `suborgs` entry of the repo `declaring`, whose folder is called `leaf`. */
+static const char *entry_named(const naula_org_declaration *org, const naula_id *declaring, const char *leaf) {
+    const char *found = NULL;
+    for (size_t index = 0; found == NULL && index < org->suborg_count; index++) {
+        const naula_org_declaration *entry = &org->suborgs[index];
+        char folder[13] = "";
+        if (entry->name != NULL) {
+            layout_org_folder_name(NULL, declaring, entry->name, folder);
+        }
+        found = strcmp(folder, leaf) == 0 ? entry->name : entry_named(entry, declaring, leaf);
+    }
+    return found;
+}
+
+const char *sync_org_name_of(const char *root, const char *folder, const sync_named_org *orgs, size_t count) {
+    if (count > 0 && layout_path_equal(root, folder)) {
+        return orgs[0].declaration == NULL ? NULL : orgs[0].declaration->name;
+    }
+    const char *leaf = layout_basename(folder);
+    const char *found = NULL;
+    for (size_t index = 0; found == NULL && index < count; index++) {
+        const sync_named_org *org = &orgs[index];
+        char own[13] = "";
+        if (org->declaration == NULL) {
+            continue;
+        }
+        if (index > 0 && org->declaration->name != NULL) {
+            layout_org_folder_name(org->declaring, org->declaring, org->declaration->name, own);
+        }
+        found = own[0] != '\0' && strcmp(own, leaf) == 0 ? org->declaration->name
+                                                         : entry_named(org->declaration, org->declaring, leaf);
+    }
+    return found;
+}
+
+int sync_is_checkout_of_org(const char *root, const char *checkout, const sync_named_org *orgs, size_t count,
+                            const char *name) {
+    char *folder = sync_org_folder_of(checkout);
+    const char *found = folder == NULL ? NULL : sync_org_name_of(root, folder, orgs, count);
+    int is_its = found != NULL && layout_same_name(found, name);
+    naula_memory_release(folder);
+    return is_its;
+}
+
+sync_named_org *sync_named_orgs(const sync_model *model) {
+    sync_named_org *orgs = naula_memory_allocate((model->org_count + 1) * sizeof *orgs);
+    for (size_t index = 0; orgs != NULL && index < model->org_count; index++) {
+        orgs[index] = (sync_named_org){model->orgs[index].declaration, &model->orgs[index].id};
+    }
+    return orgs;
 }
 
 static naula_status add_accounts(const naula_org_declaration *org, const naula_home ***accounts, size_t *count) {
@@ -72,24 +118,18 @@ static naula_status add_named(const naula_org_declaration *org, const char *name
     return status;
 }
 
-naula_status sync_accounts_of_folder(const char *root, const char *folder, const naula_org_declaration *top,
-                                     const naula_org_declaration *const *orgs, size_t org_count,
+naula_status sync_accounts_of_folder(const char *root, const char *folder, const sync_named_org *orgs, size_t org_count,
                                      const naula_home ***accounts, size_t *count) {
     *accounts = NULL;
     *count = 0;
     if (layout_path_equal(root, folder)) {
-        return top == NULL ? NAULA_OK : add_accounts(top, accounts, count);
+        return org_count == 0 || orgs[0].declaration == NULL ? NAULA_OK : add_accounts(orgs[0].declaration, accounts, count);
     }
-    char *path = naula_memory_duplicate_text(folder);
-    if (path == NULL) {
-        return NAULA_OUT_OF_MEMORY;
-    }
-    const char *name = cut_last(path);
-    naula_status status = top == NULL || name == NULL ? NAULA_OK : add_named(top, name, accounts, count);
+    const char *name = sync_org_name_of(root, folder, orgs, org_count);
+    naula_status status = NAULA_OK;
     for (size_t index = 0; status == NAULA_OK && name != NULL && index < org_count; index++) {
-        status = add_named(orgs[index], name, accounts, count);
+        status = orgs[index].declaration == NULL ? NAULA_OK : add_named(orgs[index].declaration, name, accounts, count);
     }
-    naula_memory_release(path);
     if (status != NAULA_OK) {
         naula_memory_release(*accounts);
         *accounts = NULL;

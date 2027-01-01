@@ -62,7 +62,7 @@ static const char *visible_path(const sync_model *model, const naula_layout_repo
 
 static int is_org_folder(const found_places *places, const char *path) {
     for (size_t index = 0; index < places->count; index++) {
-        const char *folder = places->items[index].subject->org_folder;
+        const char *folder = places->items[index].subject->org_shown;
         if (folder != NULL && layout_path_equal(folder, path)) {
             return 1;
         }
@@ -89,8 +89,13 @@ static int is_below_archive(const char *folder) {
     return length == strlen("archive") && strncmp(folder, "archive", length) == 0;
 }
 
+/** @implNote A root that was never laid out holds its clones in plain folders, an org's called by its name. */
 static naula_status find_folder(const found_places *places, const char *path, found_place *found) {
-    const char *org_folder = found->subject->org_folder;
+    const sync_subject *subject = found->subject;
+    const char *org_folder =
+        layout_path_strictly_encloses(subject->org_folder, path) && !layout_path_strictly_encloses(subject->org_shown, path)
+            ? subject->org_folder
+            : subject->org_shown;
     if (!layout_path_strictly_encloses(org_folder, path)) {
         found->why = OUTSIDE_ITS_ORG;
         return NAULA_OK;
