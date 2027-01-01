@@ -260,6 +260,14 @@ void cli_history_fetch_whole(cli_history *history);
  * complete is left for its own question, which fetches it again and says why it fails.
  */
 void cli_history_fetch_together(cli_history *history, const char *const *urls, size_t count);
+
+/**
+ * The repo.json at the tip of `branch` of `url`, from what this run already fetched of that home: `*known` is 0, and
+ * nothing is fetched, where that does not hold it, and `*bytes` NULL where the branch has no such file. Release with
+ * naula_memory_release.
+ */
+naula_status cli_history_tip_file(cli_history *history, const char *url, const char *branch, int *known, uint8_t **bytes,
+                                  size_t *length, naula_refusal *refusal);
 const naula_history *cli_history_reader(cli_history *history);
 void cli_history_close(cli_history *history);
 
@@ -340,6 +348,10 @@ typedef struct cli_context {
 
 /** Fetches the histories of an account's `listed` repos several at a time (cli_history_fetch_together). */
 naula_status cli_fetch_listed(cli_context *context, const naula_repository *listed, size_t count);
+
+/** cli_read_home_file for a repo whose clone url is `url`, asking its host only for what cli_fetch_listed did not bring. */
+naula_status cli_read_listed_file(cli_context *context, const naula_place *place, const char *url, const char *branch,
+                                  uint8_t **bytes, size_t *length, naula_refusal *refusal);
 
 naula_status cli_context_open(const cli_arguments *arguments, cli_context *context, naula_refusal *refusal);
 

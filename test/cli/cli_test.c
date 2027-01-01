@@ -9889,8 +9889,9 @@ static void update_asks_a_home_that_is_gone_once_more_than_resolving_does(void) 
 }
 
 /**
- * A settled sync of alpha's two repos asks the forge each question once: one lookup and one find per repo, its file
- * reads, one listing, one role and what the credential may hide, 11 in all.
+ * A settled sync of alpha's two repos asks the forge each question once: one lookup, one find and one file read per
+ * repo, one reading of metadata, one listing, one role and what the credential may hide, 10 in all. The
+ * listed repos' own files come from the histories it fetched.
  */
 static void a_settled_sync_asks_a_host_each_question_once(void) {
     start_case();
@@ -9904,7 +9905,7 @@ static void a_settled_sync_asks_a_host_each_question_once(void) {
     char reads[1100];
     size_t asked = count_reads(NULL, reads, sizeof reads, "sync", "--root", root, NULL);
     expect_exit(here.last.exit_code, 0, "a settled sync");
-    if (asked == 0 || asked > 11) {
+    if (asked == 0 || asked > 10) {
         fprintf(stderr, "a settled sync of two repos asked the forge %zu questions\n", asked);
         check_failures++;
     }
@@ -9925,20 +9926,24 @@ static size_t most_repeated_read(const char *text) {
     return most;
 }
 
-/** How often the run traced into `trace` fetched the branches of its homes into naula's history store. */
-static size_t count_history_fetches(const char *trace) {
+/** How often the run traced into `trace` fetched the branches of the homes whose url holds `url` into naula's history. */
+static size_t count_history_fetches_of(const char *trace, const char *url) {
     size_t count = 0;
     char line[4096];
     FILE *file = fopen(trace, "rb");
     CHECK(file != NULL);
     while (file != NULL && fgets(line, sizeof line, file) != NULL) {
         count += strstr(line, "\"event\":\"start\"") != NULL && strstr(line, "\"fetch\"") != NULL &&
-                 strstr(line, "refs/naula/") != NULL;
+                 strstr(line, "refs/naula/") != NULL && strstr(line, url) != NULL;
     }
     if (file != NULL) {
         fclose(file);
     }
     return count;
+}
+
+static size_t count_history_fetches(const char *trace) {
+    return count_history_fetches_of(trace, "");
 }
 
 /** alpha's tool states another topic than its host shows, so a sync has metadata to write. */
@@ -9997,7 +10002,7 @@ static void a_real_sync_asks_again_around_a_write(void) {
     expect_output("metadata forge:102 topics", 1, "the topic is written");
     read_text(reads, asked, sizeof asked);
     expect_text(asked, "read_metadata - 102", 1, "the metadata is compared with what the host shows now");
-    CHECK(count_text(asked, "read_file repo.json 102") > 1);
+    CHECK(count_history_fetches_of(trace, "alpha-tool") > 1);
     CHECK(count_history_fetches(trace) > 2);
     expect_exit(naula("sync", "--dry-run", "--root", root, NULL), 0, "a dry run after it");
     expect_output("would ", 0, "finds nothing left to write");

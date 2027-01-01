@@ -371,7 +371,8 @@ static naula_status read_listed_file(cli_context *context, sync_model *model, sy
     uint8_t *bytes = NULL;
     size_t length = 0;
     *adopted = 0;
-    naula_status status = cli_read_home_file(context, &repo->place, repo->working_branch, &bytes, &length, refusal);
+    naula_status status = cli_read_listed_file(context, &repo->place, repo->clone_url, repo->working_branch, &bytes,
+                                               &length, refusal);
     if (status == NAULA_NOT_FOUND) {
         return NAULA_OK;
     }
