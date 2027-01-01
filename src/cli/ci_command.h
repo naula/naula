@@ -31,7 +31,7 @@ typedef struct ci_command {
 naula_status ci_command_read(const cJSON *json, const member_path *path, const ci_scope *scope, ci_command *command,
                              naula_refusal *refusal);
 
-/** Reads the list of the systems a command runs on. */
+/** Reads the list of the systems a command or a job runs on. */
 naula_status ci_systems_read(const cJSON *json, const member_path *path, const ci_scope *scope, ci_texts *systems,
                              naula_refusal *refusal);
 

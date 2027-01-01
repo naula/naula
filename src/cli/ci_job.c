@@ -8,11 +8,12 @@
 
 #define DEFAULT_ROLE "default"
 #define DEVELOPMENT_ROLE "development"
+#define ANY_ROLE "any"
 #define LONGEST_MINUTES 7200
 
 static const char *const ON_FIX = "say what starts the job with at least one of push, pull, tag, schedule and manual";
 static const char *const SWITCH_FIX = "write true, or leave it out";
-static const char *const PUSH_FIX = "list \"default\", \"development\" or both, never a branch's own name";
+static const char *const PUSH_FIX = "list \"default\", \"development\" or both, or \"any\" alone, never a branch's own name";
 static const char *const SCHEDULE_FIX =
     "write minute, hour, day of the month, month and day of the week (0 is Sunday) in numbers and UTC, for example "
     "\"17 5 * * *\"";
@@ -23,10 +24,12 @@ static const char *const PROTECTED_FIX =
     "name the files one by one, none of them ci.json, ci.resolved.json, repo.json, below .git or where a git host reads its "
     "CI from, which say what runs";
 static const char *const PULL_FIX = "take pull out, or give the pull request a job of its own without writes";
+static const char *const ONE_SYSTEM_FIX = "name one system, or give what runs on the others a job of its own without writes";
+static const char *const NEEDS_FIX = "list each job that has to end well first once, by its name in jobs";
 static const char *const MINUTES_FIX = "write how many minutes the job may run, a whole number from 1 to 7200";
 
 static int is_push_role(const char *text) {
-    return strcmp(text, DEFAULT_ROLE) == 0 || strcmp(text, DEVELOPMENT_ROLE) == 0;
+    return strcmp(text, DEFAULT_ROLE) == 0 || strcmp(text, DEVELOPMENT_ROLE) == 0 || strcmp(text, ANY_ROLE) == 0;
 }
 
 static naula_status read_switch(const cJSON *on, const member_path *path, const char *name, int *is_on,
@@ -46,7 +49,13 @@ static naula_status read_push(const cJSON *on, const member_path *path, ci_trigg
     naula_status status = ci_texts_read_member(on, path, "push", &rule, NULL, &named, refusal);
     triggers->push_default = ci_texts_hold(&named, DEFAULT_ROLE);
     triggers->push_development = ci_texts_hold(&named, DEVELOPMENT_ROLE);
+    triggers->push_any = ci_texts_hold(&named, ANY_ROLE);
+    size_t count = named.count;
     ci_texts_release(&named);
+    if (status == NAULA_OK && triggers->push_any && count > 1) {
+        member_path push = member_path_child(path, "push");
+        return repo_file_refuse(refusal, &push, PUSH_FIX, "names a branch beside \"any\", which is every one");
+    }
     return status;
 }
 
@@ -169,15 +178,47 @@ static naula_status judge_outputs(const ci_job *job, const member_path *path, na
     if (job->writes.count > 0 && job->on.pull) {
         return repo_file_refuse(refusal, path, PULL_FIX, "writes files and runs on a pull request, whose code is a stranger's");
     }
+    if (job->writes.count > 0 && job->systems.count > 1) {
+        return repo_file_refuse(refusal, path, ONE_SYSTEM_FIX,
+                                "writes files on %zu systems, and only one machine's can be committed", job->systems.count);
+    }
     return NAULA_OK;
 }
 
 naula_status ci_job_read_triggers(const cJSON *json, const member_path *path, ci_job *job, naula_refusal *refusal) {
+    const ci_text_rule needs = {ci_is_name, NEEDS_FIX, 1, 0, 0};
     member_path on = member_path_child(path, "on");
     naula_status status = repo_file_require(json, path, "on", ON_FIX, refusal);
-    return status == NAULA_OK
-               ? read_triggers(cJSON_GetObjectItemCaseSensitive(json, "on"), &on, &job->on, refusal)
-               : status;
+    if (status == NAULA_OK) {
+        status = read_triggers(cJSON_GetObjectItemCaseSensitive(json, "on"), &on, &job->on, refusal);
+    }
+    const cJSON *systems = cJSON_GetObjectItemCaseSensitive(json, "systems");
+    if (status == NAULA_OK && systems != NULL) {
+        member_path systems_path = member_path_child(path, "systems");
+        status = ci_systems_read(systems, &systems_path, NULL, &job->systems, refusal);
+    }
+    return status == NAULA_OK ? ci_texts_read_member(json, path, "needs", &needs, NULL, &job->needs, refusal) : status;
+}
+
+const char *ci_job_start_lacking(const ci_job *job, const ci_job *needed) {
+    const ci_triggers *on = &job->on;
+    const ci_triggers *there = &needed->on;
+    if (on->push_any && !there->push_any) {
+        return "a push to any branch";
+    }
+    if (on->push_default && !there->push_default && !there->push_any) {
+        return "a push to the default branch";
+    }
+    if (on->push_development && !there->push_development && !there->push_any) {
+        return "a push to development";
+    }
+    if (on->schedule != NULL && (there->schedule == NULL || strcmp(on->schedule, there->schedule) != 0)) {
+        return "its schedule";
+    }
+    return on->pull && !there->pull       ? "a pull request"
+           : on->tag && !there->tag       ? "a tag"
+           : on->manual && !there->manual ? "a person"
+                                          : NULL;
 }
 
 naula_status ci_job_read_work(const cJSON *json, const member_path *path, const ci_scope *scope, ci_job *job,
@@ -206,4 +247,6 @@ void ci_job_release(ci_job *job) {
     naula_memory_release(job->commands);
     naula_memory_release(job->uses);
     ci_texts_release(&job->writes);
+    ci_texts_release(&job->systems);
+    ci_texts_release(&job->needs);
 }

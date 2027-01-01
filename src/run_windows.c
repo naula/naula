@@ -6,6 +6,7 @@
 
 #include "naula/memory.h"
 #include "run_batch_windows.h"
+#include "run_git_windows.h"
 #include "run_internal.h"
 #include "wide_path.h"
 
@@ -177,6 +178,7 @@ typedef struct run_inputs {
     wchar_t *application;
     wchar_t *environment;
     wchar_t *wide_directory;
+    DWORD console;
 } run_inputs;
 
 /**
@@ -418,7 +420,7 @@ static naula_status run_prepared(const run_inputs *inputs, const char *const *ar
             return NAULA_REFUSED;
         }
     }
-    if (!create(inputs, handles, CREATE_NO_WINDOW | (limits != NULL ? CREATE_SUSPENDED : 0), &information)) {
+    if (!create(inputs, handles, inputs->console | (limits != NULL ? CREATE_SUSPENDED : 0), &information)) {
         DWORD failure = GetLastError();
         close_handle(&watch.job);
         return refuse_create_failure(failure, arguments[0], directory, refusal);
@@ -730,13 +732,17 @@ static void release_inputs(run_inputs *inputs) {
     naula_memory_release(inputs->wide_directory);
 }
 
-static int build_environment(const char *const *environment, run_inputs *inputs, int *out_of_memory, int *valid) {
+/** `path_entry` is NULL or a PATH= entry the child sees unless `environment` names a PATH of its own. */
+static int build_environment(const char *const *environment, wchar_t *path_entry, run_inputs *inputs, int *out_of_memory,
+                             int *valid) {
     size_t count = list_length(environment);
     wchar_t **additions = widen_list(environment, count, out_of_memory, valid);
     if (additions == NULL) {
         return 0;
     }
-    inputs->environment = merged_environment(additions, count);
+    int adds_path = path_entry != NULL && !is_overridden(path_entry, additions, count);
+    additions[count] = path_entry;
+    inputs->environment = merged_environment(additions, count + (adds_path ? 1 : 0));
     release_wide_list(additions, count);
     *out_of_memory = inputs->environment == NULL;
     return inputs->environment != NULL;
@@ -757,11 +763,28 @@ static naula_status give_batch_to_shell(const char *const *arguments, const char
     return status;
 }
 
+/**
+ * Puts the git an installation runs in the end in the place of the one it has on PATH, started without any console.
+ *
+ * @implNote Only git is started so: it starts its own programs without a console where it has none itself, while another
+ * program's would each open a window.
+ */
+static void start_git_itself(run_inputs *inputs, run_git *git, int *out_of_memory) {
+    if (run_find_git(inputs->application, git, out_of_memory)) {
+        naula_memory_release(inputs->application);
+        inputs->application = git->program;
+        git->program = NULL;
+        inputs->console = DETACHED_PROCESS;
+    }
+}
+
 typedef wchar_t *(*program_resolver)(const wchar_t *name, int *out_of_memory);
 
 static naula_status build_inputs(const char *const *arguments, const char *directory, const char *const *environment,
                                  program_resolver resolve, run_inputs *inputs, naula_refusal *refusal) {
     memset(inputs, 0, sizeof *inputs);
+    inputs->console = CREATE_NO_WINDOW;
+    run_git git = {NULL, NULL};
     run_buffer text = {NULL, 0, 0};
     int out_of_memory = !build_command_line(arguments, &text);
     int valid = 1;
@@ -783,7 +806,11 @@ static naula_status build_inputs(const char *const *arguments, const char *direc
     if (!out_of_memory && directory != NULL) {
         inputs->wide_directory = widen(directory, &out_of_memory);
     }
-    int built = !out_of_memory && build_environment(environment, inputs, &out_of_memory, &valid);
+    if (!out_of_memory && inputs->application != NULL && resolve == resolve_program) {
+        start_git_itself(inputs, &git, &out_of_memory);
+    }
+    int built = !out_of_memory && build_environment(environment, git.path_entry, inputs, &out_of_memory, &valid);
+    run_git_release(&git);
     if (built && (directory == NULL || inputs->wide_directory != NULL)) {
         return NAULA_OK;
     }

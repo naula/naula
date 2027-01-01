@@ -146,7 +146,9 @@ static void a_refusal_names_the_member_and_the_fix(void) {
     expect_refusal("{\"format\":1", "ci-file-not-json", "ci.json", "one JSON object");
     expect_refusal("{\"format\":2,\"stages\":[]}", "ci-file-invalid", "format: is not 1", "newer naula");
     expect_refusal(JOB_START "\"run\":[\"tool make\"]}}}", "ci-file-invalid", "jobs.page.run[0]", "[\"tool\", \"make\"]");
-    expect_refusal(JOB_START "\"run\":[[\"a\"]],\"needs\":\"b\"}}}", "ci-file-invalid", "jobs.page: \"needs\"", "ci.json");
+    expect_refusal(JOB_START "\"run\":[[\"a\"]],\"stage\":\"b\"}}}", "ci-file-invalid", "jobs.page: \"stage\"", "ci.json");
+    expect_refusal(JOB_START "\"run\":[[\"a\"]],\"needs\":[\"b\"]}}}", "ci-file-invalid", "jobs.page.needs[0]: \"b\" is no job", "other jobs");
+    expect_refusal(JOB_START "\"run\":[[\"a\"]],\"needs\":[\"page\"]}}}", "ci-file-invalid", "jobs.page.needs: leads back to page", "waits");
     expect_refusal(JOB_START "\"run\":[[\"a\"]],\"writes\":[\"A.md\",\"*.json\"]}}}", "ci-file-invalid",
                    "jobs.page.writes[1]", "one by one");
     expect_refusal(JOB_START "\"run\":[[\"a\"]],\"writes\":[\"ci.resolved.json\"]}}}", "ci-file-invalid",

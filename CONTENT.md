@@ -284,7 +284,11 @@ A C library and command line that lays out, identifies and renames git repos fro
   away stops nothing and is answered `output-closed`.
 - **Running a project's jobs** (`ci`, `src/cli/ci_file.h`): `ci.json` beside repo.json names each job, what starts it,
   its commands as lists of words no shell reads and, in `writes`, the files it may leave behind; a command may also be an
-  object with `run`, the variables it sees in `env`, never PATH, and the `systems` it runs on. A job named as one with
+  object with `run`, the variables it sees in `env`, never PATH, and the `systems` it runs on. A job's own `systems` name
+  what a git host runs it on, one machine each, linux-x64 without them and only one where it has `writes`; `ci run` runs it on
+  any. The command `naula` is the program that runs the job, never one of PATH, so a job has the naula ci.json pins.
+  `push` names `default`, `development` or both, or `any` alone for every branch. `needs` names jobs that have to end well in
+  the same run first; what starts a job has to start each of those too, since it would else never run. A job named as one with
   `writes` and `-commit` behind is refused, since a host's commit job has that name.
   `schema/ci.schema.json` describes it, and a member it does not know is refused. A `*` in `writes` stands for characters
   of one name, never a `/`, and names only paths of letters, digits, `.`, `_` and `-`. No job may write what says what runs
@@ -323,6 +327,10 @@ A C library and command line that lays out, identifies and renames git repos fro
   (`src/cli/ci_environment.h`), so a host's token reaches none. What a person's login lets a program do on a laptop it
   can do there. A command that ends with 1 or 2 gives the same exit code as a refusal or a wrong call of naula; the
   line `<job> ended with <code>` tells it apart.
+- **Starting git on Windows** (`src/run_git_windows.h`): the git.exe on PATH only starts the real one, and each start got a
+  console of its own. naula starts the real one itself, without a console: 14 ms in place of 46 a start, and `status` over
+  240 clones took 27 s in place of 37. Git starts its own programs without a window then, other programs would not, so
+  they keep a hidden console.
 - **Committing what a job made** (`ci commit <job> --files <folder>`, `src/cli/ci_commit.h`): takes that folder, which another
   machine may have made and nothing in is believed, and pushes one commit of the job's files to the default branch of
   `origin`. git works in a bare folder naula makes beside the files and removes (`ci_commit_git.h`), without the configuration,

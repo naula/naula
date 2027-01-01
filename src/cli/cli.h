@@ -154,6 +154,9 @@ int cli_exists(const char *path);
 /** The whole file, NUL-terminated past `length`; NAULA_NOT_FOUND when there is none. */
 naula_status cli_read_file(const char *path, uint8_t **bytes, size_t *length, naula_refusal *refusal);
 
+/** The whole path of the program that runs, released with naula_memory_release; NULL when the system cannot tell it. */
+char *cli_own_program(void);
+
 /** Answers git's output for `arguments` in `repository`, refusing a git that exits other than 0. */
 naula_status cli_git(const char *repository, const char *const *arguments, naula_run_result *result,
                      naula_refusal *refusal);

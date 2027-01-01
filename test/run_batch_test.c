@@ -5,6 +5,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+
 #include "check.h"
 #include "naula/run.h"
 
@@ -227,8 +230,79 @@ static void a_collected_program_is_never_a_batch_file_nobody_named(void) {
     _putenv_s("PATH", before);
 }
 
+#define INSTALLATION NAULA_TEST_SCRATCH "/installed git"
+
+static void copy_own_program(const char *path) {
+    CHECK(CopyFileA(own_program, path, FALSE) != 0);
+}
+
+static int tell_start(const char *program) {
+    const char *path = getenv("PATH");
+    _setmode(_fileno(stdout), _O_BINARY);
+    printf("%s\n%s\n%s\n", program, GetConsoleWindow() == NULL && GetConsoleCP() == 0 ? "no console" : "a console", path);
+    return 0;
+}
+
+/** Starts `git` with `folder` alone on PATH; what it tells holds each of `wanted`. */
+static void expect_start(const char *folder, const char *const *environment, const char *const *wanted) {
+    const char *arguments[] = {"git", "--tell-start", NULL};
+    static char before[32767];
+    naula_run_result result;
+    naula_refusal refusal;
+    snprintf(before, sizeof before, "%s", getenv("PATH"));
+    _putenv_s("PATH", folder);
+    naula_status status = naula_run(arguments, NULL, environment, &result, &refusal);
+    _putenv_s("PATH", before);
+    CHECK(status == NAULA_OK);
+    for (; status == NAULA_OK && *wanted != NULL; wanted++) {
+        if (strstr(result.output, *wanted) == NULL) {
+            fprintf(stderr, "from %s: \"%s\" is missing in\n%s\n", folder, *wanted, result.output);
+            check_failures++;
+        }
+    }
+    if (status == NAULA_OK) {
+        naula_run_result_release(&result);
+    }
+}
+
+static void git_itself_is_started_in_place_of_its_launcher(void) {
+    static const char *const folders[] = {INSTALLATION "/cmd", INSTALLATION "/bin", INSTALLATION "/mingw64/bin"};
+    static const char *const own_path[] = {"PATH=C:\\own", NULL};
+    static const char *const keeps_own_path[] = {"no console\n", "\nC:\\own", NULL};
+    _mkdir(INSTALLATION);
+    _mkdir(INSTALLATION "/mingw64");
+    _mkdir(INSTALLATION "/usr");
+    _mkdir(INSTALLATION "/usr/bin");
+    for (size_t index = 0; index < sizeof folders / sizeof folders[0]; index++) {
+        char program[1024];
+        _mkdir(folders[index]);
+        snprintf(program, sizeof program, "%s/git.exe", folders[index]);
+        copy_own_program(program);
+    }
+    for (size_t index = 0; index < sizeof folders / sizeof folders[0]; index++) {
+        char path[2048];
+        snprintf(path, sizeof path, "\n%s\\mingw64\\bin;%s\\usr\\bin;%s", INSTALLATION, INSTALLATION, folders[index]);
+        const char *wanted[] = {"\\mingw64\\bin\\git.exe\n", "no console\n", path, NULL};
+        expect_start(folders[index], NULL, wanted);
+        expect_start(folders[index], own_path, keeps_own_path);
+    }
+}
+
+static void another_git_is_started_as_it_is_found(void) {
+    static const char *const wanted[] = {"other git/cmd", "a console\n", "\n" NAULA_TEST_SCRATCH "/other git/cmd", NULL};
+    _mkdir(NAULA_TEST_SCRATCH "/other git");
+    _mkdir(NAULA_TEST_SCRATCH "/other git/cmd");
+    copy_own_program(NAULA_TEST_SCRATCH "/other git/cmd/git.exe");
+    expect_start(NAULA_TEST_SCRATCH "/other git/cmd", NULL, wanted);
+}
+
 int main(int count, char **values) {
     own_program = values[0];
+    if (count > 1 && strcmp(values[1], "--tell-start") == 0) {
+        char program[1024];
+        GetModuleFileNameA(NULL, program, sizeof program);
+        return tell_start(program);
+    }
     if (count > 1 && strcmp(values[1], "--print") == 0) {
         return print_words(count, values);
     }
@@ -248,5 +322,7 @@ int main(int count, char **values) {
     a_shown_program_is_found_by_its_name_alone();
     a_shown_program_is_never_found_from_the_current_folder();
     a_collected_program_is_never_a_batch_file_nobody_named();
+    git_itself_is_started_in_place_of_its_launcher();
+    another_git_is_started_as_it_is_found();
     return check_summary("run_batch_test");
 }

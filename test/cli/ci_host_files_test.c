@@ -132,6 +132,51 @@ static void the_minutes_of_a_job_hold_on_the_host(void) {
     expect_text(read(TEST_FILE), "timeout-minutes", 0, "a job that names none");
 }
 
+static void a_job_runs_on_a_machine_of_each_of_its_systems(void) {
+    make_site("\"test\":{\"on\":{\"manual\":true},\"systems\":[\"linux-x64\",\"windows-x64\",\"macos-arm64\"],\"run\":[[\"tool\"]]}");
+    expect_done("write");
+    expect_text(read(TEST_FILE), "          - system: 'linux-x64'\n            runner: 'ubuntu-24.04'\n", 1, "linux");
+    expect_text(text, "          - system: 'windows-x64'\n            runner: 'windows-2025'\n", 1, "windows");
+    expect_text(text, "          - system: 'macos-arm64'\n            runner: 'macos-15'\n", 1, "macos");
+    expect_text(text, "      fail-fast: false\n", 1, "one machine's failure stops no other");
+    expect_text(text, "    runs-on: ${{ matrix.runner }}\n", 1, "the machine");
+    make_site("\"test\":{\"on\":{\"manual\":true},\"systems\":[\"windows-x64\"],\"run\":[[\"tool\"]]}");
+    expect_done("write");
+    expect_text(read(TEST_FILE), "    runs-on: windows-2025\n", 1, "the one machine");
+    expect_text(text, "matrix", 0, "a job on one system");
+}
+
+static void a_push_to_any_branch_starts_the_job(void) {
+    make_site("\"test\":{\"on\":{\"push\":[\"any\"]},\"run\":[[\"tool\"]]}");
+    expect_done("write");
+    expect_text(read(TEST_FILE), "  push:\n    branches: ['**']\n", 1, "its triggers");
+    expect_text(text, "    if: ", 0, "a condition on the branch");
+}
+
+#define ON_PUSHES "\"on\":{\"push\":[\"any\"],\"pull\":true},"
+
+/** They share the file of the first, each with its own starts, since a job waits only for one of its own file. */
+static void jobs_that_need_each_other_share_a_file(void) {
+    make_site("\"test\":{" ON_PUSHES "\"run\":[[\"tool\"]]},\"lint\":{\"on\":{\"manual\":true},\"run\":[[\"tool\"]]},"
+              "\"ship\":{\"on\":{\"push\":[\"development\"]},\"needs\":[\"test\"],\"run\":[[\"tool\"]]}");
+    expect_done("write");
+    CHECK(holds(".github/workflows/naula-lint.yml") && !holds(".github/workflows/naula-ship.yml"));
+    expect_text(read(TEST_FILE), "\n  'ship':\n    needs: ['test']\n    if: >-\n      (github.event_name == 'push' && "
+                                 "github.ref == 'refs/heads/development')\n", 1, "the job that waits");
+    expect_text(text, "\n  'test':\n    if: >-\n      (github.event_name == 'push' && github.ref_type == 'branch') ||\n"
+                      "      (github.event_name == 'pull_request')\n", 1, "the job it waits for");
+    expect_text(text, "'lint'", 0, "a job nobody waits for");
+    expect_done("check");
+}
+
+static void a_job_waits_for_the_commit_of_one_that_writes(void) {
+    make_site(NUMBERS ",\"ship\":{\"on\":{\"schedule\":\"17 5 * * *\"},\"needs\":[\"numbers\"],\"run\":[[\"tool\"]]}");
+    expect_done("write");
+    expect_text(read(NUMBERS_FILE), "  'ship':\n    needs: ['numbers-commit']\n", 1, "the job that waits");
+    expect_text(text, "    - cron: '17 5 * * *'\n", 1, "the schedule both have");
+    expect_text(text, "(github.event_name == 'schedule' && github.event.schedule == '17 5 * * *')", 1, "its start");
+}
+
 static void every_job_checks_the_made_files_first(void) {
     make_site(NUMBERS "," TEST);
     expect_done("write");
@@ -167,6 +212,21 @@ static void no_command_or_path_of_the_file_stands_in_it(void) {
     expect_text(text, "odd-name", 0, "a path");
 }
 
+static void expect_unsafe_system(const char *system) {
+    naula_ci_job job = {.name = "page", .manual = 1, .systems = &system, .system_count = 1};
+    naula_ci_graph graph = {COMMIT, &job, 1};
+    naula_refusal refusal = {.size = sizeof refusal};
+    naula_ci_file *files = NULL;
+    size_t count = 0;
+    const naula_provider *github = naula_provider_built_in(0);
+    for (size_t index = 0; github != NULL && !naula_provider_writes_ci(github); index++) {
+        github = naula_provider_built_in(index + 1);
+    }
+    CHECK(github != NULL && github->ci_files(&graph, &files, &count, &refusal) == NAULA_REFUSED);
+    check_text(refusal.code, "ci-text-unsafe", system);
+    naula_ci_file_list_release(files, count);
+}
+
 /** The writer is asked itself, past what reading ci.json refuses already. */
 static void expect_unsafe(const char *commit, const char *name, const char *schedule) {
     naula_ci_job job = {.name = name, .schedule = schedule, .manual = 1};
@@ -191,6 +251,7 @@ static void no_text_of_the_file_becomes_yaml_or_shell(void) {
         expect_unsafe(COMMIT, texts[index], NULL);
         expect_unsafe(texts[index], "page", NULL);
         expect_unsafe(COMMIT, "page", texts[index]);
+        expect_unsafe_system(texts[index]);
     }
     expect_unsafe(COMMIT, "Page", NULL);
     expect_unsafe(COMMIT, "0", NULL);
@@ -353,6 +414,10 @@ static const named_case tests[] = {
     CASE(no_command_or_path_of_the_file_stands_in_it),
     CASE(no_text_of_the_file_becomes_yaml_or_shell),
     CASE(a_job_that_writes_never_runs_on_a_pull_request),
+    CASE(a_job_runs_on_a_machine_of_each_of_its_systems),
+    CASE(a_push_to_any_branch_starts_the_job),
+    CASE(jobs_that_need_each_other_share_a_file),
+    CASE(a_job_waits_for_the_commit_of_one_that_writes),
     CASE(a_job_runs_where_its_triggers_say),
     CASE(only_a_job_that_writes_checks_out_the_default_branch),
     CASE(every_job_holds_naula_to_its_development_branch),

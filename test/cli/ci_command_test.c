@@ -104,6 +104,15 @@ static void a_program_of_the_repo_is_found_from_any_folder(void) {
 }
 
 /** The one name both systems start the repo's wrapper by: the script itself, and on Windows the batch file beside it. */
+/** The suite's PATH holds no naula, and the program a job's `naula` starts is the one that runs the job. */
+static void a_job_calls_the_naula_that_runs_it(void) {
+    make_site("\"run\":[[\"naula\",\"ci\",\"run\",\"none\"]]");
+    expect_run(1);
+    expect_text(here.last.error, "ci-job-unknown", 1, "what the naula inside said");
+    expect_text(here.last.error, "program-not-found", 0, "a program searched on PATH");
+    expect_text(here.last.error, "page ended with 1", 1, "the job's end");
+}
+
 static void a_wrapper_script_is_started_by_one_name(void) {
     char path[1100];
     make_site("\"run\":[[\"./wrapper\",\"build\",\"-x\",\"a b\"]]");
@@ -131,8 +140,8 @@ static void a_missing_program_and_an_unknown_job_are_refused(void) {
 }
 
 static void a_wrong_file_is_refused_before_anything_runs(void) {
-    make_site("\"run\":[" WRITE("made.txt", "x") "],\"needs\":\"test\"");
-    expect_refused("ci-file-invalid", "jobs.page: \"needs\"");
+    make_site("\"run\":[" WRITE("made.txt", "x") "],\"stage\":\"test\"");
+    expect_refused("ci-file-invalid", "jobs.page: \"stage\"");
     CHECK(!site_has("made.txt"));
     remove_folder(repo);
     make_folder(repo);
@@ -1289,6 +1298,7 @@ static const named_case tests[] = {
     CASE(commands_run_in_order_and_show_what_they_say),
     CASE(the_first_failure_ends_the_job_with_its_exit_code),
     CASE(a_program_of_the_repo_is_found_from_any_folder),
+    CASE(a_job_calls_the_naula_that_runs_it),
     CASE(a_wrapper_script_is_started_by_one_name),
     CASE(a_missing_program_and_an_unknown_job_are_refused),
     CASE(a_wrong_file_is_refused_before_anything_runs),

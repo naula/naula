@@ -22,12 +22,17 @@ static naula_status make_graph(const ci_file *file, naula_ci_job **jobs, naula_c
         (*jobs)[index] = (naula_ci_job){.name = job->name,
                                         .push_default = job->on.push_default,
                                         .push_development = job->on.push_development,
+                                        .push_any = job->on.push_any,
                                         .pull = job->on.pull,
                                         .tag = job->on.tag,
                                         .manual = job->on.manual,
                                         .schedule = job->on.schedule,
                                         .writes = job->writes.count > 0,
-                                        .minutes = job->minutes};
+                                        .minutes = job->minutes,
+                                        .systems = (const char *const *)job->systems.items,
+                                        .system_count = job->systems.count,
+                                        .needs = (const char *const *)job->needs.items,
+                                        .need_count = job->needs.count};
     }
     *graph = (naula_ci_graph){file->naula, *jobs, file->job_count};
     return NAULA_OK;
