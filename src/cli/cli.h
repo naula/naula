@@ -168,8 +168,8 @@ void cli_git_refusal(const char *const *arguments, const naula_run_result *resul
 void cli_refusal_conceal(naula_refusal *refusal, const char *url);
 
 /**
- * The names of the folders directly in `folder`, never a link or other reparse point; none for a folder that is
- * missing. Release each name and the list with naula_memory_release.
+ * The names of the folders directly in `folder` in byte order, never a link or other reparse point; none for a folder
+ * that is missing. Release each name and the list with naula_memory_release.
  */
 naula_status cli_folder_names(const char *folder, char ***names, size_t *count);
 
@@ -260,6 +260,14 @@ void cli_history_fetch_whole(cli_history *history);
  * complete is left for its own question, which fetches it again and says why it fails.
  */
 void cli_history_fetch_together(cli_history *history, const char *const *urls, size_t count);
+
+/**
+ * The repo.json at the tip of `branch` of `url`, from what this run already fetched of that home: `*known` is 0, and
+ * nothing is fetched, where that does not hold it, and `*bytes` NULL where the branch has no such file. Release with
+ * naula_memory_release.
+ */
+naula_status cli_history_tip_file(cli_history *history, const char *url, const char *branch, int *known, uint8_t **bytes,
+                                  size_t *length, naula_refusal *refusal);
 const naula_history *cli_history_reader(cli_history *history);
 void cli_history_close(cli_history *history);
 
@@ -319,6 +327,8 @@ naula_status cli_history_lookup(cli_history *history, const naula_place *place, 
 /**
  * Everything a command that reaches homes needs, opened from its arguments. `host_changes` counts what it wrote to hosts
  * or, as a dry run, would write. `shown_writes`, NULL for none, is the list sync_shown_hear_write keeps or holds to.
+ * `kept_orgs` is what cli_kept_org_of_account read, `keeps_names` says cli_account_learn_names took a listing, and while
+ * `asks_afresh` it takes none.
  */
 typedef struct cli_context {
     const cli_arguments *arguments;
@@ -336,10 +346,17 @@ typedef struct cli_context {
     size_t answer_count;
     size_t host_changes;
     struct cli_paths *shown_writes;
+    struct cli_kept_org *kept_orgs;
+    int keeps_names;
+    int asks_afresh;
 } cli_context;
 
 /** Fetches the histories of an account's `listed` repos several at a time (cli_history_fetch_together). */
 naula_status cli_fetch_listed(cli_context *context, const naula_repository *listed, size_t count);
+
+/** cli_read_home_file for a repo whose clone url is `url`, asking its host only for what cli_fetch_listed did not bring. */
+naula_status cli_read_listed_file(cli_context *context, const naula_place *place, const char *url, const char *branch,
+                                  uint8_t **bytes, size_t *length, naula_refusal *refusal);
 
 naula_status cli_context_open(const cli_arguments *arguments, cli_context *context, naula_refusal *refusal);
 
@@ -456,6 +473,16 @@ naula_status cli_account_ownership(cli_context *context, const naula_home *accou
 /** Whether the provider says the account does not exist, from the same one question. */
 naula_status cli_account_is_absent(cli_context *context, const naula_home *account, int *is_absent);
 
+/**
+ * Takes the account's listing, where the credential sees all of it, so the searches by name that follow need no question
+ * each. The first search of a run asks by name, which is cheaper for a single checkout. What goes wrong here is no fault:
+ * the search then asks by name.
+ */
+void cli_account_learn_names(cli_context *context, const naula_home *account);
+
+/** Forgets every listing cli_account_learn_names took, and the orgs cli_kept_org_of_account read. */
+void cli_kept_answers_forget(cli_context *context);
+
 /** Forgets every role the run heard, once it changed an account on a host. */
 void cli_account_roles_forget(cli_context *context);
 
@@ -518,6 +545,9 @@ char *cli_account_text(const naula_home *account);
 
 /** The same provider, host and account, ignoring the case of the last two. */
 int cli_same_account(const naula_home *left, const naula_home *right);
+
+/** Copies what names an account; `out` is released with naula_home_release. */
+naula_status cli_copy_account(const naula_home *account, naula_home *out);
 
 /** Whether `home` is one of `held`, or one the run accepted with `--accept-home <provider>[@<host>]:<account>`. */
 int cli_home_is_allowed(const cli_context *context, const naula_home *home, const naula_home *held, size_t held_count);

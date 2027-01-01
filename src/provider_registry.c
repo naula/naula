@@ -286,3 +286,38 @@ void naula_providers_forget_passing(naula_providers *providers) {
         naula_memo_forget_passing(providers->memos[index]);
     }
 }
+
+static void *memo_for(const naula_providers *providers, const char *word) {
+    for (size_t index = 0; providers->memos != NULL && index < providers->count; index++) {
+        if (strcmp(providers->entries[index]->word, word) == 0) {
+            return providers->memos[index];
+        }
+    }
+    return NULL;
+}
+
+int naula_providers_is_spent(const naula_providers *providers, const char *provider, const char *host,
+                             naula_refusal *refusal) {
+    return naula_memo_is_spent(memo_for(providers, provider), host, refusal);
+}
+
+void naula_providers_keep_names(naula_providers *providers, const char *provider, const char *host, const char *account,
+                                const char *token, const naula_repository *listed, size_t count) {
+    naula_memo_keep_names(memo_for(providers, provider), host, account, token, listed, count);
+}
+
+int naula_providers_keeps_names(const naula_providers *providers, const char *provider, const char *host,
+                                const char *account, const char *token) {
+    return naula_memo_keeps_names(memo_for(providers, provider), host, account, token);
+}
+
+int naula_providers_lacks_name(const naula_providers *providers, const char *provider, const char *host,
+                               const char *account, const char *name, const char *token) {
+    return naula_memo_lacks_name(memo_for(providers, provider), host, account, name, token);
+}
+
+void naula_providers_forget_names(naula_providers *providers) {
+    for (size_t index = 0; providers->memos != NULL && index < providers->count; index++) {
+        naula_memo_forget_names(providers->memos[index]);
+    }
+}

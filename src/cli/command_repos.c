@@ -161,12 +161,12 @@ static void release_listing(repos_listing *listing) {
 }
 
 /** The repo.json the listed repo serves on `branch`: its stated name and id; nothing for an unadopted one. */
-static naula_status read_listed_file(repos_run *run, const naula_place *place, const char *branch,
+static naula_status read_listed_file(repos_run *run, const naula_place *place, const char *url, const char *branch,
                                      repos_listing *listing, char **stated_id) {
     uint8_t *bytes = NULL;
     size_t length = 0;
     naula_refusal refusal = cli_fresh_refusal();
-    naula_status status = cli_read_home_file(run->context, place, branch, &bytes, &length, &refusal);
+    naula_status status = cli_read_listed_file(run->context, place, url, branch, &bytes, &length, &refusal);
     if (status != NAULA_OK) {
         listing->file_unread = status != NAULA_NOT_FOUND;
         return status == NAULA_NOT_FOUND ? NAULA_OK : status;
@@ -202,7 +202,7 @@ static naula_status read_listed_id(repos_run *run, const naula_place *place, con
                                                &id, &branch, &refusal)
                               : NAULA_REFUSED;
     if (status == NAULA_OK) {
-        status = read_listed_file(run, place, branch, listing, &stated);
+        status = read_listed_file(run, place, listed->clone_url, branch, listing, &stated);
     }
     if (status == NAULA_OK && stated != NULL) {
         naula_id_release(&id);

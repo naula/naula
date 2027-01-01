@@ -12,6 +12,7 @@
 #endif
 
 #include "address_pin.h"
+#include "check_internal.h"
 #include "cli.h"
 #include "disk.h"
 #include "naula/home.h"
@@ -462,6 +463,7 @@ naula_status cli_context_open(const cli_arguments *arguments, cli_context *conte
 void cli_context_forget_hosts(cli_context *context) {
     naula_providers_forget(context->providers);
     cli_history_forget_fetches(context->history);
+    cli_kept_answers_forget(context);
 }
 
 void cli_context_close(cli_context *context) {
@@ -470,6 +472,7 @@ void cli_context_close(cli_context *context) {
     cli_credentials_close(context->credentials);
     naula_providers_close(context->providers);
     cli_account_answers_release(context);
+    cli_kept_orgs_forget(context);
     close_rehearsal_cache(context);
     naula_memory_release(context->cache_directory);
     for (size_t index = 0; index < context->question_count; index++) {

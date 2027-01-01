@@ -225,3 +225,16 @@ naula_status cli_fetch_listed(cli_context *context, const naula_repository *list
     naula_memory_release((void *)urls);
     return NAULA_OK;
 }
+
+naula_status cli_read_listed_file(cli_context *context, const naula_place *place, const char *url, const char *branch,
+                                  uint8_t **bytes, size_t *length, naula_refusal *refusal) {
+    int known = 0;
+    if (naula_providers_is_spent(context->providers, place->provider, place->host, refusal)) {
+        return NAULA_REFUSED;
+    }
+    naula_status status = cli_history_tip_file(context->history, url, branch, &known, bytes, length, refusal);
+    if (status == NAULA_OK && known) {
+        return *bytes == NULL ? NAULA_NOT_FOUND : NAULA_OK;
+    }
+    return status == NAULA_OUT_OF_MEMORY ? status : cli_read_home_file(context, place, branch, bytes, length, refusal);
+}

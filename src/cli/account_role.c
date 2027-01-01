@@ -1,5 +1,6 @@
 #include <string.h>
 
+#include "check_internal.h"
 #include "cli.h"
 #include "naula/memory.h"
 #include "resolve_internal.h"
@@ -7,7 +8,8 @@
 /**
  * What the hosts said of one account in this run, so its role is asked once. `role_asked` says the members down to
  * `why` are filled, `sight_asked` those down to `sight_why`, what the host said of the repos the credential may see,
- * which holds for every account on it; the rest say which warning about the account the run has printed.
+ * which holds for every account on it; `hiding_said` and `undecided_said` say which warning about the account the run has
+ * printed, `searched_before` that it was searched by name, `is_unlistable` that its listing failed.
  */
 typedef struct cli_account_answer {
     naula_home account;
@@ -21,11 +23,25 @@ typedef struct cli_account_answer {
     naula_refusal sight_why;
     int hiding_said;
     int undecided_said;
+    int searched_before;
+    int is_unlistable;
 } cli_account_answer;
 
 static int duplicate(const char *text, char **slot) {
     *slot = text == NULL ? NULL : naula_memory_duplicate_text(text);
     return text == NULL || *slot != NULL;
+}
+
+naula_status cli_copy_account(const naula_home *account, naula_home *out) {
+    memset(out, 0, sizeof *out);
+    out->size = sizeof *out;
+    out->kind = NAULA_HOME_PROVIDER;
+    if (!duplicate(account->provider, &out->provider) || !duplicate(account->host, &out->host) ||
+        !duplicate(account->account, &out->account)) {
+        naula_home_release(out);
+        return NAULA_OUT_OF_MEMORY;
+    }
+    return NAULA_OK;
 }
 
 /** The entry of `account`, made when the run has none yet; NULL when memory ran out. */
@@ -43,11 +59,7 @@ static cli_account_answer *answer_for(cli_context *context, const naula_home *ac
     context->answers = grown;
     cli_account_answer *made = &grown[context->answer_count];
     memset(made, 0, sizeof *made);
-    made->account.size = sizeof made->account;
-    made->account.kind = NAULA_HOME_PROVIDER;
-    if (!duplicate(account->provider, &made->account.provider) || !duplicate(account->host, &made->account.host) ||
-        !duplicate(account->account, &made->account.account)) {
-        naula_home_release(&made->account);
+    if (cli_copy_account(account, &made->account) != NAULA_OK) {
         return NULL;
     }
     context->answer_count++;
@@ -229,4 +241,48 @@ naula_status cli_say_once(cli_context *context, const naula_home *account, cli_a
     *is_first = !*said;
     *said = 1;
     return NAULA_OK;
+}
+
+static int is_searched_again(cli_context *context, const naula_home *account) {
+    cli_account_answer *answer = answer_for(context, account);
+    int again = answer != NULL && answer->searched_before && !answer->is_unlistable;
+    if (answer != NULL) {
+        answer->searched_before = 1;
+    }
+    return again;
+}
+
+void cli_account_learn_names(cli_context *context, const naula_home *account) {
+    const naula_provider *provider = naula_providers_find(context->providers, account->provider, NULL);
+    const char *token = cli_credentials_token(context->credentials, account->provider, account->host);
+    cli_listing_doubt doubt = CLI_LISTING_ANONYMOUS;
+    naula_refusal ignored = cli_fresh_refusal();
+    if (!is_searched_again(context, account) || provider == NULL || context->asks_afresh ||
+        naula_providers_keeps_names(context->providers, account->provider, account->host, account->account, token) ||
+        cli_listing_doubt_of(context, account, &doubt, &ignored) != NAULA_OK || doubt != CLI_LISTING_WHOLE) {
+        return;
+    }
+    naula_repository *listed = NULL;
+    size_t count = 0;
+    if (provider->list_repos(provider->context, account->host, account->account, token, &listed, &count, &ignored) ==
+        NAULA_OK) {
+        naula_providers_keep_names(context->providers, account->provider, account->host, account->account, token, listed,
+                                   count);
+        naula_repository_list_release(listed, count);
+        context->keeps_names = 1;
+        return;
+    }
+    cli_account_answer *answer = answer_for(context, account);
+    if (answer != NULL) {
+        answer->is_unlistable = 1;
+    }
+}
+
+void cli_kept_answers_forget(cli_context *context) {
+    naula_providers_forget_names(context->providers);
+    cli_kept_orgs_forget(context);
+    context->keeps_names = 0;
+    for (size_t index = 0; index < context->answer_count; index++) {
+        context->answers[index].searched_before = 0;
+    }
 }

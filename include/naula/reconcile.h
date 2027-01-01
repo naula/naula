@@ -52,6 +52,9 @@ struct naula_org_move;
  * `planned`, appended after `named_accounts`, hears every write of the call before the first of them is sent, `context`
  * beside it, as the line a real run says once the host took it, metadata with every member planned. A refusal from it
  * refuses the call with nothing sent. NULL hears nothing.
+ *
+ * `searching`, appended after `planned`, is told each account right before it is searched by name, `context` beside it, so
+ * the caller can take its listing first (naula_providers_keep_names). NULL is told nothing.
  */
 typedef struct naula_reconcile_options {
     uint32_t size;
@@ -77,6 +80,7 @@ typedef struct naula_reconcile_options {
     const naula_home *named_accounts;
     size_t named_account_count;
     naula_status (*planned)(void *context, const char *write, naula_refusal *refusal);
+    void (*searching)(void *context, const naula_home *account);
 } naula_reconcile_options;
 
 /**

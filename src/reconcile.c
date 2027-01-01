@@ -84,6 +84,7 @@ typedef struct reconciler {
     int id_is_root;
     naula_repo_file *history;
     size_t history_count;
+    int is_searching;
     home_hint hints[HINT_LIMIT];
     size_t hint_count;
     accepted_account accepted[ACCEPTED_LIMIT];
@@ -561,6 +562,7 @@ static naula_status examine(reconciler *subject, const naula_provider *provider,
 /**
  * Finds this repo under `account`: at the number the last run found it at, else under the file's name or any name its
  * history gave it. A repo found that is not this one is passed over; a home that cannot be heard stops the search.
+ * Only while `is_searching` may a kept listing say that an account lacks a name: elsewhere a repo is created on it.
  */
 static naula_status locate(reconciler *subject, const naula_provider *provider, const char *word, const char *host,
                            const char *account, found_home *found, int *located, naula_refusal *refusal) {
@@ -587,8 +589,11 @@ static naula_status locate(reconciler *subject, const naula_provider *provider, 
             seen = seen || same_text(subject->history[earlier].name, name);
         }
         uint64_t number = 0;
-        naula_status status = seen ? NAULA_OK : provider->find(provider->context, host, account, name, token, &number,
-                                                                refusal);
+        int is_passed_over = seen || (subject->is_searching && naula_providers_lacks_name(subject->session->providers, word,
+                                                                                          host, account, name, token));
+        naula_status status = is_passed_over ? NAULA_OK
+                                             : provider->find(provider->context, host, account, name, token, &number,
+                                                              refusal);
         if (status != NAULA_OK) {
             return status;
         }
@@ -959,6 +964,13 @@ static const naula_home *searched_account(const naula_reconcile_options *options
     return named;
 }
 
+static void tell_searching(const naula_reconcile_options *options, const naula_home *account) {
+    if (options->size >= offsetof(naula_reconcile_options, searching) + sizeof options->searching &&
+        options->searching != NULL) {
+        options->searching(options->context, account);
+    }
+}
+
 static naula_status refuse_unaccepted_serving(reconciler *subject, naula_refusal *refusal) {
     char *place = place_text(subject->serving_word, subject->serving_host, subject->serving.number);
     char account[300];
@@ -1005,7 +1017,10 @@ static naula_status search_the_orgs_accounts(reconciler *subject, const naula_re
         found_home found;
         int holds = 0;
         naula_refusal heard = fresh_refusal();
+        tell_searching(options, account);
+        subject->is_searching = 1;
         status = locate(subject, provider, account->provider, account->host, account->account, &found, &holds, &heard);
+        subject->is_searching = 0;
         if (is_unheard(status)) {
             if (unheard_count++ == 0) {
                 refuse_unheard(account->provider, account->account, status, &heard);

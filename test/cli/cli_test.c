@@ -7337,6 +7337,43 @@ static void init_reads_a_repo_whose_file_was_once_a_folder(void) {
     CHECK(scratch_holds(store, newer));
 }
 
+static void expect_odd_repo_stops_a_sync(void) {
+    char root[1024];
+    serve(104, "alpha", "odd", "alpha-odd", NULL);
+    path_in(root, "root");
+    CHECK(init_and_sync(root, "forge:101") != 0);
+    expect_output("repo-file-unreadable", 1, "what is no file is never read as a repo without one");
+    expect_absent(root, "tool", "nothing is laid out");
+}
+
+static void sync_refuses_a_repo_whose_file_is_a_folder_now(void) {
+    start_case();
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    make_orgs(alpha, beta_app, gamma);
+    const char *files[] = {"repo.json/inside.txt", "a folder\n", NULL};
+    make_repo("alpha-odd", files);
+    expect_odd_repo_stops_a_sync();
+}
+
+static void sync_refuses_a_repo_whose_file_is_a_submodule_now(void) {
+    start_case();
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    char odd[1024];
+    char entry[128];
+    make_orgs(alpha, beta_app, gamma);
+    const char *files[] = {"readme.txt", "no file\n", NULL};
+    make_repo("alpha-odd", files);
+    path_in(odd, "alpha-odd");
+    snprintf(entry, sizeof entry, "160000,%.40s,repo.json", "1234567890123456789012345678901234567890");
+    git(odd, "update-index", "--add", "--cacheinfo", entry, NULL);
+    git(odd, "commit", "--quiet", "-m", "a submodule", NULL);
+    expect_odd_repo_stops_a_sync();
+}
+
 /** Git says `missing` of a file a host kept back as of one that is not there, which custody would take for a drop. */
 static void init_never_reads_a_repo_whose_host_keeps_a_version_of_its_file_back(void) {
     start_case();
@@ -7451,6 +7488,34 @@ static void repos_never_answers_from_an_earlier_fetch_where_the_home_is_now_shal
     CHECK(rename(shallow, served(191)->path) == 0);
     naula("repos", "forge:101", NULL);
     expect_output("unread history-incomplete", 1, "the shallow home is unread");
+}
+
+static size_t count_history_fetches_of(const char *trace, const char *url);
+
+static void repos_tries_a_home_again_alone_whose_fetch_beside_others_failed(void) {
+    start_case();
+    char tip[65];
+    char noise[65];
+    char url[1100];
+    char shallow[1024];
+    char trace[1024];
+    char variable[1100];
+    serve_an_unadopted_vast_repo(tip, noise);
+    here.fetches_alone = 0;
+    commit_file("alpha-vast", "more.txt", "a commit past the cut\n");
+    forge_url("alpha-vast", url);
+    path_in(shallow, "alpha-shallow");
+    git(NULL, "clone", "--quiet", "--bare", "--depth", "1", url, shallow, NULL);
+    git(shallow, "config", "uploadpack.allowFilter", "true", NULL);
+    path_in(served(191)->path, "alpha-shallow");
+    path_in(trace, "together.json");
+    snprintf(variable, sizeof variable, "GIT_TRACE2_EVENT=%s", trace);
+    here.environment[0] = variable;
+    naula("repos", "forge:101", NULL);
+    here.environment[0] = NULL;
+    expect_output("unread history-incomplete", 1, "the shallow home is unread");
+    expect_output("homes forge:102", 1, "the home fetched beside it is read");
+    CHECK(count_history_fetches_of(trace, "alpha-shallow") > 1);
 }
 
 static int names_a_remote(const char *store) {
@@ -9141,6 +9206,102 @@ static size_t count_reads(const char *variable, char *reads, size_t capacity, co
     return lines;
 }
 
+/** alpha in its two accounts, its tool and its kit both cloned before naula. */
+static void make_two_pre_naula_checkouts(char *root) {
+    char hex[65];
+    make_alpha_in_two_accounts(root);
+    const char *kit_files[] = {"repo.json", "{\"format\":4,\"name\":\"kit\"}\n", NULL};
+    make_repo("alpha-kit", kit_files);
+    serve(103, "alpha", "kit", "alpha-kit", NULL);
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync that lays out the kit");
+    place_a_pre_naula_checkout(root, "alpha-tool", NULL, hex);
+    place_a_pre_naula_checkout(root, "alpha-kit", NULL, hex);
+}
+
+static size_t count_asked(const char *root, const char *variable, int exit_code, const char *question) {
+    char reads[1100];
+    char asked[TEXT_SIZE];
+    count_reads(variable, reads, sizeof reads, "sync", "--dry-run", "--root", root, NULL);
+    expect_exit(here.last.exit_code, exit_code, "a dry run over two pre-naula checkouts");
+    read_text(reads, asked, sizeof asked);
+    return count_text(asked, question);
+}
+
+/** How many names a dry run asks alpha2 for: one for the declaring repo's home there, and any more for a search. */
+static size_t count_names_asked_of_alpha2(const char *root, const char *variable, int exit_code) {
+    return count_asked(root, variable, exit_code, "find alpha2 ");
+}
+
+/** What org holds alpha is read from all its repos, once for every checkout served there; the layout lists it again. */
+static void sync_reads_an_accounts_org_once_for_all_its_checkouts(void) {
+    start_case();
+    char root[1024];
+    make_two_pre_naula_checkouts(root);
+    CHECK(count_asked(root, "NAULA_TEST_FORGE_TOKEN_HIDES=1", 0, "list_repos alpha ") == 1 + 1);
+}
+
+/** The first search asks an account by name; its listing answers every later one. */
+static void sync_searches_an_account_by_its_listing_from_the_second_checkout_on(void) {
+    start_case();
+    char root[1024];
+    make_two_pre_naula_checkouts(root);
+    CHECK(count_names_asked_of_alpha2(root, NULL, 0) == 1 + 1);
+    expect_output("no-home-found", 0, "both checkouts are found");
+}
+
+/** A listing that may lack repos without a word answers no search. */
+static void sync_searches_by_name_where_a_listing_may_hide_repos(void) {
+    start_case();
+    char root[1024];
+    make_two_pre_naula_checkouts(root);
+    CHECK(count_names_asked_of_alpha2(root, "NAULA_TEST_FORGE_TOKEN_HIDES=1", 0) == 1 + 2);
+}
+
+/**
+ * Somebody puts a copy of the repo searched for second into alpha2 right after alpha2 was listed. Its file asks for a
+ * write, which is decided from what the hosts say then, so the copy is found and nothing is written.
+ */
+static void a_write_is_never_decided_from_a_kept_listing(void) {
+    start_case();
+    char root[1024];
+    char tool[65];
+    char kit[65];
+    char source[1024];
+    char reads[1100];
+    make_two_pre_naula_checkouts(root);
+    path_in(source, "alpha-tool");
+    root_commit(source, tool);
+    path_in(source, "alpha-kit");
+    root_commit(source, kit);
+    const char *second = strcmp(tool, kit) < 0 ? "kit" : "tool";
+    char folder[64];
+    char file[TEXT_SIZE];
+    snprintf(folder, sizeof folder, "alpha-%s", second);
+    snprintf(file, sizeof file, "{\"format\":4,\"name\":\"%s\",\"topics\":[\"games\"]}\n", second);
+    commit_file(folder, "repo.json", file);
+    bare_clone(folder, "late-copy.git");
+    serve(119, "gamma", second, "late-copy.git", NULL);
+    count_reads("NAULA_TEST_FORGE_CHANGED_AFTER=list_repos 0 3 119 account alpha2", reads, sizeof reads, "sync", "--root",
+                root, NULL);
+    expect_exit(here.last.exit_code, 1, "a copy that came while the run went on");
+    expect_output("id-contested", 1, "the copy is found before the write");
+    expect_text(here.log, "metadata", 0, "nothing is written");
+}
+
+/** Copies of both repos in alpha2 are found, the one searched for by name and the one by alpha2's listing. */
+static void sync_finds_a_copy_by_an_accounts_listing(void) {
+    start_case();
+    char root[1024];
+    make_two_pre_naula_checkouts(root);
+    bare_clone("alpha-tool", "alpha-tool-two.git");
+    serve(112, "alpha2", "tool", "alpha-tool-two.git", NULL);
+    bare_clone("alpha-kit", "alpha-kit-two.git");
+    serve(113, "alpha2", "kit", "alpha-kit-two.git", NULL);
+    CHECK(count_names_asked_of_alpha2(root, NULL, 1) == 1 + 1);
+    expect_output("forge:112 and forge:102 carry", 1, "the copy of the tool is found");
+    expect_output("forge:113 and forge:103 carry", 1, "the copy of the kit is found");
+}
+
 #define TEST_WORKFLOW ".github/workflows/test.yml"
 #define RUN_OF(branch, state) \
     "{\"workflow\":\"" TEST_WORKFLOW "\",\"branch\":\"" branch "\",\"event\":\"push\",\"state\":\"" state "\"}"
@@ -9889,8 +10050,9 @@ static void update_asks_a_home_that_is_gone_once_more_than_resolving_does(void) 
 }
 
 /**
- * A settled sync of alpha's two repos asks the forge each question once: one lookup and one find per repo, its file
- * reads, one listing, one role and what the credential may hide, 11 in all.
+ * A settled sync of alpha's two repos asks the forge each question once: one lookup, one find and one file read per
+ * repo, one reading of metadata, one listing, one role and what the credential may hide, 10 in all. The
+ * listed repos' own files come from the histories it fetched.
  */
 static void a_settled_sync_asks_a_host_each_question_once(void) {
     start_case();
@@ -9904,7 +10066,7 @@ static void a_settled_sync_asks_a_host_each_question_once(void) {
     char reads[1100];
     size_t asked = count_reads(NULL, reads, sizeof reads, "sync", "--root", root, NULL);
     expect_exit(here.last.exit_code, 0, "a settled sync");
-    if (asked == 0 || asked > 11) {
+    if (asked == 0 || asked > 10) {
         fprintf(stderr, "a settled sync of two repos asked the forge %zu questions\n", asked);
         check_failures++;
     }
@@ -9925,20 +10087,24 @@ static size_t most_repeated_read(const char *text) {
     return most;
 }
 
-/** How often the run traced into `trace` fetched the branches of its homes into naula's history store. */
-static size_t count_history_fetches(const char *trace) {
+/** How often the run traced into `trace` fetched the branches of the homes whose url holds `url` into naula's history. */
+static size_t count_history_fetches_of(const char *trace, const char *url) {
     size_t count = 0;
     char line[4096];
     FILE *file = fopen(trace, "rb");
     CHECK(file != NULL);
     while (file != NULL && fgets(line, sizeof line, file) != NULL) {
         count += strstr(line, "\"event\":\"start\"") != NULL && strstr(line, "\"fetch\"") != NULL &&
-                 strstr(line, "refs/naula/") != NULL;
+                 strstr(line, "refs/naula/") != NULL && strstr(line, url) != NULL;
     }
     if (file != NULL) {
         fclose(file);
     }
     return count;
+}
+
+static size_t count_history_fetches(const char *trace) {
+    return count_history_fetches_of(trace, "");
 }
 
 /** alpha's tool states another topic than its host shows, so a sync has metadata to write. */
@@ -9997,7 +10163,7 @@ static void a_real_sync_asks_again_around_a_write(void) {
     expect_output("metadata forge:102 topics", 1, "the topic is written");
     read_text(reads, asked, sizeof asked);
     expect_text(asked, "read_metadata - 102", 1, "the metadata is compared with what the host shows now");
-    CHECK(count_text(asked, "read_file repo.json 102") > 1);
+    CHECK(count_history_fetches_of(trace, "alpha-tool") > 1);
     CHECK(count_history_fetches(trace) > 2);
     expect_exit(naula("sync", "--dry-run", "--root", root, NULL), 0, "a dry run after it");
     expect_output("would ", 0, "finds nothing left to write");
@@ -15573,6 +15739,10 @@ static const test_entry tests[] = {
      init_reads_a_hundred_versions_of_a_file_without_the_whole_history},
     {"init_reads_a_repo_whose_file_was_once_a_folder",
      init_reads_a_repo_whose_file_was_once_a_folder},
+    {"sync_refuses_a_repo_whose_file_is_a_folder_now", sync_refuses_a_repo_whose_file_is_a_folder_now},
+    {"sync_refuses_a_repo_whose_file_is_a_submodule_now", sync_refuses_a_repo_whose_file_is_a_submodule_now},
+    {"repos_tries_a_home_again_alone_whose_fetch_beside_others_failed",
+     repos_tries_a_home_again_alone_whose_fetch_beside_others_failed},
     {"init_never_reads_a_repo_whose_host_keeps_a_version_of_its_file_back",
      init_never_reads_a_repo_whose_host_keeps_a_version_of_its_file_back},
     {"init_reads_an_unadopted_repos_id_from_its_commits_alone",
@@ -15960,6 +16130,11 @@ static const test_entry tests[] = {
     {"sync_refuses_a_pre_naula_checkout_whose_placement_is_unheard", sync_refuses_a_pre_naula_checkout_whose_placement_is_unheard},
     {"sync_refuses_to_serve_a_pre_naula_checkout_from_an_unaccepted_account", sync_refuses_to_serve_a_pre_naula_checkout_from_an_unaccepted_account},
     {"sync_serves_a_pre_naula_checkout_from_an_account_accepted_for_the_run", sync_serves_a_pre_naula_checkout_from_an_account_accepted_for_the_run},
+    {"sync_searches_an_account_by_its_listing_from_the_second_checkout_on", sync_searches_an_account_by_its_listing_from_the_second_checkout_on},
+    {"sync_searches_by_name_where_a_listing_may_hide_repos", sync_searches_by_name_where_a_listing_may_hide_repos},
+    {"sync_reads_an_accounts_org_once_for_all_its_checkouts", sync_reads_an_accounts_org_once_for_all_its_checkouts},
+    {"a_write_is_never_decided_from_a_kept_listing", a_write_is_never_decided_from_a_kept_listing},
+    {"sync_finds_a_copy_by_an_accounts_listing", sync_finds_a_copy_by_an_accounts_listing},
     {"sync_names_the_accounts_searched_for_a_pre_naula_checkout_found_nowhere", sync_names_the_accounts_searched_for_a_pre_naula_checkout_found_nowhere},
     {"new_makes_a_private_repo_in_a_public_org_and_nothing_widens", new_makes_a_private_repo_in_a_public_org_and_nothing_widens},
 };

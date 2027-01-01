@@ -341,6 +341,20 @@ static char *forged_file(uint64_t number) {
     return path;
 }
 
+/** Refuses what a tree names under `object` but is no file, as GitHub does, and a name nothing has. */
+static naula_status refuse_unread_object(const char *folder, const char *object, naula_refusal *refusal) {
+    const char *arguments[] = {"rev-parse", "--verify", "--quiet", object, NULL};
+    naula_run_result result;
+    naula_status status = naula_git_run(folder, arguments, NULL, 0, &result, refusal);
+    if (status != NAULA_OK) {
+        return status;
+    }
+    int is_named = result.exit_code == 0;
+    naula_run_result_release(&result);
+    return is_named ? refuse(refusal, NAULA_REFUSED, "not_a_file", "a folder or a submodule")
+                    : refuse(refusal, NAULA_REFUSED, "missing_file_or_ref", "no such file or ref");
+}
+
 static naula_status forge_read_file(void *context, const char *host, uint64_t number, const char *ref,
                                     const char *path, const char *token, uint8_t **bytes, size_t *length,
                                     naula_refusal *refusal) {
@@ -374,13 +388,13 @@ static naula_status forge_read_file(void *context, const char *host, uint64_t nu
     const char *arguments[] = {"cat-file", "blob", object, NULL};
     naula_run_result result;
     status = naula_git_run(text_of(repo, "path"), arguments, NULL, 0, &result, refusal);
+    if (status == NAULA_OK && result.exit_code != 0) {
+        naula_run_result_release(&result);
+        status = refuse_unread_object(text_of(repo, "path"), object, refusal);
+    }
     naula_memory_release(object);
     if (status != NAULA_OK) {
         return status;
-    }
-    if (result.exit_code != 0) {
-        naula_run_result_release(&result);
-        return refuse(refusal, NAULA_REFUSED, "missing_file_or_ref", "no such file or ref");
     }
     *bytes = (uint8_t *)result.output;
     *length = result.output_length;

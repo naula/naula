@@ -38,6 +38,13 @@ static naula_status hear_write(void *context, const char *line, naula_refusal *r
     return sync_shown_hear_write(context, line, refusal);
 }
 
+/** Refuses the first write, with nothing sent, so that the repo is decided again from what the hosts say now. */
+static naula_status refuse_write_from_kept_answers(void *context, const char *line, naula_refusal *refusal) {
+    (void)context;
+    naula_refuse(refusal, "kept-answers", "decide again from the hosts", "%s was decided from kept answers", line);
+    return NAULA_REFUSED;
+}
+
 static int same_text(const char *left, const char *right) {
     if (left == NULL || right == NULL) {
         return left == right;
@@ -115,32 +122,51 @@ static naula_status derive_for_reconcile(void *opaque, const char *id, const nau
                                          const naula_home *served, naula_home **homes, size_t *count,
                                          naula_refusal *refusal) {
     cli_context *context = opaque;
-    cli_org_chain orgs;
-    naula_status status = cli_org_of_account(context, served, &orgs);
+    const cli_org_chain *orgs = NULL;
+    naula_status status = cli_kept_org_of_account(context, served, &orgs);
+    size_t level_count = orgs == NULL ? 0 : orgs->chain.level_count;
     const naula_org_declaration *parent = NULL;
     const naula_org_declaration *suborg =
-        status == NAULA_OK && orgs.chain.level_count == 0 ? accepted_suborg_of(context, served, &parent) : NULL;
+        status == NAULA_OK && level_count == 0 ? accepted_suborg_of(context, served, &parent) : NULL;
     if (suborg != NULL) {
         const naula_org_declaration *owned_levels[] = {suborg, parent};
         naula_org_chain owned_chain = {sizeof owned_chain, owned_levels, 2};
-        status = naula_homes_derive(&owned_chain, file->name, homes, count, refusal);
-        cli_org_chain_release(&orgs);
-        return status;
+        return naula_homes_derive(&owned_chain, file->name, homes, count, refusal);
     }
-    if (status == NAULA_OK && orgs.chain.level_count == 0) {
+    if (status == NAULA_OK && level_count == 0) {
         naula_refuse(refusal, "homes-underivable", "state the repo's homes, or hold the org of the account serving it",
                      "no org of this root holds the account %s that serves %s", served->account, id);
         status = NAULA_REFUSED;
     }
     const naula_org_declaration *levels[CHECK_NAMING_DEPTH];
-    for (size_t index = 0; status == NAULA_OK && index < orgs.chain.level_count; index++) {
-        levels[index] = sync_gate_declaration(context->gate, orgs.declaring_ids[index], orgs.chain.levels[index]);
+    for (size_t index = 0; status == NAULA_OK && index < level_count; index++) {
+        levels[index] = sync_gate_declaration(context->gate, orgs->declaring_ids[index], orgs->chain.levels[index]);
     }
-    naula_org_chain chain = {sizeof chain, levels, orgs.chain.level_count};
+    naula_org_chain chain = {sizeof chain, levels, level_count};
     if (status == NAULA_OK) {
         status = naula_homes_derive(&chain, file->name, homes, count, refusal);
     }
-    cli_org_chain_release(&orgs);
+    return status;
+}
+
+/** Reconciles from the answers kept of earlier repos, unless that leads to a write; then once more from none. */
+static naula_status reconcile_without_writing_from_kept_answers(cli_context *context, const char *repository,
+                                                                const naula_reconcile_options *options,
+                                                                naula_reconcile_report *report,
+                                                                naula_refusal *refusal) {
+    if (context->kept_orgs != NULL || context->keeps_names) {
+        naula_reconcile_options looking = *options;
+        looking.planned = refuse_write_from_kept_answers;
+        naula_status status = naula_reconcile(context->session, repository, &looking, report, refusal);
+        if (status != NAULA_REFUSED || strcmp(refusal->code, "kept-answers") != 0) {
+            return status;
+        }
+        *refusal = cli_fresh_refusal();
+        cli_context_forget_hosts(context);
+    }
+    context->asks_afresh = 1;
+    naula_status status = naula_reconcile(context->session, repository, options, report, refusal);
+    context->asks_afresh = 0;
     return status;
 }
 
@@ -152,14 +178,23 @@ static naula_status reconcile_from_fresh_fetches(cli_context *context, const cha
                                                  const naula_reconcile_options *options, naula_reconcile_report *report,
                                                  naula_refusal *refusal) {
     if (options->dry_run) {
-        return naula_reconcile(context->session, repository, options, report, refusal);
+        naula_status rehearsed = naula_reconcile(context->session, repository, options, report, refusal);
+        if (report->changed > 0) {
+            cli_kept_answers_forget(context);
+        }
+        return rehearsed;
     }
     cli_history_forget_fetches(context->history);
-    naula_status status = naula_reconcile(context->session, repository, options, report, refusal);
+    naula_status status =
+        reconcile_without_writing_from_kept_answers(context, repository, options, report, refusal);
     if (report->changed > 0 || report->failed > 0) {
         cli_context_forget_hosts(context);
     }
     return status;
+}
+
+static void learn_names(void *context, const naula_home *account) {
+    cli_account_learn_names(context, account);
 }
 
 naula_status cli_reconcile(cli_context *context, const char *repository, const naula_home *held, size_t held_count,
@@ -180,6 +215,7 @@ naula_status cli_reconcile(cli_context *context, const char *repository, const n
     options.named_accounts = named;
     options.named_account_count = named_count;
     options.planned = hear_write;
+    options.searching = learn_names;
     options.context = context;
     memset(report, 0, sizeof *report);
     report->size = sizeof *report;

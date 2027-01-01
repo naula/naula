@@ -44,3 +44,49 @@ void cli_org_chain_release(cli_org_chain *out) {
     }
     memset(out, 0, sizeof *out);
 }
+
+/** @implNote An entry never moves, since a chain points into itself. */
+typedef struct cli_kept_org {
+    naula_home account;
+    cli_org_chain orgs;
+    struct cli_kept_org *next;
+} cli_kept_org;
+
+static void release_kept(cli_kept_org *kept) {
+    cli_org_chain_release(&kept->orgs);
+    naula_home_release(&kept->account);
+    naula_memory_release(kept);
+}
+
+naula_status cli_kept_org_of_account(cli_context *context, const naula_home *account, const cli_org_chain **orgs) {
+    *orgs = NULL;
+    for (const cli_kept_org *kept = context->kept_orgs; kept != NULL; kept = kept->next) {
+        if (kept->orgs.read && cli_same_account(&kept->account, account)) {
+            *orgs = &kept->orgs;
+            return NAULA_OK;
+        }
+    }
+    cli_kept_org *read = naula_memory_allocate(sizeof *read);
+    if (read == NULL) {
+        return NAULA_OUT_OF_MEMORY;
+    }
+    memset(read, 0, sizeof *read);
+    naula_status status = cli_copy_account(account, &read->account);
+    status = status == NAULA_OK ? cli_org_of_account(context, account, &read->orgs) : status;
+    if (status != NAULA_OK) {
+        release_kept(read);
+        return status;
+    }
+    read->next = context->kept_orgs;
+    context->kept_orgs = read;
+    *orgs = &read->orgs;
+    return NAULA_OK;
+}
+
+void cli_kept_orgs_forget(cli_context *context) {
+    while (context->kept_orgs != NULL) {
+        cli_kept_org *next = context->kept_orgs->next;
+        release_kept(context->kept_orgs);
+        context->kept_orgs = next;
+    }
+}

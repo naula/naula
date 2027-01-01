@@ -277,6 +277,9 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         init_reads_the_version_only_a_merge_holds_whatever_git_shows_of_merges
         init_reads_a_hundred_versions_of_a_file_without_the_whole_history
         init_reads_a_repo_whose_file_was_once_a_folder
+        sync_refuses_a_repo_whose_file_is_a_folder_now
+        sync_refuses_a_repo_whose_file_is_a_submodule_now
+        repos_tries_a_home_again_alone_whose_fetch_beside_others_failed
         init_never_reads_a_repo_whose_host_keeps_a_version_of_its_file_back
         init_reads_an_unadopted_repos_id_from_its_commits_alone
         sync_reads_the_whole_history_where_the_commits_alone_are_broken
@@ -535,6 +538,11 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         sync_refuses_a_pre_naula_checkout_whose_placement_is_unheard
         sync_refuses_to_serve_a_pre_naula_checkout_from_an_unaccepted_account
         sync_serves_a_pre_naula_checkout_from_an_account_accepted_for_the_run
+        sync_searches_an_account_by_its_listing_from_the_second_checkout_on
+        sync_searches_by_name_where_a_listing_may_hide_repos
+        sync_finds_a_copy_by_an_accounts_listing
+        a_write_is_never_decided_from_a_kept_listing
+        sync_reads_an_accounts_org_once_for_all_its_checkouts
         sync_names_the_accounts_searched_for_a_pre_naula_checkout_found_nowhere
         new_makes_a_private_repo_in_a_public_org_and_nothing_widens)
     add_test(NAME cli/${name} COMMAND cli_test ${name})

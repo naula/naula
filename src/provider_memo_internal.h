@@ -11,4 +11,14 @@ void naula_memo_release(void *owned);
 void naula_memo_forget(void *owned);
 void naula_memo_forget_passing(void *owned);
 
+/** See naula_providers_keep_names, naula_providers_keeps_names and naula_providers_lacks_name. */
+void naula_memo_keep_names(void *owned, const char *host, const char *account, const char *token,
+                           const naula_repository *listed, size_t count);
+int naula_memo_keeps_names(void *owned, const char *host, const char *account, const char *token);
+
+int naula_memo_lacks_name(void *owned, const char *host, const char *account, const char *name, const char *token);
+void naula_memo_forget_names(void *owned);
+
+int naula_memo_is_spent(const void *owned, const char *host, naula_refusal *refusal);
+
 #endif
