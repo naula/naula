@@ -51,7 +51,7 @@ static size_t drop_repeated(object_id *ids, size_t count) {
 
 /**
  * @implNote `--full-history` leaves out only a commit whose file is that of one of its parents, and `-m` compares a merge
- * with each, so every version stands on the new side of a line.
+ * with each, so every version stands on the new side of a line. What `-m` means follows `log.diffMerges`, git 2.32.
  */
 static naula_status list_versions(const char *repository, const char *prefix, object_id **ids, size_t *count,
                                   naula_refusal *refusal) {
@@ -59,9 +59,9 @@ static naula_status list_versions(const char *repository, const char *prefix, ob
     if (branches == NULL) {
         return NAULA_OUT_OF_MEMORY;
     }
-    const char *arguments[] = {"-c", "log.follow=false", "-c", "log.showSignature=false", "log", "--full-history",
-                               "-m", "--root", "--raw", "--no-abbrev", "--no-renames", "--format=", branches, "--",
-                               "repo.json", NULL};
+    const char *arguments[] = {"-c", "log.follow=false", "-c", "log.showSignature=false", "-c",
+                               "log.diffMerges=separate", "log", "--full-history", "-m", "--root", "--raw",
+                               "--no-abbrev", "--no-renames", "--format=", branches, "--", "repo.json", NULL};
     naula_run_result result;
     naula_status status = naula_git_run_without_lazy_fetch(repository, arguments, NULL, 0, NULL, &result, refusal);
     naula_memory_release(branches);
