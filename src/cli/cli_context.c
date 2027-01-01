@@ -463,7 +463,7 @@ naula_status cli_context_open(const cli_arguments *arguments, cli_context *conte
 void cli_context_forget_hosts(cli_context *context) {
     naula_providers_forget(context->providers);
     cli_history_forget_fetches(context->history);
-    cli_kept_orgs_forget(context);
+    cli_kept_answers_forget(context);
 }
 
 void cli_context_close(cli_context *context) {

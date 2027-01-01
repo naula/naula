@@ -9257,6 +9257,37 @@ static void sync_searches_by_name_where_a_listing_may_hide_repos(void) {
     CHECK(count_names_asked_of_alpha2(root, "NAULA_TEST_FORGE_TOKEN_HIDES=1", 0) == 1 + 2);
 }
 
+/**
+ * Somebody puts a copy of the repo searched for second into alpha2 right after alpha2 was listed. Its file asks for a
+ * write, which is decided from what the hosts say then, so the copy is found and nothing is written.
+ */
+static void a_write_is_never_decided_from_a_kept_listing(void) {
+    start_case();
+    char root[1024];
+    char tool[65];
+    char kit[65];
+    char source[1024];
+    char reads[1100];
+    make_two_pre_naula_checkouts(root);
+    path_in(source, "alpha-tool");
+    root_commit(source, tool);
+    path_in(source, "alpha-kit");
+    root_commit(source, kit);
+    const char *second = strcmp(tool, kit) < 0 ? "kit" : "tool";
+    char folder[64];
+    char file[TEXT_SIZE];
+    snprintf(folder, sizeof folder, "alpha-%s", second);
+    snprintf(file, sizeof file, "{\"format\":4,\"name\":\"%s\",\"topics\":[\"games\"]}\n", second);
+    commit_file(folder, "repo.json", file);
+    bare_clone(folder, "late-copy.git");
+    serve(119, "gamma", second, "late-copy.git", NULL);
+    count_reads("NAULA_TEST_FORGE_CHANGED_AFTER=list_repos 0 3 119 account alpha2", reads, sizeof reads, "sync", "--root",
+                root, NULL);
+    expect_exit(here.last.exit_code, 1, "a copy that came while the run went on");
+    expect_output("id-contested", 1, "the copy is found before the write");
+    expect_text(here.log, "metadata", 0, "nothing is written");
+}
+
 /** Copies of both repos in alpha2 are found, the one searched for by name and the one by alpha2's listing. */
 static void sync_finds_a_copy_by_an_accounts_listing(void) {
     start_case();
@@ -16102,6 +16133,7 @@ static const test_entry tests[] = {
     {"sync_searches_an_account_by_its_listing_from_the_second_checkout_on", sync_searches_an_account_by_its_listing_from_the_second_checkout_on},
     {"sync_searches_by_name_where_a_listing_may_hide_repos", sync_searches_by_name_where_a_listing_may_hide_repos},
     {"sync_reads_an_accounts_org_once_for_all_its_checkouts", sync_reads_an_accounts_org_once_for_all_its_checkouts},
+    {"a_write_is_never_decided_from_a_kept_listing", a_write_is_never_decided_from_a_kept_listing},
     {"sync_finds_a_copy_by_an_accounts_listing", sync_finds_a_copy_by_an_accounts_listing},
     {"sync_names_the_accounts_searched_for_a_pre_naula_checkout_found_nowhere", sync_names_the_accounts_searched_for_a_pre_naula_checkout_found_nowhere},
     {"new_makes_a_private_repo_in_a_public_org_and_nothing_widens", new_makes_a_private_repo_in_a_public_org_and_nothing_widens},

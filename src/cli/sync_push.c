@@ -38,6 +38,13 @@ static naula_status hear_write(void *context, const char *line, naula_refusal *r
     return sync_shown_hear_write(context, line, refusal);
 }
 
+/** Refuses the first write, with nothing sent, so that the repo is decided again from what the hosts say now. */
+static naula_status refuse_write_from_kept_answers(void *context, const char *line, naula_refusal *refusal) {
+    (void)context;
+    naula_refuse(refusal, "kept-answers", "decide again from the hosts", "%s was decided from kept answers", line);
+    return NAULA_REFUSED;
+}
+
 static int same_text(const char *left, const char *right) {
     if (left == NULL || right == NULL) {
         return left == right;
@@ -142,6 +149,27 @@ static naula_status derive_for_reconcile(void *opaque, const char *id, const nau
     return status;
 }
 
+/** Reconciles from the answers kept of earlier repos, unless that leads to a write; then once more from none. */
+static naula_status reconcile_without_writing_from_kept_answers(cli_context *context, const char *repository,
+                                                                const naula_reconcile_options *options,
+                                                                naula_reconcile_report *report,
+                                                                naula_refusal *refusal) {
+    if (context->kept_orgs != NULL || context->keeps_names) {
+        naula_reconcile_options looking = *options;
+        looking.planned = refuse_write_from_kept_answers;
+        naula_status status = naula_reconcile(context->session, repository, &looking, report, refusal);
+        if (status != NAULA_REFUSED || strcmp(refusal->code, "kept-answers") != 0) {
+            return status;
+        }
+        *refusal = cli_fresh_refusal();
+        cli_context_forget_hosts(context);
+    }
+    context->asks_afresh = 1;
+    naula_status status = naula_reconcile(context->session, repository, options, report, refusal);
+    context->asks_afresh = 0;
+    return status;
+}
+
 /**
  * @implNote A real run decides by what each repo's homes hold now what it pushes there, so nothing an earlier repo fetched
  * answers for a later one. A dry run writes nothing, and the run that follows it starts with nothing kept.
@@ -150,10 +178,15 @@ static naula_status reconcile_from_fresh_fetches(cli_context *context, const cha
                                                  const naula_reconcile_options *options, naula_reconcile_report *report,
                                                  naula_refusal *refusal) {
     if (options->dry_run) {
-        return naula_reconcile(context->session, repository, options, report, refusal);
+        naula_status rehearsed = naula_reconcile(context->session, repository, options, report, refusal);
+        if (report->changed > 0) {
+            cli_kept_answers_forget(context);
+        }
+        return rehearsed;
     }
     cli_history_forget_fetches(context->history);
-    naula_status status = naula_reconcile(context->session, repository, options, report, refusal);
+    naula_status status =
+        reconcile_without_writing_from_kept_answers(context, repository, options, report, refusal);
     if (report->changed > 0 || report->failed > 0) {
         cli_context_forget_hosts(context);
     }

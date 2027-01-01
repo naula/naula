@@ -539,7 +539,17 @@ int naula_memo_keeps_names(void *owned, const char *host, const char *account, c
 }
 
 int naula_memo_lacks_name(void *owned, const char *host, const char *account, const char *name, const char *token) {
-    return naula_memo_keeps_names(owned, host, account, token) && !is_name_kept(owned, host, account, name, token);
+    return !naula_memo_is_spent(owned, host, NULL) && naula_memo_keeps_names(owned, host, account, token) &&
+           !is_name_kept(owned, host, account, name, token);
+}
+
+void naula_memo_forget_names(void *owned) {
+    memo *subject = owned;
+    for (size_t index = subject == NULL ? 0 : subject->count; index > 0; index--) {
+        if (subject->entries[index - 1].kind == MEMO_NAMES) {
+            forget_entry(subject, &subject->entries[index - 1]);
+        }
+    }
 }
 
 void naula_memo_keep_names(void *owned, const char *host, const char *account, const char *token,

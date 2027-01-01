@@ -326,7 +326,9 @@ naula_status cli_history_lookup(cli_history *history, const naula_place *place, 
 
 /**
  * Everything a command that reaches homes needs, opened from its arguments. `host_changes` counts what it wrote to hosts
- * or, as a dry run, would write. `kept_orgs` is what cli_kept_org_of_account read. `shown_writes`, NULL for none, is the list sync_shown_hear_write keeps or holds to.
+ * or, as a dry run, would write. `shown_writes`, NULL for none, is the list sync_shown_hear_write keeps or holds to.
+ * `kept_orgs` is what cli_kept_org_of_account read, `keeps_names` says cli_account_learn_names took a listing, and while
+ * `asks_afresh` it takes none.
  */
 typedef struct cli_context {
     const cli_arguments *arguments;
@@ -345,6 +347,8 @@ typedef struct cli_context {
     size_t host_changes;
     struct cli_paths *shown_writes;
     struct cli_kept_org *kept_orgs;
+    int keeps_names;
+    int asks_afresh;
 } cli_context;
 
 /** Fetches the histories of an account's `listed` repos several at a time (cli_history_fetch_together). */
@@ -475,6 +479,9 @@ naula_status cli_account_is_absent(cli_context *context, const naula_home *accou
  * the search then asks by name.
  */
 void cli_account_learn_names(cli_context *context, const naula_home *account);
+
+/** Forgets every listing cli_account_learn_names took, and the orgs cli_kept_org_of_account read. */
+void cli_kept_answers_forget(cli_context *context);
 
 /** Forgets every role the run heard, once it changed an account on a host. */
 void cli_account_roles_forget(cli_context *context);

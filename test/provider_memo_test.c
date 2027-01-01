@@ -68,11 +68,16 @@ static naula_status unused(naula_refusal *refusal) {
 
 static uint64_t found_number;
 static unsigned finds;
+static int is_rate_limited;
 
 static naula_status counted_find(void *context, const char *host, const char *account, const char *name,
                                  const char *token, uint64_t *number, naula_refusal *refusal) {
-    (void)context, (void)host, (void)account, (void)name, (void)token, (void)refusal;
+    (void)context, (void)host, (void)account, (void)name, (void)token;
     finds++;
+    if (is_rate_limited) {
+        naula_refuse(refusal, "rate_limited", "wait", "the counted host's budget is spent");
+        return NAULA_REFUSED;
+    }
     *number = found_number;
     return NAULA_OK;
 }
@@ -420,6 +425,33 @@ static void a_find_of_a_name_a_kept_listing_lacks_is_asked(void) {
     naula_providers_close(providers);
 }
 
+/** A host that is asked nothing more has not answered, so a search there must hear that and not what was kept. */
+static void a_kept_listing_of_a_spent_host_lacks_no_name(void) {
+    naula_providers *providers = NULL;
+    const naula_provider *provider = open_counted(&providers, 0);
+    uint64_t number = 0;
+    naula_refusal refusal = fresh_refusal();
+    keep_names(providers, NULL);
+    CHECK(lacks(providers, "alpha", "tool", NULL));
+    is_rate_limited = 1;
+    CHECK(provider->find(provider->context, NULL, "alpha", "tool", NULL, &number, &refusal) == NAULA_REFUSED);
+    is_rate_limited = 0;
+    CHECK(!lacks(providers, "alpha", "tool", NULL));
+    naula_providers_close(providers);
+}
+
+static void a_kept_listing_is_forgotten_alone(void) {
+    naula_providers *providers = NULL;
+    const naula_provider *provider = open_counted(&providers, 0);
+    expect_name(provider, "before", "a repo looked up");
+    keep_names(providers, NULL);
+    naula_providers_forget_names(providers);
+    CHECK(!lacks(providers, "alpha", "tool", NULL));
+    expect_name(provider, "before", "the lookup still");
+    CHECK(lookups == 1);
+    naula_providers_close(providers);
+}
+
 static void an_unread_file_is_asked_for_again(void) {
     naula_providers *providers = NULL;
     const naula_provider *provider = open_counted(&providers, 0);
@@ -496,6 +528,8 @@ int main(void) {
     a_name_nobody_held_is_asked_for_again();
     a_kept_listing_says_which_names_it_lacks();
     a_find_of_a_name_a_kept_listing_lacks_is_asked();
+    a_kept_listing_of_a_spent_host_lacks_no_name();
+    a_kept_listing_is_forgotten_alone();
     an_unread_file_is_asked_for_again();
     what_passes_is_forgotten_alone();
     a_file_of_a_known_repo_is_read_in_one_request();

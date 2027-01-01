@@ -315,3 +315,9 @@ int naula_providers_lacks_name(const naula_providers *providers, const char *pro
                                const char *account, const char *name, const char *token) {
     return naula_memo_lacks_name(memo_for(providers, provider), host, account, name, token);
 }
+
+void naula_providers_forget_names(naula_providers *providers) {
+    for (size_t index = 0; providers->memos != NULL && index < providers->count; index++) {
+        naula_memo_forget_names(providers->memos[index]);
+    }
+}

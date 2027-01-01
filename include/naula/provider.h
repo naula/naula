@@ -525,10 +525,13 @@ int naula_providers_keeps_names(const naula_providers *providers, const char *pr
 /**
  * Whether a kept listing of `account` holds no repository named `name`, in any letters. `find` never answers this from
  * memory, since somebody may make the repository a moment later; it is for a search among repositories that exist, and
- * no ground to create one on.
+ * no ground to write on. Never so for a host that is asked nothing more (naula_providers_is_spent).
  */
 int naula_providers_lacks_name(const naula_providers *providers, const char *provider, const char *host,
                                const char *account, const char *name, const char *token);
+
+/** Forgets that kept listings lack nothing, for a caller about to write or that rehearsed a write. */
+void naula_providers_forget_names(naula_providers *providers);
 
 /** GitHub and GitHub Enterprise: host NULL or github.com is api.github.com, another host is https://<host>/api/v3. */
 const naula_provider *naula_provider_github(void);

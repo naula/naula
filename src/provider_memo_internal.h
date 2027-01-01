@@ -17,6 +17,7 @@ void naula_memo_keep_names(void *owned, const char *host, const char *account, c
 int naula_memo_keeps_names(void *owned, const char *host, const char *account, const char *token);
 
 int naula_memo_lacks_name(void *owned, const char *host, const char *account, const char *name, const char *token);
+void naula_memo_forget_names(void *owned);
 
 int naula_memo_is_spent(const void *owned, const char *host, naula_refusal *refusal);
 
