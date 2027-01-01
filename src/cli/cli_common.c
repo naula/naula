@@ -72,7 +72,7 @@ static const char options_text[] =
 
 static void print_usage(FILE *stream) {
     fputs(commands_text, stream);
-    fputs(ci_text, stream);
+    cli_print_plain_lines_format(stream, "%s", ci_text);
     fputs(options_text, stream);
 }
 
