@@ -260,18 +260,22 @@ typedef struct naula_public_reader {
 
 /**
  * What a host's file has to say of one job of ci.json. `writes` says a second job commits files it made, `minutes` how long
- * its commands may run, 0 where that is the host's to say.
+ * its commands may run, 0 where that is the host's to say, and `systems` what it runs on, one machine each, linux-x64 where
+ * there is none.
  */
 typedef struct naula_ci_job {
     const char *name;
     int push_default;
     int push_development;
+    int push_any;
     int pull;
     int tag;
     int manual;
     const char *schedule;
     int writes;
     int minutes;
+    const char *const *systems;
+    size_t system_count;
 } naula_ci_job;
 
 /** The jobs of one ci.json and the whole commit of naula that runs them. */

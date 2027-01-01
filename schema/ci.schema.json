@@ -36,6 +36,7 @@
       "required": ["on"],
       "properties": {
         "on": { "$ref": "#/definitions/triggers" },
+        "systems": { "$ref": "#/definitions/systems" },
         "run": {
           "description": "The commands in order, each a list of words, or an object where it needs a variable or runs on some systems alone. No shell reads them.",
           "type": "array",
@@ -72,11 +73,28 @@
         { "required": ["use"], "not": { "anyOf": [{"required": ["writes"]}, {"required": ["minutes"]}] } }
       ],
       "not": {
-        "description": "A job that makes files never runs on a pull request.",
-        "type": "object",
-        "required": ["writes", "on"],
-        "properties": { "on": { "type": "object", "required": ["pull"] } }
+        "anyOf": [
+          {
+            "description": "A job that makes files never runs on a pull request.",
+            "type": "object",
+            "required": ["writes", "on"],
+            "properties": { "on": { "type": "object", "required": ["pull"] } }
+          },
+          {
+            "description": "A job that makes files runs on one system.",
+            "type": "object",
+            "required": ["writes", "systems"],
+            "properties": { "systems": { "type": "array", "minItems": 2 } }
+          }
+        ]
       }
+    },
+    "systems": {
+      "description": "Of a job, what a git host runs it on, one machine each, linux-x64 without it; of a command, where it runs, every one of the job without it.",
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "enum": ["linux-x64", "linux-arm64", "windows-x64", "windows-arm64", "macos-x64", "macos-arm64"] }
     },
     "shared": {
       "type": "object",
@@ -116,13 +134,7 @@
               "propertyNames": { "pattern": "^(?![Pp][Aa][Tt][Hh]$)[A-Za-z_][A-Za-z0-9_]*$" },
               "additionalProperties": { "type": "string" }
             },
-            "systems": {
-              "description": "The systems the command runs on; without it, every one of the job.",
-              "type": "array",
-              "minItems": 1,
-              "uniqueItems": true,
-              "items": { "enum": ["linux-x64", "linux-arm64", "windows-x64", "windows-arm64", "macos-x64", "macos-arm64"] }
-            }
+            "systems": { "$ref": "#/definitions/systems" }
           }
         }
       ]
@@ -140,11 +152,16 @@
       "minProperties": 1,
       "properties": {
         "push": {
-          "description": "Branches by their role, never by name.",
-          "type": "array",
-          "minItems": 1,
-          "uniqueItems": true,
-          "items": { "enum": ["default", "development"] }
+          "description": "Branches by their role, never by name; any stands alone.",
+          "anyOf": [
+            {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": { "enum": ["default", "development"] }
+            },
+            { "type": "array", "minItems": 1, "maxItems": 1, "items": { "const": "any" } }
+          ]
         },
         "pull": { "const": true },
         "tag": { "const": true },

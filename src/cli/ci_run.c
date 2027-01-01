@@ -88,13 +88,21 @@ static int is_path_from_the_repo(const char *program) {
 }
 
 /**
- * A program named by a path is the repo's own, so it is given whole: Windows would look for it from naula's folder, not
- * from the one the program starts in.
+ * What a command's first word starts: `naula` is this very program, so a job runs with the naula ci.json pins and needs none
+ * on PATH. A program named by a path is the repo's own, so it is given whole: Windows would look for it from naula's folder,
+ * not from the one the program starts in. NULL when memory ran out or this program cannot be told.
  */
+static char *find_program(const char *repository, const char *named) {
+    if (strcmp(named, "naula") == 0) {
+        return cli_own_program();
+    }
+    return is_path_from_the_repo(named) ? cli_join(repository, named) : naula_memory_duplicate_text(named);
+}
+
 static naula_status start_program(const char *repository, const ci_texts *words, const ci_texts *environment,
                                   int *exit_code, naula_refusal *refusal) {
     char *named = words->items[0];
-    char *whole = is_path_from_the_repo(named) ? cli_join(repository, named) : named;
+    char *whole = find_program(repository, named);
     if (whole == NULL) {
         return NAULA_OUT_OF_MEMORY;
     }
@@ -102,9 +110,7 @@ static naula_status start_program(const char *repository, const ci_texts *words,
     naula_status status = naula_run_shown((const char *const *)words->items, repository,
                                           (const char *const *)environment->items, exit_code, refusal);
     words->items[0] = named;
-    if (whole != named) {
-        naula_memory_release(whole);
-    }
+    naula_memory_release(whole);
     return status;
 }
 

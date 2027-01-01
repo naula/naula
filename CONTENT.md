@@ -284,7 +284,10 @@ A C library and command line that lays out, identifies and renames git repos fro
   away stops nothing and is answered `output-closed`.
 - **Running a project's jobs** (`ci`, `src/cli/ci_file.h`): `ci.json` beside repo.json names each job, what starts it,
   its commands as lists of words no shell reads and, in `writes`, the files it may leave behind; a command may also be an
-  object with `run`, the variables it sees in `env`, never PATH, and the `systems` it runs on. A job named as one with
+  object with `run`, the variables it sees in `env`, never PATH, and the `systems` it runs on. A job's own `systems` name
+  what a git host runs it on, one machine each, linux-x64 without them and only one where it has `writes`; `ci run` runs it on
+  any. The command `naula` is the program that runs the job, never one of PATH, so a job has the naula ci.json pins.
+  `push` names `default`, `development` or both, or `any` alone for every branch. A job named as one with
   `writes` and `-commit` behind is refused, since a host's commit job has that name.
   `schema/ci.schema.json` describes it, and a member it does not know is refused. A `*` in `writes` stands for characters
   of one name, never a `/`, and names only paths of letters, digits, `.`, `_` and `-`. No job may write what says what runs

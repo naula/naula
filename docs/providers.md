@@ -54,7 +54,8 @@ without a writer states too. GitHub has a writer; Gitea and Forgejo have none ye
 - **Each action is pinned by its commit**, with the version beside it, and naula is asked for by its number. A
   host serves the commit of a stranger's pull request from the repo's own address, so both jobs also ask that naula's
   commit stands on its `development` branch, and end where the answer is anything else.
-- **GitHub**: one file `naula-<job>.yml` for each job. `minutes` limits the step that runs the commands, and the
+- **GitHub**: one file `naula-<job>.yml` for each job, run once on a machine GitHub hosts for each of its `systems`
+  (`MACHINES` in `src/provider_github_ci.c`), none of which ends another. `minutes` limits the step that runs the commands, and the
   job gets 30 more for the steps around it, since it would else end after 360. A machine GitHub hosts gives no job more
   than 360, whatever the file says. Runs of a job with `writes` wait for each other on one branch, and a
   newer one replaces one that still waits; other jobs run at once, since each of their runs says something of its own

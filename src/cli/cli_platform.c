@@ -17,6 +17,9 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #endif
+#if defined(__APPLE__)
+#include <mach-o/dyld.h>
+#endif
 
 #include "cli.h"
 #include "disk.h"
@@ -487,3 +490,35 @@ naula_status cli_read_file(const char *path, uint8_t **bytes, size_t *length, na
     *length = read_length;
     return NAULA_OK;
 }
+
+#define LONGEST_PROGRAM 32768
+
+#if defined(_WIN32)
+char *cli_own_program(void) {
+    wchar_t *wide = naula_memory_allocate(LONGEST_PROGRAM * sizeof *wide);
+    DWORD length = wide == NULL ? 0 : GetModuleFileNameW(NULL, wide, LONGEST_PROGRAM);
+    char *path = length == 0 || length >= LONGEST_PROGRAM ? NULL : narrow(wide);
+    naula_memory_release(wide);
+    return path;
+}
+#else
+static int read_own_program(char *path) {
+#if defined(__APPLE__)
+    uint32_t size = LONGEST_PROGRAM;
+    return _NSGetExecutablePath(path, &size) == 0;
+#else
+    ssize_t length = readlink("/proc/self/exe", path, LONGEST_PROGRAM - 1);
+    path[length > 0 ? length : 0] = '\0';
+    return length > 0 && length < LONGEST_PROGRAM - 1;
+#endif
+}
+
+char *cli_own_program(void) {
+    char *path = naula_memory_allocate(LONGEST_PROGRAM);
+    if (path != NULL && !read_own_program(path)) {
+        naula_memory_release(path);
+        return NULL;
+    }
+    return path;
+}
+#endif

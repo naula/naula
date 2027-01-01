@@ -42,6 +42,25 @@ static void append(growing_text *text, const char *format, ...) {
     text->length += (size_t)added;
 }
 
+typedef struct hosted_machine {
+    const char *system;
+    const char *runner;
+} hosted_machine;
+
+static const hosted_machine MACHINES[] = {{"linux-x64", "ubuntu-24.04"},     {"linux-arm64", "ubuntu-24.04-arm"},
+                                          {"windows-x64", "windows-2025"},   {"windows-arm64", "windows-11-arm"},
+                                          {"macos-x64", "macos-15-intel"},   {"macos-arm64", "macos-15"}};
+
+/** The machine GitHub hosts for `system`, NULL for a system it has none for. */
+static const char *runner_of(const char *system) {
+    for (size_t index = 0; index < sizeof MACHINES / sizeof MACHINES[0]; index++) {
+        if (strcmp(MACHINES[index].system, system) == 0) {
+            return MACHINES[index].runner;
+        }
+    }
+    return NULL;
+}
+
 static int holds_only(const char *text, const char *allowed) {
     return text[0] != '\0' && text[strspn(text, allowed)] == '\0';
 }
@@ -76,15 +95,20 @@ static naula_status check_texts(const naula_ci_graph *graph, const naula_ci_job 
     if (job->schedule != NULL && !holds_only(job->schedule, "0123456789*/,- ")) {
         return refuse_text("the schedule", job->schedule, refusal);
     }
+    for (size_t index = 0; index < job->system_count; index++) {
+        if (runner_of(job->systems[index]) == NULL) {
+            return refuse_text("the system", job->systems[index], refusal);
+        }
+    }
     return NAULA_OK;
 }
 
 static void append_push(growing_text *text, const naula_ci_job *job) {
-    if (!job->push_default && !job->push_development && !job->tag) {
+    if (!job->push_default && !job->push_development && !job->push_any && !job->tag) {
         return;
     }
     append(text, "  push:\n");
-    if (job->push_default) {
+    if (job->push_default || job->push_any) {
         append(text, "    branches: ['**']\n");
     } else if (job->push_development) {
         append(text, "    branches: [development]\n");
@@ -136,6 +160,9 @@ static void append_checkout(growing_text *text, int is_default_branch) {
  * naula and its sibling are asked for by number, which stays when they move, and naula's commit has to stand on its development
  * branch: GitHub serves the commit of a stranger's pull request from the same address. Only gh is given the job's token, in
  * the first step, which ends before anything is built or run.
+ *
+ * @implNote On Windows jq ends its lines with a carriage return, and only a folder named for the build type holds the program
+ * where the generator builds several.
  */
 static void append_naula(growing_text *text, const char *commit) {
     append(text, "      - name: Fetch naula\n        env:\n          TOKEN: ${{ github.token }}\n"
@@ -144,6 +171,7 @@ static void append_naula(growing_text *text, const char *commit) {
                  "          token=$TOKEN\n"
                  "          unset TOKEN\n"
                  "          ask() { GH_TOKEN=$token gh api \"repositories/$1\" --jq \"$2\"; }\n"
+                 "          read_json() { jq \"$@\" | tr -d '\\r'; }\n"
                  "          fetch() {\n"
                  "            git init -q \"$1\"\n"
                  "            git -C \"$1\" fetch -q --depth 1 --end-of-options \"$2\" \"$3\"\n"
@@ -155,14 +183,16 @@ static void append_naula(growing_text *text, const char *commit) {
                  "          fetch \"$naula\" \"$url\" \"$NAULA_COMMIT\"\n"
                  "          missing=$(ask \"" NAULA_NUMBER "/compare/$NAULA_COMMIT...development\" .behind_by)\n"
                  "          [ \"$missing\" = 0 ] || { echo \"$NAULA_COMMIT is not on naula's development branch\"; exit 1; }\n"
-                 "          pin=$(jq -ce '.dependencies[] | select(.path == \"siblings/download\")' \"$naula/repo.json\")\n"
-                 "          number=$(jq -er 'first(.at[] | .number? // . | strings | select(startswith(\"github:\"))) | ltrimstr(\"github:\")' <<< \"$pin\")\n"
+                 "          pin=$(read_json -ce '.dependencies[] | select(.path == \"siblings/download\")' \"$naula/repo.json\")\n"
+                 "          number=$(read_json -er 'first(.at[] | .number? // . | strings | select(startswith(\"github:\"))) | ltrimstr(\"github:\")' <<< \"$pin\")\n"
                  "          url=$(ask \"$number\" .clone_url)\n"
-                 "          commit=$(jq -er .commit <<< \"$pin\")\n"
+                 "          commit=$(read_json -er .commit <<< \"$pin\")\n"
                  "          fetch \"$naula/siblings/download\" \"$url\" \"$commit\"\n");
     append(text, "      - name: Build naula\n        run: |\n"
-                 "          cmake -S \"$RUNNER_TEMP/naula\" -B \"$RUNNER_TEMP/naula/build\" -DCMAKE_BUILD_TYPE=Release -DNAULA_TESTS=OFF\n"
-                 "          cmake --build \"$RUNNER_TEMP/naula/build\" -j \"$(nproc)\"\n");
+                 "          naula=\"${RUNNER_TEMP//\\\\//}/naula\"\n"
+                 "          cmake -S \"$naula\" -B \"$naula/build\" -DCMAKE_BUILD_TYPE=Release -DNAULA_TESTS=OFF \\\n"
+                 "            -DCMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE=\"$naula/build/bin\"\n"
+                 "          cmake --build \"$naula/build\" --config Release -j \"$(getconf _NPROCESSORS_ONLN)\"\n");
 }
 
 /** Before anything the repo brings is run or believed: a command changed by hand in a made file stands in no review of ci.json. */
@@ -170,10 +200,24 @@ static void append_check(growing_text *text) {
     append(text, "      - name: Check the made files\n        run: '\"$RUNNER_TEMP/naula/build/bin/naula\" ci check'\n");
 }
 
+static void append_machines(growing_text *text, const naula_ci_job *job) {
+    if (job->system_count < 2) {
+        append(text, "    runs-on: %s\n", runner_of(job->system_count == 0 ? "linux-x64" : job->systems[0]));
+        return;
+    }
+    append(text, "    name: '%s (${{ matrix.system }})'\n    strategy:\n      fail-fast: false\n      matrix:\n        include:\n",
+           job->name);
+    for (size_t index = 0; index < job->system_count; index++) {
+        append(text, "          - system: '%s'\n            runner: '%s'\n", job->systems[index],
+               runner_of(job->systems[index]));
+    }
+    append(text, "    runs-on: ${{ matrix.runner }}\n");
+}
+
 static void append_job(growing_text *text, const naula_ci_graph *graph, const naula_ci_job *job) {
     append(text, "  '%s':\n", job->name);
     append_branch_condition(text, job);
-    append(text, "    runs-on: ubuntu-24.04\n");
+    append_machines(text, job);
     if (job->minutes > 0) {
         append(text, "    timeout-minutes: %d\n", job->minutes + MINUTES_AROUND_THE_COMMANDS);
     }
