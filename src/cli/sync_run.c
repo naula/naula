@@ -1186,6 +1186,9 @@ naula_status sync_run(cli_context *context, sync_request *request, naula_refusal
         status = lay_out(context, request, &model, &held, refusal);
     }
     request->changes += context->host_changes - host_changes;
+    if (status == NAULA_OK && gate != NULL && !request->dry_run) {
+        status = sync_gate_record(gate, request, moves_ran, refusal);
+    }
     if (status == NAULA_OK && model.held_id_count > 0 && !request->founds_only && request->look == NULL) {
         if (refusal != NULL) {
             *refusal = model.first_held;
@@ -1196,9 +1199,6 @@ naula_status sync_run(cli_context *context, sync_request *request, naula_refusal
         naula_refuse(refusal, "reconcile-incomplete", "run naula sync again once the hosts answer",
                      "the root is laid out, and the hosts of at least one repo do not match its repo.json yet");
         status = NAULA_REFUSED;
-    }
-    if (status == NAULA_OK && gate != NULL && !request->dry_run) {
-        status = sync_gate_record(gate, request, moves_ran, refusal);
     }
     if (status != NAULA_OK || request->put_back.paths.count > 0) {
         cli_print_questions(context);

@@ -109,7 +109,7 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         check_counts_an_unheard_home_as_unverifiable sync_takes_the_lock_before_cloning
         init_and_sync_take_a_root_with_a_trailing_separator sync_skips_a_fork_whose_parent_serves_its_id
         sync_keeps_our_repo_when_a_stated_home_holds_another_repo sync_notes_an_empty_repo_as_unadopted
-        sync_keeps_a_linked_copys_checkout_from_a_fork_of_its_id sync_refuses_a_fork_taking_a_checkout_naula_linked
+        sync_keeps_a_linked_copys_checkout_from_a_fork_of_its_id an_acceptance_is_recorded_though_another_repo_is_refused sync_refuses_a_fork_taking_a_checkout_naula_linked
         sync_refuses_an_empty_repo_naula_linked release_keeps_an_edited_one_line_rules_file
         sync_refuses_a_fork_of_our_name_in_another_held_account
         sync_moves_nothing_when_our_repo_beside_a_fork_of_its_name_is_made_a_copy

@@ -3131,6 +3131,30 @@ static void sync_keeps_a_linked_copys_checkout_from_a_fork_of_its_id(void) {
     expect_tool_left_as_it_was(root, before, "the tool keeps its link and checkout");
 }
 
+/** A repo no run can place would otherwise ask for the same acceptance in every run, and for the root's first one too. */
+static void an_acceptance_is_recorded_though_another_repo_is_refused(void) {
+    start_case();
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    char root[1024];
+    make_orgs(alpha, beta_app, gamma);
+    init_root(root);
+    make_tool_disowned_beside_a_fork("tool", "evil");
+    commit_file("alpha-docs", "OTHER.md", "other rules\n");
+    commit_file("alpha-docs", "repo.json",
+                "{\"format\":4,\"name\":\"docs\",\"importName\":\"docs\",\"homes\":[{\"provider\":\"forge\",\"account\":"
+                "\"alpha\"}],\"org\":{\"name\":\"alpha\",\"accounts\":[{\"provider\":\"forge\",\"account\":\"alpha\"}],"
+                "\"rules\":\"OTHER.md\",\"projects\":{\"tools\":\"Programs.\"}}}\n");
+    expect_exit(naula("sync", "--root", root, NULL), 1, "a sync beside the fork");
+    expect_output("org-change-pending", 1, "alpha's other rules wait");
+    expect_exit(naula("sync", "--root", root, "--accept-org", "alpha", NULL), 1, "they are accepted, the fork is not");
+    expect_output("id-contested", 1, "the fork is still named");
+    expect_exit(naula("sync", "--root", root, NULL), 1, "the sync after it");
+    expect_output("id-contested", 1, "names the fork again");
+    expect_output("org-change-pending", 0, "and asks for no acceptance again");
+}
+
 static void sync_refuses_a_fork_taking_a_checkout_naula_linked(void) {
     start_case();
     char alpha[65];
@@ -15677,6 +15701,8 @@ static const test_entry tests[] = {
     {"init_and_sync_take_a_root_with_a_trailing_separator", init_and_sync_take_a_root_with_a_trailing_separator},
     {"sync_takes_the_lock_before_cloning", sync_takes_the_lock_before_cloning},
     {"sync_keeps_a_linked_copys_checkout_from_a_fork_of_its_id", sync_keeps_a_linked_copys_checkout_from_a_fork_of_its_id},
+    {"an_acceptance_is_recorded_though_another_repo_is_refused",
+     an_acceptance_is_recorded_though_another_repo_is_refused},
     {"sync_refuses_a_fork_taking_a_checkout_naula_linked", sync_refuses_a_fork_taking_a_checkout_naula_linked},
     {"sync_refuses_an_empty_repo_naula_linked", sync_refuses_an_empty_repo_naula_linked},
     {"release_keeps_an_edited_one_line_rules_file", release_keeps_an_edited_one_line_rules_file},
