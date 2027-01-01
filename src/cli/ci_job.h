@@ -19,6 +19,8 @@ typedef struct ci_job {
     ci_triggers on;
     /** What a host runs the job on, one machine each; none for linux-x64 alone. Here it runs on any. */
     ci_texts systems;
+    /** The jobs that have to end well in the same run before a host starts this one. */
+    ci_texts needs;
     ci_command *commands;
     size_t command_count;
     ci_texts writes;
@@ -28,12 +30,15 @@ typedef struct ci_job {
     char *uses;
 } ci_job;
 
-/** Reads the members `on` and `systems`. The caller has judged which members `json` may have, here and below. */
+/** Reads the members `on`, `systems` and `needs`. The caller has judged which members `json` may have, here and below. */
 naula_status ci_job_read_triggers(const cJSON *json, const member_path *path, ci_job *job, naula_refusal *refusal);
 
 /** Reads `run`, `writes` and `minutes`, and judges the files against what no job may write and the triggers read before. */
 naula_status ci_job_read_work(const cJSON *json, const member_path *path, const ci_scope *scope, ci_job *job,
                               naula_refusal *refusal);
+
+/** What starts `job` and not `needed`, as ci.json writes it; NULL where all that starts `job` starts `needed` too. */
+const char *ci_job_start_lacking(const ci_job *job, const ci_job *needed);
 
 int ci_is_whole_number(const cJSON *json, double lowest, double highest);
 

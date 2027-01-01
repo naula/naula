@@ -140,8 +140,8 @@ static void a_missing_program_and_an_unknown_job_are_refused(void) {
 }
 
 static void a_wrong_file_is_refused_before_anything_runs(void) {
-    make_site("\"run\":[" WRITE("made.txt", "x") "],\"needs\":\"test\"");
-    expect_refused("ci-file-invalid", "jobs.page: \"needs\"");
+    make_site("\"run\":[" WRITE("made.txt", "x") "],\"stage\":\"test\"");
+    expect_refused("ci-file-invalid", "jobs.page: \"stage\"");
     CHECK(!site_has("made.txt"));
     remove_folder(repo);
     make_folder(repo);

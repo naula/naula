@@ -85,6 +85,15 @@ static naula_status refuse_text(const char *what, const char *text, naula_refusa
  * What keeps a text of ci.json from being read as an expression, a quote or shell: these three are all of it that is written,
  * each in quotes, since `true` and a commit of digits alone are no texts in YAML.
  */
+static const naula_ci_job *find_job(const naula_ci_graph *graph, const char *name) {
+    for (size_t index = 0; index < graph->job_count; index++) {
+        if (strcmp(graph->jobs[index].name, name) == 0) {
+            return &graph->jobs[index];
+        }
+    }
+    return NULL;
+}
+
 static naula_status check_texts(const naula_ci_graph *graph, const naula_ci_job *job, naula_refusal *refusal) {
     if (!is_commit(graph->naula)) {
         return refuse_text("the commit", graph->naula, refusal);
@@ -98,6 +107,11 @@ static naula_status check_texts(const naula_ci_graph *graph, const naula_ci_job 
     for (size_t index = 0; index < job->system_count; index++) {
         if (runner_of(job->systems[index]) == NULL) {
             return refuse_text("the system", job->systems[index], refusal);
+        }
+    }
+    for (size_t index = 0; index < job->need_count; index++) {
+        if (find_job(graph, job->needs[index]) == NULL) {
+            return refuse_text("the needed job", job->needs[index], refusal);
         }
     }
     return NAULA_OK;
@@ -118,15 +132,67 @@ static void append_push(growing_text *text, const naula_ci_job *job) {
     }
 }
 
-static void append_triggers(growing_text *text, const naula_ci_job *job) {
+/** The jobs of one file, which those that need each other share, since a job waits only for one of its own file. */
+typedef struct job_group {
+    const naula_ci_graph *graph;
+    /** For each job of the graph the first one of its file. */
+    const size_t *first;
+    size_t own;
+    size_t count;
+} job_group;
+
+static int is_member(const job_group *group, size_t index) {
+    return group->first[index] == group->own;
+}
+
+/** All that starts one of the group's jobs, its schedules aside. */
+static naula_ci_job starts_of(const job_group *group) {
+    naula_ci_job all = {.name = group->graph->jobs[group->own].name};
+    for (size_t index = group->own; index < group->graph->job_count; index++) {
+        const naula_ci_job *job = &group->graph->jobs[index];
+        if (is_member(group, index)) {
+            all.push_default |= job->push_default;
+            all.push_development |= job->push_development;
+            all.push_any |= job->push_any;
+            all.pull |= job->pull;
+            all.tag |= job->tag;
+            all.manual |= job->manual;
+            all.writes |= job->writes;
+        }
+    }
+    return all;
+}
+
+static int is_earlier_schedule(const job_group *group, size_t before) {
+    for (size_t index = group->own; index < before; index++) {
+        const char *schedule = group->graph->jobs[index].schedule;
+        if (is_member(group, index) && schedule != NULL && strcmp(schedule, group->graph->jobs[before].schedule) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static void append_schedules(growing_text *text, const job_group *group) {
+    int is_first = 1;
+    for (size_t index = group->own; index < group->graph->job_count; index++) {
+        const char *schedule = group->graph->jobs[index].schedule;
+        if (is_member(group, index) && schedule != NULL && !is_earlier_schedule(group, index)) {
+            append(text, "%s    - cron: '%s'\n", is_first ? "  schedule:\n" : "", schedule);
+            is_first = 0;
+        }
+    }
+}
+
+static void append_triggers(growing_text *text, const job_group *group) {
+    const naula_ci_job starts = starts_of(group);
+    const naula_ci_job *job = &starts;
     append(text, "on:\n");
     append_push(text, job);
     if (job->pull) {
         append(text, "  pull_request:\n");
     }
-    if (job->schedule != NULL) {
-        append(text, "  schedule:\n    - cron: '%s'\n", job->schedule);
-    }
+    append_schedules(text, group);
     if (job->manual) {
         append(text, "  workflow_dispatch:\n");
     }
@@ -145,6 +211,51 @@ static void append_branch_condition(growing_text *text, const naula_ci_job *job)
         append(text, "      github.ref_type == 'tag' ||\n");
     }
     append(text, "      github.ref == format('refs/heads/{0}', github.event.repository.default_branch)\n");
+}
+
+#define ON_DEFAULT "github.ref == format('refs/heads/{0}', github.event.repository.default_branch)"
+
+static void append_start(growing_text *text, int *is_first, const char *condition, const char *value) {
+    append(text, "%s(", *is_first ? "    if: >-\n      " : " ||\n      ");
+    append(text, condition, value);
+    append(text, ")");
+    *is_first = 0;
+}
+
+/** What starts this job of a file whose other jobs may start on more. */
+static void append_own_starts(growing_text *text, const naula_ci_job *job) {
+    int is_first = 1;
+    if (job->push_any) {
+        append_start(text, &is_first, "github.event_name == 'push' && github.ref_type == 'branch'", NULL);
+    }
+    if (job->push_default) {
+        append_start(text, &is_first, "github.event_name == 'push' && " ON_DEFAULT, NULL);
+    }
+    if (job->push_development) {
+        append_start(text, &is_first, "github.event_name == 'push' && github.ref == 'refs/heads/development'", NULL);
+    }
+    if (job->tag) {
+        append_start(text, &is_first, "github.event_name == 'push' && github.ref_type == 'tag'", NULL);
+    }
+    if (job->pull) {
+        append_start(text, &is_first, "github.event_name == 'pull_request'", NULL);
+    }
+    if (job->schedule != NULL) {
+        append_start(text, &is_first, "github.event_name == 'schedule' && github.event.schedule == '%s'", job->schedule);
+    }
+    if (job->manual) {
+        append_start(text, &is_first, "github.event_name == 'workflow_dispatch'", NULL);
+    }
+    append(text, "\n");
+}
+
+/** A needed job that writes has done so only once its commit job ended. */
+static void append_needs(growing_text *text, const naula_ci_graph *graph, const naula_ci_job *job) {
+    for (size_t index = 0; index < job->need_count; index++) {
+        append(text, "%s'%s%s'", index == 0 ? "    needs: [" : ", ", job->needs[index],
+               find_job(graph, job->needs[index])->writes ? COMMIT_ENDING : "");
+    }
+    append(text, job->need_count > 0 ? "]\n" : "");
 }
 
 /** A scheduled run may name no repository in its event, and its ref is the default branch. */
@@ -214,16 +325,21 @@ static void append_machines(growing_text *text, const naula_ci_job *job) {
     append(text, "    runs-on: ${{ matrix.runner }}\n");
 }
 
-static void append_job(growing_text *text, const naula_ci_graph *graph, const naula_ci_job *job) {
+static void append_job(growing_text *text, const job_group *group, const naula_ci_job *job) {
     append(text, "  '%s':\n", job->name);
-    append_branch_condition(text, job);
+    append_needs(text, group->graph, job);
+    if (group->count == 1) {
+        append_branch_condition(text, job);
+    } else {
+        append_own_starts(text, job);
+    }
     append_machines(text, job);
     if (job->minutes > 0) {
         append(text, "    timeout-minutes: %d\n", job->minutes + MINUTES_AROUND_THE_COMMANDS);
     }
     append(text, "    permissions:\n      contents: read\n");
     append_checkout(text, job->writes);
-    append_naula(text, graph->naula);
+    append_naula(text, group->graph->naula);
     append_check(text);
     append(text, "      - name: Run the job\n");
     if (job->minutes > 0) {
@@ -259,19 +375,25 @@ static void append_commit_job(growing_text *text, const naula_ci_graph *graph, c
                  "          \"$RUNNER_TEMP/naula/build/bin/naula\" ci commit %s --files \"$RUNNER_TEMP/files\"\n", job->name);
 }
 
-static naula_status write_file(const naula_ci_graph *graph, const naula_ci_job *job, naula_ci_file *file) {
+static naula_status write_file(const job_group *group, naula_ci_file *file) {
     growing_text path = {NULL, 0, 1};
     growing_text text = {NULL, 0, 1};
-    append(&path, FOLDER "naula-%s.yml", job->name);
-    append(&text, "# Written by naula ci write from ci.json. Change that file, not this one.\nname: '%s'\n", job->name);
-    append_triggers(&text, job);
-    if (job->writes) {
-        append(&text, "concurrency:\n  group: naula-%s-${{ github.ref }}\n  cancel-in-progress: false\n", job->name);
+    const naula_ci_job starts = starts_of(group);
+    append(&path, FOLDER "naula-%s.yml", starts.name);
+    append(&text, "# Written by naula ci write from ci.json. Change that file, not this one.\nname: '%s'\n", starts.name);
+    append_triggers(&text, group);
+    if (starts.writes) {
+        append(&text, "concurrency:\n  group: naula-%s-${{ github.ref }}\n  cancel-in-progress: false\n", starts.name);
     }
     append(&text, "permissions: {}\ndefaults:\n  run:\n    shell: bash\njobs:\n");
-    append_job(&text, graph, job);
-    if (job->writes) {
-        append_commit_job(&text, graph, job);
+    for (size_t index = group->own; index < group->graph->job_count; index++) {
+        const naula_ci_job *job = &group->graph->jobs[index];
+        if (is_member(group, index)) {
+            append_job(&text, group, job);
+        }
+        if (is_member(group, index) && job->writes) {
+            append_commit_job(&text, group->graph, job);
+        }
     }
     file->path = path.bytes;
     file->bytes = text.bytes;
@@ -279,27 +401,74 @@ static naula_status write_file(const naula_ci_graph *graph, const naula_ci_job *
     return path.is_whole && text.is_whole ? NAULA_OK : NAULA_OUT_OF_MEMORY;
 }
 
+/** Gives the jobs of both files the earlier of their two first jobs. */
+static void join_files(size_t *first, size_t count, size_t one, size_t other) {
+    size_t kept = first[one] < first[other] ? first[one] : first[other];
+    size_t left = first[one] < first[other] ? first[other] : first[one];
+    for (size_t index = 0; kept != left && index < count; index++) {
+        first[index] = first[index] == left ? kept : first[index];
+    }
+}
+
+static void group_jobs(const naula_ci_graph *graph, size_t *first) {
+    for (size_t index = 0; index < graph->job_count; index++) {
+        first[index] = index;
+    }
+    for (size_t index = 0; index < graph->job_count; index++) {
+        const naula_ci_job *job = &graph->jobs[index];
+        for (size_t need = 0; need < job->need_count; need++) {
+            join_files(first, graph->job_count, index, (size_t)(find_job(graph, job->needs[need]) - graph->jobs));
+        }
+    }
+}
+
+static naula_status write_files(const naula_ci_graph *graph, const size_t *first, naula_ci_file *files, size_t *count) {
+    naula_status status = NAULA_OK;
+    for (size_t own = 0; status == NAULA_OK && own < graph->job_count; own++) {
+        job_group group = {graph, first, own, 0};
+        for (size_t index = 0; index < graph->job_count; index++) {
+            group.count += is_member(&group, index) ? 1 : 0;
+        }
+        if (group.count > 0) {
+            status = write_file(&group, &files[(*count)++]);
+        }
+    }
+    return status;
+}
+
+static naula_status check_graph(const naula_ci_graph *graph, naula_refusal *refusal) {
+    naula_status status = NAULA_OK;
+    for (size_t index = 0; status == NAULA_OK && index < graph->job_count; index++) {
+        status = check_texts(graph, &graph->jobs[index], refusal);
+    }
+    return status;
+}
+
 naula_status naula_github_ci_files(const naula_ci_graph *graph, naula_ci_file **out, size_t *count,
                                    naula_refusal *refusal) {
     *out = NULL;
     *count = 0;
+    naula_status status = check_graph(graph, refusal);
+    if (status != NAULA_OK) {
+        return status;
+    }
+    size_t *first = naula_memory_allocate((graph->job_count + 1) * sizeof *first);
     naula_ci_file *files = naula_memory_allocate((graph->job_count + 1) * sizeof *files);
-    if (files == NULL) {
+    size_t made = 0;
+    if (first == NULL || files == NULL) {
+        naula_memory_release(first);
+        naula_memory_release(files);
         return NAULA_OUT_OF_MEMORY;
     }
     memset(files, 0, (graph->job_count + 1) * sizeof *files);
-    naula_status status = NAULA_OK;
-    for (size_t index = 0; status == NAULA_OK && index < graph->job_count; index++) {
-        status = check_texts(graph, &graph->jobs[index], refusal);
-        if (status == NAULA_OK) {
-            status = write_file(graph, &graph->jobs[index], &files[index]);
-        }
-    }
+    group_jobs(graph, first);
+    status = write_files(graph, first, files, &made);
+    naula_memory_release(first);
     if (status != NAULA_OK) {
-        naula_ci_file_list_release(files, graph->job_count);
+        naula_ci_file_list_release(files, made);
         return status;
     }
     *out = files;
-    *count = graph->job_count;
+    *count = made;
     return NAULA_OK;
 }

@@ -153,6 +153,30 @@ static void a_push_to_any_branch_starts_the_job(void) {
     expect_text(text, "    if: ", 0, "a condition on the branch");
 }
 
+#define ON_PUSHES "\"on\":{\"push\":[\"any\"],\"pull\":true},"
+
+/** They share the file of the first, each with its own starts, since a job waits only for one of its own file. */
+static void jobs_that_need_each_other_share_a_file(void) {
+    make_site("\"test\":{" ON_PUSHES "\"run\":[[\"tool\"]]},\"lint\":{\"on\":{\"manual\":true},\"run\":[[\"tool\"]]},"
+              "\"ship\":{\"on\":{\"push\":[\"development\"]},\"needs\":[\"test\"],\"run\":[[\"tool\"]]}");
+    expect_done("write");
+    CHECK(holds(".github/workflows/naula-lint.yml") && !holds(".github/workflows/naula-ship.yml"));
+    expect_text(read(TEST_FILE), "\n  'ship':\n    needs: ['test']\n    if: >-\n      (github.event_name == 'push' && "
+                                 "github.ref == 'refs/heads/development')\n", 1, "the job that waits");
+    expect_text(text, "\n  'test':\n    if: >-\n      (github.event_name == 'push' && github.ref_type == 'branch') ||\n"
+                      "      (github.event_name == 'pull_request')\n", 1, "the job it waits for");
+    expect_text(text, "'lint'", 0, "a job nobody waits for");
+    expect_done("check");
+}
+
+static void a_job_waits_for_the_commit_of_one_that_writes(void) {
+    make_site(NUMBERS ",\"ship\":{\"on\":{\"schedule\":\"17 5 * * *\"},\"needs\":[\"numbers\"],\"run\":[[\"tool\"]]}");
+    expect_done("write");
+    expect_text(read(NUMBERS_FILE), "  'ship':\n    needs: ['numbers-commit']\n", 1, "the job that waits");
+    expect_text(text, "    - cron: '17 5 * * *'\n", 1, "the schedule both have");
+    expect_text(text, "(github.event_name == 'schedule' && github.event.schedule == '17 5 * * *')", 1, "its start");
+}
+
 static void every_job_checks_the_made_files_first(void) {
     make_site(NUMBERS "," TEST);
     expect_done("write");
@@ -392,6 +416,8 @@ static const named_case tests[] = {
     CASE(a_job_that_writes_never_runs_on_a_pull_request),
     CASE(a_job_runs_on_a_machine_of_each_of_its_systems),
     CASE(a_push_to_any_branch_starts_the_job),
+    CASE(jobs_that_need_each_other_share_a_file),
+    CASE(a_job_waits_for_the_commit_of_one_that_writes),
     CASE(a_job_runs_where_its_triggers_say),
     CASE(only_a_job_that_writes_checks_out_the_default_branch),
     CASE(every_job_holds_naula_to_its_development_branch),

@@ -30,7 +30,9 @@ static naula_status make_graph(const ci_file *file, naula_ci_job **jobs, naula_c
                                         .writes = job->writes.count > 0,
                                         .minutes = job->minutes,
                                         .systems = (const char *const *)job->systems.items,
-                                        .system_count = job->systems.count};
+                                        .system_count = job->systems.count,
+                                        .needs = (const char *const *)job->needs.items,
+                                        .need_count = job->needs.count};
     }
     *graph = (naula_ci_graph){file->naula, *jobs, file->job_count};
     return NAULA_OK;

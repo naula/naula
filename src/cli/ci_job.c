@@ -25,6 +25,7 @@ static const char *const PROTECTED_FIX =
     "CI from, which say what runs";
 static const char *const PULL_FIX = "take pull out, or give the pull request a job of its own without writes";
 static const char *const ONE_SYSTEM_FIX = "name one system, or give what runs on the others a job of its own without writes";
+static const char *const NEEDS_FIX = "list each job that has to end well first once, by its name in jobs";
 static const char *const MINUTES_FIX = "write how many minutes the job may run, a whole number from 1 to 7200";
 
 static int is_push_role(const char *text) {
@@ -185,6 +186,7 @@ static naula_status judge_outputs(const ci_job *job, const member_path *path, na
 }
 
 naula_status ci_job_read_triggers(const cJSON *json, const member_path *path, ci_job *job, naula_refusal *refusal) {
+    const ci_text_rule needs = {ci_is_name, NEEDS_FIX, 1, 0, 0};
     member_path on = member_path_child(path, "on");
     naula_status status = repo_file_require(json, path, "on", ON_FIX, refusal);
     if (status == NAULA_OK) {
@@ -195,7 +197,28 @@ naula_status ci_job_read_triggers(const cJSON *json, const member_path *path, ci
         member_path systems_path = member_path_child(path, "systems");
         status = ci_systems_read(systems, &systems_path, NULL, &job->systems, refusal);
     }
-    return status;
+    return status == NAULA_OK ? ci_texts_read_member(json, path, "needs", &needs, NULL, &job->needs, refusal) : status;
+}
+
+const char *ci_job_start_lacking(const ci_job *job, const ci_job *needed) {
+    const ci_triggers *on = &job->on;
+    const ci_triggers *there = &needed->on;
+    if (on->push_any && !there->push_any) {
+        return "a push to any branch";
+    }
+    if (on->push_default && !there->push_default && !there->push_any) {
+        return "a push to the default branch";
+    }
+    if (on->push_development && !there->push_development && !there->push_any) {
+        return "a push to development";
+    }
+    if (on->schedule != NULL && (there->schedule == NULL || strcmp(on->schedule, there->schedule) != 0)) {
+        return "its schedule";
+    }
+    return on->pull && !there->pull       ? "a pull request"
+           : on->tag && !there->tag       ? "a tag"
+           : on->manual && !there->manual ? "a person"
+                                          : NULL;
 }
 
 naula_status ci_job_read_work(const cJSON *json, const member_path *path, const ci_scope *scope, ci_job *job,
@@ -225,4 +248,5 @@ void ci_job_release(ci_job *job) {
     naula_memory_release(job->uses);
     ci_texts_release(&job->writes);
     ci_texts_release(&job->systems);
+    ci_texts_release(&job->needs);
 }
