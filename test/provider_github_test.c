@@ -12,6 +12,7 @@
 #include "naula/memory.h"
 #include "naula/provider.h"
 #include "provider_github_hooks.h"
+#include "forge_common.h"
 #include "forge_hooks.h"
 #include "hooks.h"
 #include "naula/json.h"
@@ -330,6 +331,47 @@ static void a_timeout_is_timed_out_not_not_found(void) {
     CHECK(refusal.fix != NULL);
     naula_forge_use_deadline(0);
     naula_memory_release(finish(server));
+    naula_memory_release(body);
+}
+
+static int lost_count;
+static int reached_count;
+
+static int try_twice_more(const char *url, int reached) {
+    CHECK(strstr(url, "://") != NULL);
+    reached_count += reached;
+    lost_count += !reached;
+    return !reached && lost_count < 3;
+}
+
+static size_t count_of(const char *text, const char *words) {
+    size_t count = 0;
+    for (const char *at = strstr(text, words); at != NULL; at = strstr(at + 1, words)) {
+        count++;
+    }
+    return count;
+}
+
+static void a_lost_answer_is_asked_for_again_while_patience_lasts(void) {
+    char *body = load("repository.json");
+    for (unsigned cut = 1; cut <= 3; cut += 2) {
+        http_route routes[2] = {route(REPOSITORY_ROUTE, 200, body), route(REPOSITORY_ROUTE, 200, body)};
+        routes[0].declared_length = (long long)strlen(body) + 100;
+        routes[0].answer_limit = cut;
+        http_fixture *server = serve(routes, 2);
+        lost_count = 0;
+        reached_count = 0;
+        naula_forge_use_patience(try_twice_more);
+        naula_repository repository = fresh_repository();
+        naula_refusal refusal = fresh_refusal();
+        CHECK(lookup(NUMBER, NULL, &repository, &refusal) == (cut == 1 ? NAULA_OK : NAULA_UNREACHABLE));
+        naula_forge_use_patience(NULL);
+        CHECK(lost_count == (int)cut && reached_count == (cut == 1));
+        naula_repository_release(&repository);
+        char *log = finish(server);
+        CHECK(log != NULL && count_of(log, "GET ") == (cut == 1 ? 2u : 3u));
+        naula_memory_release(log);
+    }
     naula_memory_release(body);
 }
 
@@ -1215,5 +1257,6 @@ int main(void) {
     unknown_word_names_the_fix();
     register_refuses_a_second_provider_for_a_word();
     a_timeout_is_timed_out_not_not_found();
+    a_lost_answer_is_asked_for_again_while_patience_lasts();
     return check_summary("provider_github_test");
 }

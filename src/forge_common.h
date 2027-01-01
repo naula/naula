@@ -105,6 +105,15 @@ naula_status naula_forge_read_commit(const forge_flavor *flavor, const cJSON *js
 naula_status naula_forge_refuse_unsupported(const forge_flavor *flavor, naula_refusal *refusal, const char *operation,
                                             const char *fix);
 
+/**
+ * Told after every request whether an answer of any kind `reached` naula from the host of `url`; where none did, an
+ * answer other than 0 has a read asked again. It may wait before it returns, and is called from several threads.
+ */
+typedef int (*forge_patience)(const char *url, int reached);
+
+/** Sets who is asked, NULL for nobody, before the first request; a library that waits on its own would surprise. */
+void naula_forge_use_patience(forge_patience patience);
+
 /** One GET of an absolute url, the token sent as `Authorization: token <token>` when given. */
 naula_status naula_forge_fetch(const forge_flavor *flavor, const char *url, const char *token, size_t capacity,
                                forge_reply *reply, naula_refusal *refusal);

@@ -7,6 +7,8 @@
 #endif
 
 #include "cli.h"
+#include "forge_common.h"
+#include "host_patience.h"
 #include "naula/git.h"
 #include "naula/json.h"
 #include "naula/memory.h"
@@ -90,6 +92,7 @@ static int run_command(int count, char **values) {
 int main(int count, char **values) {
     cli_forbid_dialogs();
     naula_json_use_allocator();
+    naula_forge_use_patience(host_patience_ask);
 #if defined(_WIN32)
     (void)values;
     char **utf8 = utf8_arguments(&count);

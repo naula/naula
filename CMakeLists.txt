@@ -81,7 +81,7 @@ set(NAULA_CLI_SOURCES src/cli/cli_common.c src/cli/cli_text.c src/cli/cli_platfo
     src/cli/cli_repo.c src/cli/remote_url.c src/cli/command_new.c src/cli/command_adopt.c src/cli/command_add.c
     src/cli/command_retire.c
     src/cli/command_repos.c src/cli/command_org.c src/cli/sync_gate.c src/cli/command_stamp.c
-    src/cli/nested.c src/cli/parallel.c src/cli/commit_index.c src/cli/version_files.c src/cli/status_git.c src/cli/status_find.c
+    src/cli/nested.c src/cli/host_patience.c src/cli/parallel.c src/cli/commit_index.c src/cli/version_files.c src/cli/status_git.c src/cli/status_find.c
     src/cli/status_read.c src/cli/status_scan.c src/cli/status_judge.c src/cli/status_print.c
     src/cli/command_status.c src/cli/command_update.c src/cli/workflow_triggers.c src/cli/workflow_reader.c
     src/cli/workflow_pattern.c src/cli/commit_checks.c src/cli/passed_commit.c src/cli/chain_order.c

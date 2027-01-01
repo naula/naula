@@ -499,6 +499,34 @@ static naula_status fetch_with_authorization(const forge_flavor *flavor, const f
     return status;
 }
 
+static forge_patience asked_patience;
+
+void naula_forge_use_patience(forge_patience patience) {
+    asked_patience = patience;
+}
+
+static int is_read(const forge_request *sent) {
+    return sent->body == NULL && (sent->method == NULL || strcmp(sent->method, "GET") == 0);
+}
+
+/** @implNote A write is sent once: the host may have carried it out though its answer was lost. */
+static naula_status fetch_patiently(const forge_flavor *flavor, const forge_request *sent, const char *token,
+                                    size_t capacity, forge_reply *reply, naula_refusal *refusal) {
+    const naula_refusal unused = *refusal;
+    for (;;) {
+        naula_status status = fetch_with_authorization(flavor, sent, token, capacity, reply, refusal);
+        int reached = status != NAULA_UNREACHABLE && status != NAULA_TIMED_OUT && status != NAULA_OUT_OF_MEMORY;
+        int is_lost = status == NAULA_UNREACHABLE;
+        if (asked_patience == NULL || (!reached && !is_lost) || !is_read(sent)) {
+            return status;
+        }
+        if (!asked_patience(sent->url, reached) || !is_lost) {
+            return status;
+        }
+        *refusal = unused;
+    }
+}
+
 static naula_status send_text(const forge_flavor *flavor, const forge_request *sent, const char *token,
                               size_t capacity, forge_reply *reply, naula_refusal *refusal) {
     memset(reply, 0, sizeof *reply);
@@ -507,7 +535,7 @@ static naula_status send_text(const forge_flavor *flavor, const forge_request *s
                      "the token is not usable");
         return NAULA_REFUSED;
     }
-    return fetch_with_authorization(flavor, sent, token, capacity, reply, refusal);
+    return fetch_patiently(flavor, sent, token, capacity, reply, refusal);
 }
 
 naula_status naula_forge_fetch(const forge_flavor *flavor, const char *url, const char *token, size_t capacity,

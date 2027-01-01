@@ -4,6 +4,7 @@
 #include <time.h>
 
 #include "cli.h"
+#include "host_patience.h"
 #include "commit_index.h"
 #include "disk.h"
 #include "download/sha256.h"
@@ -973,6 +974,22 @@ static naula_status fetch_online(cli_history *history, fetched_home *home) {
     return status;
 }
 
+/** Fetches the home again while its connection is lost and the run is patient with its host. */
+static naula_status fetch_patiently(cli_history *history, fetched_home *home) {
+    const history_depth depth = home->depth;
+    const object_format format = home->format;
+    for (;;) {
+        naula_status status = fetch_online(history, home);
+        int is_lost = status == NAULA_UNREACHABLE && host_patience_is_lost(home->refusal.detail);
+        if (!is_lost || !host_patience_ask(home->url, 0)) {
+            return status;
+        }
+        home->depth = depth;
+        home->format = format;
+        home->refusal = cli_fresh_refusal();
+    }
+}
+
 /** Whether `fetched` answers for `url`: a deeper history answers what a shallower one would. */
 static int serves_as(const fetched_home *fetched, const char *url, history_depth depth) {
     return strcmp(fetched->url, url) == 0 && fetched->depth >= depth;
@@ -1009,7 +1026,7 @@ static naula_status fetch_home(cli_history *history, const char *url, history_de
     history->count++;
     space_of(url, home->space);
     home->refusal = cli_fresh_refusal();
-    home->status = history->is_offline ? recall_home(history, home) : fetch_online(history, home);
+    home->status = history->is_offline ? recall_home(history, home) : fetch_patiently(history, home);
     cli_refusal_conceal(&home->refusal, url);
     *found = home;
     if (refusal != NULL && home->status != NAULA_OK) {

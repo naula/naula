@@ -17,6 +17,8 @@
 #endif
 
 #include "helper.h"
+#include "forge_common.h"
+#include "host_patience.h"
 #include "naula/git.h"
 #include "naula/json.h"
 #include "naula/memory.h"
@@ -126,6 +128,7 @@ static int start(helper *session, int count, char **values) {
 int main(int count, char **values) {
     cli_forbid_dialogs();
     naula_json_use_allocator();
+    naula_forge_use_patience(host_patience_ask);
     helper session;
     memset(&session, 0, sizeof session);
     int code = start(&session, count, values);

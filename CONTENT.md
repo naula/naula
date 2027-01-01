@@ -123,6 +123,9 @@ A C library and command line that lays out, identifies and renames git repos fro
   metadata it compares; a dry run keeps them and compares with what the lookup told. A host that answered `rate_limited`
   is asked nothing more in that run (a settled sync of a two-repo org asks 11 questions, its dry run 9). A declaring
   repo whose file could not be read is `home-unheard`, never `not-an-org`.
+  A host that answered in this run and is then out of reach is waited for up to two minutes, by every read together, and
+  said once (`src/cli/host_patience.h`); after that each read is made a single time. One never heard is not waited for,
+  a write is never repeated, and the library alone never waits.
 - **The resolver** (`naula/resolve.h`, `naula/session.h`, `naula/history.h`): from a dependency's `{ id, at }` to the
   homes that speak for that id. Trust starts at the numbers `at` holds, never at a name, and the answer is the homes
   custody admits at the true tip. An id is the first-parent root of the tip a home serves, at first contact too: a
