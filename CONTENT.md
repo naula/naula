@@ -323,6 +323,10 @@ A C library and command line that lays out, identifies and renames git repos fro
   (`src/cli/ci_environment.h`), so a host's token reaches none. What a person's login lets a program do on a laptop it
   can do there. A command that ends with 1 or 2 gives the same exit code as a refusal or a wrong call of naula; the
   line `<job> ended with <code>` tells it apart.
+- **Starting git on Windows** (`src/run_git_windows.h`): the git.exe on PATH only starts the real one, and each start got a
+  console of its own. naula starts the real one itself, without a console: 14 ms in place of 46 a start, and `status` over
+  240 clones took 27 s in place of 37. Git starts its own programs without a window then, other programs would not, so
+  they keep a hidden console.
 - **Committing what a job made** (`ci commit <job> --files <folder>`, `src/cli/ci_commit.h`): takes that folder, which another
   machine may have made and nothing in is believed, and pushes one commit of the job's files to the default branch of
   `origin`. git works in a bare folder naula makes beside the files and removes (`ci_commit_git.h`), without the configuration,

@@ -35,6 +35,9 @@ typedef struct naula_run_result {
  * console window opens, nor a dialog of Windows about a file that is no program. NAULA_NOT_FOUND with code `program-not-found` says the program does not exist; a program
  * that ran and failed is NAULA_OK with its `exit_code`. Release the result with naula_run_result_release.
  *
+ * On Windows the git.exe a Git for Windows installation has on PATH only starts another one of it, so that one is started
+ * in its place, with the same two folders in front of PATH unless `environment` names a PATH, and without any console.
+ *
  * A batch file is the one exception, since Windows runs it by its shell alone: a word that holds a character the shell
  * could take for more than itself, one of " % ! ^ & | < > and the control characters, is refused with `run-batch-word`.
  */
