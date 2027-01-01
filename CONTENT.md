@@ -769,7 +769,7 @@ A C library and command line that lays out, identifies and renames git repos fro
   of a repo in it. A repo the rules put where it lies already gets no entry, one that moved changes its list, and no
   other rule is touched. A repo lies where its link does once naula keeps its checkout, else where its checkout does. It
   names each it leaves out: one checked out twice, one outside its org's folder, one in a folder no rule can name, and a
-  live one in `archive` or in a folder where more archived than live repos lie. It shows the entries and asks as `sync`
+  live one in `archive`. It shows the entries and asks as `sync`
   does, moves nothing, and `--dry-run` only shows them. So a root kept by hand is `init`, `organize`, `sync`.
 - **The facts of a repo** (`cli_repo_facts` in `src/cli/repo_facts.h`): what naula and a repo's host say of it, each stated,
   left out where the host has none, or unread. `sync_facts_of` reads them out of the run's own answers: the home serving

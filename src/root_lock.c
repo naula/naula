@@ -10,8 +10,8 @@
 
 static const char *const LOCKED_FIX = "wait for the other naula to finish; when no naula runs on this root, remove the "
                                       "lock file by hand";
-static const char *const STALE_FIX = "check that no naula runs on this root, remove the lock file by hand, then resume "
-                                     "the unfinished journal with naula_journal_resume";
+static const char *const STALE_FIX = "check that no naula runs on this root, remove the lock file by hand, then run "
+                                     "naula sync, which finishes what that one began";
 
 static char *lock_path_of(const char *root) {
     char *folder = layout_join(root, APPLY_JOURNAL_FOLDER);

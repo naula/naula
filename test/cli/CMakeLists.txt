@@ -1103,7 +1103,7 @@ set(folders_cases the_first_rule_that_answers_counts a_new_rule_moves_the_link_a
     an_unread_fact_of_a_download_leaves_its_repo_alone
     no_folder_is_asked_for_an_archived_repo
     organize_lists_no_repo_with_several_links
-    organize_names_a_live_repo_among_more_archived)
+    organize_lists_a_live_repo_where_more_archived_lie)
 foreach(suite IN ITEMS asking folders)
     foreach(name IN LISTS ${suite}_cases)
         add_test(NAME ${suite}/${name} COMMAND ${suite}_test ${name})

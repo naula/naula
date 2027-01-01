@@ -1123,7 +1123,7 @@ static naula_status refuse_unfinished(const char *root, naula_refusal *refusal) 
     }
     if (status == NAULA_OK) {
         naula_refuse(refusal, "journal-unfinished",
-                     "resume it with naula_journal_resume (naula sync does), then lay the root out again",
+                     "run naula sync, which finishes that run first",
                      "the journal %s records a run that stopped partway, so the disk may be mid-step", journal_file);
         status = NAULA_REFUSED;
     }
