@@ -14,7 +14,7 @@
 static const member_file CI_FILE = {
     CI_FILE_NAME, "ci-file-invalid",
     "remove the member: ci.json holds format, naula, shared and jobs, and a job on, systems and needs "
-    "with run, writes and minutes or with use and with"};
+    "with run, writes and minutes, with use and with, or on and needs with does"};
 
 static const char *const FORMAT_FIX = "write \"format\": 1, or run it with a newer naula";
 static const char *const NAULA_FIX = "write the full commit of naula that runs the jobs, 40 or 64 lowercase hex";
@@ -23,6 +23,7 @@ static const char *const SHARED_FIX =
     "name each shared workflow with lowercase words joined by single hyphens, for example \"shared\": { \"test\": { ... } }";
 static const char *const WITH_FIX = "give a value for each input the workflow asks for, or leave with out";
 static const char *const USE_FIX = "write the name of an entry of shared";
+static const char *const DOES_FIX = "write \"check\", the one thing it does by itself, or the commands in run";
 static const char *const NEED_FIX = "name other jobs of this file, none of which waits for this one";
 static const char *const NEED_START_FIX = "let the needed job start on that too, or take it from this one";
 static const char *const JOB_NAME_FIX =
@@ -89,11 +90,36 @@ static naula_status read_used_job(const cJSON *json, const member_path *path, co
                : status;
 }
 
+/** Here it is `naula check` of the repo; a host's file says with which place and history. */
+static naula_status read_own_job(const cJSON *json, const member_path *path, ci_job *job, naula_refusal *refusal) {
+    static const char *const members[] = {"on", "needs", "does", NULL};
+    const cJSON *does = cJSON_GetObjectItemCaseSensitive(json, "does");
+    member_path does_path = member_path_child(path, "does");
+    naula_status status = repo_file_check_members(json, path, members, refusal);
+    if (status == NAULA_OK && !(cJSON_IsString(does) && strcmp(does->valuestring, "check") == 0)) {
+        return repo_file_refuse(refusal, &does_path, DOES_FIX, "is nothing naula does as a job");
+    }
+    if (status == NAULA_OK) {
+        status = ci_job_read_triggers(json, path, job, refusal);
+    }
+    if (status != NAULA_OK) {
+        return status;
+    }
+    cJSON *work = cJSON_Parse("{\"run\":[[\"naula\",\"check\"]]}");
+    status = work == NULL ? NAULA_OUT_OF_MEMORY : ci_job_read_work(work, path, NULL, job, refusal);
+    cJSON_Delete(work);
+    job->checks = 1;
+    return status;
+}
+
 static naula_status read_job(const cJSON *json, const member_path *path, const ci_shared_reader *reader,
                              const ci_file *file, ci_job *job, naula_refusal *refusal) {
     static const char *const members[] = {"on", "systems", "needs", "run", "writes", "minutes", NULL};
     if (cJSON_IsObject(json) && cJSON_GetObjectItemCaseSensitive(json, "use") != NULL) {
         return read_used_job(json, path, reader, file, job, refusal);
+    }
+    if (cJSON_IsObject(json) && cJSON_GetObjectItemCaseSensitive(json, "does") != NULL) {
+        return read_own_job(json, path, job, refusal);
     }
     naula_status status = repo_file_check_members(json, path, members, refusal);
     if (status == NAULA_OK) {
@@ -127,15 +153,46 @@ static naula_status read_jobs(const cJSON *jobs, const member_path *path, const 
     return status;
 }
 
-/** Whether `from` waits for `wanted`, itself or through what it needs; `steps` ends a circle that leaves `wanted` out. */
-static int waits_for(const ci_file *file, const ci_job *from, const ci_job *wanted, size_t steps) {
-    for (size_t index = 0; steps > 0 && index < from->needs.count; index++) {
-        const ci_job *needed = ci_file_job(file, from->needs.items[index]);
-        if (needed != NULL && (needed == wanted || waits_for(file, needed, wanted, steps - 1))) {
-            return 1;
+static int are_settled(const ci_file *file, const ci_job *job, const int *settled) {
+    for (size_t index = 0; index < job->needs.count; index++) {
+        if (!settled[ci_file_job(file, job->needs.items[index]) - file->jobs]) {
+            return 0;
         }
     }
-    return 0;
+    return 1;
+}
+
+static const ci_job *unsettled_need(const ci_file *file, const ci_job *job, const int *settled) {
+    for (size_t index = 0; index < job->needs.count; index++) {
+        const ci_job *needed = ci_file_job(file, job->needs.items[index]);
+        if (!settled[needed - file->jobs]) {
+            return needed;
+        }
+    }
+    return NULL;
+}
+
+/** A job that waits for itself, through what it needs, NULL where none does. Every need is a job of the file by now. */
+static const ci_job *find_circle(const ci_file *file) {
+    int settled[JOB_LIMIT] = {0};
+    size_t left = file->job_count;
+    for (size_t before = left + 1; left < before;) {
+        before = left;
+        for (size_t index = 0; index < file->job_count; index++) {
+            if (!settled[index] && are_settled(file, &file->jobs[index], settled)) {
+                settled[index] = 1;
+                left--;
+            }
+        }
+    }
+    const ci_job *job = NULL;
+    for (size_t index = 0; left > 0 && job == NULL; index++) {
+        job = settled[index] ? NULL : &file->jobs[index];
+    }
+    for (size_t step = 0; job != NULL && step < file->job_count; step++) {
+        job = unsettled_need(file, job, settled);
+    }
+    return job;
 }
 
 static naula_status judge_need(const ci_file *file, const ci_job *job, const char *name, const member_path *path,
@@ -166,13 +223,11 @@ static naula_status judge_needs(const ci_file *file, const member_path *path, na
             }
         }
     }
-    for (size_t index = 0; index < file->job_count; index++) {
-        const ci_job *job = &file->jobs[index];
-        if (job->needs.count > 0 && waits_for(file, job, job, file->job_count)) {
-            member_path job_path = member_path_child(path, job->name);
-            member_path needs = member_path_child(&job_path, "needs");
-            return repo_file_refuse(refusal, &needs, NEED_FIX, "leads back to %s", job->name);
-        }
+    const ci_job *circle = find_circle(file);
+    if (circle != NULL) {
+        member_path job_path = member_path_child(path, circle->name);
+        member_path needs = member_path_child(&job_path, "needs");
+        return repo_file_refuse(refusal, &needs, NEED_FIX, "leads back to %s", circle->name);
     }
     return NAULA_OK;
 }

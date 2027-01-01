@@ -288,7 +288,9 @@ A C library and command line that lays out, identifies and renames git repos fro
   what a git host runs it on, one machine each, linux-x64 without them and only one where it has `writes`; `ci run` runs it on
   any. The command `naula` is the program that runs the job, never one of PATH, so a job has the naula ci.json pins.
   `push` names `default`, `development` or both, or `any` alone for every branch. `needs` names jobs that have to end well in
-  the same run first; what starts a job has to start each of those too, since it would else never run. A job named as one with
+  the same run first; what starts a job has to start each of those too, since it would else never run. `does` in place of `run` is
+  what naula does by itself, `check`: on a host `naula check` of the pushed change, with the whole history, the tip before and a
+  login no command of the repo is given, and with `ci run` the same check of the clone. A job named as one with
   `writes` and `-commit` behind is refused, since a host's commit job has that name.
   `schema/ci.schema.json` describes it, and a member it does not know is refused. A `*` in `writes` stands for characters
   of one name, never a `/`, and names only paths of letters, digits, `.`, `_` and `-`. No job may write what says what runs

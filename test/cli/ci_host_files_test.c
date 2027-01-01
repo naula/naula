@@ -177,6 +177,15 @@ static void a_job_waits_for_the_commit_of_one_that_writes(void) {
     expect_text(text, "(github.event_name == 'schedule' && github.event.schedule == '17 5 * * *')", 1, "its start");
 }
 
+static void naulas_own_check_gets_the_history_and_a_login(void) {
+    make_site("\"change\":{\"on\":{\"push\":[\"any\"],\"pull\":true},\"does\":\"check\"}");
+    expect_done("write");
+    expect_text(read(".github/workflows/naula-change.yml"), "          fetch-depth: 0\n", 1, "the history");
+    expect_text(text, "naula\" check --home \"$PLACE\" --ref \"$PUSHED_REF\" \"${previous[@]}\"\n", 1, "the check");
+    expect_text(text, "printf \"username=x-access-token\\npassword=%s\\n\" \"$TOKEN\"", 1, "the login");
+    expect_text(text, "ci run", 0, "a command of the repo beside the login");
+}
+
 static void every_job_checks_the_made_files_first(void) {
     make_site(NUMBERS "," TEST);
     expect_done("write");
@@ -417,6 +426,7 @@ static const named_case tests[] = {
     CASE(a_job_runs_on_a_machine_of_each_of_its_systems),
     CASE(a_push_to_any_branch_starts_the_job),
     CASE(jobs_that_need_each_other_share_a_file),
+    CASE(naulas_own_check_gets_the_history_and_a_login),
     CASE(a_job_waits_for_the_commit_of_one_that_writes),
     CASE(a_job_runs_where_its_triggers_say),
     CASE(only_a_job_that_writes_checks_out_the_default_branch),

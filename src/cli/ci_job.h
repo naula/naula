@@ -21,6 +21,8 @@ typedef struct ci_job {
     ci_texts systems;
     /** The jobs that have to end well in the same run before a host starts this one. */
     ci_texts needs;
+    /** Whether it is naula's own check of a change, which a host gives the whole history, its place and a login. */
+    int checks;
     ci_command *commands;
     size_t command_count;
     ci_texts writes;

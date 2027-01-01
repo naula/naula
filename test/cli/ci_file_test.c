@@ -142,6 +142,26 @@ static void expect_refusal(const char *text, const char *code, const char *detai
 
 #define JOB_START "{\"format\":1,\"naula\":\"" COMMIT "\",\"jobs\":{\"page\":{\"on\":{\"manual\":true},"
 
+/** Each job needs all before it, which gives more ways from the last to the first than could ever be walked. */
+static void many_jobs_that_need_each_other_are_judged_at_once(void) {
+    static char text[65536];
+    size_t length = (size_t)snprintf(text, sizeof text, "{\"format\":1,\"naula\":\"" COMMIT "\",\"jobs\":{");
+    for (int job = 0; job < 60; job++) {
+        length += (size_t)snprintf(text + length, sizeof text - length, "%s\"j%d\":{\"on\":{\"manual\":true},\"run\":[[\"a\"]]",
+                                   job == 0 ? "" : ",", job);
+        for (int need = 0; need < job; need++) {
+            length += (size_t)snprintf(text + length, sizeof text - length, "%s\"j%d\"%s", need == 0 ? ",\"needs\":[" : ",", need,
+                                       need == job - 1 ? "]" : "");
+        }
+        length += (size_t)snprintf(text + length, sizeof text - length, "}");
+    }
+    snprintf(text + length, sizeof text - length, "}}");
+    ci_file file;
+    naula_refusal refusal;
+    CHECK(parse(text, &file, &refusal) == NAULA_OK);
+    ci_file_release(&file);
+}
+
 static void a_refusal_names_the_member_and_the_fix(void) {
     expect_refusal("{\"format\":1", "ci-file-not-json", "ci.json", "one JSON object");
     expect_refusal("{\"format\":2,\"stages\":[]}", "ci-file-invalid", "format: is not 1", "newer naula");
@@ -199,6 +219,7 @@ int main(void) {
     a_file_is_read_as_written();
     a_refusal_names_the_member_and_the_fix();
     a_star_stays_inside_one_name();
+    many_jobs_that_need_each_other_are_judged_at_once();
     cJSON_Delete(documents);
     cJSON_Delete(schema);
     every_failed_allocation_is_answered();
