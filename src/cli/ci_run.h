@@ -20,6 +20,9 @@ typedef struct ci_run {
  * star must be a plain file git does not ignore. A command sees the variables of ci_environment_build alone. Commits
  * nothing.
  */
+/** Whether a command that runs on any system names a source of a shared workflow, for which ci_run_job asks its home. */
+int ci_job_has_source(const ci_job *job);
+
 naula_status ci_run_job(const ci_run *run, int *exit_code, naula_refusal *refusal);
 
 #endif

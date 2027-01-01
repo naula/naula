@@ -200,6 +200,17 @@ static void a_promotion_waits_and_alone_may_push(void) {
     expect_text(text, "contents: write", 0, "a right of the test");
 }
 
+static void what_a_job_needs_is_fetched_before_it_runs_without_a_host(void) {
+    make_site("\"test\":{\"on\":{\"manual\":true},\"siblings\":true,\"run\":[[\"tool\"]]}");
+    expect_done("write");
+    const char *fetched = strstr(read(TEST_FILE), "naula\" ci fetch test\n");
+    CHECK(fetched != NULL && strstr(fetched, "ci run test --offline'\n") != NULL);
+    CHECK(fetched != NULL && strstr(fetched, "TOKEN") == NULL);
+    make_site("\"test\":{\"on\":{\"manual\":true},\"run\":[[\"tool\"]]}");
+    expect_done("write");
+    expect_text(read(TEST_FILE), "ci fetch", 0, "a job that needs nothing");
+}
+
 static void every_job_checks_the_made_files_first(void) {
     make_site(NUMBERS "," TEST);
     expect_done("write");
@@ -441,6 +452,7 @@ static const named_case tests[] = {
     CASE(a_push_to_any_branch_starts_the_job),
     CASE(jobs_that_need_each_other_share_a_file),
     CASE(naulas_own_check_gets_the_history_and_a_login),
+    CASE(what_a_job_needs_is_fetched_before_it_runs_without_a_host),
     CASE(a_promotion_waits_and_alone_may_push),
     CASE(a_job_waits_for_the_commit_of_one_that_writes),
     CASE(a_job_runs_where_its_triggers_say),
