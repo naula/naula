@@ -62,7 +62,10 @@
           "items": { "$ref": "#/definitions/output" }
         },
         "minutes": { "description": "How long a host lets the job run.", "type": "integer", "minimum": 1, "maximum": 7200 },
-        "does": { "description": "What naula does by itself as the job: its own check of the change.", "const": "check" },
+        "does": {
+          "description": "What naula does by itself as the job: its own check of the change, or the merge of development into the default branch.",
+          "enum": ["check", "promote"]
+        },
         "use": {
           "description": "The shared workflow the job is, by its name in shared.",
           "type": "string",
@@ -85,6 +88,23 @@
         { "required": ["use"], "not": { "anyOf": [{"required": ["writes"]}, {"required": ["minutes"]}] } },
         {
           "required": ["does"],
+          "anyOf": [
+            { "properties": { "does": { "const": "check" } } },
+            {
+              "description": "Only what was tested on development is promoted.",
+              "required": ["needs"],
+              "properties": {
+                "on": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "push": { "type": "array", "maxItems": 1, "items": { "const": "development" } },
+                    "manual": { "const": true }
+                  }
+                }
+              }
+            }
+          ],
           "not": {
             "anyOf": [
               {"required": ["systems"]},

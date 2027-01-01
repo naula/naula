@@ -154,6 +154,9 @@ int cli_exists(const char *path);
 /** The whole file, NUL-terminated past `length`; NAULA_NOT_FOUND when there is none. */
 naula_status cli_read_file(const char *path, uint8_t **bytes, size_t *length, naula_refusal *refusal);
 
+/** A host reads a line of a job's log that starts in its own way as a command, and paths and git's words stand in ours. */
+void cli_keep_on_one_line(naula_refusal *refusal);
+
 /** The whole path of the program that runs, released with naula_memory_release; NULL when the system cannot tell it. */
 char *cli_own_program(void);
 

@@ -290,7 +290,8 @@ A C library and command line that lays out, identifies and renames git repos fro
   `push` names `default`, `development` or both, or `any` alone for every branch. `needs` names jobs that have to end well in
   the same run first; what starts a job has to start each of those too, since it would else never run. `does` in place of `run` is
   what naula does by itself, `check`: on a host `naula check` of the pushed change, with the whole history, the tip before and a
-  login no command of the repo is given, and with `ci run` the same check of the clone. A job named as one with
+  login no command of the repo is given, and with `ci run` the same check of the clone; or `promote`, which needs a test and starts
+  on development or by a person alone. A job named as one with
   `writes` and `-commit` behind is refused, since a host's commit job has that name.
   `schema/ci.schema.json` describes it, and a member it does not know is refused. A `*` in `writes` stands for characters
   of one name, never a `/`, and names only paths of letters, digits, `.`, `_` and `-`. No job may write what says what runs
@@ -333,6 +334,11 @@ A C library and command line that lays out, identifies and renames git repos fro
   console of its own. naula starts the real one itself, without a console: 14 ms in place of 46 a start, and `status` over
   240 clones took 27 s in place of 37. Git starts its own programs without a window then, other programs would not, so
   they keep a hidden console.
+- **Promoting** (`ci promote <job> --files <folder>`, `src/cli/ci_promote.h`): merges the checked out commit, which has to be on
+  development, into the home's default branch and pushes that one merge, never by force. Files the `writes` of any job name stay
+  as the default branch has them. A commit made on the default branch whose work the promoted one lacks ends it with
+  `ci-default-branch-ahead`, since the merge would drop that work: it is carried once its patch is on development, or the
+  files it changed are the same there. What came before the last promotion is not judged again.
 - **Committing what a job made** (`ci commit <job> --files <folder>`, `src/cli/ci_commit.h`): takes that folder, which another
   machine may have made and nothing in is believed, and pushes one commit of the job's files to the default branch of
   `origin`. git works in a bare folder naula makes beside the files and removes (`ci_commit_git.h`), without the configuration,

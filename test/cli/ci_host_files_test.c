@@ -186,6 +186,20 @@ static void naulas_own_check_gets_the_history_and_a_login(void) {
     expect_text(text, "ci run", 0, "a command of the repo beside the login");
 }
 
+static void a_promotion_waits_and_alone_may_push(void) {
+    make_site("\"test\":{" ON_PUSHES "\"run\":[[\"tool\"]]},"
+              "\"ship\":{\"on\":{\"push\":[\"development\"]},\"needs\":[\"test\"],\"does\":\"promote\"}");
+    expect_done("write");
+    const char *ship = strstr(read(TEST_FILE), "\n  'ship':\n");
+    CHECK(ship != NULL);
+    expect_text(ship == NULL ? "" : ship, "      contents: write\n", 1, "its right");
+    expect_text(ship == NULL ? "" : ship, "ci promote ship --files \"$RUNNER_TEMP\"\n", 1, "what it does");
+    if (ship != NULL) {
+        text[ship - text] = '\0';
+    }
+    expect_text(text, "contents: write", 0, "a right of the test");
+}
+
 static void every_job_checks_the_made_files_first(void) {
     make_site(NUMBERS "," TEST);
     expect_done("write");
@@ -427,6 +441,7 @@ static const named_case tests[] = {
     CASE(a_push_to_any_branch_starts_the_job),
     CASE(jobs_that_need_each_other_share_a_file),
     CASE(naulas_own_check_gets_the_history_and_a_login),
+    CASE(a_promotion_waits_and_alone_may_push),
     CASE(a_job_waits_for_the_commit_of_one_that_writes),
     CASE(a_job_runs_where_its_triggers_say),
     CASE(only_a_job_that_writes_checks_out_the_default_branch),

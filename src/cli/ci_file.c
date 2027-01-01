@@ -23,7 +23,9 @@ static const char *const SHARED_FIX =
     "name each shared workflow with lowercase words joined by single hyphens, for example \"shared\": { \"test\": { ... } }";
 static const char *const WITH_FIX = "give a value for each input the workflow asks for, or leave with out";
 static const char *const USE_FIX = "write the name of an entry of shared";
-static const char *const DOES_FIX = "write \"check\", the one thing it does by itself, or the commands in run";
+static const char *const DOES_FIX = "write \"check\" or \"promote\", or the commands in run";
+static const char *const PROMOTE_NEEDS_FIX = "name the jobs that test it in needs";
+static const char *const PROMOTE_ON_FIX = "start it on a push to development, by a person, or both";
 static const char *const NEED_FIX = "name other jobs of this file, none of which waits for this one";
 static const char *const NEED_START_FIX = "let the needed job start on that too, or take it from this one";
 static const char *const JOB_NAME_FIX =
@@ -90,13 +92,35 @@ static naula_status read_used_job(const cJSON *json, const member_path *path, co
                : status;
 }
 
-/** Here it is `naula check` of the repo; a host's file says with which place and history. */
+/** Only what was tested is promoted, and only from the one branch that is. */
+static naula_status judge_promotion(const ci_job *job, const member_path *path, naula_refusal *refusal) {
+    const ci_triggers *on = &job->on;
+    member_path on_path = member_path_child(path, "on");
+    if (job->needs.count == 0) {
+        return repo_file_refuse(refusal, path, PROMOTE_NEEDS_FIX, "promotes without waiting for a test");
+    }
+    if (on->push_default || on->push_any || on->pull || on->tag || on->schedule != NULL) {
+        return repo_file_refuse(refusal, &on_path, PROMOTE_ON_FIX, "starts a promotion from elsewhere than development");
+    }
+    return NAULA_OK;
+}
+
+static naula_status read_check(const member_path *path, ci_job *job, naula_refusal *refusal) {
+    cJSON *work = cJSON_Parse("{\"run\":[[\"naula\",\"check\"]]}");
+    naula_status status = work == NULL ? NAULA_OUT_OF_MEMORY : ci_job_read_work(work, path, NULL, job, refusal);
+    cJSON_Delete(work);
+    return status;
+}
+
 static naula_status read_own_job(const cJSON *json, const member_path *path, ci_job *job, naula_refusal *refusal) {
     static const char *const members[] = {"on", "needs", "does", NULL};
     const cJSON *does = cJSON_GetObjectItemCaseSensitive(json, "does");
+    const char *what = cJSON_IsString(does) ? does->valuestring : "";
     member_path does_path = member_path_child(path, "does");
     naula_status status = repo_file_check_members(json, path, members, refusal);
-    if (status == NAULA_OK && !(cJSON_IsString(does) && strcmp(does->valuestring, "check") == 0)) {
+    job->checks = strcmp(what, "check") == 0;
+    job->promotes = strcmp(what, "promote") == 0;
+    if (status == NAULA_OK && !job->checks && !job->promotes) {
         return repo_file_refuse(refusal, &does_path, DOES_FIX, "is nothing naula does as a job");
     }
     if (status == NAULA_OK) {
@@ -105,11 +129,7 @@ static naula_status read_own_job(const cJSON *json, const member_path *path, ci_
     if (status != NAULA_OK) {
         return status;
     }
-    cJSON *work = cJSON_Parse("{\"run\":[[\"naula\",\"check\"]]}");
-    status = work == NULL ? NAULA_OUT_OF_MEMORY : ci_job_read_work(work, path, NULL, job, refusal);
-    cJSON_Delete(work);
-    job->checks = 1;
-    return status;
+    return job->promotes ? judge_promotion(job, path, refusal) : read_check(path, job, refusal);
 }
 
 static naula_status read_job(const cJSON *json, const member_path *path, const ci_shared_reader *reader,

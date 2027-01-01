@@ -8,6 +8,8 @@
 
 #define ARGUMENT_LIMIT 16
 #define DEFAULT_USER "naula"
+#define FETCHED_TIP "refs/naula/default"
+#define FETCHED_DEVELOPMENT "refs/naula/development"
 
 /**
  * @implNote git runs this in the shell it brings, whose printf is its own and no program, so the token never stands in a
@@ -118,6 +120,20 @@ naula_status ci_remote_fetch_tip(const ci_remote *remote, char tip[65], naula_re
 
 naula_status ci_remote_fetch_commit(const ci_remote *remote, const char *commit, naula_refusal *refusal) {
     return fetch(remote, commit, refusal);
+}
+
+naula_status ci_remote_fetch_branches(const ci_remote *remote, char tip[65], char development[65], naula_refusal *refusal) {
+    const char *read_tip[] = {"rev-parse", "--verify", FETCHED_TIP "^{commit}", NULL};
+    const char *read_development[] = {"rev-parse", "--verify", FETCHED_DEVELOPMENT "^{commit}", NULL};
+    char *update = cli_format("+%s:" FETCHED_TIP, remote->branch);
+    const char *arguments[] = {"fetch", "--quiet", "--no-tags", "--no-recurse-submodules", "--end-of-options", remote->url,
+                               update, "+refs/heads/development:" FETCHED_DEVELOPMENT, NULL};
+    naula_status status = update == NULL ? NAULA_OUT_OF_MEMORY : ask_quietly(remote, arguments, refusal);
+    naula_memory_release(update);
+    if (status == NAULA_OK) {
+        status = ci_commit_git_ask(remote->git, read_tip, tip, refusal);
+    }
+    return status == NAULA_OK ? ci_commit_git_ask(remote->git, read_development, development, refusal) : status;
 }
 
 naula_status ci_remote_push(const ci_remote *remote, const char *commit, naula_refusal *refusal) {
