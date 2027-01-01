@@ -7149,8 +7149,8 @@ static int scratch_holds(const char *store, const char *object) {
     return held;
 }
 
-/** The store naula keeps for the commits of the repo it fetches from `folder`, relative to its history cache. */
-static void commits_store_of(const char *folder, char store[64]) {
+/** The store of `kind` naula keeps for the repo it fetches from `folder`, relative to its history cache. */
+static void own_store_of(const char *kind, const char *folder, char store[64]) {
     char url[1100];
     char hex[DOWNLOAD_SHA256_HEX_SIZE];
     download_sha256 hash;
@@ -7158,7 +7158,11 @@ static void commits_store_of(const char *folder, char store[64]) {
     download_sha256_start(&hash);
     download_sha256_add(&hash, (const uint8_t *)url, strlen(url));
     download_sha256_hex(&hash, hex);
-    snprintf(store, 64, "commits/%.16s.git", hex);
+    snprintf(store, 64, "%s/%.16s.git", kind, hex);
+}
+
+static void commits_store_of(const char *folder, char store[64]) {
+    own_store_of("commits", folder, store);
 }
 
 /** An unadopted repo of alpha holding a file of 200 KiB, whose id is all naula asks of its history. */
@@ -7193,6 +7197,162 @@ static void init_reads_an_unadopted_repos_id_from_its_commits_alone(void) {
     CHECK(scratch_holds(store, tip));
     CHECK(!scratch_holds(store, noise));
     CHECK(!scratch_holds("sha1.git", tip));
+}
+
+/** An adopted repo of alpha holding a file of 200 KiB and two versions of its repo.json. */
+static void serve_an_adopted_vast_repo(char older[65], char newer[65], char noise[65]) {
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    char vast[1024];
+    char path[1100];
+    char file[TEXT_SIZE];
+    char changed[TEXT_SIZE + 2];
+    make_orgs(alpha, beta_app, gamma);
+    app_file(file, "vast", "alpha", NULL);
+    const char *files[] = {"repo.json", file, NULL};
+    make_repo("alpha-vast", files);
+    path_in(vast, "alpha-vast");
+    revision(vast, "HEAD:repo.json", older);
+    snprintf(path, sizeof path, "%s/noise.bin", vast);
+    write_noise(path, 200 * 1024);
+    git(vast, "add", "-A", NULL);
+    git(vast, "commit", "--quiet", "-m", "noise", NULL);
+    snprintf(changed, sizeof changed, "%s\n", file);
+    commit_file("alpha-vast", "repo.json", changed);
+    serve(191, "alpha", "vast", "alpha-vast", NULL);
+    revision(vast, "HEAD:repo.json", newer);
+    revision(vast, "HEAD:noise.bin", noise);
+}
+
+static void init_reads_an_adopted_repos_custody_without_its_other_files(void) {
+    start_case();
+    char older[65];
+    char newer[65];
+    char noise[65];
+    char store[64];
+    serve_an_adopted_vast_repo(older, newer, noise);
+    own_store_of("files", "alpha-vast", store);
+    char root[1024];
+    init_root(root);
+    expect_output("repos-unread", 0, "the adopted repo is read");
+    CHECK(scratch_holds(store, older));
+    CHECK(scratch_holds(store, newer));
+    CHECK(!scratch_holds(store, noise));
+    CHECK(!scratch_holds("sha1.git", newer));
+    char file[TEXT_SIZE];
+    app_file(file, "vast", "alpha", NULL);
+    strncat(file, "\n\n", sizeof file - strlen(file) - 1);
+    commit_file("alpha-vast", "repo.json", file);
+    revision(served(191)->path, "HEAD:repo.json", newer);
+    expect_exit(naula("sync", "--root", root, NULL), 0, "a sync after a new version of the file");
+    CHECK(scratch_holds(store, newer));
+    CHECK(!scratch_holds(store, noise));
+}
+
+/** Commits `text` as the repo.json of alpha's vast repo and answers the id of that version. */
+static void change_vast_file(const char *text, char version[65]) {
+    char vast[1024];
+    path_in(vast, "alpha-vast");
+    commit_file("alpha-vast", "repo.json", text);
+    revision(vast, "HEAD:repo.json", version);
+}
+
+/** With `log.diffMerges` off in a person's own configuration `git log -m` lists nothing a merge alone changed. */
+static void init_reads_the_version_only_a_merge_holds_whatever_git_shows_of_merges(void) {
+    start_case();
+    char older[65];
+    char newer[65];
+    char noise[65];
+    char merged[65];
+    char store[64];
+    char vast[1024];
+    char file[TEXT_SIZE];
+    serve_an_adopted_vast_repo(older, newer, noise);
+    own_store_of("files", "alpha-vast", store);
+    path_in(vast, "alpha-vast");
+    app_file(file, "vast", "alpha", NULL);
+    git(vast, "checkout", "--quiet", "-b", "side", "HEAD~1", NULL);
+    commit_file("alpha-vast", "side.txt", "side\n");
+    git(vast, "checkout", "--quiet", "main", NULL);
+    git(vast, "merge", "--quiet", "--no-ff", "--no-commit", "side", NULL);
+    strncat(file, "\n\n\n", sizeof file - strlen(file) - 1);
+    change_vast_file(file, merged);
+    app_file(file, "vast", "alpha", NULL);
+    change_vast_file(file, newer);
+    configure_git("[log]\n\tdiffMerges = off\n");
+    char root[1024];
+    init_root(root);
+    expect_output("repos-unread", 0, "the repo is read");
+    CHECK(scratch_holds(store, merged));
+    CHECK(!scratch_holds("sha1.git", merged));
+}
+
+static void init_reads_a_hundred_versions_of_a_file_without_the_whole_history(void) {
+    start_case();
+    char older[65];
+    char newer[65];
+    char noise[65];
+    char store[64];
+    char vast[1024];
+    char file[TEXT_SIZE];
+    serve_an_adopted_vast_repo(older, newer, noise);
+    own_store_of("files", "alpha-vast", store);
+    path_in(vast, "alpha-vast");
+    app_file(file, "vast", "alpha", NULL);
+    size_t length = strlen(file);
+    for (size_t count = 0; count < 100 && length + count + 2 < sizeof file; count++) {
+        file[length + count] = ' ';
+        file[length + count + 1] = '\0';
+        change_vast_file(file, newer);
+    }
+    char root[1024];
+    init_root(root);
+    CHECK(scratch_holds(store, older));
+    CHECK(scratch_holds(store, newer));
+    CHECK(!scratch_holds(store, noise));
+    CHECK(!scratch_holds("sha1.git", newer));
+}
+
+static void init_reads_a_repo_whose_file_was_once_a_folder(void) {
+    start_case();
+    char older[65];
+    char newer[65];
+    char noise[65];
+    char store[64];
+    char vast[1024];
+    char file[TEXT_SIZE];
+    serve_an_adopted_vast_repo(older, newer, noise);
+    own_store_of("files", "alpha-vast", store);
+    path_in(vast, "alpha-vast");
+    git(vast, "rm", "--quiet", "repo.json", NULL);
+    commit_file("alpha-vast", "repo.json/inside.txt", "a folder\n");
+    git(vast, "rm", "--quiet", "-r", "repo.json", NULL);
+    app_file(file, "vast", "alpha", NULL);
+    change_vast_file(file, newer);
+    char root[1024];
+    init_root(root);
+    expect_output("repos-unread", 0, "the folder is no version of the file");
+    CHECK(scratch_holds(store, newer));
+}
+
+/** Git says `missing` of a file a host kept back as of one that is not there, which custody would take for a drop. */
+static void init_never_reads_a_repo_whose_host_keeps_a_version_of_its_file_back(void) {
+    start_case();
+    char older[65];
+    char newer[65];
+    char noise[65];
+    char path[1200];
+    serve_an_adopted_vast_repo(older, newer, noise);
+    snprintf(path, sizeof path, "%s/.git/objects/%.2s/%s", served(191)->path, older, older + 2);
+#if defined(_WIN32)
+    CHECK(SetFileAttributesA(path, FILE_ATTRIBUTE_NORMAL));
+#endif
+    CHECK(remove(path) == 0);
+    char root[1024];
+    path_in(root, "root");
+    naula("init", root, "forge:101", NULL);
+    expect_output("fetch-failed", 1, "the version kept back is refused");
 }
 
 static void sync_reads_the_whole_history_where_the_commits_alone_are_broken(void) {
@@ -15404,6 +15564,16 @@ static const test_entry tests[] = {
     {"init_clones_once_a_repo_two_accounts_of_its_org_list", init_clones_once_a_repo_two_accounts_of_its_org_list},
     {"init_refuses_a_fork_of_its_id_in_a_second_account_of_its_org",
      init_refuses_a_fork_of_its_id_in_a_second_account_of_its_org},
+    {"init_reads_an_adopted_repos_custody_without_its_other_files",
+     init_reads_an_adopted_repos_custody_without_its_other_files},
+    {"init_reads_the_version_only_a_merge_holds_whatever_git_shows_of_merges",
+     init_reads_the_version_only_a_merge_holds_whatever_git_shows_of_merges},
+    {"init_reads_a_hundred_versions_of_a_file_without_the_whole_history",
+     init_reads_a_hundred_versions_of_a_file_without_the_whole_history},
+    {"init_reads_a_repo_whose_file_was_once_a_folder",
+     init_reads_a_repo_whose_file_was_once_a_folder},
+    {"init_never_reads_a_repo_whose_host_keeps_a_version_of_its_file_back",
+     init_never_reads_a_repo_whose_host_keeps_a_version_of_its_file_back},
     {"init_reads_an_unadopted_repos_id_from_its_commits_alone",
      init_reads_an_unadopted_repos_id_from_its_commits_alone},
     {"sync_reads_the_whole_history_where_the_commits_alone_are_broken",

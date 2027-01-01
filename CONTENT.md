@@ -430,8 +430,11 @@ A C library and command line that lays out, identifies and renames git repos fro
   below. It reads history with the `git` it runs under (2.24 or newer,
   refused below with the fix), fetching each home's history once a run into `<cache>/history`, and takes a host's token
   from `git credential fill`. Where only an id or a pinned commit is asked for, it fetches the commits alone, into a
-  scratch repo of that home, and the whole history where they do not arrive complete within a minute; git never asks
-  that home for a commit it left out (`GIT_NO_LAZY_FETCH`, git 2.45; an older one asks until the minute is over).
+  scratch repo of that home (`history/commits`); where custody is read, every commit, its trees and each version of
+  `repo.json`, but no other file (`history/files`), which takes git 2.27. The trees name every version by its id, so one
+  the home keeps back is missed. The whole history is fetched where a workflow or a checkout is taken out of it, and
+  where less than it does not arrive complete, within a minute for the commits and three for the files; git never asks
+  that home for an object it left out (`GIT_NO_LAZY_FETCH`, git 2.45; an older one asks until that time is over).
   Every git it runs has the variables that would point it at another repository, configuration or program (`GIT_DIR`,
   `GIT_CONFIG_*`, `GIT_EXEC_PATH`, `GIT_SSH` and the like) removed, so a hook or a
   CI step cannot point naula's git elsewhere. `GIT_CONFIG_GLOBAL` is among them: naula's git reads the user's own
