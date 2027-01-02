@@ -738,7 +738,7 @@ static const char *const gitea_ci_protected[] = {".gitea", ".forgejo", ".github"
      naula_gitea_rename,     naula_gitea_transfer, naula_gitea_archive,  naula_gitea_read_metadata,                 \
      naula_gitea_write_metadata, naula_gitea_account_role, naula_gitea_create_account,                          \
      naula_gitea_rename_account, naula_gitea_read_checks, naula_gitea_rerun, NULL, NULL, gitea_complete_facts, NULL, NULL,     \
-     gitea_ci_protected, NULL}
+     gitea_ci_protected, NULL, NULL}
 
 static const naula_provider gitea_provider = GITEA_PROVIDER("gitea", gitea_edition_gitea);
 static const naula_provider forgejo_provider = GITEA_PROVIDER("forgejo", gitea_edition_forgejo);
