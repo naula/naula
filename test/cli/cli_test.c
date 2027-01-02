@@ -6670,6 +6670,34 @@ static void adoption_required_comes_from_the_declaration(void) {
     expect_output("note unadopted", 1, "adoption stays gradual");
 }
 
+/** `alpha` names its products by its repos, `beta` does not; a workflow of `alpha` still may not name one. */
+static void an_org_of_products_may_name_its_repos_in_code(void) {
+    start_case();
+    char alpha[65];
+    char beta[65];
+    make_declaring("alpha-docs", 101, "alpha", ",\"repoNames\":\"products\"", alpha);
+    make_declaring("beta-docs", 201, "beta", NULL, beta);
+    char file[TEXT_SIZE];
+    char repo[1024];
+    app_file(file, "app", "alpha", NULL);
+    const char *alpha_files[] = {"repo.json", file, "build.sh", "use alpha/app alpha/docs\n", NULL};
+    make_repo("alpha-app", alpha_files);
+    serve(102, "alpha", "app", "alpha-app", NULL);
+    app_file(file, "app", "beta", NULL);
+    const char *beta_files[] = {"repo.json", file, "build.sh", "use beta/app\n", NULL};
+    make_repo("beta-app", beta_files);
+    serve(202, "beta", "app", "beta-app", NULL);
+    path_in(repo, "beta-app");
+    naula("check", "--home", "forge:202", "--repo", repo, NULL);
+    expect_output("build.sh:1 names beta/app", 1, "an org that declares nothing");
+    path_in(repo, "alpha-app");
+    naula("check", "--home", "forge:102", "--repo", repo, NULL);
+    expect_output("owner-repo-literal", 0, "a product named in code");
+    commit_file("alpha-app", ".github/workflows/test.yml", "jobs:\n  test:\n    run: git clone alpha/docs\n");
+    expect_exit(naula("check", "--home", "forge:102", "--repo", repo, NULL), 1, "a product named in a workflow");
+    expect_output(".github/workflows/test.yml:3 names alpha/docs", 1, "the workflow stays judged");
+}
+
 static void a_check_without_home_notes_home_unknown(void) {
     start_case();
     char repo[1024];
@@ -15718,6 +15746,7 @@ static const test_entry tests[] = {
     {"check_warns_on_a_narrow_at_and_prints_the_line", check_warns_on_a_narrow_at_and_prints_the_line},
     {"check_warns_on_a_url_dependency", check_warns_on_a_url_dependency},
     {"a_literal_names_a_repo_the_org_holds", a_literal_names_a_repo_the_org_holds},
+    {"an_org_of_products_may_name_its_repos_in_code", an_org_of_products_may_name_its_repos_in_code},
     {"only_files_where_a_literal_executes_are_checked", only_files_where_a_literal_executes_are_checked},
     {"a_name_after_a_slash_is_a_path", a_name_after_a_slash_is_a_path},
     {"an_owner_and_name_after_a_host_stay_a_literal", an_owner_and_name_after_a_host_stay_a_literal},

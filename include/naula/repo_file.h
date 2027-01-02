@@ -177,7 +177,8 @@ typedef struct naula_placement {
  * naula_org_registry_maven and naula_org_rules_repo. `members` follows, a `suborgs` entry's ids of the parent's repos
  * that belong to it (spec 8.2.1 rule 2), read through naula_org_members. `standards` follows it, the repos whose
  * required standards every repo the org holds implements, each by a git id with `at`, read through
- * naula_org_standards. Every `accounts[i].account` is filled, stated or defaulted.
+ * naula_org_standards. `repo_names_are_products` (`"repoNames": "products"`) follows it, read through
+ * naula_org_repo_names_are_products. Every `accounts[i].account` is filled, stated or defaulted.
  */
 typedef struct naula_org_declaration {
     uint32_t size;
@@ -211,6 +212,7 @@ typedef struct naula_org_declaration {
     size_t member_count;
     naula_reference *standards;
     size_t standard_count;
+    int repo_names_are_products;
 } naula_org_declaration;
 
 /** An org's `visibility`: what `naula new` creates a repo as in the org's accounts. */
@@ -226,6 +228,9 @@ const naula_naming *naula_org_naming(const naula_org_declaration *org);
 
 /** Whether the org states `"adoption": "required"`; 0 for a struct too small to carry it. */
 int naula_org_adoption_required(const naula_org_declaration *org);
+
+/** Whether the org states `"repoNames": "products"`; 0 for a struct too small to carry it. */
+int naula_org_repo_names_are_products(const naula_org_declaration *org);
 
 /** The org's `incoming` ids and their count; NULL and 0 for none or a struct too small to carry them. */
 char *const *naula_org_incoming(const naula_org_declaration *org, size_t *count);

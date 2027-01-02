@@ -497,6 +497,12 @@ int naula_org_adoption_required(const naula_org_declaration *org) {
            org->adoption_required;
 }
 
+int naula_org_repo_names_are_products(const naula_org_declaration *org) {
+    return org != NULL &&
+           org->size >= offsetof(naula_org_declaration, repo_names_are_products) + sizeof org->repo_names_are_products &&
+           org->repo_names_are_products;
+}
+
 char *const *naula_org_incoming(const naula_org_declaration *org, size_t *count) {
     *count = 0;
     if (org == NULL || org->size < offsetof(naula_org_declaration, incoming_count) + sizeof org->incoming_count) {

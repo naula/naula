@@ -755,7 +755,8 @@ A C library and command line that lays out, identifies and renames git repos fro
   account no org holds is `home-outside-orgs` unless the repo's org lists that account in `incoming`, and naula writes
   there only with `--accept-home`. Deleting `repo.json` is `repo-file-deleted` wherever the base, the replaced tip or
   any commit the change reaches carries one, under any id; a missing file is `repo-file-required` when an org declares
-  `"adoption": "required"`, else `unadopted`. The root must be the base's and the replaced tip's, and an id either
+  `"adoption": "required"`, else `unadopted`. An org whose repo names are also what its users type declares
+  `"repoNames": "products"`, and `owner-repo-literal` then reads its accounts in workflow files alone. The root must be the base's and the replaced tip's, and an id either
   states must be kept (`id-changed`); an id neither states is new and judged once: on the first-parent line and not the
   root, pushed to a place no version of the original lists as a home (`id-changed`), and not held by the homes the
   original's newest version lists (`fork-id-in-original`; an answer or a listed home's number that cannot be read is the

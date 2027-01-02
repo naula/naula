@@ -121,10 +121,11 @@ void check_file_deleted(check_findings *findings, const char *why);
 /**
  * Reads the repo's tracked files for the two rules a file's text can break: a relative path that climbs out of the
  * repo, and an `owner/name` of one of `accounts` outside the places that must name one, where `name` is one of
- * `names`, the repos the org holds, and no `/` follows it.
+ * `names`, the repos the org holds, and no `/` follows it. The accounts from `product_start` on belong to an org whose
+ * repo names are products, so only a workflow is judged by them.
  */
 naula_status check_tracked_files(const char *repository, const char *const *accounts, size_t account_count,
-                                 const char *const *names, size_t name_count, check_findings *findings,
+                                 size_t product_start, const char *const *names, size_t name_count, check_findings *findings,
                                  naula_refusal *refusal);
 
 /** A provider account, its texts borrowed from the file or resolution it was read from. */
@@ -221,6 +222,9 @@ void check_required_standards(const check_standard_scope *scope, const check_nam
 /** Whether a level of `orgs` lists `account` as one of its accounts or one of its `suborgs` entries' accounts. */
 int check_naming_lists_account(const check_naming_chain *chain, const check_account_orgs *orgs,
                                const check_account *account);
+
+/** Whether an org of the chain holds the account and states that its repo names are products. */
+int check_naming_names_products(const check_naming_chain *chain, const check_account *account);
 
 /** Every rule a level of `chain` states about the name alone: its words, its role, the names kept for shared. */
 void check_naming_name(const check_naming_chain *chain, const naula_repo_file *file, check_findings *findings);

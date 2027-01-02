@@ -153,18 +153,24 @@ static void check_url_forms(check_run *run) {
     }
 }
 
-static size_t collect_accounts(const check_run *run, const char **accounts) {
+static int is_product_account(const check_run *run, const naula_home *home) {
+    check_account account = {home->provider, home->host, home->account};
+    return check_naming_names_products(&run->naming, &account);
+}
+
+/** Adds the accounts of the repo's homes and of the org it declares, those of an org of products or the others. */
+static size_t collect_accounts(const check_run *run, int products, const char **accounts, size_t count) {
     const naula_repo_file *file = &run->file;
-    size_t count = 0;
     size_t home_count = 0;
     const naula_home *homes = check_homes_of(run, &home_count);
     for (size_t index = 0; index < home_count && count < ACCOUNT_LIMIT; index++) {
-        if (homes[index].kind == NAULA_HOME_PROVIDER) {
+        if (homes[index].kind == NAULA_HOME_PROVIDER && is_product_account(run, &homes[index]) == products) {
             accounts[count++] = homes[index].account;
         }
     }
     for (size_t index = 0; file->org != NULL && index < file->org->account_count && count < ACCOUNT_LIMIT; index++) {
-        if (file->org->accounts[index].kind == NAULA_HOME_PROVIDER) {
+        if (file->org->accounts[index].kind == NAULA_HOME_PROVIDER &&
+            is_product_account(run, &file->org->accounts[index]) == products) {
             accounts[count++] = file->org->accounts[index].account;
         }
     }
@@ -855,11 +861,12 @@ static void collect_names(check_run *run, cli_context *context, held_names *name
 static void check_text(check_run *run, cli_context *context) {
     check_url_forms(run);
     const char *accounts[ACCOUNT_LIMIT];
-    size_t account_count = collect_accounts(run, accounts);
+    size_t product_start = collect_accounts(run, 0, accounts, 0);
+    size_t account_count = collect_accounts(run, 1, accounts, product_start);
     held_names names = {NULL, 0};
     collect_names(run, context, &names);
     naula_refusal refusal = cli_fresh_refusal();
-    naula_status status = check_tracked_files(run->repository, accounts, account_count,
+    naula_status status = check_tracked_files(run->repository, accounts, account_count, product_start,
                                               (const char *const *)names.items, names.count, &run->findings, &refusal);
     if (status != NAULA_OK) {
         check_add_refusal(&run->findings, status, &refusal);

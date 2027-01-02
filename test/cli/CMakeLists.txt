@@ -139,7 +139,8 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         reconcile_refuses_a_home_no_held_org_owns reconcile_creates_in_a_held_account_without_acceptance
         sync_of_an_org_reconciles_only_its_repos adopt_refuses_to_invent_an_org adopt_takes_the_home_and_the_name_from_the_remote
         adopt_takes_the_home_from_an_ssh_remote adopt_shows_no_credential_of_a_remote stamp_finds_the_home_of_an_ssh_clone
-        a_literal_names_a_repo_the_org_holds only_files_where_a_literal_executes_are_checked
+        a_literal_names_a_repo_the_org_holds an_org_of_products_may_name_its_repos_in_code
+        only_files_where_a_literal_executes_are_checked
         a_name_after_a_slash_is_a_path
         an_owner_and_name_after_a_host_stay_a_literal
         a_package_scope_is_no_literal

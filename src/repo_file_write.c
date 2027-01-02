@@ -552,6 +552,7 @@ static void write_org(text_builder *builder, int level, const naula_org_declarat
     write_naming(&object, naula_org_naming(org));
     write_standards_repos(&object, org);
     write_text_member(&object, "adoption", naula_org_adoption_required(org) ? "required" : NULL);
+    write_text_member(&object, "repoNames", naula_org_repo_names_are_products(org) ? "products" : NULL);
     int visibility = naula_org_visibility(org);
     write_text_member(&object, "visibility",
                       visibility == NAULA_ORG_VISIBILITY_PUBLIC    ? "public"

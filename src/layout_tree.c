@@ -150,6 +150,7 @@ static int same_appended_members(const naula_org_declaration *left, const naula_
     char *const *right_texts = naula_org_incoming(right, &right_count);
     if (!same_naming(naula_org_naming(left), naula_org_naming(right)) ||
         naula_org_adoption_required(left) != naula_org_adoption_required(right) ||
+        naula_org_repo_names_are_products(left) != naula_org_repo_names_are_products(right) ||
         naula_org_visibility(left) != naula_org_visibility(right) ||
         !same_texts(left_texts, left_count, right_texts, right_count)) {
         return 0;

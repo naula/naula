@@ -699,6 +699,16 @@ int check_naming_lists_account(const check_naming_chain *chain, const check_acco
     return 0;
 }
 
+int check_naming_names_products(const check_naming_chain *chain, const check_account *account) {
+    for (size_t index = 0; index < chain->count; index++) {
+        const naula_org_declaration *org = chain->levels[index].org;
+        if (naula_org_repo_names_are_products(org) && lists_account(org->accounts, org->account_count, account)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 /** The `index`th word of `name`, words being what lies between `-`, `.` and `_`; 0 past the last. */
 static int word_at(const char *name, size_t index, char *word, size_t capacity) {
     const char *start = name;

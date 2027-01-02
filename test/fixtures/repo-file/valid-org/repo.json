@@ -74,6 +74,7 @@
       }
     ],
     "adoption": "required",
+    "repoNames": "products",
     "incoming": [
       "git:149922759dd0000000000000000000000000000a",
       {

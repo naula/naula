@@ -478,7 +478,7 @@ static naula_status scan_file(const char *repository, file_scan *scan) {
 }
 
 naula_status check_tracked_files(const char *repository, const char *const *accounts, size_t account_count,
-                                 const char *const *names, size_t name_count, check_findings *findings,
+                                 size_t product_start, const char *const *names, size_t name_count, check_findings *findings,
                                  naula_refusal *refusal) {
     const char *arguments[] = {"ls-files", "-z", NULL};
     naula_run_result result;
@@ -495,9 +495,9 @@ naula_status check_tracked_files(const char *repository, const char *const *acco
         scan.source = is_source_file(path);
         scan.climbs = is_build_file(path) || scan.source;
         scan.depth = depth_of(path);
-        scan.literals = account_count > 0 && name_count > 0 && executes_literals(path) && !is_record(path);
+        scan.account_count = is_workflow(path) ? account_count : product_start;
+        scan.literals = scan.account_count > 0 && name_count > 0 && executes_literals(path) && !is_record(path);
         scan.accounts = accounts;
-        scan.account_count = account_count;
         scan.names = names;
         scan.name_count = name_count;
         scan.findings = findings;

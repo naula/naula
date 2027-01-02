@@ -2879,6 +2879,56 @@
     }
   },
   {
+    "name": "an org whose repo names are products",
+    "accepted": true,
+    "document": {
+      "format": 4,
+      "name": "docs",
+      "importName": "docs",
+      "homes": [
+        {
+          "provider": "github",
+          "account": "x"
+        }
+      ],
+      "org": {
+        "name": "x",
+        "accounts": [
+          {
+            "provider": "github",
+            "account": "x"
+          }
+        ],
+        "repoNames": "products"
+      }
+    }
+  },
+  {
+    "name": "repoNames other than products",
+    "accepted": false,
+    "document": {
+      "format": 4,
+      "name": "docs",
+      "importName": "docs",
+      "homes": [
+        {
+          "provider": "github",
+          "account": "x"
+        }
+      ],
+      "org": {
+        "name": "x",
+        "accounts": [
+          {
+            "provider": "github",
+            "account": "x"
+          }
+        ],
+        "repoNames": "free"
+      }
+    }
+  },
+  {
     "name": "adoption as true",
     "accepted": false,
     "document": {

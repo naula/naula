@@ -198,6 +198,8 @@ static void the_org_fixture_reads_its_adoption_and_incoming(void) {
     }
     CHECK(naula_org_adoption_required(file.org) == 1);
     CHECK(naula_org_adoption_required(&file.org->suborgs[0]) == 0);
+    CHECK(naula_org_repo_names_are_products(file.org) == 1);
+    CHECK(naula_org_repo_names_are_products(&file.org->suborgs[0]) == 0);
     size_t count = 0;
     char *const *incoming = naula_org_incoming(file.org, &count);
     CHECK(count == 1);
@@ -213,6 +215,7 @@ static void the_org_fixture_reads_its_adoption_and_incoming(void) {
     naula_org_declaration small = *file.org;
     small.size = (uint32_t)(offsetof(naula_org_declaration, naming) + sizeof small.naming);
     CHECK(naula_org_adoption_required(&small) == 0);
+    CHECK(naula_org_repo_names_are_products(&small) == 0);
     CHECK(naula_org_incoming(&small, &count) == NULL && count == 0);
     CHECK(naula_org_incoming_accounts(&small, &count) == NULL && count == 0);
     naula_repo_file_release(&file);

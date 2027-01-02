@@ -461,6 +461,16 @@ static naula_status read_adoption(const cJSON *adoption, const member_path *path
     return NAULA_OK;
 }
 
+static naula_status read_repo_names(const cJSON *names, const member_path *path, naula_org_declaration *org,
+                                    naula_refusal *refusal) {
+    if (!cJSON_IsString(names) || names->valuestring == NULL || strcmp(names->valuestring, "products") != 0) {
+        return repo_file_refuse(refusal, path, "write \"repoNames\": \"products\", or leave repoNames out",
+                                "is not \"products\"");
+    }
+    org->repo_names_are_products = 1;
+    return NAULA_OK;
+}
+
 static const char *const VISIBILITY_FIX = "write \"visibility\": \"public\" or \"private\", or leave visibility out";
 static const char *const RESOURCES_FIX = "list the names of the org's resource repos, each once";
 
@@ -720,6 +730,9 @@ naula_status repo_file_read_org(const cJSON *json, const member_path *path, cons
     }
     if (status == NAULA_OK) {
         status = read_optional(json, path, "adoption", read_adoption, org, refusal);
+    }
+    if (status == NAULA_OK) {
+        status = read_optional(json, path, "repoNames", read_repo_names, org, refusal);
     }
     if (status == NAULA_OK) {
         status = read_optional(json, path, "visibility", read_visibility, org, refusal);
