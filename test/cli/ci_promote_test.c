@@ -102,6 +102,31 @@ static void a_commit_of_development_is_merged_for_who_started_the_run(void) {
     expect_text(here.last.output, "already", 1, "what it says the second time");
 }
 
+static void the_merge_carries_the_checks_it_is_marked_with(void) {
+    char marked[200];
+    char made[65];
+    make_home();
+    commit_on("development", "ci.json",
+              "{\"format\":1,\"naula\":\"" COMMIT "\",\"jobs\":{\"test\":{\"on\":{\"manual\":true},\"run\":[[\"tool\"]]},"
+              "\"ship\":{\"on\":{\"manual\":true},\"needs\":[\"test\"],\"marks\":[\"test\"],\"does\":\"promote\"}}}");
+    expect_refused("development", "ci-place-missing", "NAULA_CI_PLACE");
+    serve(301, "alpha", "first", "first", NULL);
+    here.environment[4] = "NAULA_CI_PLACE=forge:301";
+    find_served(301)->refuse_rerun = 1;
+    write_forge();
+    expect_refused("development", "forbidden", "mark a commit");
+    find_served(301)->refuse_rerun = 0;
+    write_forge();
+    expect_promoted();
+    revision(home, "main", made);
+    snprintf(marked, sizeof marked, "mark 301 %s test", made);
+    CHECK(strstr(here.log, marked) != NULL);
+    const char *held[] = {"git", "for-each-ref", "refs/promotion", NULL};
+    naula_run_result listed;
+    CHECK(run_in(home, held, NULL, &listed) && listed.output_length == 0);
+    naula_run_result_release(&listed);
+}
+
 static void files_jobs_write_stay_as_the_default_branch_has_them(void) {
     make_home();
     commit_on("main", "PAGE.md", "made page");
@@ -230,6 +255,7 @@ typedef struct named_test {
 
 static const named_test tests[] = {
     CASE(a_commit_of_development_is_merged_for_who_started_the_run),
+    CASE(the_merge_carries_the_checks_it_is_marked_with),
     CASE(files_jobs_write_stay_as_the_default_branch_has_them),
     CASE(work_of_the_default_branch_is_never_dropped),
     CASE(work_made_in_a_merge_is_never_dropped),

@@ -224,6 +224,35 @@ static void only_a_job_that_asks_gets_the_whole_history(void) {
     expect_text(read(TEST_FILE), "fetch-depth", 0, "a job that did not ask");
 }
 
+static void only_a_job_that_asks_gets_the_login(void) {
+    make_site("\"test\":{\"on\":{\"manual\":true},\"login\":\"read\",\"run\":[[\"tool\"]]}");
+    expect_done("write");
+    expect_text(read(TEST_FILE), "        env:\n          NAULA_CI_LOGIN: ${{ github.token }}\n        run: '", 1, "the login");
+    expect_text(read(TEST_FILE), "contents: write", 0, "a right to write");
+    make_site("\"test\":{\"on\":{\"manual\":true},\"run\":[[\"tool\"]]}");
+    expect_done("write");
+    expect_text(read(TEST_FILE), "NAULA_CI_LOGIN", 0, "a job that did not ask");
+}
+
+static void only_a_job_that_marks_may_write_statuses(void) {
+    make_site("\"neutral\":{\"on\":{\"manual\":true},\"history\":true,\"login\":\"read\",\"run\":[[\"tool\"]]},"
+              "\"page\":{\"on\":{\"manual\":true},\"marks\":[\"neutral\"],\"run\":[[\"tool\"]],\"writes\":[\"PAGE.md\"]}");
+    expect_done("write");
+    const char *page = read(".github/workflows/naula-page.yml");
+    const char *commit = strstr(page, "  'page-commit':\n");
+    const char *right = strstr(page, "      contents: write\n      statuses: write\n");
+    const char *status = right == NULL ? NULL : strstr(right, "statuses: write");
+    CHECK(commit != NULL && right > commit);
+    CHECK(status != NULL && strstr(status + 1, "statuses: write") == NULL);
+    CHECK(commit != NULL && strstr(commit, "          NAULA_CI_PLACE: github:${{ github.repository_id }}\n") != NULL);
+    expect_text(page, "          fetch-depth: 0\n", 1, "the history the check reads");
+    expect_text(page, "          NAULA_CI_LOGIN: ${{ github.token }}\n", 1, "the login the check reads with");
+    make_site("\"page\":{\"on\":{\"manual\":true},\"run\":[[\"tool\"]],\"writes\":[\"PAGE.md\"]}");
+    expect_done("write");
+    expect_text(read(".github/workflows/naula-page.yml"), "statuses", 0, "a job that marks nothing");
+    expect_text(read(".github/workflows/naula-page.yml"), "NAULA_CI_PLACE", 0, "a job that marks nothing");
+}
+
 static void every_job_checks_the_made_files_first(void) {
     make_site(NUMBERS "," TEST);
     expect_done("write");
@@ -291,6 +320,22 @@ static void expect_unsafe(const char *commit, const char *name, const char *sche
     }
 }
 
+static void expect_unsafe_setting(const char *setting) {
+    naula_ci_job job = {.name = "page", .manual = 1, .settings = &setting, .setting_count = 1};
+    naula_ci_graph graph = {COMMIT, &job, 1};
+    naula_refusal refusal = {.size = sizeof refusal};
+    naula_ci_file *files = NULL;
+    size_t count = 0;
+    for (size_t index = 0; naula_provider_built_in(index) != NULL; index++) {
+        const naula_provider *provider = naula_provider_built_in(index);
+        if (naula_provider_writes_ci(provider)) {
+            CHECK(provider->ci_files(&graph, &files, &count, &refusal) == NAULA_REFUSED);
+            check_text(refusal.code, "ci-text-unsafe", setting);
+            naula_ci_file_list_release(files, count);
+        }
+    }
+}
+
 static void no_text_of_the_file_becomes_yaml_or_shell(void) {
     static const char *const texts[] = {"", "a'b", "a\"b", "a${{ github.token }}", "a\nb", "a\r\nb", "a*/", "a: b", "a #b",
                                         "a`id`", "a$(id)", "a;id", "a\\b", "../a", "a\xc2\x85" "b", "a\xe2\x80\xa8" "b"};
@@ -299,6 +344,7 @@ static void no_text_of_the_file_becomes_yaml_or_shell(void) {
         expect_unsafe(texts[index], "page", NULL);
         expect_unsafe(COMMIT, "page", texts[index]);
         expect_unsafe_system(texts[index]);
+        expect_unsafe_setting(texts[index]);
     }
     expect_unsafe(COMMIT, "Page", NULL);
     expect_unsafe(COMMIT, "0", NULL);
@@ -458,6 +504,8 @@ static const named_case tests[] = {
     CASE(every_action_is_pinned_by_its_commit),
     CASE(the_minutes_of_a_job_hold_on_the_host),
     CASE(only_a_job_that_asks_gets_the_whole_history),
+    CASE(only_a_job_that_asks_gets_the_login),
+    CASE(only_a_job_that_marks_may_write_statuses),
     CASE(every_job_checks_the_made_files_first),
     CASE(no_command_or_path_of_the_file_stands_in_it),
     CASE(no_text_of_the_file_becomes_yaml_or_shell),

@@ -48,6 +48,17 @@
             "pattern": "^(?!(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$)(?=[a-z])[a-z0-9]+(?:-[a-z0-9]+)*$"
           }
         },
+        "marks": {
+          "description": "The jobs as whose checks the commit this job makes is marked on the host. Beside writes each runs on what the job wrote before it is committed; beside promote each is one of needs.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "maxLength": 64,
+            "pattern": "^(?!(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$)(?=[a-z])[a-z0-9]+(?:-[a-z0-9]+)*$"
+          }
+        },
         "run": {
           "description": "The commands in order, each a list of words, or an object where it needs a variable or runs on some systems alone. No shell reads them.",
           "type": "array",
@@ -71,6 +82,7 @@
         },
         "siblings": { "description": "naula places the dependencies of repo.json in siblings/ before the first command.", "const": true },
         "history": { "description": "The commands read the repo's whole history, which a host leaves out unless told.", "const": true },
+        "login": { "description": "The commands get the host's login as NAULA_CI_LOGIN, one that can only read.", "const": "read" },
         "does": {
           "description": "What naula does by itself as the job: its own check of the change, or the merge of development into the default branch.",
           "enum": ["check", "promote"]
@@ -122,6 +134,7 @@
               {"required": ["tools"]},
               {"required": ["siblings"]},
               {"required": ["history"]},
+              {"required": ["login"]},
               {"required": ["with"]}
             ]
           }

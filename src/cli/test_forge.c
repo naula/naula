@@ -1082,6 +1082,22 @@ static naula_status forge_rerun(void *context, const char *host, uint64_t number
     return status == NAULA_OK ? keep("rerun %llu %llu", (unsigned long long)number, (unsigned long long)check) : status;
 }
 
+static naula_status forge_mark_commit(void *context, const char *host, uint64_t number, const char *commit,
+                                      const char *check, const char *token, naula_refusal *refusal) {
+    (void)context;
+    (void)host;
+    (void)token;
+    naula_status status = NAULA_OK;
+    const cJSON *repo = by_number(number, refusal, &status);
+    if (repo == NULL) {
+        return status;
+    }
+    if (flag_of(repo, "refuse_rerun")) {
+        return refuse(refusal, NAULA_REFUSED, "forbidden", "that the token may not mark a commit");
+    }
+    return keep("mark %llu %s %s", (unsigned long long)number, commit, check);
+}
+
 static naula_status forge_complete_facts(void *context, const char *host, const char *token,
                                          naula_repository *repository, naula_refusal *refusal) {
     (void)context;
@@ -1110,6 +1126,7 @@ static const naula_provider forge_provider = {
     forge_release_index,    forge_create,     forge_rename,   forge_transfer,      forge_archive,
     forge_read_metadata,    forge_write_metadata, forge_account_role, forge_create_account, forge_rename_account,
     forge_read_checks,      forge_rerun,      forge_listing_may_hide, NULL, forge_complete_facts, NULL, NULL, NULL, NULL,
+    forge_mark_commit,
 };
 
 void cli_test_forge_read_again(void) {

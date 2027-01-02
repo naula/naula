@@ -238,11 +238,11 @@ void cli_print_questions(const cli_context *context) {
     }
 }
 
-static naula_status open_providers(cli_context *context, naula_refusal *refusal) {
-    naula_status status = naula_providers_open(&context->providers);
+naula_status cli_providers_open(naula_providers **providers, naula_refusal *refusal) {
+    naula_status status = naula_providers_open(providers);
 #if defined(NAULA_TEST_HOOKS)
     if (status == NAULA_OK) {
-        status = cli_test_forge_register(context->providers, refusal);
+        status = cli_test_forge_register(*providers, refusal);
     }
 #else
     (void)refusal;
@@ -418,7 +418,7 @@ naula_status cli_context_open(const cli_arguments *arguments, cli_context *conte
     }
     naula_status status = cli_make_folders(context->cache_directory, refusal);
     if (status == NAULA_OK) {
-        status = open_providers(context, refusal);
+        status = cli_providers_open(&context->providers, refusal);
         if (status == NAULA_OK) {
             status = naula_providers_remember(context->providers);
         }

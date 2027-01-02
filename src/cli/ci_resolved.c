@@ -37,9 +37,8 @@ static cJSON *word_json(const ci_word *word) {
         return cJSON_CreateString(word->text);
     }
     cJSON *json = cJSON_CreateObject();
-    int made = word->kind == CI_WORD_PROCESSORS
-                   ? cJSON_AddStringToObject(json, "given", "processors") != NULL
-                   : cJSON_AddStringToObject(json, "source", word->text) != NULL;
+    const char *member = word->kind == CI_WORD_PROCESSORS ? "given" : word->kind == CI_WORD_SETTING ? "setting" : "source";
+    int made = cJSON_AddStringToObject(json, member, word->kind == CI_WORD_PROCESSORS ? "processors" : word->text) != NULL;
     if (!made) {
         cJSON_Delete(json);
     }

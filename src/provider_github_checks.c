@@ -601,6 +601,36 @@ naula_status naula_github_read_checks(void *context, const char *host, uint64_t 
     return naula_forge_hand_over_checks(read_all(&at, refusal), &list, out, count);
 }
 
+static cJSON *mark_body(const char *check) {
+    cJSON *body = naula_forge_text_body("state", "success");
+    if (body != NULL && cJSON_AddStringToObject(body, "context", check) == NULL) {
+        cJSON_Delete(body);
+        return NULL;
+    }
+    return body;
+}
+
+/** @implNote A ruleset takes a commit status for the check run of the same name when the same app gave both. */
+naula_status naula_github_mark_commit(void *context, const char *host, uint64_t number, const char *commit,
+                                      const char *check, const char *token, naula_refusal *refusal) {
+    char route[FORGE_ROUTE_SIZE];
+    forge_reply reply;
+    (void)context;
+    if (number == 0 || !naula_forge_is_whole_commit(commit) || check == NULL || check[0] == '\0') {
+        return naula_forge_refuse_input(naula_github_flavor(), refusal, "the repository number, the commit or the check");
+    }
+    naula_status status = naula_forge_require_token(naula_github_flavor(), token, refusal);
+    cJSON *body = status == NAULA_OK ? mark_body(check) : NULL;
+    if (status != NAULA_OK || body == NULL) {
+        return status != NAULA_OK ? status : NAULA_OUT_OF_MEMORY;
+    }
+    snprintf(route, sizeof route, "repositories/%llu/statuses/%s", (unsigned long long)number, commit);
+    status = naula_github_request(host, "POST", route, token, body, FORGE_SMALL_BODY_CAPACITY, &reply, refusal);
+    cJSON_Delete(body);
+    naula_forge_reply_release(&reply);
+    return status == NAULA_NOT_FOUND ? naula_forge_refuse_not_permitted(naula_github_flavor(), refusal) : status;
+}
+
 naula_status naula_github_rerun(void *context, const char *host, uint64_t number, uint64_t check, const char *token,
                                 naula_refusal *refusal) {
     char route[FORGE_ROUTE_SIZE];

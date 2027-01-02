@@ -109,6 +109,16 @@ static naula_status check_texts(const naula_ci_graph *graph, const naula_ci_job 
             return refuse_text("the system", job->systems[index], refusal);
         }
     }
+    for (size_t index = 0; index < job->setting_count; index++) {
+        if (!holds_only(job->settings[index], "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_")) {
+            return refuse_text("the setting", job->settings[index], refusal);
+        }
+    }
+    for (size_t index = 0; index < job->mark_count; index++) {
+        if (find_job(graph, job->marks[index]) == NULL) {
+            return refuse_text("the job of a mark", job->marks[index], refusal);
+        }
+    }
     for (size_t index = 0; index < job->need_count; index++) {
         if (find_job(graph, job->needs[index]) == NULL) {
             return refuse_text("the needed job", job->needs[index], refusal);
@@ -366,17 +376,71 @@ static void append_change_check(growing_text *text) {
                  "          \"$RUNNER_TEMP/naula/build/bin/naula\" check --home \"$PLACE\" --ref \"$PUSHED_REF\" \"${previous[@]}\"\n");
 }
 
+static void append_right_to_mark(growing_text *text, const naula_ci_job *job) {
+    append(text, "%s", job->mark_count > 0 ? "      statuses: write\n" : "");
+}
+
 /** A naula that pushes, as the person who started the run. */
-static void append_push(growing_text *text, const char *title, const char *action, const char *job, const char *folder) {
+static void append_push(growing_text *text, const char *title, const char *action, const naula_ci_job *pushing,
+                        const char *folder) {
     append(text, "      - name: %s\n        env:\n"
                  "          NAULA_CI_USER: x-access-token\n"
                  "          NAULA_CI_TOKEN: ${{ github.token }}\n"
+                 "%s"
                  "          NAULA_CI_COMMITTER: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>\n"
                  "        run: |\n"
                  "          mail=\"$GITHUB_ACTOR_ID+$GITHUB_ACTOR@users.noreply.${GITHUB_SERVER_URL#https://}\"\n"
                  "          export NAULA_CI_AUTHOR=\"$GITHUB_ACTOR <$mail>\"\n"
                  "          \"$RUNNER_TEMP/naula/build/bin/naula\" ci %s %s --files \"$RUNNER_TEMP%s\"\n",
-           title, action, job, folder);
+           title, pushing->mark_count > 0 ? "          NAULA_CI_PLACE: github:${{ github.repository_id }}\n" : "", action,
+           pushing->name, folder);
+}
+
+static int is_asked_before(const naula_ci_job *const *parts, size_t part, const char *setting) {
+    for (size_t index = 0; index < part; index++) {
+        for (size_t other = 0; other < parts[index]->setting_count; other++) {
+            if (strcmp(parts[index]->settings[other], setting) == 0) {
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
+/** The job and, where it writes, those that run on what it wrote; the caller releases the list. */
+static const naula_ci_job **parts_of(const naula_ci_graph *graph, const naula_ci_job *job, size_t *count) {
+    *count = 1 + (job->writes ? job->mark_count : 0);
+    const naula_ci_job **parts = naula_memory_allocate(*count * sizeof *parts);
+    for (size_t index = 0; parts != NULL && index < *count; index++) {
+        parts[index] = index == 0 ? job : find_job(graph, job->marks[index - 1]);
+    }
+    return parts;
+}
+
+/** The token of a job has the rights append_job gives it, which are to read where it does not promote. */
+static void append_run_variables(growing_text *text, const naula_ci_graph *graph, const naula_ci_job *job) {
+    size_t count = 0;
+    const naula_ci_job **parts = parts_of(graph, job, &count);
+    int has_login = 0;
+    int has_any = 0;
+    if (parts == NULL) {
+        text->is_whole = 0;
+        return;
+    }
+    for (size_t index = 0; index < count; index++) {
+        has_login = has_login || parts[index]->reads_with_login;
+        has_any = has_any || parts[index]->reads_with_login || parts[index]->setting_count > 0;
+    }
+    append(text, "%s%s", has_any ? "        env:\n" : "", has_login ? "          NAULA_CI_LOGIN: ${{ github.token }}\n" : "");
+    for (size_t index = 0; index < count; index++) {
+        for (size_t asked = 0; asked < parts[index]->setting_count; asked++) {
+            const char *setting = parts[index]->settings[asked];
+            if (!is_asked_before(parts, index, setting)) {
+                append(text, "          NAULA_SETTING_%s: ${{ vars.%s }}\n", setting, setting);
+            }
+        }
+    }
+    naula_memory_release(parts);
 }
 
 static void append_job(growing_text *text, const job_group *group, const naula_ci_job *job) {
@@ -392,6 +456,9 @@ static void append_job(growing_text *text, const job_group *group, const naula_c
         append(text, "    timeout-minutes: %d\n", job->minutes + MINUTES_AROUND_THE_COMMANDS);
     }
     append(text, "    permissions:\n      contents: %s\n", job->promotes ? "write" : "read");
+    if (job->promotes) {
+        append_right_to_mark(text, job);
+    }
     append_checkout(text, job->writes, job->has_history);
     append_naula(text, group->graph->naula);
     append_check(text, group->graph);
@@ -400,7 +467,7 @@ static void append_job(growing_text *text, const job_group *group, const naula_c
         return;
     }
     if (job->promotes) {
-        append_push(text, "Promote the commit", "promote", job->name, "");
+        append_push(text, "Promote the commit", "promote", job, "");
         return;
     }
     if (job->fetches) {
@@ -410,6 +477,7 @@ static void append_job(growing_text *text, const job_group *group, const naula_c
     if (job->minutes > 0) {
         append(text, "        timeout-minutes: %d\n", job->minutes);
     }
+    append_run_variables(text, group->graph, job);
     append(text, "        run: '\"$RUNNER_TEMP/naula/build/bin/naula\" ci run %s%s%s'\n", job->name,
            job->fetches || job->asks_a_home ? " --offline" : "", job->writes ? " --files \"$RUNNER_TEMP/files\"" : "");
     if (job->writes) {
@@ -425,12 +493,13 @@ static void append_job(growing_text *text, const job_group *group, const naula_c
 static void append_commit_job(growing_text *text, const naula_ci_graph *graph, const naula_ci_job *job) {
     append(text, "  '%s" COMMIT_ENDING "':\n    needs: '%s'\n", job->name, job->name);
     append(text, "    runs-on: ubuntu-24.04\n    timeout-minutes: 15\n    permissions:\n      contents: write\n");
+    append_right_to_mark(text, job);
     append_checkout(text, 1, 0);
     append_naula(text, graph->naula);
     append_check(text, graph);
     append(text, "      - uses: " DOWNLOAD_ARTIFACT "\n        with:\n          name: '%s'\n"
                  "          path: ${{ runner.temp }}/files\n", job->name);
-    append_push(text, "Commit the files", "commit", job->name, "/files");
+    append_push(text, "Commit the files", "commit", job, "/files");
 }
 
 static naula_status write_file(const job_group *group, naula_ci_file *file) {

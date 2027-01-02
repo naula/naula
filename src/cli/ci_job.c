@@ -27,7 +27,14 @@ static const char *const PROTECTED_FIX =
 static const char *const PULL_FIX = "take pull out, or give the pull request a job of its own without writes";
 static const char *const ONE_SYSTEM_FIX = "name one system, or give what runs on the others a job of its own without writes";
 static const char *const NEEDS_FIX = "list each job that has to end well first once, by its name in jobs";
+static const char *const MARKS_FIX = "list each job whose check the commit has to carry once, by its name in jobs";
 static const char *const MINUTES_FIX = "write how many minutes the job may run, a whole number from 1 to 7200";
+
+static const char *const LOGIN_FIX = "write \"read\", or leave it out";
+
+static int is_login(const char *text) {
+    return strcmp(text, "read") == 0;
+}
 
 static int is_push_role(const char *text) {
     return strcmp(text, DEFAULT_ROLE) == 0 || strcmp(text, DEVELOPMENT_ROLE) == 0 || strcmp(text, ANY_ROLE) == 0;
@@ -188,6 +195,7 @@ static naula_status judge_outputs(const ci_job *job, const member_path *path, na
 
 naula_status ci_job_read_triggers(const cJSON *json, const member_path *path, ci_job *job, naula_refusal *refusal) {
     const ci_text_rule needs = {ci_is_name, NEEDS_FIX, 1, 0, 0};
+    const ci_text_rule marks = {ci_is_name, MARKS_FIX, 1, 0, 0};
     member_path on = member_path_child(path, "on");
     naula_status status = repo_file_require(json, path, "on", ON_FIX, refusal);
     if (status == NAULA_OK) {
@@ -202,9 +210,21 @@ naula_status ci_job_read_triggers(const cJSON *json, const member_path *path, ci
         status = ci_texts_read_member(json, path, "needs", &needs, NULL, &job->needs, refusal);
     }
     if (status == NAULA_OK) {
+        status = ci_texts_read_member(json, path, "marks", &marks, NULL, &job->marks, refusal);
+    }
+    if (status == NAULA_OK) {
         status = read_switch(json, path, "siblings", &job->has_siblings, refusal);
     }
-    return status == NAULA_OK ? read_switch(json, path, "history", &job->has_history, refusal) : status;
+    if (status == NAULA_OK) {
+        status = read_switch(json, path, "history", &job->has_history, refusal);
+    }
+    char *login = NULL;
+    if (status == NAULA_OK) {
+        status = repo_file_read_text(json, path, "login", is_login, LOGIN_FIX, &login, refusal);
+    }
+    job->reads_with_login = login != NULL;
+    naula_memory_release(login);
+    return status;
 }
 
 const char *ci_job_start_lacking(const ci_job *job, const ci_job *needed) {
@@ -228,6 +248,20 @@ const char *ci_job_start_lacking(const ci_job *job, const ci_job *needed) {
                                           : NULL;
 }
 
+static naula_status collect_settings(ci_job *job) {
+    naula_status status = NAULA_OK;
+    for (size_t index = 0; index < job->command_count; index++) {
+        const ci_command *command = &job->commands[index];
+        for (size_t word = 0; status == NAULA_OK && word < command->word_count; word++) {
+            const ci_word *asked = &command->words[word];
+            if (asked->kind == CI_WORD_SETTING && !ci_texts_hold(&job->settings, asked->text)) {
+                status = ci_texts_append(&job->settings, naula_memory_duplicate_text(asked->text));
+            }
+        }
+    }
+    return status;
+}
+
 naula_status ci_job_read_work(const cJSON *json, const member_path *path, const ci_scope *scope, ci_job *job,
                               naula_refusal *refusal) {
     const ci_text_rule writes = {ci_output_is_valid, WRITES_FIX, 1, CI_INPUT_WORDS, CI_INPUT_WORD | CI_INPUT_WORDS};
@@ -245,6 +279,9 @@ naula_status ci_job_read_work(const cJSON *json, const member_path *path, const 
     if (status == NAULA_OK) {
         status = ci_tools_read(json, path, scope, &job->systems, &job->tools, refusal);
     }
+    if (status == NAULA_OK) {
+        status = collect_settings(job);
+    }
     return status == NAULA_OK ? judge_outputs(job, path, refusal) : status;
 }
 
@@ -259,5 +296,7 @@ void ci_job_release(ci_job *job) {
     ci_texts_release(&job->writes);
     ci_texts_release(&job->systems);
     ci_texts_release(&job->needs);
+    ci_texts_release(&job->marks);
     ci_texts_release(&job->tools);
+    ci_texts_release(&job->settings);
 }

@@ -367,6 +367,9 @@ naula_status cli_fetch_listed(cli_context *context, const naula_repository *list
 naula_status cli_read_listed_file(cli_context *context, const naula_place *place, const char *url, const char *branch,
                                   uint8_t **bytes, size_t *length, naula_refusal *refusal);
 
+/** The providers of this build, whose every answer is the host's own; closed with naula_providers_close. */
+naula_status cli_providers_open(naula_providers **providers, naula_refusal *refusal);
+
 naula_status cli_context_open(const cli_arguments *arguments, cli_context *context, naula_refusal *refusal);
 
 /** Forgets all a host said in this run, for a git push, which no provider carries. */

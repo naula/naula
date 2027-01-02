@@ -531,6 +531,18 @@ static naula_status rehearse_read_checks(void *context, const char *host, uint64
     return subject->real.read_checks(subject->real.context, host, number, commit, token, out, count, refusal);
 }
 
+static naula_status rehearse_mark_commit(void *context, const char *host, uint64_t number, const char *commit,
+                                         const char *check, const char *token, naula_refusal *refusal) {
+    (void)context;
+    (void)host;
+    (void)number;
+    (void)commit;
+    (void)check;
+    (void)token;
+    (void)refusal;
+    return NAULA_OK;
+}
+
 /** Refuses what the host would refuse before any request: a dry run must not say a check was started that cannot be. */
 static naula_status rehearse_rerun(void *context, const char *host, uint64_t number, uint64_t check, const char *token,
                                    naula_refusal *refusal) {
@@ -616,6 +628,7 @@ naula_status naula_rehearsal_wrap(naula_provider *entry, void **owned) {
     if (naula_provider_offers_checks(entry)) {
         entry->read_checks = rehearse_read_checks;
         entry->rerun = rehearse_rerun;
+        entry->mark_commit = naula_provider_marks_commits(entry) ? rehearse_mark_commit : NULL;
     }
     if (naula_provider_tells_hiding(entry)) {
         entry->listing_may_hide = rehearse_listing_may_hide;

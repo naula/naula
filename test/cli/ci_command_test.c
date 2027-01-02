@@ -750,6 +750,22 @@ static void a_command_sees_nothing_that_changes_how_programs_start(void) {
     expect_kept_names_alone();
 }
 
+static void only_a_job_that_asks_gets_the_login(void) {
+    make_site("\"login\":\"read\",\"run\":[" ENVIRONMENT "]");
+    here.environment[0] = "NAULA_CI_LOGIN=invented-login";
+    here.environment[1] = "GH_TOKEN=invented-token";
+    expect_run(0);
+    expect_text(here.last.output, "\nNAULA_CI_LOGIN=invented-login", 1, "the login");
+    expect_text(here.last.output, "invented-token", 0, "another token");
+    make_site("\"run\":[" ENVIRONMENT "]");
+    here.environment[0] = "NAULA_CI_LOGIN=invented-login";
+    expect_run(0);
+    expect_text(here.last.output, "invented-login", 0, "the login of a job that did not ask");
+    make_site("\"login\":\"read\",\"run\":[" ENVIRONMENT "]");
+    expect_run(0);
+    expect_text(here.last.output, "NAULA_CI_LOGIN", 0, "a login nobody gave");
+}
+
 static void a_command_sees_its_own_variables(void) {
     make_site("\"run\":[{\"run\":" ENVIRONMENT ",\"env\":{\"MODE\":\"a b=c\",\"HOME\":\"/elsewhere\",\"EMPTY\":\"\"}},"
               ENVIRONMENT "]");
@@ -1173,6 +1189,50 @@ static void a_value_of_the_wrong_kind_reaches_no_run(void) {
     }
 }
 
+static void make_marked_site(const char *check) {
+    char jobs[TEXT_SIZE];
+    snprintf(jobs, sizeof jobs,
+             "{\"format\":1,\"naula\":\"" COMMIT "\",\"jobs\":{\"page\":{\"on\":{\"manual\":true},\"marks\":[\"neutral\"],"
+             "\"run\":[" WRITE("PAGE.md", "new") "," ENVIRONMENT "],\"writes\":[\"PAGE.md\"]},"
+             "\"neutral\":{\"on\":{\"manual\":true},\"login\":\"read\",\"run\":[%s]}}}", check);
+    make_site("\"run\":[" SAY("unused") "]");
+    write_site("ci.json", jobs);
+    here.environment[0] = "NAULA_CI_LOGIN=invented-login";
+}
+
+static void a_marked_check_judges_what_the_job_wrote(void) {
+    make_marked_site("[\"" NAULA_CI_TOOL "\",\"show\",\"PAGE.md\"]," ENVIRONMENT);
+    expect_run(0);
+    const char *shown = strstr(here.last.output, "\nnew");
+    CHECK(shown != NULL && strstr(shown, "NAULA_CI_LOGIN=invented-login") != NULL);
+    CHECK(shown != NULL && strstr(shown, "wrote PAGE.md") != NULL);
+    const char *login = strstr(here.last.output, "invented-login");
+    CHECK(login != NULL && login > shown);
+    make_marked_site(FAIL("7"));
+    expect_run(7);
+    expect_text(here.last.error, "neutral ended with 7", 1, "the check that refused");
+    expect_text(here.last.output, "wrote PAGE.md", 0, "a file handed over");
+}
+
+static void a_setting_is_what_the_host_holds_under_its_name(void) {
+    static char made[1 << 16];
+    char path[1100];
+    make_shared("", "\"run\":[" SAY("started") ",[\"" NAULA_CI_TOOL "\",\"say\",{\"setting\":\"LISTS\"}]]", "");
+    write_resolved();
+    expect_exit(naula("ci", "run", "page", "--repo", repo, NULL), 1, "a setting without a value");
+    expect_text(here.last.error, "ci-setting-missing", 1, "the refusal");
+    expect_text(here.last.output, "started", 0, "a command of the job");
+    here.environment[0] = "NAULA_SETTING_LISTS=invented/lists";
+    expect_run(0);
+    expect_text(here.last.output, "\ninvented/lists", 1, "the setting");
+    git(repo, "remote", "add", "origin", "https://github.com/invented/site.git", NULL);
+    expect_exit(naula("ci", "write", "--repo", repo, NULL), 0, "naula ci write");
+    snprintf(path, sizeof path, "%s/.github/workflows/naula-page.yml", repo);
+    read_text(path, made, sizeof made);
+    expect_text(made, "        env:\n          NAULA_SETTING_LISTS: ${{ vars.LISTS }}\n        run: '", 1, "the host's setting");
+    expect_text(made, "invented/lists", 0, "the value of a setting");
+}
+
 /** A workflow builds its own program in its checkout and runs it, as one written in C does; nothing of it stays behind. */
 static void a_workflow_brings_its_own_program(void) {
     make_shared("",
@@ -1503,6 +1563,7 @@ static const named_case tests[] = {
     CASE(write_and_check_refuse_a_wrong_file_first),
     CASE(a_command_sees_no_token_and_no_variable_of_naulas_own),
     CASE(a_command_sees_nothing_that_changes_how_programs_start),
+    CASE(only_a_job_that_asks_gets_the_login),
     CASE(a_command_sees_its_own_variables),
     CASE(a_command_of_another_system_is_left_out),
     CASE(a_shared_workflow_runs_from_its_resolved_form_alone),
@@ -1521,6 +1582,8 @@ static const named_case tests[] = {
     CASE(a_source_arrives_as_it_was_committed),
     CASE(a_commit_of_another_history_is_refused),
     CASE(a_value_of_the_wrong_kind_reaches_no_run),
+    CASE(a_marked_check_judges_what_the_job_wrote),
+    CASE(a_setting_is_what_the_host_holds_under_its_name),
     CASE(a_workflow_brings_its_own_program),
     CASE(a_shared_workflow_is_read_from_its_own_repo_alone),
     CASE(a_shared_workflow_needs_its_home_to_answer),

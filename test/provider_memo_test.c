@@ -207,7 +207,7 @@ static const naula_provider counted = {
     counted_read_file, counted_contains, counted_commit, counted_list, counted_release_index, counted_create,
     counted_rename, counted_transfer, counted_archive, counted_read_metadata, counted_write_metadata, counted_role,
     counted_account, counted_rename_account, counted_checks, counted_rerun, NULL, NULL, NULL, NULL,
-    NULL, NULL, counted_read_known_file,
+    NULL, NULL, counted_read_known_file, NULL,
 };
 
 static naula_refusal fresh_refusal(void) {

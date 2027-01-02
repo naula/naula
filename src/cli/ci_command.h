@@ -8,7 +8,9 @@ typedef enum ci_word_kind {
     /** The path `text` in the checkout of the shared workflow the job uses. */
     CI_WORD_SOURCE,
     /** The machine's number of processors. */
-    CI_WORD_PROCESSORS
+    CI_WORD_PROCESSORS,
+    /** What the host's settings, or here the environment, hold under the name `text`. */
+    CI_WORD_SETTING
 } ci_word_kind;
 
 typedef struct ci_word {
@@ -39,6 +41,9 @@ void ci_command_release(ci_command *command);
 
 /** The system naula itself was built for, as `linux-x64`. */
 const char *ci_system_here(void);
+
+/** The variable that brings naula the setting of the name behind it. */
+#define CI_SETTING_PREFIX "NAULA_SETTING_"
 
 int ci_command_runs_on(const ci_command *command, const char *system);
 

@@ -57,17 +57,33 @@ static int place_siblings(const ci_run *run, const cli_arguments *arguments) {
     return code;
 }
 
+static int asks_for_tools(const ci_run *run) {
+    for (size_t index = 0; index < ci_run_part_count(run); index++) {
+        if (ci_run_part(run, index).job->tools.count > 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static naula_status place_tools(const ci_run *run, int is_offline, naula_refusal *refusal) {
+    naula_status status = NAULA_OK;
+    for (size_t index = 0; status == NAULA_OK && index < ci_run_part_count(run); index++) {
+        ci_texts placed = {NULL, 0};
+        status = ci_tools_place(&ci_run_part(run, index).job->tools, is_offline, &placed, refusal);
+        ci_texts_release(&placed);
+    }
+    return status;
+}
+
 static naula_status fetch(const ci_run *run, const cli_arguments *arguments, int *exit_code, naula_refusal *refusal) {
-    ci_texts placed = {NULL, 0};
-    if (!run->job->has_siblings && run->job->tools.count == 0) {
+    if (!run->job->has_siblings && !asks_for_tools(run)) {
         naula_refuse_on_one_line(refusal, "ci-nothing-to-fetch", "give it \"siblings\": true or tools, or run it as it is",
                                  "%s asks for no dependencies and no tools", run->job->name);
         return NAULA_REFUSED;
     }
     *exit_code = place_siblings(run, arguments);
-    naula_status status = *exit_code == CLI_DONE ? ci_tools_place(&run->job->tools, arguments->offline, &placed, refusal) : NAULA_OK;
-    ci_texts_release(&placed);
-    return status;
+    return *exit_code == CLI_DONE ? place_tools(run, arguments->offline, refusal) : NAULA_OK;
 }
 
 static naula_status place_and_run(const ci_run *run, const cli_arguments *arguments, const char *folder, int *exit_code,
