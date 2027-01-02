@@ -32,6 +32,8 @@ typedef struct ci_job {
     ci_command *commands;
     size_t command_count;
     ci_texts writes;
+    /** The tools naula places before the first command, each as `<name>=<exact version>`. */
+    ci_texts tools;
     /** How long a host lets the job run, 0 where the file leaves that to the host. */
     int minutes;
     /** The shared workflow the job is, NULL for one ci.json describes itself. */
@@ -41,7 +43,7 @@ typedef struct ci_job {
 /** Reads the members `on`, `systems`, `needs`, `siblings` and `history`. The caller has judged which members `json` may have, here and below. */
 naula_status ci_job_read_triggers(const cJSON *json, const member_path *path, ci_job *job, naula_refusal *refusal);
 
-/** Reads `run`, `writes` and `minutes`, and judges the files against what no job may write and the triggers read before. */
+/** Reads `run`, `writes`, `minutes` and `tools`, and judges the files against what no job may write and the triggers read before. */
 naula_status ci_job_read_work(const cJSON *json, const member_path *path, const ci_scope *scope, ci_job *job,
                               naula_refusal *refusal);
 

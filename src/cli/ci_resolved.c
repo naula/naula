@@ -11,7 +11,7 @@
 
 static const char *const WRITE_FIX = "run naula ci write and commit the file";
 static const member_file RESOLVED_FILE = {CI_RESOLVED_NAME, "ci-resolved-invalid",
-                                          "run naula ci write, which leaves only run, writes and minutes of jobs with use"};
+                                          "run naula ci write, which leaves only run, writes, minutes and tools of jobs with use"};
 
 /** Adds `item` to the object `parent` under `name`, or to the list `parent` for NULL; a failure releases `item`. */
 static int attach(cJSON *parent, const char *name, cJSON *item) {
@@ -57,16 +57,17 @@ static cJSON *words_json(const ci_command *command) {
     return list;
 }
 
-static int add_variables(cJSON *parent, const ci_texts *variables) {
-    cJSON *env = variables->count == 0 ? NULL : cJSON_AddObjectToObject(parent, "env");
-    int made = variables->count == 0 || env != NULL;
-    for (size_t index = 0; made && index < variables->count; index++) {
-        char *name = naula_memory_duplicate_text(variables->items[index]);
+/** Adds the object `member` with a text for each `<name>=<text>` of `pairs`, or nothing for none. */
+static int add_pairs(cJSON *parent, const char *member, const ci_texts *pairs) {
+    cJSON *object = pairs->count == 0 ? NULL : cJSON_AddObjectToObject(parent, member);
+    int made = pairs->count == 0 || object != NULL;
+    for (size_t index = 0; made && index < pairs->count; index++) {
+        char *name = naula_memory_duplicate_text(pairs->items[index]);
         char *equals = name == NULL ? NULL : strchr(name, '=');
         if (equals != NULL) {
             *equals = '\0';
         }
-        made = equals != NULL && cJSON_AddStringToObject(env, name, equals + 1) != NULL;
+        made = equals != NULL && cJSON_AddStringToObject(object, name, equals + 1) != NULL;
         naula_memory_release(name);
     }
     return made;
@@ -77,7 +78,7 @@ static cJSON *command_json(const ci_command *command) {
         return words_json(command);
     }
     cJSON *json = cJSON_CreateObject();
-    int made = json != NULL && attach(json, "run", words_json(command)) && add_variables(json, &command->variables) &&
+    int made = json != NULL && attach(json, "run", words_json(command)) && add_pairs(json, "env", &command->variables) &&
                add_texts(json, "systems", &command->systems);
     if (!made) {
         cJSON_Delete(json);
@@ -93,7 +94,8 @@ static int add_job(cJSON *jobs, const ci_job *job) {
         made = attach(run, NULL, command_json(&job->commands[index]));
     }
     return made && add_texts(json, "writes", &job->writes) &&
-           (job->minutes == 0 || cJSON_AddNumberToObject(json, "minutes", job->minutes) != NULL);
+           (job->minutes == 0 || cJSON_AddNumberToObject(json, "minutes", job->minutes) != NULL) &&
+           add_pairs(json, "tools", &job->tools);
 }
 
 static int add_file(cJSON *root, const ci_file *file) {
@@ -164,7 +166,7 @@ static naula_status read_from(const cJSON *json, const member_path *root, const 
 }
 
 static naula_status read_job(const cJSON *jobs, const member_path *path, ci_job *job, naula_refusal *refusal) {
-    static const char *const members[] = {"run", "writes", "minutes", NULL};
+    static const char *const members[] = {"run", "writes", "minutes", "tools", NULL};
     static const ci_scope scope = {NULL, 0};
     const cJSON *json = cJSON_GetObjectItemCaseSensitive(jobs, job->name);
     member_path job_path = member_path_child(path, job->name);

@@ -62,6 +62,13 @@
           "items": { "$ref": "#/definitions/output" }
         },
         "minutes": { "description": "How long a host lets the job run.", "type": "integer", "minimum": 1, "maximum": 7200 },
+        "tools": {
+          "description": "The tools naula places before the first command, whose programs its commands find before any other. Each has one of the exact versions naula pins.",
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": { "enum": ["node", "jdk", "cmake", "python"] },
+          "additionalProperties": { "type": "string", "maxLength": 64, "pattern": "^[0-9][A-Za-z0-9.+_-]*$" }
+        },
         "siblings": { "description": "naula places the dependencies of repo.json in siblings/ before the first command.", "const": true },
         "history": { "description": "The commands read the repo's whole history, which a host leaves out unless told.", "const": true },
         "does": {
@@ -87,7 +94,7 @@
       },
       "oneOf": [
         { "required": ["run"], "not": { "required": ["with"] } },
-        { "required": ["use"], "not": { "anyOf": [{"required": ["writes"]}, {"required": ["minutes"]}] } },
+        { "required": ["use"], "not": { "anyOf": [{"required": ["writes"]}, {"required": ["minutes"]}, {"required": ["tools"]}] } },
         {
           "required": ["does"],
           "anyOf": [
@@ -112,6 +119,7 @@
               {"required": ["systems"]},
               {"required": ["writes"]},
               {"required": ["minutes"]},
+              {"required": ["tools"]},
               {"required": ["siblings"]},
               {"required": ["history"]},
               {"required": ["with"]}

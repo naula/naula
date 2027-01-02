@@ -93,7 +93,8 @@ set(NAULA_CLI_SOURCES src/cli/cli_common.c src/cli/cli_text.c src/cli/cli_platfo
     src/cli/folder_rules.c src/cli/sync_folders.c src/cli/command_where.c src/cli/folder_lists.c
     src/cli/command_organize.c
     src/cli/ci_file.c src/cli/ci_schedule.c src/cli/ci_output.c src/cli/ci_scope.c src/cli/ci_texts.c
-    src/cli/ci_command.c src/cli/ci_job.c src/cli/ci_shared.c src/cli/ci_resolved.c src/cli/ci_graph.c
+    src/cli/ci_command.c src/cli/ci_job.c src/cli/ci_tools.c src/cli/ci_tool_pins.c
+    src/cli/ci_tool_place.c src/cli/ci_shared.c src/cli/ci_resolved.c src/cli/ci_graph.c
     src/cli/ci_source.c src/cli/ci_environment.c src/cli/ci_changes.c src/cli/ci_git.c src/cli/folder_scan.c
     src/cli/ignore_pattern.c src/cli/ignore_rules.c src/cli/ci_run.c
     src/cli/ci_disk.c src/cli/ci_before.c src/cli/ci_clean.c src/cli/ci_made.c src/cli/ci_commit_git.c src/cli/ci_remote.c

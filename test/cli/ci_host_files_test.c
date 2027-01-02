@@ -209,6 +209,10 @@ static void what_a_job_needs_is_fetched_before_it_runs_without_a_host(void) {
     make_site("\"test\":{\"on\":{\"manual\":true},\"run\":[[\"tool\"]]}");
     expect_done("write");
     expect_text(read(TEST_FILE), "ci fetch", 0, "a job that needs nothing");
+    make_site("\"test\":{\"on\":{\"manual\":true},\"run\":[[\"tool\"]],\"tools\":{\"node\":\"24.23.0\"}}");
+    expect_done("write");
+    expect_text(read(TEST_FILE), "ci fetch", 0, "a job whose tools need no login");
+    expect_text(read(TEST_FILE), "ci run test'\n", 1, "the job that places them itself");
 }
 
 static void only_a_job_that_asks_gets_the_whole_history(void) {

@@ -13,7 +13,8 @@ typedef enum ci_input_kind {
     CI_INPUT_WORDS = 2,
     CI_INPUT_COMMANDS = 4,
     CI_INPUT_SYSTEMS = 8,
-    CI_INPUT_NUMBER = 16
+    CI_INPUT_NUMBER = 16,
+    CI_INPUT_VERSION = 32
 } ci_input_kind;
 
 /** An input with the value given or its default, read already as its kind, and where that value is written. */

@@ -14,7 +14,7 @@
 static const member_file CI_FILE = {
     CI_FILE_NAME, "ci-file-invalid",
     "remove the member: ci.json holds format, naula, shared and jobs, and a job on, systems, needs, siblings and "
-    "history with run, writes and minutes, with use and with, or on and needs with does"};
+    "history with run, writes, minutes and tools, with use and with, or on and needs with does"};
 
 static const char *const FORMAT_FIX = "write \"format\": 1, or run it with a newer naula";
 static const char *const NAULA_FIX = "write the full commit of naula that runs the jobs, 40 or 64 lowercase hex";
@@ -134,7 +134,8 @@ static naula_status read_own_job(const cJSON *json, const member_path *path, ci_
 
 static naula_status read_job(const cJSON *json, const member_path *path, const ci_shared_reader *reader,
                              const ci_file *file, ci_job *job, naula_refusal *refusal) {
-    static const char *const members[] = {"on", "systems", "needs", "siblings", "history", "run", "writes", "minutes", NULL};
+    static const char *const members[] = {"on",      "systems", "needs",   "siblings", "history",
+                                          "run",     "writes",  "minutes", "tools",    NULL};
     if (cJSON_IsObject(json) && cJSON_GetObjectItemCaseSensitive(json, "use") != NULL) {
         return read_used_job(json, path, reader, file, job, refusal);
     }

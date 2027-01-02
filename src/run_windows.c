@@ -539,49 +539,72 @@ static wchar_t *find_runnable(const wchar_t *folder, size_t folder_length, const
     return NULL;
 }
 
+static wchar_t *own_search(int *out_of_memory) {
+    DWORD length = GetEnvironmentVariableW(L"PATH", NULL, 0);
+    wchar_t *search = length == 0 ? NULL : naula_memory_allocate(length * sizeof *search);
+    *out_of_memory = length != 0 && search == NULL;
+    if (search != NULL && GetEnvironmentVariableW(L"PATH", search, length) == 0) {
+        search[0] = L'\0';
+    }
+    return search;
+}
+
+/** The PATH `environment` names, or this process's own where it names none. */
+static wchar_t *search_of(const char *const *environment, int *out_of_memory) {
+    for (size_t index = 0; environment != NULL && environment[index] != NULL; index++) {
+        if (_strnicmp(environment[index], "PATH=", 5) == 0) {
+            return widen(environment[index] + 5, out_of_memory);
+        }
+    }
+    return own_search(out_of_memory);
+}
+
 /**
- * The full path of the program `name`, searched on PATH only; NULL when absent.
+ * The full path of the program `name`, looked for in the folders of `search` only; NULL when absent.
  *
  * @implNote A bare CreateProcessW looks in the current directory first, and an entry of PATH that is empty or relative
  * leads there, so a program planted beside the caller could stand in for a tool.
  */
-static wchar_t *find_on_path(const wchar_t *name, const wchar_t *const *extensions, int *out_of_memory) {
-    DWORD length = GetEnvironmentVariableW(L"PATH", NULL, 0);
-    wchar_t *path = length == 0 ? NULL : naula_memory_allocate(length * sizeof *path);
+static wchar_t *find_in(const wchar_t *search, const wchar_t *name, const wchar_t *const *extensions, int *out_of_memory) {
     wchar_t *found = NULL;
-    *out_of_memory = length != 0 && path == NULL;
-    if (path != NULL && GetEnvironmentVariableW(L"PATH", path, length) == 0) {
-        path[0] = L'\0';
-    }
-    for (const wchar_t *folder = path; folder != NULL && found == NULL && !*out_of_memory && *folder != L'\0';) {
+    for (const wchar_t *folder = search; folder != NULL && found == NULL && !*out_of_memory && *folder != L'\0';) {
         size_t folder_length = wcscspn(folder, L";");
         if (is_whole_entry(folder)) {
             found = find_runnable(folder, folder_length, name, extensions, out_of_memory);
         }
         folder += folder_length + (folder[folder_length] == L';');
     }
-    naula_memory_release(path);
     return found;
 }
 
-static wchar_t *resolve_program(const wchar_t *name, int *out_of_memory) {
+static wchar_t *find_on_path(const wchar_t *name, const char *const *environment, const wchar_t *const *extensions,
+                             int *out_of_memory) {
+    wchar_t *search = search_of(environment, out_of_memory);
+    wchar_t *found = search == NULL ? NULL : find_in(search, name, extensions, out_of_memory);
+    naula_memory_release(search);
+    return found;
+}
+
+static wchar_t *resolve_program(const wchar_t *name, const char *const *environment, int *out_of_memory) {
+    (void)environment;
     if (!has_separator(name)) {
-        return find_on_path(name, PROGRAM_EXTENSION, out_of_memory);
+        return find_on_path(name, NULL, PROGRAM_EXTENSION, out_of_memory);
     }
     return wcslen(name) < MAX_PATH ? copy_or_fail(name, out_of_memory) : long_form(name, out_of_memory);
 }
 
 /**
  * The program as a person's shell finds it: in the first folder of PATH, or at the path named, that has the name as
- * .com, .exe, .bat or .cmd. A path to a file with none of these is taken as it is.
+ * .com, .exe, .bat or .cmd. That PATH is the program's own, as a shell with that environment would search it. A path to a
+ * file with none of these is taken as it is.
  */
-static wchar_t *resolve_as_typed(const wchar_t *name, int *out_of_memory) {
+static wchar_t *resolve_as_typed(const wchar_t *name, const char *const *environment, int *out_of_memory) {
     if (!has_separator(name)) {
-        return find_on_path(name, TYPED_EXTENSIONS, out_of_memory);
+        return find_on_path(name, environment, TYPED_EXTENSIONS, out_of_memory);
     }
     wchar_t *found = find_runnable(L"", 0, name, TYPED_EXTENSIONS, out_of_memory);
     if (found == NULL && !*out_of_memory) {
-        return resolve_program(name, out_of_memory);
+        return resolve_program(name, environment, out_of_memory);
     }
     if (found != NULL && wcslen(found) >= MAX_PATH) {
         wchar_t *whole = long_form(found, out_of_memory);
@@ -778,7 +801,7 @@ static void start_git_itself(run_inputs *inputs, run_git *git, int *out_of_memor
     }
 }
 
-typedef wchar_t *(*program_resolver)(const wchar_t *name, int *out_of_memory);
+typedef wchar_t *(*program_resolver)(const wchar_t *name, const char *const *environment, int *out_of_memory);
 
 static naula_status build_inputs(const char *const *arguments, const char *directory, const char *const *environment,
                                  program_resolver resolve, run_inputs *inputs, naula_refusal *refusal) {
@@ -791,7 +814,7 @@ static naula_status build_inputs(const char *const *arguments, const char *direc
     inputs->line = out_of_memory ? NULL : widen(text.bytes, &out_of_memory);
     run_buffer_discard(&text);
     wchar_t *name = inputs->line == NULL ? NULL : widen(arguments[0], &out_of_memory);
-    inputs->application = name == NULL ? NULL : resolve(name, &out_of_memory);
+    inputs->application = name == NULL ? NULL : resolve(name, environment, &out_of_memory);
     naula_memory_release(name);
     if (!out_of_memory && name != NULL && inputs->application == NULL) {
         naula_refuse_on_one_line(refusal, "program-not-found", "install it and put it on PATH", "%s was not found", arguments[0]);

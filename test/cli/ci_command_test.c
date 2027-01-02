@@ -11,6 +11,7 @@
 #include <string.h>
 
 #include "check.h"
+#include "ci_command.h"
 #include "cli_fixture.h"
 #include "disk.h"
 #include "naula/json.h"
@@ -964,6 +965,19 @@ static void a_confirmed_source_needs_no_home_again(void) {
     expect_text(here.last.error, "offline: shared.flow: ", 1, "a commit no home confirmed yet");
 }
 
+static void the_tools_of_a_shared_source_are_fetched_first(void) {
+    static char made[1 << 16];
+    char path[1100];
+    make_shared("", "\"tools\":{\"node\":\"24.23.0\"},\"run\":[" SHOW("{\"source\":\"words/hello.txt\"}") "]", "");
+    write_resolved();
+    git(repo, "remote", "add", "origin", "https://github.com/invented/site.git", NULL);
+    expect_exit(naula("ci", "write", "--repo", repo, NULL), 0, "naula ci write");
+    snprintf(path, sizeof path, "%s/.github/workflows/naula-page.yml", repo);
+    read_text(path, made, sizeof made);
+    const char *fetch = strstr(made, "ci fetch page");
+    CHECK(fetch != NULL && strstr(fetch, "ci run page --offline'\n") != NULL);
+}
+
 static void a_job_that_reads_the_history_refuses_a_part_of_it(void) {
     char whole[1024];
     char url[1100];
@@ -989,6 +1003,7 @@ static void the_step_that_checks_asks_the_home_with_a_login(void) {
     expect_exit(naula("ci", "write", "--repo", repo, NULL), 0, "naula ci write");
     snprintf(path, sizeof path, "%s/.github/workflows/naula-page.yml", repo);
     read_text(path, made, sizeof made);
+    CHECK(strstr(made, "ci fetch") == NULL);
     const char *check = strstr(made, "- name: Check the made files\n        env:\n          TOKEN: ");
     const char *run = check == NULL ? NULL : strstr(check, "- name: Run the job\n");
     CHECK(run != NULL && strstr(run, "ci run page --offline'\n") != NULL && strstr(run, "TOKEN") == NULL);
@@ -1020,6 +1035,72 @@ static void dependencies_are_placed_before_the_first_command(void) {
     make_site("\"run\":[" SAY("plain") "]");
     expect_exit(naula("ci", "fetch", "page", "--repo", repo, NULL), 1, "a job without dependencies");
     expect_text(here.last.error, "ci-nothing-to-fetch", 1, "a job without dependencies");
+}
+
+#define NODE_SHA256 "1111111111111111222222222222222233333333333333334444444444444444"
+#define JDK_SHA256 "5555555555555555666666666666666677777777777777778888888888888888"
+
+static void pin_tools(void) {
+    static char pins[1100];
+    char path[1100];
+    char lines[1024];
+    snprintf(lines, sizeof lines,
+             "node 1.0 %s " NODE_SHA256 " node-1/bin https://forge.invalid/node\n"
+             "jdk 1.0 %s " JDK_SHA256 " jdk-1/bin https://forge.invalid/jdk\n",
+             ci_system_here(), ci_system_here());
+    path_in(path, "pins.txt");
+    write_text(path, lines);
+    snprintf(pins, sizeof pins, "NAULA_TEST_TOOL_PINS=%s", path);
+    here.environment[0] = pins;
+}
+
+/** Puts the test's own program where an earlier run would have unpacked the tools, under the name `program`. */
+static void have_placed(const char *tool, const char *program) {
+    char folder[1100];
+    char to[1200];
+    path_in(folder, tool);
+    snprintf(to, sizeof to, "%s/%s" NAULA_PROGRAM_SUFFIX, folder, program);
+    const char *make[] = {NAULA_CMAKE, "-E", "make_directory", folder, NULL};
+    const char *copy[] = {NAULA_CMAKE, "-E", "copy", NAULA_CI_TOOL, to, NULL};
+    naula_run_result done;
+    CHECK(run_in(NULL, make, NULL, &done) && done.exit_code == 0);
+    naula_run_result_release(&done);
+    CHECK(run_in(NULL, copy, NULL, &done) && done.exit_code == 0);
+    naula_run_result_release(&done);
+}
+
+#define HERE_TOOLS_JOB \
+    "{\"format\":1,\"naula\":\"" COMMIT "\",\"jobs\":{\"page\":{\"on\":{\"manual\":true},\"systems\":[\"%s\"]," \
+    "\"tools\":{\"node\":\"1.0\",\"jdk\":\"1.0\"},\"run\":[[\"node\",\"say\",\"from the placed node\"],[\"java\",\"environment\"]," \
+    "{\"run\":[\"java\",\"environment\"],\"env\":{\"JAVA_HOME\":\"another\"}}]}}}"
+
+static void a_job_runs_the_tools_it_names(void) {
+    char text[TEXT_SIZE];
+    make_site("\"run\":[" SAY("x") "]");
+    snprintf(text, sizeof text, HERE_TOOLS_JOB, ci_system_here());
+    write_site("ci.json", text);
+    pin_tools();
+    expect_run_offline(1);
+    expect_text(here.last.error, "ci-tool-not-fetched", 1, "a tool never fetched");
+    expect_text(here.last.output, "run:", 0, "a command before its tools are there");
+    have_placed("cache/tools/node-1111111111111111/node-1/bin", "node");
+    have_placed("cache/tools/jdk-5555555555555555/jdk-1/bin", "java");
+    expect_exit(naula("ci", "fetch", "page", "--repo", repo, NULL), 0, "naula ci fetch page");
+    expect_run_offline(0);
+    expect_text(here.last.output, "\nfrom the placed node", 1, "what the placed program says");
+    const char *home = strstr(here.last.output, "\nJAVA_HOME=");
+    CHECK(home != NULL && strstr(home, "jdk-5555555555555555") != NULL);
+    expect_text(here.last.output, "\nJAVA_HOME=another", 1, "a variable the command sets itself");
+}
+
+static void a_tool_without_a_pin_is_refused_by_name(void) {
+    make_site("\"run\":[" WRITE("made.txt", "x") "],\"tools\":{\"node\":\"24\"}");
+    expect_refused("ci-file-invalid", "jobs.page.tools.node: \"24\" is no exact version of node naula pins, only 24.23.0");
+    CHECK(!site_has("made.txt"));
+    make_site("\"run\":[" SAY("x") "],\"tools\":{\"npm\":\"11.0.0\"}");
+    expect_refused("ci-file-invalid", "jobs.page.tools.npm: is no tool naula pins, only node, jdk, cmake, python");
+    make_site("\"systems\":[\"macos-arm64\"],\"run\":[" SAY("x") "],\"tools\":{\"jdk\":\"8u514-b01\"}");
+    expect_refused("ci-file-invalid", "jdk 8u514-b01 is not pinned for macos-arm64");
 }
 
 /** Pins the site to what `flows` holds now. */
@@ -1431,9 +1512,12 @@ static const named_case tests[] = {
     CASE(a_resolved_form_nothing_needs_is_removed),
     CASE(a_source_is_the_pinned_commit),
     CASE(a_confirmed_source_needs_no_home_again),
+    CASE(the_tools_of_a_shared_source_are_fetched_first),
     CASE(a_job_that_reads_the_history_refuses_a_part_of_it),
     CASE(the_step_that_checks_asks_the_home_with_a_login),
     CASE(dependencies_are_placed_before_the_first_command),
+    CASE(a_job_runs_the_tools_it_names),
+    CASE(a_tool_without_a_pin_is_refused_by_name),
     CASE(a_source_arrives_as_it_was_committed),
     CASE(a_commit_of_another_history_is_refused),
     CASE(a_value_of_the_wrong_kind_reaches_no_run),

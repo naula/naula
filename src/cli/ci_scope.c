@@ -6,7 +6,7 @@
 
 static const char *const INPUT_FIX =
     "name one of the inputs of the file, and only where its kind fits: a word or words among words, commands among "
-    "commands, systems for systems, a number for minutes";
+    "commands, systems for systems, a number for minutes, a version for a tool";
 
 int ci_is_name(const char *text) {
     return strlen(text) <= NAME_LIMIT && text[0] >= 'a' && text[0] <= 'z' && strchr(text, '.') == NULL &&

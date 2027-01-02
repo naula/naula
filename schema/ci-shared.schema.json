@@ -46,6 +46,12 @@
         },
         {
           "properties": { "kind": { "const": "number" }, "default": { "type": "integer", "minimum": 0, "maximum": 1000000000 } }
+        },
+        {
+          "properties": {
+            "kind": { "const": "version" },
+            "default": { "type": "string", "maxLength": 64, "pattern": "^[0-9][A-Za-z0-9.+_-]*$" }
+          }
         }
       ]
     },
@@ -77,6 +83,18 @@
             { "$ref": "#/definitions/input" },
             { "description": "How long a host lets the job run.", "type": "integer", "minimum": 1, "maximum": 7200 }
           ]
+        },
+        "tools": {
+          "description": "The tools naula places before the first command, each with one of the exact versions naula pins.",
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": { "enum": ["node", "jdk", "cmake", "python"] },
+          "additionalProperties": {
+            "anyOf": [
+              { "$ref": "#/definitions/input" },
+              { "type": "string", "maxLength": 64, "pattern": "^[0-9][A-Za-z0-9.+_-]*$" }
+            ]
+          }
         }
       }
     },

@@ -23,7 +23,8 @@
     "\"run\":[[\"tool\",\"make\",\"a page\"],{\"run\":[\"other\"],\"env\":{\"MODE\":\"fast=1\",\"X\":\"\"}," \
     "\"systems\":[\"linux-x64\"]}],"                                                                           \
     "\"writes\":[\"PAGE.md\",\"page/*.svg\"]},"                                                                   \
-    "\"test\":{\"on\":{\"push\":[\"development\"],\"pull\":true,\"tag\":true},\"run\":[[\"tool\",\"test\"]]}}}"
+    "\"test\":{\"on\":{\"push\":[\"development\"],\"pull\":true,\"tag\":true}," \
+    "\"run\":[[\"tool\",\"test\"]],\"tools\":{\"node\":\"24.23.0\",\"jdk\":\"21.0.13.1+2\"}}}}"
 
 static cJSON *read_json(const char *path) {
     FILE *stream = fopen(path, "rb");
