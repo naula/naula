@@ -306,10 +306,6 @@ static void append_naula(growing_text *text, const char *commit) {
                  "          cmake --build \"$naula/build\" --config Release -j \"$(getconf _NPROCESSORS_ONLN)\"\n");
 }
 
-/** Before anything the repo brings is run or believed: a command changed by hand in a made file stands in no review of ci.json. */
-static void append_check(growing_text *text) {
-    append(text, "      - name: Check the made files\n        run: '\"$RUNNER_TEMP/naula/build/bin/naula\" ci check'\n");
-}
 
 static void append_machines(growing_text *text, const naula_ci_job *job) {
     if (job->system_count < 2) {
@@ -333,6 +329,24 @@ static void append_machines(growing_text *text, const naula_ci_job *job) {
     "          answer='!f() { test \"$1\" != get || test -z \"$TOKEN\" || "                                                \
     "printf \"username=x-access-token\\npassword=%%s\\n\" \"$TOKEN\"; }; f'\n"                                            \
     "          git config --global \"credential.$GITHUB_SERVER_URL.helper\" \"$answer\"\n"
+
+/**
+ * Before anything the repo brings is run or believed: a command changed by hand in a made file stands in no review of
+ * ci.json. Where a job uses a shared workflow this is also where its home is asked, so the job itself asks none.
+ */
+static void append_check(growing_text *text, const naula_ci_graph *graph) {
+    int asks = 0;
+    for (size_t index = 0; index < graph->job_count; index++) {
+        asks = asks || graph->jobs[index].asks_a_home;
+    }
+    append(text, "      - name: Check the made files\n");
+    if (asks) {
+        append(text, "        env:\n          TOKEN: ${{ github.token }}\n        run: |\n" LOGIN
+                     "          \"$RUNNER_TEMP/naula/build/bin/naula\" ci check\n");
+    } else {
+        append(text, "        run: '\"$RUNNER_TEMP/naula/build/bin/naula\" ci check'\n");
+    }
+}
 
 static void append_fetch(growing_text *text, const char *job) {
     append(text, "      - name: Place the dependencies\n        env:\n          TOKEN: ${{ github.token }}\n"
@@ -380,7 +394,7 @@ static void append_job(growing_text *text, const job_group *group, const naula_c
     append(text, "    permissions:\n      contents: %s\n", job->promotes ? "write" : "read");
     append_checkout(text, job->writes, job->checks);
     append_naula(text, group->graph->naula);
-    append_check(text);
+    append_check(text, group->graph);
     if (job->checks) {
         append_change_check(text);
         return;
@@ -397,7 +411,7 @@ static void append_job(growing_text *text, const job_group *group, const naula_c
         append(text, "        timeout-minutes: %d\n", job->minutes);
     }
     append(text, "        run: '\"$RUNNER_TEMP/naula/build/bin/naula\" ci run %s%s%s'\n", job->name,
-           job->fetches && !job->asks_a_home ? " --offline" : "", job->writes ? " --files \"$RUNNER_TEMP/files\"" : "");
+           job->fetches || job->asks_a_home ? " --offline" : "", job->writes ? " --files \"$RUNNER_TEMP/files\"" : "");
     if (job->writes) {
         append(text, "      - uses: " UPLOAD_ARTIFACT "\n        with:\n          name: '%s'\n"
                      "          path: ${{ runner.temp }}/files\n"
@@ -413,7 +427,7 @@ static void append_commit_job(growing_text *text, const naula_ci_graph *graph, c
     append(text, "    runs-on: ubuntu-24.04\n    timeout-minutes: 15\n    permissions:\n      contents: write\n");
     append_checkout(text, 1, 0);
     append_naula(text, graph->naula);
-    append_check(text);
+    append_check(text, graph);
     append(text, "      - uses: " DOWNLOAD_ARTIFACT "\n        with:\n          name: '%s'\n"
                  "          path: ${{ runner.temp }}/files\n", job->name);
     append_push(text, "Commit the files", "commit", job->name, "/files");

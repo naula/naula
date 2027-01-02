@@ -293,7 +293,9 @@ A C library and command line that lays out, identifies and renames git repos fro
   `push` names `default`, `development` or both, or `any` alone for every branch. `needs` names jobs that have to end well in
   the same run first; what starts a job has to start each of those too, since it would else never run. `siblings: true` has naula place the
   dependencies of repo.json before the first command; `ci fetch` does that alone, so a host gives it a
-  login and then `ci run --offline` none. The source of a shared workflow is still asked for without one. `does` in place of `run` is
+  login and then `ci run --offline` none. The home of a shared workflow is asked
+  by `ci check`, which a host gives the login too; it notes the commit of the id it confirmed (`<cache>/ci/<hash>.confirmed`), and
+  `--offline` takes that commit alone, judged once more against what was fetched. `does` in place of `run` is
   what naula does by itself, `check`: on a host `naula check` of the pushed change, with the whole history, the tip before and a
   login no command of the repo is given, and with `ci run` the same check of the clone; or `promote`, which needs a test and starts
   on development or by a person alone. A job named as one with

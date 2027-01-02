@@ -264,8 +264,8 @@ typedef struct naula_public_reader {
  * there is none. `needs` names the jobs of the graph that have to end well in the same run first. `checks` says it is
  * naula's own check of the change, for which the file gives the whole history, the place, the ref, the tip before and a login;
  * `promotes` that it is `naula ci promote`, which pushes;
- * `fetches` that `naula ci fetch` goes first, with a login, and `ci run` then asks
- * no host, unless `asks_a_home`.
+ * `fetches` that `naula ci fetch` goes first, with a login; `asks_a_home` that it uses a shared workflow, whose home
+ * `naula ci check` asks with one. `ci run` asks no host after either.
  */
 typedef struct naula_ci_job {
     const char *name;
