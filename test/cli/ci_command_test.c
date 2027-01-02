@@ -1251,6 +1251,29 @@ static void a_workflow_brings_its_own_program(void) {
     }
 }
 
+/** `page` and the check it marks take their files from one commit under two names. */
+static void a_job_and_the_check_it_marks_share_one_commit(void) {
+    char text[TEXT_SIZE];
+    char flows[1024];
+    make_shared("",
+                "\"run\":[" SHOW("{\"source\":\"words/hello.txt\"}") "," WRITE("PAGE.md", "new") "],\"writes\":[\"PAGE.md\"]", "");
+    commit_file("flows", "check.json", "{\"format\":1,\"job\":{\"run\":[" SHOW("{\"source\":\"words/hello.txt\"}") "]}}");
+    path_in(flows, "flows");
+    revision(flows, "HEAD", flow_commit);
+    snprintf(text, sizeof text,
+             "{\"format\":1,\"naula\":\"" COMMIT "\",\"shared\":{"
+             "\"flow\":{\"id\":\"git:%s\",\"at\":[" FLOW_PLACE "],\"commit\":\"%s\",\"path\":\"flow.json\"},"
+             "\"check\":{\"id\":\"git:%s\",\"at\":[" FLOW_PLACE "],\"commit\":\"%s\",\"path\":\"check.json\"}},"
+             "\"jobs\":{\"page\":{\"on\":{\"manual\":true},\"marks\":[\"neutral\"],\"use\":\"flow\"},"
+             "\"neutral\":{\"on\":{\"manual\":true},\"use\":\"check\"}}}",
+             flow_root, flow_commit, flow_root, flow_commit);
+    write_site("ci.json", text);
+    write_resolved();
+    expect_run(0);
+    expect_text(here.last.error, "ci-busy", 0, "no run in its own way");
+    expect_text(here.last.output, "hello from the tip", 1, "what the commit holds");
+}
+
 static void a_shared_workflow_is_read_from_its_own_repo_alone(void) {
     make_shared("", "\"run\":[" SAY("shared") "]", "");
     write_site_file(COMMIT, "flow.json", "");
@@ -1587,6 +1610,7 @@ static const named_case tests[] = {
     CASE(a_marked_check_judges_what_the_job_wrote),
     CASE(a_setting_is_what_the_host_holds_under_its_name),
     CASE(a_workflow_brings_its_own_program),
+    CASE(a_job_and_the_check_it_marks_share_one_commit),
     CASE(a_shared_workflow_is_read_from_its_own_repo_alone),
     CASE(a_shared_workflow_needs_its_home_to_answer),
     CASE(a_strangers_source_is_never_run),

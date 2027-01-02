@@ -464,9 +464,14 @@ static naula_status make_checkout(ci_source *source, ci_checkout *checkout, naul
     return status;
 }
 
+/** Two entries of ci.json may name one commit, as a job and the check it marks do; they share its folder and its lock. */
+static int is_same_commit(const ci_shared *left, const ci_shared *right) {
+    return strcmp(left->reference.id, right->reference.id) == 0 && strcmp(left->commit, right->commit) == 0;
+}
+
 naula_status ci_source_folder(ci_source *source, const ci_shared *shared, const char **folder, naula_refusal *refusal) {
     for (size_t index = 0; index < source->checkout_count; index++) {
-        if (source->checkouts[index].shared == shared) {
+        if (is_same_commit(source->checkouts[index].shared, shared)) {
             *folder = source->checkouts[index].folder;
             return NAULA_OK;
         }
