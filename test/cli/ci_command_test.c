@@ -681,7 +681,7 @@ static int is_kept_name(const char *line, size_t length) {
         "ALLUSERSPROFILE", "APPDATA", "CommonProgramFiles", "CommonProgramFiles(x86)", "CommonProgramW6432", "ComSpec",
         "HOMEDRIVE", "HOMEPATH", "LOCALAPPDATA", "NUMBER_OF_PROCESSORS", "OS", "PATHEXT", "PROCESSOR_ARCHITECTURE",
         "PROCESSOR_ARCHITEW6432", "ProgramData", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "PUBLIC",
-        "SystemDrive", "SystemRoot", "TEMP", "TMP", "USERPROFILE", "windir",
+        "PSModuleAnalysisCachePath", "SystemDrive", "SystemRoot", "TEMP", "TMP", "USERPROFILE", "windir",
 #endif
         "__CF_USER_TEXT_ENCODING"};
     for (size_t index = 0; index < sizeof kept / sizeof kept[0]; index++) {
@@ -713,6 +713,7 @@ static void a_command_sees_no_token_and_no_variable_of_naulas_own(void) {
     for (size_t index = 0; index < sizeof tokens / sizeof tokens[0]; index++) {
         here.environment[index] = tokens[index];
     }
+    here.environment[sizeof tokens / sizeof tokens[0]] = "PSModuleAnalysisCachePath=known-modules";
     expect_run(0);
     CHECK(strstr(here.last.output, "invented") == NULL);
     expect_text(here.last.output, "\nCI=true", 1, "what a command sees");
@@ -720,6 +721,7 @@ static void a_command_sees_no_token_and_no_variable_of_naulas_own(void) {
     expect_text(here.last.output, "\nHOME=", 1, "what a command sees");
 #if defined(_WIN32)
     expect_text(here.last.output, "\nSystemRoot=", 1, "what a command sees");
+    expect_text(here.last.output, "\nPSModuleAnalysisCachePath=known-modules", 1, "what a command sees");
 #endif
     expect_kept_names_alone();
 }
