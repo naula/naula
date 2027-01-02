@@ -354,7 +354,8 @@ A C library and command line that lays out, identifies and renames git repos fro
   beside it. Windows runs a batch file by its shell alone (`src/run_batch_windows.h`), so a word for one that holds any
   of `" % ! ^ & | < >` or a control character is refused with `run-batch-word`: no quoting holds for every batch file
   (CVE-2024-24576). A command sees no variable of the process that runs naula but PATH, the home, the temporary folder,
-  the language, the time zone and, on Windows, those the system starts programs by, with `CI=true` beside them
+  the language, the time zone and, on Windows, those the system starts programs by and the
+  place of what PowerShell knows of the modules (on a machine of GitHub each start takes 24 seconds without, 0.7 with it), with `CI=true` beside them
   (`src/cli/ci_environment.h`), so a host's token reaches none. What a person's login lets a program do on a laptop it
   can do there. A command that ends with 1 or 2 gives the same exit code as a refusal or a wrong call of naula; the
   line `<job> ended with <code>` tells it apart.
