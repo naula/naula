@@ -23,6 +23,8 @@ typedef struct ci_job {
     ci_texts needs;
     /** Whether naula places the dependencies of repo.json in `siblings/` before the first command. */
     int has_siblings;
+    /** Whether its commands read the repo's whole history, which a host leaves out unless told. */
+    int has_history;
     /** Whether it is naula's own check of a change, which a host gives the whole history, its place and a login. */
     int checks;
     /** Whether it merges the development branch into the default one, which ci_promote does on a host. */
@@ -30,16 +32,18 @@ typedef struct ci_job {
     ci_command *commands;
     size_t command_count;
     ci_texts writes;
+    /** The tools naula places before the first command, each as `<name>=<exact version>`. */
+    ci_texts tools;
     /** How long a host lets the job run, 0 where the file leaves that to the host. */
     int minutes;
     /** The shared workflow the job is, NULL for one ci.json describes itself. */
     char *uses;
 } ci_job;
 
-/** Reads the members `on`, `systems`, `needs` and `siblings`. The caller has judged which members `json` may have, here and below. */
+/** Reads the members `on`, `systems`, `needs`, `siblings` and `history`. The caller has judged which members `json` may have, here and below. */
 naula_status ci_job_read_triggers(const cJSON *json, const member_path *path, ci_job *job, naula_refusal *refusal);
 
-/** Reads `run`, `writes` and `minutes`, and judges the files against what no job may write and the triggers read before. */
+/** Reads `run`, `writes`, `minutes` and `tools`, and judges the files against what no job may write and the triggers read before. */
 naula_status ci_job_read_work(const cJSON *json, const member_path *path, const ci_scope *scope, ci_job *job,
                               naula_refusal *refusal);
 

@@ -501,6 +501,16 @@ char *cli_own_program(void) {
     naula_memory_release(wide);
     return path;
 }
+
+/** @implNote The system is asked for its folder, since PATH is anybody's to set and the tar of a Git for Windows reads no zip. */
+char *cli_system_tar(void) {
+    wchar_t wide[MAX_PATH];
+    UINT length = GetSystemDirectoryW(wide, MAX_PATH);
+    char *folder = length == 0 || length >= MAX_PATH ? NULL : narrow(wide);
+    char *tar = folder == NULL ? NULL : cli_join(folder, "tar.exe");
+    naula_memory_release(folder);
+    return tar;
+}
 #else
 static int read_own_program(char *path) {
 #if defined(__APPLE__)
@@ -520,5 +530,9 @@ char *cli_own_program(void) {
         return NULL;
     }
     return path;
+}
+
+char *cli_system_tar(void) {
+    return naula_memory_duplicate_text("tar");
 }
 #endif

@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "ci_file.h"
+#include "ci_tools.h"
 #include "naula/json.h"
 #include "naula/memory.h"
 
@@ -10,19 +11,19 @@
 
 static const member_file SHARED_FILE = {
     "the file", "ci-shared-invalid",
-    "remove the member: a shared workflow holds format, inputs and job, an input kind and default, and the job run, writes "
-    "and minutes; when it runs, and with which rights, only the repo that uses it says"};
+    "remove the member: a shared workflow holds format, inputs and job, an input kind and default, and the job run, writes, "
+    "minutes and tools; when it runs, and with which rights, only the repo that uses it says"};
 
 static const char *const ENTRY_FIX =
     "name the workflow's repo by its git id and an address, its full commit and the path of the file in it, for example "
     "{ \"id\": \"git:<root commit>\", \"at\": [{ \"url\": \"https://<host>/<path>\", \"number\": \"<provider>:<number>\" }], \"commit\": \"<commit>\", \"path\": \"test.json\" }";
 static const char *const VALUE_FIX =
     "give each input one whole value of its kind: a text for a word, a list of texts for words or systems, a list of "
-    "commands, or a whole number";
+    "commands, a whole number, or the exact version of a tool";
 static const char *const INPUTS_FIX =
     "name each input with lowercase words joined by single hyphens and give it a kind, for example \"inputs\": { \"task\": { "
     "\"kind\": \"words\", \"default\": [\"test\"] } }";
-static const char *const KIND_FIX = "write word, words, commands, systems or number";
+static const char *const KIND_FIX = "write word, words, commands, systems, number or version";
 static const char *const GIVEN_FIX = "give in with a value for every input that has no default, and for no other name";
 
 typedef struct kind_name {
@@ -34,7 +35,8 @@ static const kind_name KINDS[] = {{"word", CI_INPUT_WORD},
                                   {"words", CI_INPUT_WORDS},
                                   {"commands", CI_INPUT_COMMANDS},
                                   {"systems", CI_INPUT_SYSTEMS},
-                                  {"number", CI_INPUT_NUMBER}};
+                                  {"number", CI_INPUT_NUMBER},
+                                  {"version", CI_INPUT_VERSION}};
 
 static int is_whole_repo(const naula_reference *reference) {
     return reference->id != NULL && repo_file_is_org_reference_id(reference->id);
@@ -116,6 +118,10 @@ static naula_status check_kind(const ci_input *input, naula_refusal *refusal) {
         return ci_is_whole_number(input->value, 0, LARGEST_NUMBER)
                    ? NAULA_OK
                    : repo_file_refuse(refusal, &input->path, VALUE_FIX, "is not a whole number");
+    case CI_INPUT_VERSION:
+        return cJSON_IsString(input->value) && ci_tools_is_version(input->value->valuestring)
+                   ? NAULA_OK
+                   : repo_file_refuse(refusal, &input->path, VALUE_FIX, "is no exact version");
     case CI_INPUT_WORD:
         break;
     }
@@ -196,7 +202,7 @@ static naula_status refuse_undeclared(const cJSON *with, const member_path *with
 static naula_status read_root(const cJSON *json, const cJSON *with, const member_path *with_path, ci_scope *scope,
                               ci_job *job, naula_refusal *refusal) {
     static const char *const members[] = {"format", "inputs", "job", NULL};
-    static const char *const job_members[] = {"run", "writes", "minutes", NULL};
+    static const char *const job_members[] = {"run", "writes", "minutes", "tools", NULL};
     const cJSON *inputs = cJSON_GetObjectItemCaseSensitive(json, "inputs");
     const cJSON *work = cJSON_GetObjectItemCaseSensitive(json, "job");
     member_path root = member_path_root_of(&SHARED_FILE);

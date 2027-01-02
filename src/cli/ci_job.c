@@ -4,6 +4,7 @@
 
 #include "ci_output.h"
 #include "ci_schedule.h"
+#include "ci_tools.h"
 #include "naula/memory.h"
 
 #define DEFAULT_ROLE "default"
@@ -200,7 +201,10 @@ naula_status ci_job_read_triggers(const cJSON *json, const member_path *path, ci
     if (status == NAULA_OK) {
         status = ci_texts_read_member(json, path, "needs", &needs, NULL, &job->needs, refusal);
     }
-    return status == NAULA_OK ? read_switch(json, path, "siblings", &job->has_siblings, refusal) : status;
+    if (status == NAULA_OK) {
+        status = read_switch(json, path, "siblings", &job->has_siblings, refusal);
+    }
+    return status == NAULA_OK ? read_switch(json, path, "history", &job->has_history, refusal) : status;
 }
 
 const char *ci_job_start_lacking(const ci_job *job, const ci_job *needed) {
@@ -238,6 +242,9 @@ naula_status ci_job_read_work(const cJSON *json, const member_path *path, const 
     if (status == NAULA_OK) {
         status = read_minutes(json, path, scope, job, refusal);
     }
+    if (status == NAULA_OK) {
+        status = ci_tools_read(json, path, scope, &job->systems, &job->tools, refusal);
+    }
     return status == NAULA_OK ? judge_outputs(job, path, refusal) : status;
 }
 
@@ -252,4 +259,5 @@ void ci_job_release(ci_job *job) {
     ci_texts_release(&job->writes);
     ci_texts_release(&job->systems);
     ci_texts_release(&job->needs);
+    ci_texts_release(&job->tools);
 }

@@ -83,7 +83,8 @@ naula_status naula_run_limited(const char *const *arguments, const char *directo
  * ended in `exit_code`: on POSIX 128 and the signal for one a signal ended. Flush this process's own output first.
  *
  * On Windows the program is found as the shell a person types it in finds it, by its name alone: `npm` as npm.cmd and
- * `./gradlew` as gradlew.bat, where naula_run finds only a program.
+ * `./gradlew` as gradlew.bat, where naula_run finds only a program. It is looked for on the PATH `environment` names, where it
+ * names one, as on POSIX.
  */
 naula_status naula_run_shown(const char *const *arguments, const char *directory, const char *const *environment,
                              int *exit_code, naula_refusal *refusal);

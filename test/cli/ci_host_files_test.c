@@ -209,6 +209,19 @@ static void what_a_job_needs_is_fetched_before_it_runs_without_a_host(void) {
     make_site("\"test\":{\"on\":{\"manual\":true},\"run\":[[\"tool\"]]}");
     expect_done("write");
     expect_text(read(TEST_FILE), "ci fetch", 0, "a job that needs nothing");
+    make_site("\"test\":{\"on\":{\"manual\":true},\"run\":[[\"tool\"]],\"tools\":{\"node\":\"24.23.0\"}}");
+    expect_done("write");
+    expect_text(read(TEST_FILE), "ci fetch", 0, "a job whose tools need no login");
+    expect_text(read(TEST_FILE), "ci run test'\n", 1, "the job that places them itself");
+}
+
+static void only_a_job_that_asks_gets_the_whole_history(void) {
+    make_site("\"test\":{\"on\":{\"manual\":true},\"history\":true,\"run\":[[\"tool\"]]}");
+    expect_done("write");
+    expect_text(read(TEST_FILE), "          fetch-depth: 0\n", 1, "the history");
+    make_site("\"test\":{\"on\":{\"manual\":true},\"run\":[[\"tool\"]]}");
+    expect_done("write");
+    expect_text(read(TEST_FILE), "fetch-depth", 0, "a job that did not ask");
 }
 
 static void every_job_checks_the_made_files_first(void) {
@@ -444,6 +457,7 @@ static const named_case tests[] = {
     CASE(only_the_commit_job_may_write),
     CASE(every_action_is_pinned_by_its_commit),
     CASE(the_minutes_of_a_job_hold_on_the_host),
+    CASE(only_a_job_that_asks_gets_the_whole_history),
     CASE(every_job_checks_the_made_files_first),
     CASE(no_command_or_path_of_the_file_stands_in_it),
     CASE(no_text_of_the_file_becomes_yaml_or_shell),

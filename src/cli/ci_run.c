@@ -5,7 +5,9 @@
 
 #include "ci_changes.h"
 #include "ci_environment.h"
+#include "ci_git.h"
 #include "ci_output.h"
+#include "ci_tool_place.h"
 #include "cli.h"
 #include "disk.h"
 #include "naula/memory.h"
@@ -114,13 +116,14 @@ static naula_status start_program(const char *repository, const ci_texts *words,
     return status;
 }
 
-static naula_status run_command(const ci_run *run, const ci_command *command, int *exit_code, naula_refusal *refusal) {
+static naula_status run_command(const ci_run *run, const ci_command *command, const ci_texts *placed, int *exit_code,
+                                naula_refusal *refusal) {
     ci_texts environment = {NULL, 0};
     ci_texts words;
     naula_status status = expand_words(run, command, &words, refusal);
     if (status == NAULA_OK) {
         print_command(command, &words);
-        status = ci_environment_build(&command->variables, &environment);
+        status = ci_environment_build(placed, &command->variables, &environment);
     }
     if (status == NAULA_OK) {
         status = start_program(run->repository, &words, &environment, exit_code, refusal);
@@ -143,6 +146,26 @@ static naula_status refuse_idle_job(const ci_job *job, naula_refusal *refusal) {
     naula_refuse_on_one_line(refusal, "ci-nothing-runs-here", "run it on one of the systems its commands name",
                              "no command of %s runs on %s", job->name, ci_system_here());
     return NAULA_REFUSED;
+}
+
+/** A program that reads a history cut off takes its oldest commit for the first one, and judges by that. */
+static naula_status refuse_cut_history(const ci_run *run, naula_refusal *refusal) {
+    const char *arguments[] = {"rev-parse", "--is-shallow-repository", NULL};
+    naula_run_result result;
+    if (!run->job->has_history) {
+        return NAULA_OK;
+    }
+    naula_status status = ci_git_answer(run->repository, arguments, &result, refusal);
+    if (status != NAULA_OK) {
+        return status;
+    }
+    if (strncmp(result.output, "true", 4) == 0) {
+        naula_refuse_on_one_line(refusal, "ci-history-cut", "run git fetch --unshallow",
+                                 "%s reads the whole history, and this clone holds a part of it", run->job->name);
+        status = NAULA_REFUSED;
+    }
+    naula_run_result_release(&result);
+    return status;
 }
 
 /** Fetches every source the job will ask for: once one of its commands ran, git may do what that command set up. */
@@ -170,14 +193,14 @@ int ci_job_has_source(const ci_job *job) {
     return 0;
 }
 
-static naula_status run_commands(const ci_run *run, int *exit_code, naula_refusal *refusal) {
+static naula_status run_commands(const ci_run *run, const ci_texts *placed, int *exit_code, naula_refusal *refusal) {
     const ci_job *job = run->job;
     naula_status status = NAULA_OK;
     *exit_code = 0;
     for (size_t index = 0; status == NAULA_OK && *exit_code == 0 && index < job->command_count; index++) {
         const ci_command *command = &job->commands[index];
         if (ci_command_runs_on(command, ci_system_here())) {
-            status = run_command(run, command, exit_code, refusal);
+            status = run_command(run, command, placed, exit_code, refusal);
         } else {
             print_skipped(command);
         }
@@ -297,11 +320,11 @@ static naula_status judge_outputs(ci_changes *changes, const ci_job *job, naula_
     return status;
 }
 
-static naula_status run_and_judge(const ci_run *run, int *exit_code, naula_refusal *refusal) {
+static naula_status run_and_judge(const ci_run *run, const ci_texts *placed, int *exit_code, naula_refusal *refusal) {
     ci_changes changes;
     naula_status status = ci_changes_start(run->repository, &changes, refusal);
     if (status == NAULA_OK) {
-        status = run_commands(run, exit_code, refusal);
+        status = run_commands(run, placed, exit_code, refusal);
     }
     if (status == NAULA_OK && *exit_code == 0) {
         status = judge_outputs(&changes, run->job, refusal);
@@ -311,12 +334,21 @@ static naula_status run_and_judge(const ci_run *run, int *exit_code, naula_refus
 }
 
 naula_status ci_run_job(const ci_run *run, int *exit_code, naula_refusal *refusal) {
+    ci_texts placed = {NULL, 0};
     naula_status status = refuse_idle_job(run->job, refusal);
+    if (status == NAULA_OK) {
+        status = refuse_cut_history(run, refusal);
+    }
     if (status == NAULA_OK) {
         status = fetch_sources(run, refusal);
     }
-    if (status != NAULA_OK) {
-        return status;
+    if (status == NAULA_OK) {
+        status = ci_tools_place(&run->job->tools, run->source->arguments->offline, &placed, refusal);
     }
-    return run->job->writes.count == 0 ? run_commands(run, exit_code, refusal) : run_and_judge(run, exit_code, refusal);
+    if (status == NAULA_OK) {
+        status = run->job->writes.count == 0 ? run_commands(run, &placed, exit_code, refusal)
+                                             : run_and_judge(run, &placed, exit_code, refusal);
+    }
+    ci_texts_release(&placed);
+    return status;
 }
