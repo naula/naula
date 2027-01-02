@@ -123,6 +123,9 @@ A C library and command line that lays out, identifies and renames git repos fro
   metadata it compares; a dry run keeps them and compares with what the lookup told. A host that answered `rate_limited`
   is asked nothing more in that run (a settled sync of a two-repo org asks 11 questions, its dry run 9). A declaring
   repo whose file could not be read is `home-unheard`, never `not-an-org`.
+  A host that answered in this run and is then out of reach is waited for up to two minutes, by every read together, and
+  said once (`src/cli/host_patience.h`); after that each read is made a single time. One never heard is not waited for,
+  a write is never repeated, and the library alone never waits.
 - **The resolver** (`naula/resolve.h`, `naula/session.h`, `naula/history.h`): from a dependency's `{ id, at }` to the
   homes that speak for that id. Trust starts at the numbers `at` holds, never at a name, and the answer is the homes
   custody admits at the true tip. An id is the first-parent root of the tip a home serves, at first contact too: a
@@ -288,7 +291,9 @@ A C library and command line that lays out, identifies and renames git repos fro
   what a git host runs it on, one machine each, linux-x64 without them and only one where it has `writes`; `ci run` runs it on
   any. The command `naula` is the program that runs the job, never one of PATH, so a job has the naula ci.json pins.
   `push` names `default`, `development` or both, or `any` alone for every branch. `needs` names jobs that have to end well in
-  the same run first; what starts a job has to start each of those too, since it would else never run. `does` in place of `run` is
+  the same run first; what starts a job has to start each of those too, since it would else never run. `siblings: true` has naula place the
+  dependencies of repo.json before the first command; `ci fetch` does that alone, so a host gives it a
+  login and then `ci run --offline` none. The source of a shared workflow is still asked for without one. `does` in place of `run` is
   what naula does by itself, `check`: on a host `naula check` of the pushed change, with the whole history, the tip before and a
   login no command of the repo is given, and with `ci run` the same check of the clone; or `promote`, which needs a test and starts
   on development or by a person alone. A job named as one with
@@ -767,7 +772,7 @@ A C library and command line that lays out, identifies and renames git repos fro
   of a repo in it. A repo the rules put where it lies already gets no entry, one that moved changes its list, and no
   other rule is touched. A repo lies where its link does once naula keeps its checkout, else where its checkout does. It
   names each it leaves out: one checked out twice, one outside its org's folder, one in a folder no rule can name, and a
-  live one in `archive` or in a folder where more archived than live repos lie. It shows the entries and asks as `sync`
+  live one in `archive`. It shows the entries and asks as `sync`
   does, moves nothing, and `--dry-run` only shows them. So a root kept by hand is `init`, `organize`, `sync`.
 - **The facts of a repo** (`cli_repo_facts` in `src/cli/repo_facts.h`): what naula and a repo's host say of it, each stated,
   left out where the host has none, or unread. `sync_facts_of` reads them out of the run's own answers: the home serving

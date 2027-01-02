@@ -535,6 +535,7 @@ foreach(name IN ITEMS check_refuses_a_rebased_root check_warns_on_a_narrow_at_an
         sync_refuses_a_pre_naula_checkout_served_outside_its_placement
         sync_finds_a_pre_naula_checkout_only_once_every_account_answers
         sync_refuses_a_pre_naula_checkout_whose_copy_sits_in_the_parent_orgs_account
+        sync_never_calls_an_org_it_could_not_read_unheld
         sync_refuses_a_pre_naula_checkout_whose_placement_is_unheard
         sync_refuses_to_serve_a_pre_naula_checkout_from_an_unaccepted_account
         sync_serves_a_pre_naula_checkout_from_an_account_accepted_for_the_run
@@ -1103,7 +1104,7 @@ set(folders_cases the_first_rule_that_answers_counts a_new_rule_moves_the_link_a
     an_unread_fact_of_a_download_leaves_its_repo_alone
     no_folder_is_asked_for_an_archived_repo
     organize_lists_no_repo_with_several_links
-    organize_names_a_live_repo_among_more_archived)
+    organize_lists_a_live_repo_where_more_archived_lie)
 foreach(suite IN ITEMS asking folders)
     foreach(name IN LISTS ${suite}_cases)
         add_test(NAME ${suite}/${name} COMMAND ${suite}_test ${name})

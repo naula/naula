@@ -3600,6 +3600,26 @@ static void sync_refuses_a_pre_naula_checkout_whose_placement_is_unheard(void) {
     check_text(here.log, before, "nothing is written to the copy");
 }
 
+/** One repo nobody can read leaves open which org holds its account; that is no account the root does not hold. */
+static void sync_never_calls_an_org_it_could_not_read_unheld(void) {
+    start_case();
+    char alpha[65];
+    char beta_app[65];
+    char gamma[65];
+    char root[1024];
+    make_orgs(alpha, beta_app, gamma);
+    const char *plain[] = {"repo.json", "{\"format\":4,\"name\":\"plain\",\"topics\":[\"tools\"]}\n", NULL};
+    make_repo("alpha-plain", plain);
+    serve(108, "alpha", "plain", "alpha-plain", NULL);
+    init_root(root);
+    const char *broken[] = {"repo.json", "{\"format\":4,\n", NULL};
+    make_repo("alpha-broken", broken);
+    serve(109, "alpha", "broken", "alpha-broken", NULL);
+    expect_exit(naula("sync", "--root", root, NULL), 1, "a sync beside a repo nobody can read");
+    expect_output("no org of this root holds the account", 0, "the root holds it");
+    expect_output("of the account alpha that serves", 1, "what could not be read");
+}
+
 /** An account the root's orgs name but no run accepted never serves, even as the only one holding the repo. */
 static void sync_refuses_to_serve_a_pre_naula_checkout_from_an_unaccepted_account(void) {
     start_case();
@@ -16412,6 +16432,7 @@ static const test_entry tests[] = {
     {"sync_refuses_a_pre_naula_checkout_served_outside_its_placement", sync_refuses_a_pre_naula_checkout_served_outside_its_placement},
     {"sync_finds_a_pre_naula_checkout_only_once_every_account_answers", sync_finds_a_pre_naula_checkout_only_once_every_account_answers},
     {"sync_refuses_a_pre_naula_checkout_whose_copy_sits_in_the_parent_orgs_account", sync_refuses_a_pre_naula_checkout_whose_copy_sits_in_the_parent_orgs_account},
+    {"sync_never_calls_an_org_it_could_not_read_unheld", sync_never_calls_an_org_it_could_not_read_unheld},
     {"sync_refuses_a_pre_naula_checkout_whose_placement_is_unheard", sync_refuses_a_pre_naula_checkout_whose_placement_is_unheard},
     {"sync_refuses_to_serve_a_pre_naula_checkout_from_an_unaccepted_account", sync_refuses_to_serve_a_pre_naula_checkout_from_an_unaccepted_account},
     {"sync_serves_a_pre_naula_checkout_from_an_account_accepted_for_the_run", sync_serves_a_pre_naula_checkout_from_an_account_accepted_for_the_run},

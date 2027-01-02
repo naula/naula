@@ -390,7 +390,7 @@ static void organize_lists_no_repo_with_several_links(void) {
     expect_output("not listed alpha/tool: several links lead to it", 1, "it does not choose one");
 }
 
-static void organize_names_a_live_repo_among_more_archived(void) {
+static void organize_lists_a_live_repo_where_more_archived_lie(void) {
     make_root();
     for (unsigned number = 110; number < 112; number++) {
         char name[32];
@@ -409,7 +409,8 @@ static void organize_names_a_live_repo_among_more_archived(void) {
     }
     clone_to(102, "museum/tool");
     expect_exit(organize(), 0, "organize");
-    expect_output("not listed alpha/tool: it is live and lies among the archived", 1, "the live one");
+    expect_output("list alpha/tool in museum", 1, "the live one");
+    expect_output("alpha/old", 0, "an archived one");
 }
 
 typedef struct named_test {
@@ -443,7 +444,7 @@ static const named_test tests[] = {
     {"an_unread_fact_of_a_download_leaves_its_repo_alone", an_unread_fact_of_a_download_leaves_its_repo_alone},
     {"no_folder_is_asked_for_an_archived_repo", no_folder_is_asked_for_an_archived_repo},
     {"organize_lists_no_repo_with_several_links", organize_lists_no_repo_with_several_links},
-    {"organize_names_a_live_repo_among_more_archived", organize_names_a_live_repo_among_more_archived},
+    {"organize_lists_a_live_repo_where_more_archived_lie", organize_lists_a_live_repo_where_more_archived_lie},
 };
 
 int main(int count, char **values) {

@@ -159,6 +159,17 @@ static naula_status fetch_sources(const ci_run *run, naula_refusal *refusal) {
     return status;
 }
 
+int ci_job_has_source(const ci_job *job) {
+    for (size_t index = 0; index < job->command_count; index++) {
+        for (size_t word = 0; word < job->commands[index].word_count; word++) {
+            if (job->commands[index].words[word].kind == CI_WORD_SOURCE) {
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
 static naula_status run_commands(const ci_run *run, int *exit_code, naula_refusal *refusal) {
     const ci_job *job = run->job;
     naula_status status = NAULA_OK;

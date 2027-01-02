@@ -128,30 +128,6 @@ static naula_status find_place(const sync_model *model, const found_places *plac
     return path == NULL ? NAULA_OK : find_folder(places, path, found);
 }
 
-static int shares_folder(const found_place *left, const found_place *right) {
-    return left->folder != NULL && right->folder != NULL && strcmp(left->folder, ".") != 0 &&
-           strcmp(left->folder, right->folder) == 0 &&
-           layout_path_equal(left->subject->org_folder, right->subject->org_folder);
-}
-
-/** A folder where more archived than live repos lie is one for the archived, whatever it is called. */
-static void mark_among_archived(found_places *places) {
-    for (size_t index = 0; index < places->count; index++) {
-        found_place *found = &places->items[index];
-        size_t archived = 0;
-        size_t live = 0;
-        for (size_t other = 0; other < places->count; other++) {
-            if (shares_folder(found, &places->items[other])) {
-                archived += places->items[other].repo->layout.archived != 0;
-                live += places->items[other].repo->layout.archived == 0;
-            }
-        }
-        if (archived > live) {
-            found->why = AMONG_ARCHIVED;
-        }
-    }
-}
-
 static int by_folder_and_name(const void *left, const void *right) {
     const found_place *first = left;
     const found_place *second = right;
@@ -173,7 +149,6 @@ static naula_status find_places(const sync_model *model, sync_subject *subjects,
         status = find_place(model, places, &places->items[index]);
     }
     if (status == NAULA_OK) {
-        mark_among_archived(places);
         qsort(places->items, places->count, sizeof *places->items, by_folder_and_name);
     }
     return status;

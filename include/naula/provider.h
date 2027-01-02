@@ -263,7 +263,9 @@ typedef struct naula_public_reader {
  * its commands may run, 0 where that is the host's to say, and `systems` what it runs on, one machine each, linux-x64 where
  * there is none. `needs` names the jobs of the graph that have to end well in the same run first. `checks` says it is
  * naula's own check of the change, for which the file gives the whole history, the place, the ref, the tip before and a login;
- * `promotes` that it is `naula ci promote`, which pushes.
+ * `promotes` that it is `naula ci promote`, which pushes;
+ * `fetches` that `naula ci fetch` goes first, with a login, and `ci run` then asks
+ * no host, unless `asks_a_home`.
  */
 typedef struct naula_ci_job {
     const char *name;
@@ -282,6 +284,8 @@ typedef struct naula_ci_job {
     size_t need_count;
     int checks;
     int promotes;
+    int fetches;
+    int asks_a_home;
 } naula_ci_job;
 
 /** The jobs of one ci.json and the whole commit of naula that runs them. */

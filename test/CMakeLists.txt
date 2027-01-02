@@ -164,6 +164,8 @@ target_compile_definitions(layout_apply_test PRIVATE NAULA_TEST_HOOKS NAULA_TEST
 
 if(NAULA_COMMAND_LINE)
     add_subdirectory(cli)
+    naula_test(host_patience_test)
+    target_link_libraries(host_patience_test PRIVATE naula_cli_testing naula_allocator)
     naula_test(parallel_test)
     target_link_libraries(parallel_test PRIVATE naula_cli_testing naula_allocator)
     naula_test(disk_lock_test)

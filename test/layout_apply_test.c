@@ -2008,7 +2008,7 @@ static void a_second_apply_waits_for_an_unfinished_journal(void) {
     plan_start();
     plan_add(NAULA_MAKE_FOLDER, at("other"), NULL, NULL);
     CHECK(refused_with(apply_plan(), "journal-unfinished"));
-    CHECK(refusal.fix != NULL && strstr(refusal.fix, "naula_journal_resume") != NULL);
+    CHECK(refusal.fix != NULL && strstr(refusal.fix, "naula sync") != NULL);
     CHECK(journal_file != NULL && strstr(refusal.detail, journal_file) != NULL);
     CHECK(kind_at(at("other")) == 0);
     CHECK(kind_at(at(".naula-journal/lock")) == 0);

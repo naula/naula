@@ -942,6 +942,38 @@ static void a_source_is_the_pinned_commit(void) {
     expect_text(here.last.output, "\nstarted", 0, "a command before the one that needs the source");
 }
 
+static void expect_run_offline(int code) {
+    expect_exit(naula("ci", "run", "page", "--repo", repo, "--offline", NULL), code, "naula ci run page --offline");
+}
+
+static void expect_fetched(void) {
+    expect_exit(naula("ci", "fetch", "page", "--repo", repo, NULL), 0, "naula ci fetch page");
+    expect_text(here.last.output, "\nhello", 0, "a command of the job");
+}
+
+/** A host places them with a login the job itself, which then asks no host, never sees. */
+static void dependencies_are_placed_before_the_first_command(void) {
+    char dependency[TEXT_SIZE];
+    char file[TEXT_SIZE];
+    make_shared("", "\"run\":[" SAY("unused") "]", "");
+    snprintf(dependency, sizeof dependency,
+             ",\"dependencies\":[{\"id\":\"git:%s\",\"at\":[" FLOW_PLACE "],\"commit\":\"%s\",\"path\":\"siblings/flows\"}]",
+             flow_root, flow_commit);
+    app_file(file, "site", "alpha", dependency);
+    write_site("repo.json", file);
+    write_site("ci.json", "{\"format\":1,\"naula\":\"" COMMIT "\",\"jobs\":{\"page\":{\"on\":{\"manual\":true},\"siblings\":true,"
+                          "\"run\":[" SHOW("\"siblings/flows/words/hello.txt\"") "]}}}");
+    expect_run_offline(1);
+    expect_text(here.last.error, "offline", 1, "a dependency never fetched");
+    expect_fetched();
+    lose_the_forge();
+    expect_run_offline(0);
+    expect_text(here.last.output, "\nhello from the pin", 1, "a file of the dependency");
+    make_site("\"run\":[" SAY("plain") "]");
+    expect_exit(naula("ci", "fetch", "page", "--repo", repo, NULL), 1, "a job without dependencies");
+    expect_text(here.last.error, "ci-nothing-to-fetch", 1, "a job without dependencies");
+}
+
 /** Pins the site to what `flows` holds now. */
 static void pin_the_tip(void) {
     char path[1024];
@@ -1350,6 +1382,7 @@ static const named_case tests[] = {
     CASE(check_compares_the_resolved_form),
     CASE(a_resolved_form_nothing_needs_is_removed),
     CASE(a_source_is_the_pinned_commit),
+    CASE(dependencies_are_placed_before_the_first_command),
     CASE(a_source_arrives_as_it_was_committed),
     CASE(a_commit_of_another_history_is_refused),
     CASE(a_value_of_the_wrong_kind_reaches_no_run),
