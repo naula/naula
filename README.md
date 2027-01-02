@@ -297,6 +297,13 @@ A C library and command line that lays out, identifies and renames git repos fro
   `push` names `default`, `development` or both, or `any` alone for every branch. `needs` names jobs that have to end well in
   the same run first; what starts a job has to start each of those too, since it would else never run. `history: true` says that its
   commands read the whole history, so a host fetches it and `ci run` refuses a clone that holds a part (`ci-history-cut`).
+  `login: "read"` gives its commands the host's login as `NAULA_CI_LOGIN`, one that can only read, for a host that answers
+  more to who is logged in; no other job's commands see a login, and here they see the variable where it is set.
+  `marks` names jobs as whose checks the commit this one makes is marked on the host, for a branch that takes no commit
+  without them: beside `writes` naula runs each on what the job wrote, before it is handed over, and beside `promote` each
+  has to be one of `needs`, as the merge holds what they judged. The commit stands under `refs/promotion/<commit>` while
+  it is marked. A marked job runs on one system and writes nothing. Where the branch moved on while the files were made, the
+  commit stands on a tip that was judged by itself, and the two are not judged together again.
   `siblings: true` has naula place the
   dependencies of repo.json before the first command; `ci fetch` does that alone, so a host gives it a
   login and then `ci run --offline` none. The home of a shared workflow is asked by `ci check`, which a host gives the login
@@ -381,8 +388,10 @@ A C library and command line that lays out, identifies and renames git repos fro
   another repo by id, commit, path and an `at` like a dependency's, and a job says `use` with its name instead of `run`, `writes`,
   `minutes` and `tools`. The file describes one job and its `inputs`, each a whole value of a kind (`word`, `words`, `commands`,
   `systems`, `number`, `version`) that `with` gives; it cannot say when it runs, take a right, or use another one. Besides texts
-  its words may be `{ "source": "build/page" }`, a path in a checkout of its own repo at that commit, and `{ "given":
-  "processors" }`. `ci write` puts what comes out into `ci.resolved.json`, to be committed, so a review of a new pin
+  its words may be `{ "source": "build/page" }`, a path in a checkout of its own repo at that commit, `{ "given":
+  "processors" }`, and `{ "setting": "LISTS" }`, what the settings of the repo or its org hold under that name on the host
+  (a variable, never a secret, since the log shows it), here the variable `NAULA_SETTING_LISTS`; without a value the job
+  ends before its first command (`ci-setting-missing`). `ci write` puts what comes out into `ci.resolved.json`, to be committed, so a review of a new pin
   shows the commands it changes; `ci check` makes it again and compares. That file holds `run`, `writes`, `minutes` and `tools` of
   the jobs with `use` and nothing else: when they run, which commit is fetched and every other job `ci run` takes from
   ci.json, and it refuses a resolved form that says more or was made from another ci.json. Commands changed in it by hand
