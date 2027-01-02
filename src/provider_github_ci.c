@@ -109,6 +109,11 @@ static naula_status check_texts(const naula_ci_graph *graph, const naula_ci_job 
             return refuse_text("the system", job->systems[index], refusal);
         }
     }
+    for (size_t index = 0; index < job->setting_count; index++) {
+        if (!holds_only(job->settings[index], "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_")) {
+            return refuse_text("the setting", job->settings[index], refusal);
+        }
+    }
     for (size_t index = 0; index < job->need_count; index++) {
         if (find_job(graph, job->needs[index]) == NULL) {
             return refuse_text("the needed job", job->needs[index], refusal);
@@ -379,6 +384,19 @@ static void append_push(growing_text *text, const char *title, const char *actio
            title, action, job, folder);
 }
 
+/** The token of a job has the rights append_job gives it, which are to read where it does not promote. */
+static void append_run_variables(growing_text *text, const naula_ci_job *job) {
+    if (job->reads_with_login || job->setting_count > 0) {
+        append(text, "        env:\n");
+    }
+    if (job->reads_with_login) {
+        append(text, "          NAULA_CI_LOGIN: ${{ github.token }}\n");
+    }
+    for (size_t index = 0; index < job->setting_count; index++) {
+        append(text, "          NAULA_SETTING_%s: ${{ vars.%s }}\n", job->settings[index], job->settings[index]);
+    }
+}
+
 static void append_job(growing_text *text, const job_group *group, const naula_ci_job *job) {
     append(text, "  '%s':\n", job->name);
     append_needs(text, group->graph, job);
@@ -410,6 +428,7 @@ static void append_job(growing_text *text, const job_group *group, const naula_c
     if (job->minutes > 0) {
         append(text, "        timeout-minutes: %d\n", job->minutes);
     }
+    append_run_variables(text, job);
     append(text, "        run: '\"$RUNNER_TEMP/naula/build/bin/naula\" ci run %s%s%s'\n", job->name,
            job->fetches || job->asks_a_home ? " --offline" : "", job->writes ? " --files \"$RUNNER_TEMP/files\"" : "");
     if (job->writes) {

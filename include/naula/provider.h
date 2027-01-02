@@ -265,7 +265,9 @@ typedef struct naula_public_reader {
  * naula's own check of the change, for which the file gives the place, the ref, the tip before and a login;
  * `has_history` that the checkout holds the whole history; `promotes` that it is `naula ci promote`, which pushes;
  * `fetches` that `naula ci fetch` goes first, with a login; `asks_a_home` that it uses a shared workflow, whose home
- * `naula ci check` asks with one. `ci run` asks no host after either.
+ * `naula ci check` asks with one. `ci run` asks no host after either. `reads_with_login` says that `ci run` gets a login
+ * that can only read as NAULA_CI_LOGIN, for its commands, and `settings` names the host's settings it gets, each as the
+ * variable NAULA_SETTING_ with the name behind it.
  */
 typedef struct naula_ci_job {
     const char *name;
@@ -287,6 +289,9 @@ typedef struct naula_ci_job {
     int fetches;
     int asks_a_home;
     int has_history;
+    int reads_with_login;
+    const char *const *settings;
+    size_t setting_count;
 } naula_ci_job;
 
 /** The jobs of one ci.json and the whole commit of naula that runs them. */

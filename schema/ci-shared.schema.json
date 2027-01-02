@@ -161,6 +161,13 @@
           "additionalProperties": false,
           "required": ["given"],
           "properties": { "given": { "const": "processors" } }
+        },
+        {
+          "description": "What the settings of the host hold under that name, or here the variable NAULA_SETTING_<name>.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["setting"],
+          "properties": { "setting": { "type": "string", "maxLength": 64, "pattern": "^[A-Z][A-Z0-9_]*$" } }
         }
       ]
     },

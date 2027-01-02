@@ -50,6 +50,26 @@ static naula_status expand_source(const ci_run *run, const ci_word *word, char *
     return status;
 }
 
+static naula_status expand_setting(const ci_run *run, const char *name, char **text, naula_refusal *refusal) {
+    char *variable = cli_format(CI_SETTING_PREFIX "%s", name);
+    char *value = variable == NULL ? NULL : cli_environment(variable);
+    int is_set = value != NULL && value[0] != '\0';
+    if (variable != NULL && !is_set) {
+        naula_refuse_on_one_line(refusal, "ci-setting-missing",
+                                 "set it in the settings of the repo or its org on the host, or here as the variable "
+                                 CI_SETTING_PREFIX "<name>",
+                                 "%s asks for the setting %s, which has no value", run->job->name, name);
+    }
+    naula_status status = variable == NULL ? NAULA_OUT_OF_MEMORY : is_set ? NAULA_OK : NAULA_REFUSED;
+    if (is_set) {
+        *text = value;
+    } else {
+        naula_memory_release(value);
+    }
+    naula_memory_release(variable);
+    return status;
+}
+
 /** The words as the program gets them, for the caller to release whatever this answers. */
 static naula_status expand_words(const ci_run *run, const ci_command *command, ci_texts *words,
                                  naula_refusal *refusal) {
@@ -60,6 +80,8 @@ static naula_status expand_words(const ci_run *run, const ci_command *command, c
         char *text = NULL;
         if (word->kind == CI_WORD_SOURCE) {
             status = expand_source(run, word, &text, refusal);
+        } else if (word->kind == CI_WORD_SETTING) {
+            status = expand_setting(run, word->text, &text, refusal);
         } else if (word->kind == CI_WORD_PROCESSORS) {
             text = cli_format("%zu", cli_processor_count());
         } else {
@@ -333,6 +355,16 @@ static naula_status run_and_judge(const ci_run *run, const ci_texts *placed, int
     return status;
 }
 
+/** Without one from a host the commands get none, and a program of a host's own uses the login the person has there. */
+static naula_status place_login(const ci_job *job, ci_texts *placed) {
+    char *login = job->reads_with_login ? cli_environment(CI_LOGIN_VARIABLE) : NULL;
+    naula_status status = login == NULL || login[0] == '\0'
+                              ? NAULA_OK
+                              : ci_texts_append(placed, cli_format(CI_LOGIN_VARIABLE "=%s", login));
+    naula_memory_release(login);
+    return status;
+}
+
 naula_status ci_run_job(const ci_run *run, int *exit_code, naula_refusal *refusal) {
     ci_texts placed = {NULL, 0};
     naula_status status = refuse_idle_job(run->job, refusal);
@@ -344,6 +376,9 @@ naula_status ci_run_job(const ci_run *run, int *exit_code, naula_refusal *refusa
     }
     if (status == NAULA_OK) {
         status = ci_tools_place(&run->job->tools, run->source->arguments->offline, &placed, refusal);
+    }
+    if (status == NAULA_OK) {
+        status = place_login(run->job, &placed);
     }
     if (status == NAULA_OK) {
         status = run->job->writes.count == 0 ? run_commands(run, &placed, exit_code, refusal)

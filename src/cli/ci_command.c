@@ -8,7 +8,9 @@
 const char *const CI_RUN_FIX =
     "write each command as a list of words, for example \"run\": [[\"tool\", \"make\"]], since no shell reads it";
 static const char *const WORD_FIX =
-    "write a word as a text, { \"source\": <path or .> }, { \"given\": \"processors\" } or { \"input\": <name> }";
+    "write a word as a text, { \"source\": <path or .> }, { \"given\": \"processors\" }, { \"setting\": <NAME> } or "
+    "{ \"input\": <name> }";
+static const char *const SETTING_FIX = "name it with up to 64 capital letters, digits and underscores, a letter first";
 static const char *const VARIABLES_FIX =
     "write each variable once with its text, for example \"env\": { \"MODE\": \"fast\" }, its name of letters, digits and "
     "underscores and never PATH";
@@ -177,6 +179,23 @@ static naula_status read_given(const cJSON *json, const member_path *path, ci_co
     return status == NAULA_OK ? append_word(command, CI_WORD_PROCESSORS, NULL) : status;
 }
 
+static int is_setting_name(const char *text) {
+    static const char *const allowed = "ABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789";
+    size_t length = strlen(text);
+    return length > 0 && length <= 64 && text[0] >= 'A' && text[0] <= 'Z' && strspn(text, allowed) == length;
+}
+
+static naula_status read_setting(const cJSON *json, const member_path *path, ci_command *command,
+                                 naula_refusal *refusal) {
+    static const char *const members[] = {"setting", NULL};
+    const cJSON *setting = cJSON_GetObjectItemCaseSensitive(json, "setting");
+    naula_status status = repo_file_check_members(json, path, members, refusal);
+    if (status == NAULA_OK && !(cJSON_IsString(setting) && is_setting_name(setting->valuestring))) {
+        return repo_file_refuse(refusal, path, SETTING_FIX, "names no setting");
+    }
+    return status == NAULA_OK ? append_word(command, CI_WORD_SETTING, setting->valuestring) : status;
+}
+
 static naula_status read_word(const cJSON *json, const member_path *path, const ci_scope *scope, ci_command *command,
                               naula_refusal *refusal) {
     const ci_input *input = NULL;
@@ -189,6 +208,9 @@ static naula_status read_word(const cJSON *json, const member_path *path, const 
     }
     if (input != NULL) {
         return read_input_words(input, command, refusal);
+    }
+    if (cJSON_GetObjectItemCaseSensitive(json, "setting") != NULL) {
+        return read_setting(json, path, command, refusal);
     }
     return cJSON_GetObjectItemCaseSensitive(json, "given") != NULL ? read_given(json, path, command, refusal)
                                                                   : read_source(json, path, command, refusal);
