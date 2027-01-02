@@ -49,7 +49,7 @@ static const char commands_text[] =
 
 /** Apart, as C promises no literal longer than 4095 characters. */
 static const char ci_text[] =
-    "  ci fetch <job> [--repo <dir>]        place the dependencies the job asks for, as ci run does first\n"
+    "  ci fetch <job> [--repo <dir>]        place the dependencies and tools of the job, as ci run does first\n"
     "  ci run <job> [--repo <dir>] [--files <new folder>]   run a job of ci.json here as a git host would, and hold the\n"
     "                                       files it made to its writes; ends with the exit code of the command that\n"
     "                                       failed; --files also copies them there for a commit elsewhere\n"

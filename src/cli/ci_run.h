@@ -13,16 +13,16 @@ typedef struct ci_run {
     ci_source *source;
 } ci_run;
 
-/**
- * Runs the job's commands in the repository one after the other, their output shown, up to the first that ends with another
- * code than 0, which `exit_code` then holds. One for other systems alone is left out and said so, and a job of such alone
- * is refused. For a job with `writes` that went through, every file it changed must be named there, and every name without a
- * star must be a plain file git does not ignore. A command sees the variables of ci_environment_build alone. Commits
- * nothing.
- */
 /** Whether a command that runs on any system names a source of a shared workflow, for which ci_run_job asks its home. */
 int ci_job_has_source(const ci_job *job);
 
+/**
+ * Places the job's tools, with `--offline` only from the cache, and runs its commands in the repository one after the
+ * other, their output shown, up to the first that ends with another code than 0, which `exit_code` then holds. One for other
+ * systems alone is left out and said so, and a job of such alone is refused. For a job with `writes` that went through,
+ * every file it changed must be named there, and every name without a star must be a plain file git does not ignore. A
+ * command sees the variables of ci_environment_build alone. Commits nothing.
+ */
 naula_status ci_run_job(const ci_run *run, int *exit_code, naula_refusal *refusal);
 
 #endif

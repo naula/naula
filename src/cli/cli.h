@@ -160,6 +160,9 @@ void cli_keep_on_one_line(naula_refusal *refusal);
 /** The whole path of the program that runs, released with naula_memory_release; NULL when the system cannot tell it. */
 char *cli_own_program(void);
 
+/** The tar of the operating system, which on Windows unpacks a zip too, whatever another one on PATH can. */
+char *cli_system_tar(void);
+
 /** Answers git's output for `arguments` in `repository`, refusing a git that exits other than 0. */
 naula_status cli_git(const char *repository, const char *const *arguments, naula_run_result *result,
                      naula_refusal *refusal);

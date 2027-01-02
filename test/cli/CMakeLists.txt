@@ -1,5 +1,6 @@
 # The commands with a forge a test describes and file urls allowed, as the naula program and as git-remote-naula.
-add_library(naula_cli_testing STATIC EXCLUDE_FROM_ALL ${NAULA_CLI_SOURCES} ${PROJECT_SOURCE_DIR}/src/cli/test_forge.c)
+add_library(naula_cli_testing STATIC EXCLUDE_FROM_ALL ${NAULA_CLI_SOURCES} ${PROJECT_SOURCE_DIR}/src/cli/test_forge.c
+    ${PROJECT_SOURCE_DIR}/src/cli/test_tool_pins.c)
 target_compile_definitions(naula_cli_testing PUBLIC NAULA_TEST_HOOKS)
 naula_command_library(naula_cli_testing)
 
@@ -689,6 +690,23 @@ target_compile_definitions(ci_shared_test PRIVATE NAULA_CI_SHARED_SCHEMA="${PROJ
 naula_strict_warnings(ci_shared_test)
 add_test(NAME ci_shared_test COMMAND ci_shared_test)
 set_tests_properties(ci_shared_test PROPERTIES TIMEOUT 60)
+
+# The tools a job names, served by the test itself and placed in the test's own process.
+set(NAULA_TOOLS_SCRATCH "${CMAKE_CURRENT_BINARY_DIR}/ci_tools")
+file(MAKE_DIRECTORY "${NAULA_TOOLS_SCRATCH}")
+add_executable(ci_tools_test ci_tools_test.c cli_fixture.c ${PROJECT_SOURCE_DIR}/test/http_fixture.c)
+add_dependencies(ci_tools_test naula_cli_test)
+target_include_directories(ci_tools_test PRIVATE ${PROJECT_SOURCE_DIR}/test ${download_SOURCE_DIR}/src)
+target_link_libraries(ci_tools_test PRIVATE naula_test_hooks naula_cli_testing naula_allocator $<$<PLATFORM_ID:Windows>:ws2_32>)
+target_compile_definitions(ci_tools_test PRIVATE NAULA_PROGRAM="$<TARGET_FILE:naula_cli_test>"
+    NAULA_TEST_SCRATCH="${NAULA_TOOLS_SCRATCH}" NAULA_CMAKE="${CMAKE_COMMAND}")
+naula_strict_warnings(ci_tools_test)
+if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
+    target_compile_options(ci_tools_test PRIVATE -Wno-format-truncation -Wno-restrict)
+endif()
+add_test(NAME ci_tools_test COMMAND ci_tools_test)
+set_tests_properties(ci_tools_test PROPERTIES TIMEOUT 120
+    ENVIRONMENT "${NAULA_CLI_ENVIRONMENT};NAULA_CACHE=${NAULA_TOOLS_SCRATCH}/c0/cache;NAULA_TEST_TOOL_PINS=${NAULA_TOOLS_SCRATCH}/c0/pins.txt")
 
 # naula's reading of ignore files, held against git's own.
 add_executable(folder_scan_test folder_scan_test.c)

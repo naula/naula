@@ -107,8 +107,8 @@ static const char *const PAGE_WORKFLOW =
     "{\"format\":1,\"inputs\":{\"layout\":{\"kind\":\"words\"},\"content\":{\"kind\":\"words\",\"default\":[\"CONTENT.md\"]},"
     "\"page\":{\"kind\":\"words\",\"default\":[\"PAGE.md\"]},\"title\":{\"kind\":\"word\",\"default\":\"none\"},"
     "\"before\":{\"kind\":\"commands\",\"default\":[]},\"systems\":{\"kind\":\"systems\",\"default\":[\"linux-x64\"]},"
-    "\"minutes\":{\"kind\":\"number\",\"default\":10}},"
-    "\"job\":{\"minutes\":{\"input\":\"minutes\"},\"run\":[{\"input\":\"before\"},"
+    "\"minutes\":{\"kind\":\"number\",\"default\":10},\"jdk\":{\"kind\":\"version\",\"default\":\"17.0.21.1+2\"}},"
+    "\"job\":{\"tools\":{\"jdk\":{\"input\":\"jdk\"},\"node\":\"24.23.0\"},\"minutes\":{\"input\":\"minutes\"},\"run\":[{\"input\":\"before\"},"
     "[\"cmake\",\"-S\",{\"source\":\".\"},\"-B\",{\"source\":\"build\"},\"-DCMAKE_BUILD_TYPE=Release\",\"-DPAGE_TESTS=OFF\"],"
     "[\"cmake\",\"--build\",{\"source\":\"build\"},\"-j\",{\"given\":\"processors\"}],"
     "{\"run\":[{\"source\":\"build/page\"},{\"input\":\"layout\"},\"--content\",{\"input\":\"content\"},\"--out\",{\"input\":\"page\"}],"
@@ -125,7 +125,8 @@ static const char *const PAGE_RESOLVED =
     "[\"cmake\",\"-S\",{\"source\":\".\"},\"-B\",{\"source\":\"build\"},\"-DCMAKE_BUILD_TYPE=Release\",\"-DPAGE_TESTS=OFF\"],"
     "[\"cmake\",\"--build\",{\"source\":\"build\"},\"-j\",{\"given\":\"processors\"}],"
     "{\"run\":[{\"source\":\"build/page\"},\"--wide\",\"a b\",\"--content\",\"CONTENT.md\",\"--out\",\"PAGE.md\"],"
-    "\"env\":{\"TITLE\":\"x=y\"},\"systems\":[\"linux-x64\"]}],\"writes\":[\"PAGE.md\",\"facts/*.json\"],\"minutes\":10}}";
+    "\"env\":{\"TITLE\":\"x=y\"},\"systems\":[\"linux-x64\"]}],\"writes\":[\"PAGE.md\",\"facts/*.json\"],\"minutes\":10,"
+    "\"tools\":{\"jdk\":\"17.0.21.1+2\",\"node\":\"24.23.0\"}}}";
 
 static const char *const PAGE_WRITTEN =
     "  \"jobs\": {\n"
@@ -142,7 +143,11 @@ static const char *const PAGE_WRITTEN =
     "        \"PAGE.md\",\n"
     "        \"facts/*.json\"\n"
     "      ],\n"
-    "      \"minutes\": 10\n"
+    "      \"minutes\": 10,\n"
+    "      \"tools\": {\n"
+    "        \"jdk\": \"17.0.21.1+2\",\n"
+    "        \"node\": \"24.23.0\"\n"
+    "      }\n"
     "    }\n"
     "  }\n"
     "}\n";

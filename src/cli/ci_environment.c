@@ -30,6 +30,15 @@ static int is_added(const ci_texts *additions, const char *name) {
     return 0;
 }
 
+/** Whether one of `additions` sets the variable `entry`, as `NAME=value`, sets. */
+static int is_replaced(const ci_texts *additions, char *entry) {
+    char *equals = strchr(entry, '=');
+    *equals = '\0';
+    int replaced = is_added(additions, entry);
+    *equals = '=';
+    return replaced;
+}
+
 static naula_status add(ci_texts *environment, char *entry) {
     environment->items[environment->count] = entry;
     environment->count += entry != NULL;
@@ -43,8 +52,8 @@ static naula_status keep(ci_texts *environment, const char *name) {
     return status;
 }
 
-naula_status ci_environment_build(const ci_texts *additions, ci_texts *environment) {
-    size_t capacity = additions->count + KEPT_COUNT + 3;
+naula_status ci_environment_build(const ci_texts *placed, const ci_texts *additions, ci_texts *environment) {
+    size_t capacity = placed->count + additions->count + KEPT_COUNT + 3;
     environment->count = 0;
     environment->items = naula_memory_allocate(capacity * sizeof *environment->items);
     if (environment->items == NULL) {
@@ -53,10 +62,15 @@ naula_status ci_environment_build(const ci_texts *additions, ci_texts *environme
     memset(environment->items, 0, capacity * sizeof *environment->items);
     naula_status status = add(environment, naula_memory_duplicate_text(REMOVE_EVERY_VARIABLE));
     for (size_t index = 0; status == NAULA_OK && index < KEPT_COUNT; index++) {
-        status = is_added(additions, KEPT[index]) ? NAULA_OK : keep(environment, KEPT[index]);
+        status = is_added(placed, KEPT[index]) || is_added(additions, KEPT[index]) ? NAULA_OK : keep(environment, KEPT[index]);
     }
     if (status == NAULA_OK && !is_added(additions, "CI")) {
         status = add(environment, naula_memory_duplicate_text("CI=true"));
+    }
+    for (size_t index = 0; status == NAULA_OK && index < placed->count; index++) {
+        if (!is_replaced(additions, placed->items[index])) {
+            status = add(environment, naula_memory_duplicate_text(placed->items[index]));
+        }
     }
     for (size_t index = 0; status == NAULA_OK && index < additions->count; index++) {
         status = add(environment, naula_memory_duplicate_text(additions->items[index]));
