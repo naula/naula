@@ -79,8 +79,9 @@ typedef struct naula_apply_options {
  * `journal-step-retired` by every run, resume and search; it is taken away by hand. One that ended stops nothing.
  *
  * The run holds `<root>/.naula-journal/lock`, made in one exclusive create naming its process id, and removes it at
- * the end. A lock another running naula holds refuses as `root-locked`; one whose process is gone, left by a run that
- * died, refuses as `stale-lock` and is never taken over: it is removed by hand once no naula runs.
+ * the end. A lock another running naula holds refuses as `root-locked`; one whose process is gone is
+ * taken over where no journal is unfinished, and else refuses as `stale-lock`: it is removed by hand once no naula runs.
+ * A root two machines share is not for naula, as neither sees the other's processes.
  *
  * - MAKE_FOLDER makes the one folder; its parent must exist.
  * - WRITE_FILE replaces the file through a temporary beside it, and only one holding a text a journal of the root

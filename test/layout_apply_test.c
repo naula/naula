@@ -1970,7 +1970,7 @@ static void a_root_another_naula_holds_is_refused(void) {
     finish("locked");
 }
 
-static void a_stale_lock_is_reported_and_never_taken(void) {
+static void a_stale_lock_beside_an_unfinished_journal_is_never_taken(void) {
     fresh("stale-lock");
     plan_start();
     plan_add(NAULA_MAKE_FOLDER, at("org"), NULL, NULL);
@@ -3843,6 +3843,22 @@ static void a_repointed_recorded_link_is_forgotten_by_the_scan(void) {
     finish("repointed");
 }
 
+static void the_lock_of_a_run_that_changed_nothing_is_taken_over(void) {
+    fresh("harmless-lock");
+    plan_start();
+    plan_add(NAULA_MAKE_FOLDER, at("org"), NULL, NULL);
+    write_lock(own_process_id());
+    CHECK(refused_with(apply_plan(), "root-locked"));
+    CHECK(kind_at(at("org")) == 0);
+    write_lock(GONE_PROCESS_ID);
+    CHECK(apply_plan() == NAULA_OK);
+    CHECK(kind_at(at("org")) == 1);
+    CHECK(kind_at(at(".naula-journal/lock")) == 0);
+    write_text(at(".naula-journal/lock"), "who\n");
+    CHECK(refused_with(apply_plan(), "root-locked"));
+    finish("harmless-lock");
+}
+
 static void writing_the_root_file_takes_the_roots_lock(void) {
     fresh("root-file-lock");
     naula_place top_place = place(1472199689);
@@ -3924,7 +3940,7 @@ static const named_test TESTS[] = {
     {"a_journal_elsewhere_or_for_another_root_is_refused", a_journal_elsewhere_or_for_another_root_is_refused},
     {"survives_every_allocation_failure", survives_every_allocation_failure},
     {"a_root_another_naula_holds_is_refused", a_root_another_naula_holds_is_refused},
-    {"a_stale_lock_is_reported_and_never_taken", a_stale_lock_is_reported_and_never_taken},
+    {"a_stale_lock_beside_an_unfinished_journal_is_never_taken", a_stale_lock_beside_an_unfinished_journal_is_never_taken},
     {"a_second_apply_waits_for_an_unfinished_journal", a_second_apply_waits_for_an_unfinished_journal},
     {"a_run_refused_before_any_change_leaves_nothing_to_resume", a_run_refused_before_any_change_leaves_nothing_to_resume},
     {"a_long_memory_bank_key_ends_in_claude_codes_hash", a_long_memory_bank_key_ends_in_claude_codes_hash},
@@ -3956,6 +3972,7 @@ static const named_test TESTS[] = {
     {"a_fifo_swapped_in_for_a_file_is_refused_without_waiting", a_fifo_swapped_in_for_a_file_is_refused_without_waiting},
     {"a_repointed_recorded_link_is_forgotten_by_the_scan", a_repointed_recorded_link_is_forgotten_by_the_scan},
     {"writing_the_root_file_takes_the_roots_lock", writing_the_root_file_takes_the_roots_lock},
+    {"the_lock_of_a_run_that_changed_nothing_is_taken_over", the_lock_of_a_run_that_changed_nothing_is_taken_over},
     {"a_move_never_replaces_an_empty_folder", a_move_never_replaces_an_empty_folder},
     {"a_journal_sequence_past_the_largest_refuses_the_run", a_journal_sequence_past_the_largest_refuses_the_run},
     {"two_journals_of_one_sequence_refuse_the_run_and_the_resume", two_journals_of_one_sequence_refuse_the_run_and_the_resume},
