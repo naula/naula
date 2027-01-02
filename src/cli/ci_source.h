@@ -9,6 +9,7 @@ typedef struct ci_checkout ci_checkout;
 /**
  * The repos shared workflows come from, each fetched from the first confirmed home that serves its true tip, which must
  * have the commit on a branch, as what is pinned is run. No host is asked before the first one is needed.
+ * An offline run takes what an earlier run on this machine confirmed and fetched, that commit of that id alone.
  */
 typedef struct ci_source {
     const cli_arguments *arguments;

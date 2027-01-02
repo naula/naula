@@ -167,12 +167,81 @@ static naula_status ask_first_home(cli_context *context, const naula_dependency 
     return status;
 }
 
+/** The file, below the cache, that says which home an earlier run confirmed to have this very commit of this very id. */
+static char *confirmation_of(const naula_dependency *dependency) {
+    char name[FOLDER_DIGITS + 1];
+    char *what = cli_format("confirmed %s %s", dependency->reference.id, dependency->commit);
+    if (what == NULL) {
+        return NULL;
+    }
+    chain_clone_hash(what, FOLDER_DIGITS, name);
+    naula_memory_release(what);
+    return cli_format("ci/%s.confirmed", name);
+}
+
+/** One that cannot be written costs an offline run its answer, never this one. */
+static void keep_confirmation(const cli_context *context, const naula_dependency *dependency, const char *url) {
+    unsigned long error = 0;
+    naula_refusal unsaid = cli_fresh_refusal();
+    char *cache = cli_absolute_path(context->cache_directory);
+    char *below = confirmation_of(dependency);
+    if (cache != NULL && below != NULL && cli_make_folders_below(cache, "ci", &unsaid) == NAULA_OK) {
+        disk_file_replace(cache, below, (const uint8_t *)url, strlen(url), DISK_FOR_NAULA_FILE, &error);
+    }
+    naula_memory_release(below);
+    naula_memory_release(cache);
+}
+
+/** NULL where no run confirmed the commit, or what stands there is no url git may be handed. */
+static naula_status read_confirmation(const cli_context *context, const naula_dependency *dependency, char **url) {
+    uint8_t *bytes = NULL;
+    size_t length = 0;
+    naula_refusal unsaid = cli_fresh_refusal();
+    *url = NULL;
+    char *below = confirmation_of(dependency);
+    char *path = below == NULL ? NULL : cli_join(context->cache_directory, below);
+    naula_memory_release(below);
+    if (path == NULL) {
+        return NAULA_OUT_OF_MEMORY;
+    }
+    naula_status status = cli_read_file(path, &bytes, &length, &unsaid);
+    naula_memory_release(path);
+    if (status == NAULA_OK && bytes != NULL && length > 0 && memchr(bytes, '\0', length) == NULL) {
+        *url = cli_format("%.*s", (int)length, (const char *)bytes);
+        status = *url == NULL ? NAULA_OUT_OF_MEMORY : NAULA_OK;
+    }
+    naula_memory_release(bytes);
+    if (*url != NULL && !cli_clone_url_is_allowed(*url)) {
+        naula_memory_release(*url);
+        *url = NULL;
+    }
+    return status == NAULA_OUT_OF_MEMORY ? status : NAULA_OK;
+}
+
+/** Offline no home says anything new, so only what one confirmed before counts, and the commit is judged once more. */
+static naula_status recall_home(cli_context *context, const naula_dependency *dependency, char **url,
+                                naula_refusal *refusal) {
+    naula_status status = read_confirmation(context, dependency, url);
+    if (status == NAULA_OK && *url == NULL) {
+        naula_refuse(refusal, "offline", "run naula ci check once while online",
+                     "offline, and no earlier run confirmed that a home has %s", dependency->commit);
+        return NAULA_UNREACHABLE;
+    }
+    if (status == NAULA_OK) {
+        status = cli_history_check_commit(context->history, *url, dependency->commit, dependency->reference.id, refusal);
+    }
+    return status;
+}
+
 /** The url of the confirmed home that has the commit; the pin is not trusted to say which homes the repo has. */
 static naula_status find_home(cli_context *context, const naula_dependency *dependency, char **url,
                               naula_refusal *refusal) {
     naula_resolution resolution;
     if (!address_update_is_confirmable(context, &dependency->reference)) {
         return refuse_unconfirmable(refusal);
+    }
+    if (context->arguments->offline) {
+        return recall_home(context, dependency, url, refusal);
     }
     naula_status status = cli_resolve(context, &dependency->reference, &resolution, refusal);
     if (status == NAULA_OK) {
@@ -200,6 +269,9 @@ static naula_status locate(ci_source *source, const ci_shared *shared, const cha
     status = find_home(&source->context, &dependency, &url, refusal);
     if (status == NAULA_OK) {
         status = cli_history_held(source->context.history, url, shared->commit, bare, branches, refusal);
+    }
+    if (status == NAULA_OK && !source->arguments->offline) {
+        keep_confirmation(&source->context, &dependency, url);
     }
     if (status != NAULA_OK && status != NAULA_OUT_OF_MEMORY) {
         name_entry(shared, refusal);

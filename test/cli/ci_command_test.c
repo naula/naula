@@ -820,6 +820,8 @@ static void write_resolved(void) {
     expect_text(here.last.output, "wrote " RESOLVED, 1, "the file written");
 }
 
+static void pin_the_tip(void);
+
 static void lose_the_forge(void) {
     find_served(201)->timed_out = 1;
     write_forge();
@@ -944,6 +946,36 @@ static void a_source_is_the_pinned_commit(void) {
 
 static void expect_run_offline(int code) {
     expect_exit(naula("ci", "run", "page", "--repo", repo, "--offline", NULL), code, "naula ci run page --offline");
+}
+
+/** Only a commit a home confirmed on this machine before, which is what the host's own step with a login does. */
+static void a_confirmed_source_needs_no_home_again(void) {
+    make_shared("", "\"run\":[" SHOW("{\"source\":\"words/hello.txt\"}") "]", "");
+    write_resolved();
+    lose_the_forge();
+    expect_refused("true-tip-unreadable", "flow");
+    expect_run_offline(0);
+    expect_text(here.last.output, "\nhello from the pin", 1, "a file of the confirmed commit");
+    find_served(201)->timed_out = 0;
+    write_forge();
+    commit_file("flows", "words/hello.txt", "hello from a newer tip\n");
+    pin_the_tip();
+    expect_exit(naula("ci", "check", "--repo", repo, "--offline", NULL), 1, "naula ci check --offline");
+    expect_text(here.last.error, "offline: shared.flow: ", 1, "a commit no home confirmed yet");
+}
+
+static void the_step_that_checks_asks_the_home_with_a_login(void) {
+    static char made[1 << 16];
+    char path[1100];
+    make_shared("", "\"run\":[" SHOW("{\"source\":\"words/hello.txt\"}") "]", "");
+    write_resolved();
+    git(repo, "remote", "add", "origin", "https://github.com/invented/site.git", NULL);
+    expect_exit(naula("ci", "write", "--repo", repo, NULL), 0, "naula ci write");
+    snprintf(path, sizeof path, "%s/.github/workflows/naula-page.yml", repo);
+    read_text(path, made, sizeof made);
+    const char *check = strstr(made, "- name: Check the made files\n        env:\n          TOKEN: ");
+    const char *run = check == NULL ? NULL : strstr(check, "- name: Run the job\n");
+    CHECK(run != NULL && strstr(run, "ci run page --offline'\n") != NULL && strstr(run, "TOKEN") == NULL);
 }
 
 static void expect_fetched(void) {
@@ -1382,6 +1414,8 @@ static const named_case tests[] = {
     CASE(check_compares_the_resolved_form),
     CASE(a_resolved_form_nothing_needs_is_removed),
     CASE(a_source_is_the_pinned_commit),
+    CASE(a_confirmed_source_needs_no_home_again),
+    CASE(the_step_that_checks_asks_the_home_with_a_login),
     CASE(dependencies_are_placed_before_the_first_command),
     CASE(a_source_arrives_as_it_was_committed),
     CASE(a_commit_of_another_history_is_refused),

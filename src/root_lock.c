@@ -60,6 +60,46 @@ static naula_status refuse_held(const char *path, naula_refusal *refusal) {
     return NAULA_REFUSED;
 }
 
+/**
+ * Takes away the lock of a process that is gone where no journal is unfinished, so it stopped before it changed anything
+ * or after it was done; `*removed` is 0 where a person has to look.
+ *
+ * @implNote Removed only while it still names that process: another naula may have taken it over just before.
+ */
+static naula_status remove_harmless(const char *root, const char *path, int *removed) {
+    unsigned long holder = 0;
+    int named = 0;
+    *removed = 0;
+    naula_status status = read_holder(path, &holder, &named);
+    if (status != NAULA_OK || !named || disk_process_is_alive(holder)) {
+        return status;
+    }
+    char *journal_file = NULL;
+    naula_refusal unsaid = {0};
+    unsaid.size = sizeof unsaid;
+    status = naula_journal_unfinished(root, &journal_file, &unsaid);
+    naula_memory_release(journal_file);
+    if (status != NAULA_NOT_FOUND) {
+        return status == NAULA_OUT_OF_MEMORY ? status : NAULA_OK;
+    }
+    char text[32];
+    int holding = 0;
+    unsigned long error = 0;
+    snprintf(text, sizeof text, "%lu\n", holder);
+    status = disk_file_remove_if_holding(root, APPLY_JOURNAL_FOLDER "/" LOCK_NAME, (const uint8_t *)text, strlen(text),
+                                         DISK_FOR_NAULA_FILE, &holding, &error);
+    *removed = status == NAULA_OK && holding;
+    return status == NAULA_OUT_OF_MEMORY ? status : NAULA_OK;
+}
+
+static naula_status create_lock(const char *root, disk_owned_file **lock, int *exists, unsigned long *error) {
+    char text[32];
+    snprintf(text, sizeof text, "%lu\n", disk_process_id());
+    *exists = 0;
+    return disk_owned_file_create(root, APPLY_JOURNAL_FOLDER "/" LOCK_NAME, (const uint8_t *)text, strlen(text), exists,
+                                  lock, error);
+}
+
 static disk_owned_file *held_lock;
 static char *held_lock_path;
 
@@ -84,11 +124,16 @@ naula_status root_lock_take(const char *root, disk_owned_file **lock, naula_refu
         status = apply_refuse_disk(refusal, "root-unreadable", LOCKED_FIX, "cannot read", lock_path, error);
     }
     if (status == NAULA_OK) {
-        char text[32];
-        snprintf(text, sizeof text, "%lu\n", disk_process_id());
         int exists = 0;
-        status = disk_owned_file_create(root, APPLY_JOURNAL_FOLDER "/" LOCK_NAME, (const uint8_t *)text, strlen(text),
-                                        &exists, lock, &error);
+        int removed = 0;
+        status = create_lock(root, lock, &exists, &error);
+        if (status == NAULA_REFUSED && exists) {
+            naula_status looked = remove_harmless(root, lock_path, &removed);
+            status = looked == NAULA_OK ? status : looked;
+        }
+        if (removed) {
+            status = create_lock(root, lock, &exists, &error);
+        }
         if (status == NAULA_REFUSED) {
             status = exists ? refuse_held(lock_path, refusal)
                             : apply_refuse_disk(refusal, "root-unwritable", LOCKED_FIX, "cannot create", lock_path,
