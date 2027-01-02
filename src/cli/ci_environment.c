@@ -15,6 +15,8 @@ static const char *const KEPT[] = {
     "HOMEPATH", "APPDATA", "LOCALAPPDATA", "ALLUSERSPROFILE", "PUBLIC", "ProgramData", "ProgramFiles",
     "ProgramFiles(x86)", "ProgramW6432", "CommonProgramFiles", "CommonProgramFiles(x86)", "CommonProgramW6432",
     "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE", "PROCESSOR_ARCHITEW6432",
+    /* Where a machine with many modules keeps what PowerShell knows of them, which each start else finds out anew. */
+    "PSModuleAnalysisCachePath",
 #else
     "TMPDIR",
 #endif
