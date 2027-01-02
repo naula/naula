@@ -4,6 +4,7 @@
 
 #include "chain_clone.h"
 #include "ci_place.h"
+#include "ci_workflows.h"
 #include "cli.h"
 #include "naula/json.h"
 #include "naula/memory.h"
@@ -19,7 +20,7 @@ static const member_file CI_FILE = {
 
 static const char *const FORMAT_FIX = "write \"format\": 1, or run it with a newer naula";
 static const char *const NAULA_FIX = "write the full commit of naula that runs the jobs, 40 or 64 lowercase hex";
-static const char *const JOBS_FIX = "list each job by its name, for example \"jobs\": { \"test\": { ... } }";
+static const char *const JOBS_FIX = "list each job by its name, for example \"jobs\": { \"test\": { ... } }, here or in .naula/workflows";
 static const char *const SHARED_FIX =
     "name each shared workflow with lowercase words joined by single hyphens, for example \"shared\": { \"test\": { ... } }";
 static const char *const WITH_FIX = "give a value for each input the workflow asks for, or leave with out";
@@ -27,7 +28,7 @@ static const char *const USE_FIX = "write the name of an entry of shared";
 static const char *const DOES_FIX = "write \"check\" or \"promote\", or the commands in run";
 static const char *const PROMOTE_NEEDS_FIX = "name the jobs that test it in needs";
 static const char *const PROMOTE_ON_FIX = "start it on a push to development, by a person, or both";
-static const char *const NEED_FIX = "name other jobs of this file, none of which waits for this one";
+static const char *const NEED_FIX = "name other jobs of the repo, none of which waits for this one";
 static const char *const MARK_FIX = "name a job of one system that has run, and no writes of its own";
 static const char *const MARK_NEED_FIX = "name it in needs as well";
 static const char *const MARKER_FIX = "take marks out, or give the job writes or \"does\": \"promote\"";
@@ -374,14 +375,18 @@ static naula_status read_root(const cJSON *json, const ci_shared_reader *reader,
     return status == NAULA_OK ? ci_file_judge_names(file, &jobs, refusal) : status;
 }
 
-naula_status ci_file_parse(const uint8_t *bytes, size_t length, const ci_shared_reader *reader, ci_file *file,
-                           naula_refusal *refusal) {
+/** `folder` holds the workflows beside the file, NULL for a file that stands alone. */
+static naula_status parse_with(const uint8_t *bytes, size_t length, const char *folder, const ci_shared_reader *reader,
+                               ci_file *file, naula_refusal *refusal) {
     memset(file, 0, sizeof *file);
     cJSON *json = NULL;
     const char *reason = NULL;
     naula_status status = naula_json_parse(bytes, length, &json, &reason);
     if (status == NAULA_MALFORMED) {
         naula_refuse_on_one_line(refusal, "ci-file-not-json", "write ci.json as one JSON object in UTF-8", "ci.json %s", reason);
+    }
+    if (status == NAULA_OK && folder != NULL) {
+        status = ci_workflows_join(folder, json, refusal);
     }
     if (status == NAULA_OK) {
         status = read_root(json, reader, file, refusal);
@@ -391,6 +396,11 @@ naula_status ci_file_parse(const uint8_t *bytes, size_t length, const ci_shared_
         ci_file_release(file);
     }
     return status;
+}
+
+naula_status ci_file_parse(const uint8_t *bytes, size_t length, const ci_shared_reader *reader, ci_file *file,
+                           naula_refusal *refusal) {
+    return parse_with(bytes, length, NULL, reader, file, refusal);
 }
 
 naula_status ci_file_read(const char *repository, const ci_shared_reader *reader, ci_file *file,
@@ -404,10 +414,13 @@ naula_status ci_file_read(const char *repository, const ci_shared_reader *reader
     char *path = cli_format("%s/%s" CI_FILE_NAME, repository, folder);
     uint8_t *bytes = NULL;
     size_t length = 0;
-    status = path == NULL ? NAULA_OUT_OF_MEMORY : cli_read_file(path, &bytes, &length, refusal);
+    char *beside = folder[0] == '\0' ? NULL : cli_format("%s/" CI_FOLDER, repository);
+    status = path == NULL || (beside == NULL && folder[0] != '\0') ? NAULA_OUT_OF_MEMORY
+                                                                   : cli_read_file(path, &bytes, &length, refusal);
     if (status == NAULA_OK) {
-        status = ci_file_parse(bytes, length, reader, file, refusal);
+        status = parse_with(bytes, length, beside, reader, file, refusal);
     }
+    naula_memory_release(beside);
     naula_memory_release(bytes);
     naula_memory_release(path);
     return status;

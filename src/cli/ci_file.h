@@ -26,7 +26,7 @@ typedef struct ci_file {
     size_t shared_count;
     ci_job *jobs;
     size_t job_count;
-    /** sha256 of what ci.json says, however it is laid out. */
+    /** sha256 of what ci.json and the workflows beside it say, however they are laid out. */
     char digest[CI_DIGEST_SIZE];
 } ci_file;
 
@@ -37,7 +37,7 @@ typedef struct ci_file {
 naula_status ci_file_parse(const uint8_t *bytes, size_t length, const ci_shared_reader *reader, ci_file *file,
                            naula_refusal *refusal);
 
-/** The ci.json ci_place_find finds in `repository`. */
+/** The ci.json ci_place_find finds in `repository`, with the jobs of the workflows beside it. */
 naula_status ci_file_read(const char *repository, const ci_shared_reader *reader, ci_file *file,
                           naula_refusal *refusal);
 

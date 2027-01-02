@@ -2,10 +2,10 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "ci.json, format 1",
   "description": "Which commands of a repo run and when, the same on every git host and on a laptop. naula's parser reads exactly this; its suite holds the two to each other.",
-  "$comment": "A validator sees only the parsed value and no number inside a text, so some of the parser's rules are left unstated here: a member written twice is refused, each number of a schedule lies in its field's range and a range does not run backwards, the program of a command is not empty, two variables of one command do not differ in the case of letters alone, a job named like another with -commit behind it stands beside none that writes, a job uses a shared workflow the file names, a job needs only other jobs of the file that start whenever it does and none of which waits for it, and no entry of writes, a star in it included, can name ci.json, ci.resolved.json, repo.json, .gitlab-ci.yml or anything below .github, .forgejo, .gitea or .git, in any case of letters.",
+  "$comment": "A validator sees only the parsed value and no number inside a text, so some of the parser's rules are left unstated here: a file without jobs needs workflows beside it that hold some, a member written twice is refused, each number of a schedule lies in its field's range and a range does not run backwards, the program of a command is not empty, two variables of one command do not differ in the case of letters alone, a job named like another with -commit behind it stands beside none that writes, a job uses a shared workflow the file names, a job needs only other jobs of the file that start whenever it does and none of which waits for it, and no entry of writes, a star in it included, can name ci.json, ci.resolved.json, repo.json, .gitlab-ci.yml or anything below .github, .forgejo, .gitea or .git, in any case of letters.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["format", "naula", "jobs"],
+  "required": ["format", "naula"],
   "properties": {
     "format": { "const": 1 },
     "naula": {
@@ -30,6 +30,13 @@
     }
   },
   "definitions": {
+    "workflow": {
+      "description": "A file of .naula/workflows: jobs that are one list with those of ci.json.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["jobs"],
+      "properties": { "jobs": { "$ref": "#/properties/jobs" } }
+    },
     "job": {
       "type": "object",
       "additionalProperties": false,

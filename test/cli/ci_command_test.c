@@ -1295,6 +1295,41 @@ static void both_files_may_stand_in_the_folder_of_naula(void) {
     expect_text(here.last.error, "ci-file-twice", 1, "the refusal's code");
 }
 
+static void jobs_may_stand_in_several_files(void) {
+    char top[1100];
+    make_site("\"run\":[" SAY("unused") "]");
+    snprintf(top, sizeof top, "%s/ci.json", repo);
+    CHECK(remove(top) == 0);
+    write_site(".naula/ci.json", "{\"format\":1,\"naula\":\"" COMMIT "\"}");
+    expect_exit(naula("ci", "run", "page", "--repo", repo, NULL), 1, "no job anywhere");
+    expect_text(here.last.error, "ci-file-invalid", 1, "the refusal's code");
+    write_site(".naula/workflows/test.json", "{\"jobs\":{\"test\":{\"on\":{\"manual\":true},\"run\":[" SAY("tested") "]}}}");
+    write_site(".naula/workflows/page.json",
+               "{\"jobs\":{\"page\":{\"on\":{\"manual\":true},\"needs\":[\"test\"],\"run\":[" SAY("built") "]}}}");
+    expect_run(0);
+    expect_text(here.last.output, "built", 1, "a job that needs one of another file");
+    expect_exit(naula("ci", "run", "test", "--repo", repo, NULL), 0, "the job of the other file");
+    expect_text(here.last.output, "tested", 1, "what it says");
+    write_site(".naula/workflows/twice.json", "{\"jobs\":{\"test\":{\"on\":{\"manual\":true},\"run\":[" SAY("other") "]}}}");
+    expect_refused("ci-job-twice", "twice.json");
+    write_site(".naula/workflows/twice.json", "{\"format\":1,\"jobs\":{}}");
+    expect_refused("ci-workflow-invalid", "twice.json");
+    write_site(".naula/workflows/twice.json", "{");
+    expect_refused("ci-workflow-invalid", "twice.json");
+    snprintf(top, sizeof top, "%s/.naula/workflows/twice.json", repo);
+    CHECK(remove(top) == 0);
+    write_site(".naula/workflows/notes.txt", "no jobs");
+    expect_refused("ci-workflow-invalid", "notes.txt");
+}
+
+static void a_top_ci_file_takes_no_workflows_of_naula(void) {
+    make_site("\"run\":[" SAY("plain") "]");
+    write_site("workflows/mine.txt", "the repo's own");
+    expect_run(0);
+    write_site(".naula/workflows/test.json", "{\"jobs\":{}}");
+    expect_refused("ci-file-twice", ".naula/workflows");
+}
+
 static void a_shared_workflow_is_read_from_its_own_repo_alone(void) {
     make_shared("", "\"run\":[" SAY("shared") "]", "");
     write_site_file(COMMIT, "flow.json", "");
@@ -1633,6 +1668,8 @@ static const named_case tests[] = {
     CASE(a_workflow_brings_its_own_program),
     CASE(a_job_and_the_check_it_marks_share_one_commit),
     CASE(both_files_may_stand_in_the_folder_of_naula),
+    CASE(jobs_may_stand_in_several_files),
+    CASE(a_top_ci_file_takes_no_workflows_of_naula),
     CASE(a_shared_workflow_is_read_from_its_own_repo_alone),
     CASE(a_shared_workflow_needs_its_home_to_answer),
     CASE(a_strangers_source_is_never_run),

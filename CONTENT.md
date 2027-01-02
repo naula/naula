@@ -317,7 +317,10 @@ A C library and command line that lays out, identifies and renames git repos fro
   login no command of the repo is given, and with `ci run` the same check of the clone; or `promote`, which needs a test and starts
   on development or by a person alone. A job named as one with
   `writes` and `-commit` behind is refused, since a host's commit job has that name.
-  `schema/ci.schema.json` describes it, and a member it does not know is refused. A `*` in `writes` stands for characters
+  In `.naula/` jobs may also stand in `workflows/<name>.json`, each file `{ "jobs": { ... } }` (`src/cli/ci_workflows.h`): all
+  of them are one list with those of ci.json, a job needs one of another file by its name, and a name stands once
+  (`ci-job-twice`). The naula and the shared workflows stay in ci.json, so a version is raised in one place.
+  `schema/ci.schema.json` describes it, a file of `workflows` as its `definitions/workflow`, and a member it does not know is refused. A `*` in `writes` stands for characters
   of one name, never a `/`, and names only paths of letters, digits, `.`, `_` and `-`. No job may write what says what runs
   (ci.json, ci.resolved.json, repo.json, `.gitlab-ci.yml`, anything below `.naula` and `.git` and what each built-in provider protects,
   in any case of letters), and one with `writes` never runs on a pull request. A file holds at most 200 jobs.
