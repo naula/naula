@@ -295,11 +295,21 @@ A C library and command line that lays out, identifies and renames git repos fro
   what a git host runs it on, one machine each, linux-x64 without them and only one where it has `writes`; `ci run` runs it on
   any. The command `naula` is the program that runs the job, never one of PATH, so a job has the naula ci.json pins.
   `push` names `default`, `development` or both, or `any` alone for every branch. `needs` names jobs that have to end well in
-  the same run first; what starts a job has to start each of those too, since it would else never run. `siblings: true` has naula place the
+  the same run first; what starts a job has to start each of those too, since it would else never run. `history: true` says that its
+  commands read the whole history, so a host fetches it and `ci run` refuses a clone that holds a part (`ci-history-cut`).
+  `siblings: true` has naula place the
   dependencies of repo.json before the first command; `ci fetch` does that alone, so a host gives it a
-  login and then `ci run --offline` none. The home of a shared workflow is asked
-  by `ci check`, which a host gives the login too; it notes the commit of the id it confirmed (`<cache>/ci/<hash>.confirmed`), and
-  `--offline` takes that commit alone, judged once more against what was fetched. `does` in place of `run` is
+  login and then `ci run --offline` none. The home of a shared workflow is asked by `ci check`, which a host gives the login
+  too; it notes the commit of the id it confirmed (`<cache>/ci/<hash>.confirmed`), and `--offline` takes that commit alone,
+  judged once more against what was fetched. `tools` names programs the job needs with one exact version each, as `"tools": { "node": "24.23.0", "jdk": "21.0.13.1+2" }`: naula places them before the
+  first command and its commands find them before any other, and a JDK as `JAVA_HOME` too. It takes only versions it pins
+  (`src/cli/ci_tool_pins.c`, each archive of a system by its vendor's address and sha256), of `node`, `jdk` (Eclipse
+  Temurin), `cmake` and `python`; `24`, `lts` or a version without a pin for a system of the job is refused when ci.json is
+  read, with the versions there are. Another tool joins as lines of that table and its name in both schemas. An archive is
+  unpacked by the system's own tar once its bytes have the sha256, into `tools` of naula's cache under a name of its hash,
+  where later runs find it; nothing there is removed by itself. On a host `ci fetch` places
+  them where the job has `siblings` or a `source`, as it then runs with `--offline`, and else its own `ci run`, without a login. Running it on a system the version is not pinned for is `ci-tool-not-here`, with `--offline`
+  one that is not in the cache `ci-tool-not-fetched`, and an address that serves other bytes `ci-tool-not-the-pinned`. `does` in place of `run` is
   what naula does by itself, `check`: on a host `naula check` of the pushed change, with the whole history, the tip before and a
   login no command of the repo is given, and with `ci run` the same check of the clone; or `promote`, which needs a test and starts
   on development or by a person alone. A job named as one with
@@ -368,12 +378,12 @@ A C library and command line that lays out, identifies and renames git repos fro
   makes is refused, never removed. `docs/providers.md` says what a writer owes; `test/live/ci.md` lists what only the
   host itself can show.
 - **A shared workflow** (`src/cli/ci_shared.h`, `schema/ci-shared.schema.json`): `shared` in ci.json names a file of
-  another repo by id, commit, path and an `at` like a dependency's, and a job says `use` with its name instead of `run`, `writes` and
-  `minutes`. The file describes one job and its `inputs`, each a whole value of a kind (`word`, `words`, `commands`,
-  `systems`, `number`) that `with` gives; it cannot say when it runs, take a right, or use another one. Besides texts
+  another repo by id, commit, path and an `at` like a dependency's, and a job says `use` with its name instead of `run`, `writes`,
+  `minutes` and `tools`. The file describes one job and its `inputs`, each a whole value of a kind (`word`, `words`, `commands`,
+  `systems`, `number`, `version`) that `with` gives; it cannot say when it runs, take a right, or use another one. Besides texts
   its words may be `{ "source": "build/page" }`, a path in a checkout of its own repo at that commit, and `{ "given":
   "processors" }`. `ci write` puts what comes out into `ci.resolved.json`, to be committed, so a review of a new pin
-  shows the commands it changes; `ci check` makes it again and compares. That file holds `run`, `writes` and `minutes` of
+  shows the commands it changes; `ci check` makes it again and compares. That file holds `run`, `writes`, `minutes` and `tools` of
   the jobs with `use` and nothing else: when they run, which commit is fetched and every other job `ci run` takes from
   ci.json, and it refuses a resolved form that says more or was made from another ci.json. Commands changed in it by hand
   only `ci check` sees, since `ci run` asks no other repo unless a command names a `source`: that is checked out fresh in
