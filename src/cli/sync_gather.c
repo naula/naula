@@ -956,6 +956,7 @@ static naula_status list_account(cli_context *context, const sync_request *reque
         status = cli_fetch_listed(context, listed, count);
     }
     for (size_t index = 0; status == NAULA_OK && index < count; index++) {
+        cli_pace_say(&model->pace, "repos read from their hosts", model->repo_count, 0);
         status = gather_listed(context, request, model, provider, account, &listed[index], accounts, refusal);
     }
     if (status != NAULA_OK) {
@@ -1461,6 +1462,7 @@ naula_status sync_gather(cli_context *context, const sync_request *request, sync
                          naula_refusal *refusal) {
     memset(model, 0, sizeof *model);
     model->links.size = sizeof model->links;
+    model->pace = cli_pace_start();
     naula_status status = hold_orgs(context, request, model, refusal);
     if (status == NAULA_OK) {
         status = gather_accounts(context, request, model, refusal);

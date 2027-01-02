@@ -139,6 +139,18 @@ static void the_size_of_the_clones_is_said_first(void) {
     expect_output("2.6 GB as their hosts state it, without 1 whose size no host states", 1, "it says so");
 }
 
+static void a_long_run_says_how_far_it_is(void) {
+    make_root();
+    here.environment[0] = "NAULA_TEST_PACE=1";
+    expect_exit(naula("sync", "--root", root, "--yes", NULL), 0, "a sync somebody watches");
+    expect_text(here.last.error, "repos read from their hosts: 1 so far", 1, "how many were read");
+    expect_exit(naula("sync", "--root", root, "--yes", NULL), 0, "a second one, with clones");
+    expect_text(here.last.error, "clones compared with their hosts: 0 of ", 1, "how many were compared");
+    here.environment[0] = NULL;
+    expect_exit(naula("sync", "--root", root, "--yes", NULL), 0, "a sync nobody watches");
+    expect_text(here.last.error, "so far", 0, "a line for nobody");
+}
+
 static void only_a_clear_yes_is_a_yes(void) {
     const char *const answers[] = {"NAULA_TEST_ANSWER=\n", "NAULA_TEST_ANSWER=maybe", "NAULA_TEST_ANSWER=yess",
                                    "NAULA_TEST_ANSWER= y"};
@@ -395,6 +407,7 @@ static const named_test tests[] = {
     {"nothing_to_change_asks_nothing", nothing_to_change_asks_nothing},
     {"hold_release_and_clone_ask_too", hold_release_and_clone_ask_too},
     {"the_size_of_the_clones_is_said_first", the_size_of_the_clones_is_said_first},
+    {"a_long_run_says_how_far_it_is", a_long_run_says_how_far_it_is},
     {"only_a_clear_yes_is_a_yes", only_a_clear_yes_is_a_yes},
     {"the_end_of_the_input_is_a_no", the_end_of_the_input_is_a_no},
     {"a_preview_that_ends_in_a_refusal_still_asks", a_preview_that_ends_in_a_refusal_still_asks},

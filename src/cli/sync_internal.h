@@ -7,6 +7,7 @@
 #include "cli.h"
 #include "naula/layout.h"
 #include "naula/layout_apply.h"
+#include "pace.h"
 #include "worktrees.h"
 
 typedef struct sync_gate sync_gate;
@@ -208,6 +209,8 @@ typedef struct sync_model {
     sync_repo *repos;
     size_t repo_count;
     size_t repo_capacity;
+    /** Tells how many repos were read, as gathering them is the longest wait of a run. */
+    cli_pace pace;
     sync_checkout *checkouts;
     size_t checkout_count;
     size_t checkout_capacity;
