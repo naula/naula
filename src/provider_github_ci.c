@@ -155,9 +155,18 @@ static int is_member(const job_group *group, size_t index) {
     return group->first[index] == group->own;
 }
 
+/** Of its first job that waits for none, so the file keeps its name whatever order the jobs are listed in by file. */
+static const char *name_of(const job_group *group) {
+    size_t index = group->own;
+    while (index < group->graph->job_count && (!is_member(group, index) || group->graph->jobs[index].need_count > 0)) {
+        index++;
+    }
+    return group->graph->jobs[index < group->graph->job_count ? index : group->own].name;
+}
+
 /** All that starts one of the group's jobs, its schedules aside. */
 static naula_ci_job starts_of(const job_group *group) {
-    naula_ci_job all = {.name = group->graph->jobs[group->own].name};
+    naula_ci_job all = {.name = name_of(group)};
     for (size_t index = group->own; index < group->graph->job_count; index++) {
         const naula_ci_job *job = &group->graph->jobs[index];
         if (is_member(group, index)) {
@@ -507,7 +516,7 @@ static naula_status write_file(const job_group *group, naula_ci_file *file) {
     growing_text text = {NULL, 0, 1};
     const naula_ci_job starts = starts_of(group);
     append(&path, FOLDER "naula-%s.yml", starts.name);
-    append(&text, "# Written by naula ci write from ci.json. Change that file, not this one.\nname: '%s'\n", starts.name);
+    append(&text, "# Written by naula ci write from ci.json and the workflows beside it. Change those, not this file.\nname: '%s'\n", starts.name);
     append_triggers(&text, group);
     if (starts.writes) {
         append(&text, "concurrency:\n  group: naula-%s-${{ github.ref }}\n  cancel-in-progress: false\n", starts.name);

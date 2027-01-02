@@ -155,6 +155,13 @@ static void a_push_to_any_branch_starts_the_job(void) {
 
 #define ON_PUSHES "\"on\":{\"push\":[\"any\"],\"pull\":true},"
 
+static void a_file_is_named_after_the_job_that_waits_for_none(void) {
+    make_site("\"promote\":{" ON_PUSHES "\"needs\":[\"test\"],\"run\":[[\"tool\"]]},\"test\":{" ON_PUSHES "\"run\":[[\"tool\"]]}");
+    expect_done("write");
+    CHECK(holds(TEST_FILE) && !holds(".github/workflows/naula-promote.yml"));
+    expect_text(read(TEST_FILE), "\nname: 'test'\n", 1, "its name on the host");
+}
+
 /** They share the file of the first, each with its own starts, since a job waits only for one of its own file. */
 static void jobs_that_need_each_other_share_a_file(void) {
     make_site("\"test\":{" ON_PUSHES "\"run\":[[\"tool\"]]},\"lint\":{\"on\":{\"manual\":true},\"run\":[[\"tool\"]]},"
@@ -513,6 +520,7 @@ static const named_case tests[] = {
     CASE(a_job_runs_on_a_machine_of_each_of_its_systems),
     CASE(a_push_to_any_branch_starts_the_job),
     CASE(jobs_that_need_each_other_share_a_file),
+    CASE(a_file_is_named_after_the_job_that_waits_for_none),
     CASE(naulas_own_check_gets_the_history_and_a_login),
     CASE(what_a_job_needs_is_fetched_before_it_runs_without_a_host),
     CASE(a_promotion_waits_and_alone_may_push),

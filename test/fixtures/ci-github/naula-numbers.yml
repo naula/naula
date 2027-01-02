@@ -1,4 +1,4 @@
-# Written by naula ci write from ci.json. Change that file, not this one.
+# Written by naula ci write from ci.json and the workflows beside it. Change those, not this file.
 name: 'numbers'
 on:
   push:
