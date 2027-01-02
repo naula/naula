@@ -5,6 +5,7 @@
 
 #include "ci_changes.h"
 #include "ci_environment.h"
+#include "ci_git.h"
 #include "ci_output.h"
 #include "cli.h"
 #include "disk.h"
@@ -143,6 +144,26 @@ static naula_status refuse_idle_job(const ci_job *job, naula_refusal *refusal) {
     naula_refuse_on_one_line(refusal, "ci-nothing-runs-here", "run it on one of the systems its commands name",
                              "no command of %s runs on %s", job->name, ci_system_here());
     return NAULA_REFUSED;
+}
+
+/** A program that reads a history cut off takes its oldest commit for the first one, and judges by that. */
+static naula_status refuse_cut_history(const ci_run *run, naula_refusal *refusal) {
+    const char *arguments[] = {"rev-parse", "--is-shallow-repository", NULL};
+    naula_run_result result;
+    if (!run->job->has_history) {
+        return NAULA_OK;
+    }
+    naula_status status = ci_git_answer(run->repository, arguments, &result, refusal);
+    if (status != NAULA_OK) {
+        return status;
+    }
+    if (strncmp(result.output, "true", 4) == 0) {
+        naula_refuse_on_one_line(refusal, "ci-history-cut", "run git fetch --unshallow",
+                                 "%s reads the whole history, and this clone holds a part of it", run->job->name);
+        status = NAULA_REFUSED;
+    }
+    naula_run_result_release(&result);
+    return status;
 }
 
 /** Fetches every source the job will ask for: once one of its commands ran, git may do what that command set up. */
@@ -312,6 +333,9 @@ static naula_status run_and_judge(const ci_run *run, int *exit_code, naula_refus
 
 naula_status ci_run_job(const ci_run *run, int *exit_code, naula_refusal *refusal) {
     naula_status status = refuse_idle_job(run->job, refusal);
+    if (status == NAULA_OK) {
+        status = refuse_cut_history(run, refusal);
+    }
     if (status == NAULA_OK) {
         status = fetch_sources(run, refusal);
     }

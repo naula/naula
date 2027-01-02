@@ -392,7 +392,7 @@ static void append_job(growing_text *text, const job_group *group, const naula_c
         append(text, "    timeout-minutes: %d\n", job->minutes + MINUTES_AROUND_THE_COMMANDS);
     }
     append(text, "    permissions:\n      contents: %s\n", job->promotes ? "write" : "read");
-    append_checkout(text, job->writes, job->checks);
+    append_checkout(text, job->writes, job->has_history);
     append_naula(text, group->graph->naula);
     append_check(text, group->graph);
     if (job->checks) {

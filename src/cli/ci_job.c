@@ -200,7 +200,10 @@ naula_status ci_job_read_triggers(const cJSON *json, const member_path *path, ci
     if (status == NAULA_OK) {
         status = ci_texts_read_member(json, path, "needs", &needs, NULL, &job->needs, refusal);
     }
-    return status == NAULA_OK ? read_switch(json, path, "siblings", &job->has_siblings, refusal) : status;
+    if (status == NAULA_OK) {
+        status = read_switch(json, path, "siblings", &job->has_siblings, refusal);
+    }
+    return status == NAULA_OK ? read_switch(json, path, "history", &job->has_history, refusal) : status;
 }
 
 const char *ci_job_start_lacking(const ci_job *job, const ci_job *needed) {

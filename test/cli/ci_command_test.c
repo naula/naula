@@ -964,6 +964,22 @@ static void a_confirmed_source_needs_no_home_again(void) {
     expect_text(here.last.error, "offline: shared.flow: ", 1, "a commit no home confirmed yet");
 }
 
+static void a_job_that_reads_the_history_refuses_a_part_of_it(void) {
+    char whole[1024];
+    char url[1100];
+    make_site("\"history\":true,\"run\":[" SAY("plain") "]");
+    expect_run(0);
+    write_site("more.txt", "more\n");
+    git(repo, "add", ".", NULL);
+    git(repo, "commit", "-q", "-m", "test: more", NULL);
+    snprintf(whole, sizeof whole, "%s", repo);
+    snprintf(url, sizeof url, "file://%s%s", whole[0] == '/' ? "" : "/", whole);
+    path_in(repo, "cut");
+    git(here.folder, "clone", "-q", "--depth", "1", url, "cut", NULL);
+    expect_refused("ci-history-cut", "git fetch --unshallow");
+    expect_text(here.last.output, "\nplain", 0, "a command of the job");
+}
+
 static void the_step_that_checks_asks_the_home_with_a_login(void) {
     static char made[1 << 16];
     char path[1100];
@@ -1415,6 +1431,7 @@ static const named_case tests[] = {
     CASE(a_resolved_form_nothing_needs_is_removed),
     CASE(a_source_is_the_pinned_commit),
     CASE(a_confirmed_source_needs_no_home_again),
+    CASE(a_job_that_reads_the_history_refuses_a_part_of_it),
     CASE(the_step_that_checks_asks_the_home_with_a_login),
     CASE(dependencies_are_placed_before_the_first_command),
     CASE(a_source_arrives_as_it_was_committed),

@@ -291,7 +291,9 @@ A C library and command line that lays out, identifies and renames git repos fro
   what a git host runs it on, one machine each, linux-x64 without them and only one where it has `writes`; `ci run` runs it on
   any. The command `naula` is the program that runs the job, never one of PATH, so a job has the naula ci.json pins.
   `push` names `default`, `development` or both, or `any` alone for every branch. `needs` names jobs that have to end well in
-  the same run first; what starts a job has to start each of those too, since it would else never run. `siblings: true` has naula place the
+  the same run first; what starts a job has to start each of those too, since it would else never run. `history: true` says that its
+  commands read the whole history, so a host fetches it and `ci run` refuses a clone that holds a part (`ci-history-cut`).
+  `siblings: true` has naula place the
   dependencies of repo.json before the first command; `ci fetch` does that alone, so a host gives it a
   login and then `ci run --offline` none. The home of a shared workflow is asked
   by `ci check`, which a host gives the login too; it notes the commit of the id it confirmed (`<cache>/ci/<hash>.confirmed`), and

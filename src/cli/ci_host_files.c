@@ -37,6 +37,7 @@ static naula_status make_graph(const ci_file *file, naula_ci_job **jobs, naula_c
                                         .checks = job->checks,
                                         .promotes = job->promotes,
                                         .fetches = job->has_siblings,
+                                        .has_history = job->has_history || job->checks,
                                         .asks_a_home = ci_job_has_source(job)};
     }
     *graph = (naula_ci_graph){file->naula, *jobs, file->job_count};
