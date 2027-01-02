@@ -27,6 +27,7 @@ static const char *const PROTECTED_FIX =
 static const char *const PULL_FIX = "take pull out, or give the pull request a job of its own without writes";
 static const char *const ONE_SYSTEM_FIX = "name one system, or give what runs on the others a job of its own without writes";
 static const char *const NEEDS_FIX = "list each job that has to end well first once, by its name in jobs";
+static const char *const MARKS_FIX = "list each job whose check the commit has to carry once, by its name in jobs";
 static const char *const MINUTES_FIX = "write how many minutes the job may run, a whole number from 1 to 7200";
 
 static const char *const LOGIN_FIX = "write \"read\", or leave it out";
@@ -194,6 +195,7 @@ static naula_status judge_outputs(const ci_job *job, const member_path *path, na
 
 naula_status ci_job_read_triggers(const cJSON *json, const member_path *path, ci_job *job, naula_refusal *refusal) {
     const ci_text_rule needs = {ci_is_name, NEEDS_FIX, 1, 0, 0};
+    const ci_text_rule marks = {ci_is_name, MARKS_FIX, 1, 0, 0};
     member_path on = member_path_child(path, "on");
     naula_status status = repo_file_require(json, path, "on", ON_FIX, refusal);
     if (status == NAULA_OK) {
@@ -206,6 +208,9 @@ naula_status ci_job_read_triggers(const cJSON *json, const member_path *path, ci
     }
     if (status == NAULA_OK) {
         status = ci_texts_read_member(json, path, "needs", &needs, NULL, &job->needs, refusal);
+    }
+    if (status == NAULA_OK) {
+        status = ci_texts_read_member(json, path, "marks", &marks, NULL, &job->marks, refusal);
     }
     if (status == NAULA_OK) {
         status = read_switch(json, path, "siblings", &job->has_siblings, refusal);
@@ -291,6 +296,7 @@ void ci_job_release(ci_job *job) {
     ci_texts_release(&job->writes);
     ci_texts_release(&job->systems);
     ci_texts_release(&job->needs);
+    ci_texts_release(&job->marks);
     ci_texts_release(&job->tools);
     ci_texts_release(&job->settings);
 }

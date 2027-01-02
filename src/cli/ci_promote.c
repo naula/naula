@@ -5,6 +5,7 @@
 
 #include "ci_commit_git.h"
 #include "ci_git.h"
+#include "ci_mark.h"
 #include "ci_remote.h"
 #include "ci_tree.h"
 #include "cli.h"
@@ -19,6 +20,7 @@ static const char *const CARRY_FIX = "git cherry-pick it onto development and pu
 typedef struct promotion {
     const ci_commit_git *git;
     const ci_file *file;
+    const ci_job *job;
     const ci_remote *remote;
     char commit[65];
     char tip[65];
@@ -299,7 +301,7 @@ static naula_status merge_once(const promotion *merge, char made[65], naula_refu
         status = make_merge(merge, made, refusal);
     }
     if (status == NAULA_OK) {
-        status = ci_remote_push(merge->remote, made, refusal);
+        status = ci_mark_and_push(merge->remote, &merge->job->marks, made, refusal);
     }
     if (status == NAULA_OK) {
         cli_print_plain_format(stdout, "promoted %s to %s as %s", merge->commit, branch_name(merge), made);
@@ -339,10 +341,10 @@ static naula_status read_commit(const char *repository, char commit[65], naula_r
     return status;
 }
 
-static naula_status promote_with(ci_commit_git *git, const char *repository, const ci_file *file, const char *folder,
-                                 naula_refusal *refusal) {
+static naula_status promote_with(ci_commit_git *git, const char *repository, const ci_file *file, const ci_job *job,
+                                 const char *folder, naula_refusal *refusal) {
     ci_remote remote;
-    promotion merge = {.git = git, .file = file, .remote = &remote};
+    promotion merge = {.git = git, .file = file, .job = job, .remote = &remote};
     memset(&remote, 0, sizeof remote);
     naula_status status = read_commit(repository, merge.commit, refusal);
     if (status == NAULA_OK) {
@@ -375,7 +377,7 @@ naula_status ci_promote(const char *repository, const ci_file *file, const ci_jo
                                  "%s is another kind of job", job->name);
         return NAULA_REFUSED;
     }
-    naula_status status = promote_with(&git, repository, file, folder, refusal);
+    naula_status status = promote_with(&git, repository, file, job, folder, refusal);
     naula_status closed = ci_commit_git_close(&git, status == NAULA_OK ? refusal : NULL);
     cli_keep_on_one_line(refusal);
     return status == NAULA_OK ? closed : status;

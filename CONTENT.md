@@ -295,6 +295,11 @@ A C library and command line that lays out, identifies and renames git repos fro
   commands read the whole history, so a host fetches it and `ci run` refuses a clone that holds a part (`ci-history-cut`).
   `login: "read"` gives its commands the host's login as `NAULA_CI_LOGIN`, one that can only read, for a host that answers
   more to who is logged in; no other job's commands see a login, and here they see the variable where it is set.
+  `marks` names jobs as whose checks the commit this one makes is marked on the host, for a branch that takes no commit
+  without them: beside `writes` naula runs each on what the job wrote, before it is handed over, and beside `promote` each
+  has to be one of `needs`, as the merge holds what they judged. The commit stands under `refs/promotion/<commit>` while
+  it is marked. A marked job runs on one system and writes nothing. Where the branch moved on while the files were made, the
+  commit stands on a tip that was judged by itself, and the two are not judged together again.
   `siblings: true` has naula place the
   dependencies of repo.json before the first command; `ci fetch` does that alone, so a host gives it a
   login and then `ci run --offline` none. The home of a shared workflow is asked by `ci check`, which a host gives the login

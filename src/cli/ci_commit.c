@@ -5,6 +5,7 @@
 
 #include "ci_commit_git.h"
 #include "ci_made.h"
+#include "ci_mark.h"
 #include "ci_remote.h"
 #include "ci_tree.h"
 #include "cli.h"
@@ -130,7 +131,7 @@ static naula_status commit_on(const ci_remote *remote, const ci_job *job, const 
     if (status == NAULA_OK && changes->count == 0) {
         fputs("nothing differs from the default branch, so nothing is committed\n", stdout);
     } else if (status == NAULA_OK) {
-        status = ci_remote_push(remote, commit, refusal);
+        status = ci_mark_and_push(remote, &job->marks, commit, refusal);
         if (status == NAULA_OK) {
             print_commit(remote, commit, changes);
         }

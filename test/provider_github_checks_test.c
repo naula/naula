@@ -700,6 +700,35 @@ static void rerun_starts_the_failed_jobs_again(void) {
     naula_memory_release(log);
 }
 
+static naula_status mark_answered(const http_route *routes, size_t count, const char *token, const char *commit,
+                                  naula_refusal *refusal, char **log) {
+    *refusal = fresh_refusal();
+    http_fixture *server = serve(routes, count);
+    naula_status status = github()->mark_commit(github()->context, NULL, NUMBER, commit, "neutral", token, refusal);
+    *log = finish(server);
+    return status;
+}
+
+static void a_mark_is_a_status_that_says_success(void) {
+    http_route marked = route(REPOSITORY_ROUTE "/statuses/" COMMIT, 201, "{}");
+    naula_refusal refusal;
+    char *log = NULL;
+    CHECK(mark_answered(&marked, 1, TOKEN_TEXT, COMMIT, &refusal, &log) == NAULA_OK);
+    CHECK(log != NULL && strstr(log, "POST " REPOSITORY_ROUTE "/statuses/" COMMIT " HTTP/1.1\r\n") == log);
+    CHECK(log != NULL && strstr(log, "{\"state\":\"success\",\"context\":\"neutral\"}") != NULL);
+    naula_memory_release(log);
+    CHECK(mark_answered(&marked, 1, NULL, COMMIT, &refusal, &log) == NAULA_REFUSED);
+    check_text(refusal.code, "token_needed", "a mark without a token");
+    naula_memory_release(log);
+    CHECK(mark_answered(&marked, 1, TOKEN_TEXT, "1111111", &refusal, &log) == NAULA_REFUSED);
+    check_text(refusal.code, "invalid_request", "a shortened commit");
+    naula_memory_release(log);
+    marked = route(REPOSITORY_ROUTE "/statuses/" COMMIT, 404, "{}");
+    CHECK(mark_answered(&marked, 1, TOKEN_TEXT, COMMIT, &refusal, &log) == NAULA_REFUSED);
+    check_text(refusal.code, "not_permitted", "a token that may not mark");
+    naula_memory_release(log);
+}
+
 static uint32_t operations_of(const naula_provider *provider) {
     uint32_t supported = 0;
     int anonymous = 0;
@@ -881,6 +910,7 @@ int main(void) {
     an_answer_that_does_not_say_what_it_must_is_malformed();
     a_failed_run_whose_jobs_cannot_be_read_refuses_everything();
     rerun_starts_the_failed_jobs_again();
+    a_mark_is_a_status_that_says_success();
     a_provider_of_the_older_size_refuses_both();
     the_host_is_asked_again_for_the_same_commit();
     a_repo_made_in_a_rehearsal_has_no_checks_to_read();

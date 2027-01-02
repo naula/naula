@@ -1189,6 +1189,31 @@ static void a_value_of_the_wrong_kind_reaches_no_run(void) {
     }
 }
 
+static void make_marked_site(const char *check) {
+    char jobs[TEXT_SIZE];
+    snprintf(jobs, sizeof jobs,
+             "{\"format\":1,\"naula\":\"" COMMIT "\",\"jobs\":{\"page\":{\"on\":{\"manual\":true},\"marks\":[\"neutral\"],"
+             "\"run\":[" WRITE("PAGE.md", "new") "," ENVIRONMENT "],\"writes\":[\"PAGE.md\"]},"
+             "\"neutral\":{\"on\":{\"manual\":true},\"login\":\"read\",\"run\":[%s]}}}", check);
+    make_site("\"run\":[" SAY("unused") "]");
+    write_site("ci.json", jobs);
+    here.environment[0] = "NAULA_CI_LOGIN=invented-login";
+}
+
+static void a_marked_check_judges_what_the_job_wrote(void) {
+    make_marked_site("[\"" NAULA_CI_TOOL "\",\"show\",\"PAGE.md\"]," ENVIRONMENT);
+    expect_run(0);
+    const char *shown = strstr(here.last.output, "\nnew");
+    CHECK(shown != NULL && strstr(shown, "NAULA_CI_LOGIN=invented-login") != NULL);
+    CHECK(shown != NULL && strstr(shown, "wrote PAGE.md") != NULL);
+    const char *login = strstr(here.last.output, "invented-login");
+    CHECK(login != NULL && login > shown);
+    make_marked_site(FAIL("7"));
+    expect_run(7);
+    expect_text(here.last.error, "neutral ended with 7", 1, "the check that refused");
+    expect_text(here.last.output, "wrote PAGE.md", 0, "a file handed over");
+}
+
 static void a_setting_is_what_the_host_holds_under_its_name(void) {
     static char made[1 << 16];
     char path[1100];
@@ -1557,6 +1582,7 @@ static const named_case tests[] = {
     CASE(a_source_arrives_as_it_was_committed),
     CASE(a_commit_of_another_history_is_refused),
     CASE(a_value_of_the_wrong_kind_reaches_no_run),
+    CASE(a_marked_check_judges_what_the_job_wrote),
     CASE(a_setting_is_what_the_host_holds_under_its_name),
     CASE(a_workflow_brings_its_own_program),
     CASE(a_shared_workflow_is_read_from_its_own_repo_alone),

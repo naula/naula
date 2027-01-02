@@ -98,7 +98,7 @@ set(NAULA_CLI_SOURCES src/cli/cli_common.c src/cli/cli_text.c src/cli/cli_platfo
     src/cli/ci_source.c src/cli/ci_environment.c src/cli/ci_changes.c src/cli/ci_git.c src/cli/folder_scan.c
     src/cli/ignore_pattern.c src/cli/ignore_rules.c src/cli/ci_run.c
     src/cli/ci_disk.c src/cli/ci_before.c src/cli/ci_clean.c src/cli/ci_made.c src/cli/ci_commit_git.c src/cli/ci_remote.c
-    src/cli/ci_commit.c src/cli/ci_tree.c src/cli/ci_promote.c src/cli/ci_hosts.c src/cli/ci_host_files.c src/cli/command_ci.c
+    src/cli/ci_commit.c src/cli/ci_tree.c src/cli/ci_promote.c src/cli/ci_mark.c src/cli/ci_hosts.c src/cli/ci_host_files.c src/cli/command_ci.c
     src/cli/facts.c src/cli/facts_form.c)
 list(TRANSFORM NAULA_CLI_SOURCES PREPEND ${CMAKE_CURRENT_SOURCE_DIR}/)
 set(NAULA_HELPER_SOURCES src/helper/git_remote_naula.c src/helper/helper_protocol.c src/helper/helper_resolve.c

@@ -234,6 +234,25 @@ static void only_a_job_that_asks_gets_the_login(void) {
     expect_text(read(TEST_FILE), "NAULA_CI_LOGIN", 0, "a job that did not ask");
 }
 
+static void only_a_job_that_marks_may_write_statuses(void) {
+    make_site("\"neutral\":{\"on\":{\"manual\":true},\"history\":true,\"login\":\"read\",\"run\":[[\"tool\"]]},"
+              "\"page\":{\"on\":{\"manual\":true},\"marks\":[\"neutral\"],\"run\":[[\"tool\"]],\"writes\":[\"PAGE.md\"]}");
+    expect_done("write");
+    const char *page = read(".github/workflows/naula-page.yml");
+    const char *commit = strstr(page, "  'page-commit':\n");
+    const char *right = strstr(page, "      contents: write\n      statuses: write\n");
+    const char *status = right == NULL ? NULL : strstr(right, "statuses: write");
+    CHECK(commit != NULL && right > commit);
+    CHECK(status != NULL && strstr(status + 1, "statuses: write") == NULL);
+    CHECK(commit != NULL && strstr(commit, "          NAULA_CI_PLACE: github:${{ github.repository_id }}\n") != NULL);
+    expect_text(page, "          fetch-depth: 0\n", 1, "the history the check reads");
+    expect_text(page, "          NAULA_CI_LOGIN: ${{ github.token }}\n", 1, "the login the check reads with");
+    make_site("\"page\":{\"on\":{\"manual\":true},\"run\":[[\"tool\"]],\"writes\":[\"PAGE.md\"]}");
+    expect_done("write");
+    expect_text(read(".github/workflows/naula-page.yml"), "statuses", 0, "a job that marks nothing");
+    expect_text(read(".github/workflows/naula-page.yml"), "NAULA_CI_PLACE", 0, "a job that marks nothing");
+}
+
 static void every_job_checks_the_made_files_first(void) {
     make_site(NUMBERS "," TEST);
     expect_done("write");
@@ -486,6 +505,7 @@ static const named_case tests[] = {
     CASE(the_minutes_of_a_job_hold_on_the_host),
     CASE(only_a_job_that_asks_gets_the_whole_history),
     CASE(only_a_job_that_asks_gets_the_login),
+    CASE(only_a_job_that_marks_may_write_statuses),
     CASE(every_job_checks_the_made_files_first),
     CASE(no_command_or_path_of_the_file_stands_in_it),
     CASE(no_text_of_the_file_becomes_yaml_or_shell),

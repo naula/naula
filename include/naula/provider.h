@@ -267,7 +267,9 @@ typedef struct naula_public_reader {
  * `fetches` that `naula ci fetch` goes first, with a login; `asks_a_home` that it uses a shared workflow, whose home
  * `naula ci check` asks with one. `ci run` asks no host after either. `reads_with_login` says that `ci run` gets a login
  * that can only read as NAULA_CI_LOGIN, for its commands, and `settings` names the host's settings it gets, each as the
- * variable NAULA_SETTING_ with the name behind it.
+ * variable NAULA_SETTING_ with the name behind it. `marks` names the jobs of the graph as whose checks the commit this one
+ * makes is marked: the host gives naula, where it pushes, the right to do so and the repo's place as NAULA_CI_PLACE, and
+ * `ci run` of a job with `writes` gets the settings and the login of those jobs too, as it runs them.
  */
 typedef struct naula_ci_job {
     const char *name;
@@ -292,6 +294,8 @@ typedef struct naula_ci_job {
     int reads_with_login;
     const char *const *settings;
     size_t setting_count;
+    const char *const *marks;
+    size_t mark_count;
 } naula_ci_job;
 
 /** The jobs of one ci.json and the whole commit of naula that runs them. */
@@ -436,6 +440,9 @@ typedef struct naula_provider {
     const char *const *ci_protected;
     naula_status (*read_known_file)(void *context, const char *host, uint64_t number, const char *ref, const char *path,
                                     const char *token, uint8_t **bytes, size_t *length, naula_refusal *refusal);
+    /** Says on the host that `commit`, which it holds, passed the check named `check`, as that check itself would. */
+    naula_status (*mark_commit)(void *context, const char *host, uint64_t number, const char *commit, const char *check,
+                                const char *token, naula_refusal *refusal);
 } naula_provider;
 
 /** Whether provider's size covers the writes, so its write members may be read. */
@@ -461,6 +468,9 @@ int naula_provider_offers_facts(const naula_provider *provider);
 
 /** Whether provider writes the host's CI files, so `ci_files` may be called and `ci_made` read. */
 int naula_provider_writes_ci(const naula_provider *provider);
+
+/** Whether provider says on its host that a commit passed a check, so `mark_commit` may be called. */
+int naula_provider_marks_commits(const naula_provider *provider);
 
 /** What of a repo the host reads its CI from, never NULL: a list that ends with NULL. */
 const char *const *naula_provider_ci_protected(const naula_provider *provider);

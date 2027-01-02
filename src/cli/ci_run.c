@@ -342,17 +342,14 @@ static naula_status judge_outputs(ci_changes *changes, const ci_job *job, naula_
     return status;
 }
 
-static naula_status run_and_judge(const ci_run *run, const ci_texts *placed, int *exit_code, naula_refusal *refusal) {
-    ci_changes changes;
-    naula_status status = ci_changes_start(run->repository, &changes, refusal);
-    if (status == NAULA_OK) {
-        status = run_commands(run, placed, exit_code, refusal);
-    }
-    if (status == NAULA_OK && *exit_code == 0) {
-        status = judge_outputs(&changes, run->job, refusal);
-    }
-    ci_changes_end(&changes);
-    return status;
+size_t ci_run_part_count(const ci_run *run) {
+    return 1 + (run->job->writes.count > 0 ? run->job->marks.count : 0);
+}
+
+ci_run ci_run_part(const ci_run *run, size_t index) {
+    ci_run part = *run;
+    part.job = index == 0 ? run->job : ci_file_job(run->file, run->job->marks.items[index - 1]);
+    return part;
 }
 
 /** Without one from a host the commands get none, and a program of a host's own uses the login the person has there. */
@@ -365,8 +362,7 @@ static naula_status place_login(const ci_job *job, ci_texts *placed) {
     return status;
 }
 
-naula_status ci_run_job(const ci_run *run, int *exit_code, naula_refusal *refusal) {
-    ci_texts placed = {NULL, 0};
+static naula_status prepare(const ci_run *run, ci_texts *placed, naula_refusal *refusal) {
     naula_status status = refuse_idle_job(run->job, refusal);
     if (status == NAULA_OK) {
         status = refuse_cut_history(run, refusal);
@@ -375,15 +371,53 @@ naula_status ci_run_job(const ci_run *run, int *exit_code, naula_refusal *refusa
         status = fetch_sources(run, refusal);
     }
     if (status == NAULA_OK) {
-        status = ci_tools_place(&run->job->tools, run->source->arguments->offline, &placed, refusal);
+        status = ci_tools_place(&run->job->tools, run->source->arguments->offline, placed, refusal);
+    }
+    return status == NAULA_OK ? place_login(run->job, placed) : status;
+}
+
+static naula_status run_parts(const ci_run *run, const ci_texts *placed, int *exit_code, naula_refusal *refusal) {
+    naula_status status = NAULA_OK;
+    *exit_code = 0;
+    for (size_t index = 0; status == NAULA_OK && *exit_code == 0 && index < ci_run_part_count(run); index++) {
+        ci_run part = ci_run_part(run, index);
+        status = run_commands(&part, &placed[index], exit_code, refusal);
+    }
+    return status;
+}
+
+static naula_status run_and_judge(const ci_run *run, const ci_texts *placed, int *exit_code, naula_refusal *refusal) {
+    ci_changes changes;
+    naula_status status = ci_changes_start(run->repository, &changes, refusal);
+    if (status == NAULA_OK) {
+        status = run_parts(run, placed, exit_code, refusal);
+    }
+    if (status == NAULA_OK && *exit_code == 0) {
+        status = judge_outputs(&changes, run->job, refusal);
+    }
+    ci_changes_end(&changes);
+    return status;
+}
+
+naula_status ci_run_job(const ci_run *run, int *exit_code, naula_refusal *refusal) {
+    size_t count = ci_run_part_count(run);
+    ci_texts *placed = naula_memory_allocate(count * sizeof *placed);
+    if (placed == NULL) {
+        return NAULA_OUT_OF_MEMORY;
+    }
+    memset(placed, 0, count * sizeof *placed);
+    naula_status status = NAULA_OK;
+    for (size_t index = 0; status == NAULA_OK && index < count; index++) {
+        ci_run part = ci_run_part(run, index);
+        status = prepare(&part, &placed[index], refusal);
     }
     if (status == NAULA_OK) {
-        status = place_login(run->job, &placed);
+        status = run->job->writes.count == 0 ? run_parts(run, placed, exit_code, refusal)
+                                             : run_and_judge(run, placed, exit_code, refusal);
     }
-    if (status == NAULA_OK) {
-        status = run->job->writes.count == 0 ? run_commands(run, &placed, exit_code, refusal)
-                                             : run_and_judge(run, &placed, exit_code, refusal);
+    for (size_t index = 0; index < count; index++) {
+        ci_texts_release(&placed[index]);
     }
-    ci_texts_release(&placed);
+    naula_memory_release(placed);
     return status;
 }

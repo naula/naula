@@ -13,8 +13,8 @@
 
 static const member_file CI_FILE = {
     CI_FILE_NAME, "ci-file-invalid",
-    "remove the member: ci.json holds format, naula, shared and jobs, and a job on, systems, needs, siblings, "
-    "history and login with run, writes, minutes and tools, with use and with, or on and needs with does"};
+    "remove the member: ci.json holds format, naula, shared and jobs, and a job on, systems, needs, marks, "
+    "siblings, history and login with run, writes, minutes and tools, with use and with, or on, needs and marks with does"};
 
 static const char *const FORMAT_FIX = "write \"format\": 1, or run it with a newer naula";
 static const char *const NAULA_FIX = "write the full commit of naula that runs the jobs, 40 or 64 lowercase hex";
@@ -27,6 +27,10 @@ static const char *const DOES_FIX = "write \"check\" or \"promote\", or the comm
 static const char *const PROMOTE_NEEDS_FIX = "name the jobs that test it in needs";
 static const char *const PROMOTE_ON_FIX = "start it on a push to development, by a person, or both";
 static const char *const NEED_FIX = "name other jobs of this file, none of which waits for this one";
+static const char *const MARK_FIX = "name a job of one system that has run, and no writes of its own";
+static const char *const MARK_NEED_FIX = "name it in needs as well";
+static const char *const MARKER_FIX = "take marks out, or give the job writes or \"does\": \"promote\"";
+static const char *const MARK_SIBLINGS_FIX = "give this job \"siblings\": true as well";
 static const char *const NEED_START_FIX = "let the needed job start on that too, or take it from this one";
 static const char *const JOB_NAME_FIX =
     "name it with lowercase words joined by single hyphens, a letter first, at most 64 characters";
@@ -64,7 +68,7 @@ static naula_status read_shared(const cJSON *shared, const member_path *path, ci
 
 static naula_status read_used_job(const cJSON *json, const member_path *path, const ci_shared_reader *reader,
                                   const ci_file *file, ci_job *job, naula_refusal *refusal) {
-    static const char *const members[] = {"on", "systems", "needs", "siblings", "history", "login", "use", "with", NULL};
+    static const char *const members[] = {"on", "systems", "needs", "marks", "siblings", "history", "login", "use", "with", NULL};
     const cJSON *use = cJSON_GetObjectItemCaseSensitive(json, "use");
     const cJSON *with = cJSON_GetObjectItemCaseSensitive(json, "with");
     member_path use_path = member_path_child(path, "use");
@@ -113,7 +117,7 @@ static naula_status read_check(const member_path *path, ci_job *job, naula_refus
 }
 
 static naula_status read_own_job(const cJSON *json, const member_path *path, ci_job *job, naula_refusal *refusal) {
-    static const char *const members[] = {"on", "needs", "does", NULL};
+    static const char *const members[] = {"on", "needs", "marks", "does", NULL};
     const cJSON *does = cJSON_GetObjectItemCaseSensitive(json, "does");
     const char *what = cJSON_IsString(does) ? does->valuestring : "";
     member_path does_path = member_path_child(path, "does");
@@ -135,7 +139,7 @@ static naula_status read_own_job(const cJSON *json, const member_path *path, ci_
 static naula_status read_job(const cJSON *json, const member_path *path, const ci_shared_reader *reader,
                              const ci_file *file, ci_job *job, naula_refusal *refusal) {
     static const char *const members[] = {"on",      "systems", "needs",   "siblings", "history",
-                                          "login",   "run",     "writes",  "minutes",  "tools",   NULL};
+                                          "login",   "marks",   "run",     "writes",   "minutes", "tools", NULL};
     if (cJSON_IsObject(json) && cJSON_GetObjectItemCaseSensitive(json, "use") != NULL) {
         return read_used_job(json, path, reader, file, job, refusal);
     }
@@ -253,6 +257,49 @@ static naula_status judge_needs(const ci_file *file, const member_path *path, na
     return NAULA_OK;
 }
 
+/** What a job writes is judged by the marked one before it is committed; what is promoted was judged in the same run. */
+static naula_status judge_mark(const ci_file *file, const ci_job *job, const char *name, const member_path *path,
+                               naula_refusal *refusal) {
+    const ci_job *marked = ci_file_job(file, name);
+    if (marked == NULL) {
+        return repo_file_refuse(refusal, path, MARK_FIX, "\"%s\" is no job of the file", name);
+    }
+    if (marked == job || marked->writes.count > 0 || marked->promotes || marked->checks || marked->systems.count > 1) {
+        return repo_file_refuse(refusal, path, MARK_FIX, "%s is no check a commit can be marked with", name);
+    }
+    if (job->promotes && !ci_texts_hold(&job->needs, name)) {
+        return repo_file_refuse(refusal, path, MARK_NEED_FIX, "%s has not judged what is promoted", name);
+    }
+    if (!job->promotes && marked->has_siblings && !job->has_siblings) {
+        return repo_file_refuse(refusal, path, MARK_SIBLINGS_FIX, "%s needs the dependencies, and %s has none placed", name,
+                                job->name);
+    }
+    return NAULA_OK;
+}
+
+static int is_still_unread(const ci_job *job) {
+    return job->uses != NULL && job->command_count == 0;
+}
+
+static naula_status judge_marks(const ci_file *file, const member_path *path, naula_refusal *refusal) {
+    for (size_t index = 0; index < file->job_count; index++) {
+        const ci_job *job = &file->jobs[index];
+        member_path job_path = member_path_child(path, job->name);
+        member_path marks = member_path_child(&job_path, "marks");
+        if (job->marks.count > 0 && job->writes.count == 0 && !job->promotes && !is_still_unread(job)) {
+            return repo_file_refuse(refusal, &marks, MARKER_FIX, "marks a commit, and the job makes none");
+        }
+        for (size_t mark = 0; mark < job->marks.count; mark++) {
+            member_path entry = member_path_index(&marks, mark);
+            naula_status status = judge_mark(file, job, job->marks.items[mark], &entry, refusal);
+            if (status != NAULA_OK) {
+                return status;
+            }
+        }
+    }
+    return NAULA_OK;
+}
+
 naula_status ci_file_judge_names(const ci_file *file, const member_path *path, naula_refusal *refusal) {
     for (size_t index = 0; index < file->job_count; index++) {
         const char *name = file->jobs[index].name;
@@ -267,7 +314,7 @@ naula_status ci_file_judge_names(const ci_file *file, const member_path *path, n
             }
         }
     }
-    return NAULA_OK;
+    return judge_marks(file, path, refusal);
 }
 
 naula_status ci_file_judge_format(const cJSON *json, const member_path *root, naula_refusal *refusal) {

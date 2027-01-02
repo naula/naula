@@ -23,6 +23,8 @@ typedef struct ci_job {
     ci_texts systems;
     /** The jobs that have to end well in the same run before a host starts this one. */
     ci_texts needs;
+    /** The jobs as whose checks the commit this one makes is marked on the host, once each judged what is in it. */
+    ci_texts marks;
     /** Whether naula places the dependencies of repo.json in `siblings/` before the first command. */
     int has_siblings;
     /** Whether its commands read the repo's whole history, which a host leaves out unless told. */
@@ -46,7 +48,7 @@ typedef struct ci_job {
     char *uses;
 } ci_job;
 
-/** Reads the members `on`, `systems`, `needs`, `siblings`, `history` and `login`. The caller has judged which members `json` may have, here and below. */
+/** Reads the members `on`, `systems`, `needs`, `siblings`, `history`, `login` and `marks`. The caller has judged which members `json` may have, here and below. */
 naula_status ci_job_read_triggers(const cJSON *json, const member_path *path, ci_job *job, naula_refusal *refusal);
 
 /** Reads `run`, `writes`, `minutes` and `tools`, and judges the files against what no job may write and the triggers read before. */

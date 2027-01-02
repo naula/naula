@@ -55,7 +55,7 @@ naula_status ci_file_judge_format(const cJSON *json, const member_path *root, na
 
 /**
  * A host runs what a job writes in a second job named after it, so no other may have that name. Judged once it is known what
- * every job writes; `path` is that of the member `jobs`.
+ * every job writes, as are the jobs whose checks it is marked with; `path` is that of the member `jobs`.
  */
 naula_status ci_file_judge_names(const ci_file *file, const member_path *path, naula_refusal *refusal);
 

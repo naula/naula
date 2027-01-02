@@ -13,6 +13,25 @@
 
 typedef naula_status (*file_action)(const char *repository, const naula_ci_file *file, naula_refusal *refusal);
 
+/** What a host's file says of a job and of those that run with it for a mark. */
+typedef struct job_wants {
+    int has_tools;
+    int has_source;
+    int has_history;
+} job_wants;
+
+static job_wants wants_of(const ci_file *file, const ci_job *job) {
+    const ci_run run = {NULL, file, job, NULL};
+    job_wants wants = {0, 0, job->checks};
+    for (size_t index = 0; index < ci_run_part_count(&run); index++) {
+        const ci_job *part = ci_run_part(&run, index).job;
+        wants.has_tools = wants.has_tools || part->tools.count > 0;
+        wants.has_source = wants.has_source || ci_job_has_source(part);
+        wants.has_history = wants.has_history || part->has_history;
+    }
+    return wants;
+}
+
 static naula_status make_graph(const ci_file *file, naula_ci_job **jobs, naula_ci_graph *graph) {
     *jobs = naula_memory_allocate(file->job_count * sizeof **jobs);
     if (*jobs == NULL) {
@@ -20,6 +39,7 @@ static naula_status make_graph(const ci_file *file, naula_ci_job **jobs, naula_c
     }
     for (size_t index = 0; index < file->job_count; index++) {
         const ci_job *job = &file->jobs[index];
+        const job_wants wants = wants_of(file, job);
         (*jobs)[index] = (naula_ci_job){.name = job->name,
                                         .push_default = job->on.push_default,
                                         .push_development = job->on.push_development,
@@ -36,12 +56,14 @@ static naula_status make_graph(const ci_file *file, naula_ci_job **jobs, naula_c
                                         .need_count = job->needs.count,
                                         .checks = job->checks,
                                         .promotes = job->promotes,
-                                        .fetches = job->has_siblings || (job->tools.count > 0 && ci_job_has_source(job)),
-                                        .has_history = job->has_history || job->checks,
+                                        .fetches = job->has_siblings || (wants.has_tools && wants.has_source),
+                                        .has_history = wants.has_history,
                                         .reads_with_login = job->reads_with_login,
                                         .settings = (const char *const *)job->settings.items,
                                         .setting_count = job->settings.count,
-                                        .asks_a_home = ci_job_has_source(job)};
+                                        .marks = (const char *const *)job->marks.items,
+                                        .mark_count = job->marks.count,
+                                        .asks_a_home = wants.has_source};
     }
     *graph = (naula_ci_graph){file->naula, *jobs, file->job_count};
     return NAULA_OK;

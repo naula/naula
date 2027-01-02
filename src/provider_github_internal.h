@@ -95,6 +95,9 @@ naula_status naula_github_public_repositories(void *context, const char *host, c
                                               naula_public_repository **out, size_t *count, naula_refusal *refusal);
 naula_status naula_github_public_releases(void *context, const char *host, uint64_t number, const char *token,
                                           naula_public_releases *out, naula_refusal *refusal);
+naula_status naula_github_mark_commit(void *context, const char *host, uint64_t number, const char *commit,
+                                      const char *check, const char *token, naula_refusal *refusal);
+
 naula_status naula_github_rerun(void *context, const char *host, uint64_t number, uint64_t check, const char *token,
                                 naula_refusal *refusal);
 

@@ -494,6 +494,13 @@ static naula_status memo_rerun(void *context, const char *host, uint64_t number,
     return subject->real.rerun(subject->real.context, host, number, check, token, refusal);
 }
 
+static naula_status memo_mark_commit(void *context, const char *host, uint64_t number, const char *commit,
+                                     const char *check, const char *token, naula_refusal *refusal) {
+    memo *subject = context;
+    forget_all(subject);
+    return subject->real.mark_commit(subject->real.context, host, number, commit, check, token, refusal);
+}
+
 void naula_memo_release(void *owned) {
     memo *subject = owned;
     if (subject == NULL) {
@@ -610,6 +617,7 @@ naula_status naula_memo_wrap(naula_provider *entry, void **owned) {
     if (naula_provider_offers_checks(entry)) {
         entry->read_checks = memo_read_checks;
         entry->rerun = memo_rerun;
+        entry->mark_commit = naula_provider_marks_commits(entry) ? memo_mark_commit : NULL;
     }
     if (naula_provider_tells_hiding(entry)) {
         entry->listing_may_hide = memo_listing_may_hide;

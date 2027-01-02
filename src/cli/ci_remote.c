@@ -137,7 +137,11 @@ naula_status ci_remote_fetch_branches(const ci_remote *remote, char tip[65], cha
 }
 
 naula_status ci_remote_push(const ci_remote *remote, const char *commit, naula_refusal *refusal) {
-    char *update = cli_format("%s:%s", commit, remote->branch);
+    return ci_remote_put(remote, commit, remote->branch, refusal);
+}
+
+naula_status ci_remote_put(const ci_remote *remote, const char *commit, const char *ref, naula_refusal *refusal) {
+    char *update = cli_format("%s:%s", commit == NULL ? "" : commit, ref);
     const char *push[] = {"push", "--quiet", "--end-of-options", remote->url, update, NULL};
     naula_status status = update == NULL ? NAULA_OUT_OF_MEMORY : ask_quietly(remote, push, refusal);
     naula_memory_release(update);

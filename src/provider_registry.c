@@ -80,6 +80,11 @@ int naula_provider_offers_checks(const naula_provider *provider) {
     return provider->size >= offsetof(naula_provider, rerun) + sizeof provider->rerun;
 }
 
+int naula_provider_marks_commits(const naula_provider *provider) {
+    return provider->size >= offsetof(naula_provider, mark_commit) + sizeof provider->mark_commit &&
+           provider->mark_commit != NULL;
+}
+
 static int has_every_check_call(const naula_provider *provider) {
     return provider->read_checks != NULL && provider->rerun != NULL;
 }
