@@ -44,7 +44,7 @@ naula_status ci_changes_refuse_below_the_top(const char *repository, naula_refus
         return status;
     }
     if (result.output[0] != '\0') {
-        naula_refuse_on_one_line(refusal, "ci-not-at-the-top", "move ci.json to the top of the repo, which its paths start at",
+        naula_refuse_on_one_line(refusal, "ci-not-at-the-top", "move ci.json to the top of the repo or its .naula, as its paths start at that top",
                                  "%s lies below the top of its checkout", repository);
         status = NAULA_REFUSED;
     }

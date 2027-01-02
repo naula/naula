@@ -37,7 +37,7 @@ typedef struct ci_file {
 naula_status ci_file_parse(const uint8_t *bytes, size_t length, const ci_shared_reader *reader, ci_file *file,
                            naula_refusal *refusal);
 
-/** The ci.json at the top of `repository`, refused with `ci-file-missing` where there is none. */
+/** The ci.json ci_place_find finds in `repository`. */
 naula_status ci_file_read(const char *repository, const ci_shared_reader *reader, ci_file *file,
                           naula_refusal *refusal);
 

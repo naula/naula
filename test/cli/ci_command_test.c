@@ -1274,6 +1274,27 @@ static void a_job_and_the_check_it_marks_share_one_commit(void) {
     expect_text(here.last.output, "hello from the tip", 1, "what the commit holds");
 }
 
+static void both_files_may_stand_in_the_folder_of_naula(void) {
+    char from[1100];
+    char text[TEXT_SIZE];
+    make_shared("", "\"run\":[" SHOW("{\"source\":\"words/hello.txt\"}") "]", "");
+    snprintf(from, sizeof from, "%s/ci.json", repo);
+    read_text(from, text, sizeof text);
+    write_site(".naula/ci.json", text);
+    expect_exit(naula("ci", "write", "--repo", repo, NULL), 1, "a ci.json in both places");
+    expect_text(here.last.error, "ci-file-twice", 1, "the refusal's code");
+    expect_text(here.last.error, ".naula/ci.json", 1, "the one too many");
+    CHECK(remove(from) == 0);
+    expect_exit(naula("ci", "write", "--repo", repo, NULL), 1, "naula ci write");
+    expect_text(here.last.output, "wrote .naula/" RESOLVED, 1, "the file beside its ci.json");
+    CHECK(!site_has(RESOLVED));
+    expect_run(0);
+    expect_text(here.last.output, "hello from the pin", 1, "what the pinned commit holds");
+    write_site(RESOLVED, "{}");
+    expect_exit(naula("ci", "run", "page", "--repo", repo, NULL), 1, "a resolved form left at the top");
+    expect_text(here.last.error, "ci-file-twice", 1, "the refusal's code");
+}
+
 static void a_shared_workflow_is_read_from_its_own_repo_alone(void) {
     make_shared("", "\"run\":[" SAY("shared") "]", "");
     write_site_file(COMMIT, "flow.json", "");
@@ -1611,6 +1632,7 @@ static const named_case tests[] = {
     CASE(a_setting_is_what_the_host_holds_under_its_name),
     CASE(a_workflow_brings_its_own_program),
     CASE(a_job_and_the_check_it_marks_share_one_commit),
+    CASE(both_files_may_stand_in_the_folder_of_naula),
     CASE(a_shared_workflow_is_read_from_its_own_repo_alone),
     CASE(a_shared_workflow_needs_its_home_to_answer),
     CASE(a_strangers_source_is_never_run),

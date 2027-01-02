@@ -8,7 +8,7 @@
 #include "repo_file_rules.h"
 
 /** GitLab's file stands here as long as no provider of its own names it. */
-static const char *const PROTECTED[] = {"ci.json", "ci.resolved.json", "repo.json", ".git", ".gitlab-ci.yml", NULL};
+static const char *const PROTECTED[] = {".naula", "ci.json", "ci.resolved.json", "repo.json", ".git", ".gitlab-ci.yml", NULL};
 
 static char lowercase(char character) {
     return character >= 'A' && character <= 'Z' ? (char)(character - 'A' + 'a') : character;

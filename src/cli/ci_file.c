@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "chain_clone.h"
+#include "ci_place.h"
 #include "cli.h"
 #include "naula/json.h"
 #include "naula/memory.h"
@@ -395,15 +396,16 @@ naula_status ci_file_parse(const uint8_t *bytes, size_t length, const ci_shared_
 naula_status ci_file_read(const char *repository, const ci_shared_reader *reader, ci_file *file,
                           naula_refusal *refusal) {
     memset(file, 0, sizeof *file);
-    char *path = cli_join(repository, CI_FILE_NAME);
+    const char *folder = NULL;
+    naula_status status = ci_place_find(repository, &folder, refusal);
+    if (status != NAULA_OK) {
+        return status;
+    }
+    char *path = cli_format("%s/%s" CI_FILE_NAME, repository, folder);
     uint8_t *bytes = NULL;
     size_t length = 0;
-    naula_status status = path == NULL ? NAULA_OUT_OF_MEMORY : cli_read_file(path, &bytes, &length, refusal);
-    if (status == NAULA_NOT_FOUND) {
-        naula_refuse_on_one_line(refusal, "ci-file-missing", "write one there, or name another folder with --repo",
-                                 "%s holds no ci.json", repository);
-        status = NAULA_REFUSED;
-    } else if (status == NAULA_OK) {
+    status = path == NULL ? NAULA_OUT_OF_MEMORY : cli_read_file(path, &bytes, &length, refusal);
+    if (status == NAULA_OK) {
         status = ci_file_parse(bytes, length, reader, file, refusal);
     }
     naula_memory_release(bytes);
