@@ -702,8 +702,10 @@ naula_status sync_push_half(cli_context *context, const sync_request *request, i
     sync_model model;
     memset(&model, 0, sizeof model);
     naula_status status = sync_scan_checkouts(&model, request->root);
+    cli_pace pace = cli_pace_start();
     for (size_t index = 0; status == NAULA_OK && index < model.checkout_count; index++) {
         const char *path = model.checkouts[index].path;
+        cli_pace_say(&pace, "clones compared with their hosts", index, model.checkout_count);
         if (request->org_filter != NULL &&
             !sync_is_checkout_of_org(request->root, path, orgs, org_count, request->org_filter)) {
             continue;

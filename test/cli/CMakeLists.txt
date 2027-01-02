@@ -1096,7 +1096,7 @@ endforeach()
 set(asking_cases init_lays_nothing_out sync_without_a_terminal_needs_yes a_no_changes_nothing
     a_yes_carries_out_what_was_shown nothing_to_change_asks_nothing hold_release_and_clone_ask_too
     the_size_of_the_clones_is_said_first
-    only_a_clear_yes_is_a_yes
+    a_long_run_says_how_far_it_is only_a_clear_yes_is_a_yes
     the_end_of_the_input_is_a_no
     a_preview_that_ends_in_a_refusal_still_asks
     a_link_alone_is_asked_about
